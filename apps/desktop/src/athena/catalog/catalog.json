@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.11.19",
+  "catalog_version": "2026.11.20",
   "entries": {
     "browser": {
       "category": "built-in",
@@ -1067,7 +1067,7 @@
         "name": "EAGLE",
         "team": "EAGLE team (SickKids TCAG)"
       },
-      "requires_hermes": ">=d667bd0da0",
+      "requires_hermes": ">=71df574fdd",
       "review": {
         "at": "2026-11-15",
         "by": "claude-code/implement-plan",
@@ -1116,7 +1116,7 @@
           "type": "toggle"
         }
       ],
-      "sha256": "8e06d75f2a0201bfe43847b0da782c6861d0b3b54b9ec9c40bd8e50995ddb451",
+      "sha256": "af68c6378e61c3c2045ae993ef193a2dfc4b84f65a7c03f680d9b872d638b2e4",
       "skill": {
         "path": "skills/literature",
         "sha256": "0f198d8f6c594f58323e21f4fb1be3287e85930c49e1dc5d247f17288879a16e"
@@ -1156,7 +1156,7 @@
       "summary": "Search Europe PMC and PubMed, read abstracts and open-access full text, see which papers EAGLE holds, and, where your role allows it, ask EAGLE to add one.",
       "title": "Literature",
       "user_toggle": true,
-      "version": "3.0.0"
+      "version": "3.0.1"
     },
     "literature-search": {
       "category": "built-in",
@@ -1567,5 +1567,5 @@
       "version": "1.0.1"
     }
   },
-  "hermes_commit": "d667bd0da0579737c443307381923d1ccd2634ae"
+  "hermes_commit": "71df574fdd0e7693945f01a62be8c67d35821cf8"
 }
