@@ -20,9 +20,10 @@ publish). Signing and notarization are planned separately (P09).
 To run it against the pinned hermes, start it through the Athena launcher
 (`athena/client/installer/macos/dev/athena-desktop.sh`), which sets
 `HERMES_HOME` and `HERMES_DESKTOP_HERMES` and execs
-`Athena.app/Contents/MacOS/Athena`. A Finder launch inherits neither, and the
-app would then try the GitHub bootstrap. `build-mac-dev.sh --launch` does
-both steps when `ATHENA_REPO` (or `ATHENA_DESKTOP_LAUNCHER`) is set.
+`Athena.app/Contents/MacOS/Athena`. A Finder launch inherits neither; an app
+that then finds no hermes says "Athena is not installed on this computer. Run
+Athena Setup." and exits (R02 slice 04, below). `build-mac-dev.sh --launch`
+does both steps when `ATHENA_REPO` (or `ATHENA_DESKTOP_LAUNCHER`) is set.
 
 ## Windows build
 
@@ -51,6 +52,38 @@ trusted signing certificate (P09).
 
 `check-packed-app.mjs` also takes a macOS app (without the exe checks):
 `node apps/desktop/src/athena/scripts/check-packed-app.mjs apps/desktop/release/mac-arm64/Athena.app`.
+
+## Linux build
+
+`.github/workflows/athena-desktop-linux.yml` ("Athena Desktop Linux build")
+builds the Athena variant for Linux x64 on a GitHub-hosted `ubuntu-22.04`
+runner. It runs on a push to `feature/straightforward-install` or `release/**`
+that touches `apps/desktop/**` or the workflow, and on dispatch once the file is
+on `main`. It is unsigned and reads no secret. It is not an AppImage, which
+needs FUSE that WSL and HPC nodes often lack.
+
+1. `scripts/athena-copies.mjs --check`, as in the Windows build.
+2. `pnpm run build`, then `pnpm run builder --dir --publish never --linux --x64`
+   with `HERMES_DESKTOP_VARIANT=athena`. It must run on Linux: node-pty has no
+   Linux prebuild and the packaging scripts refuse another OS's target.
+3. `scripts/check-packed-app.mjs apps/desktop/release/linux-unpacked`: the
+   folder holds an executable `Athena` (no `Hermes`, `hermes` or `electron`),
+   the packed `package.json` says name and productName `Athena` and desktopName
+   `ca.sickkids.athena`, `resources/icon.ico` and the window icon
+   (`resources/app.asar.unpacked/dist/apple-touch-icon.png`) are the Athena
+   ones, the install stamp says `brand: athena`, and the built bundles carry the
+   bundled trusted keys and catalog. An ELF binary has no version strings or
+   icon, so these stand in for the Windows exe checks.
+4. node-pty's `pty.node` is in the folder, and no binary in it needs a glibc
+   newer than 2.35 (Ubuntu 22.04).
+5. It uploads one file, `Athena-<version>-linux-x64.tar.gz`, with `<version>`
+   as in the Windows build. The tar holds one top folder, `Athena/`, with the
+   binary at `Athena/Athena`. The run summary lists its sha256, the glibc it
+   needs and the shared libraries the binary links.
+
+`Athena/chrome-sandbox` is not setuid in a tar a user extracts. Where the kernel
+refuses unprivileged user namespaces, the app starts only with `--no-sandbox`
+on its command line (`electron/linux-sandbox-relaunch.ts`).
 
 ## Bundled athena copies
 
@@ -1007,6 +1040,7 @@ override with `ATHENA_F02_BASE`).
 | `src/store/skill-deeplink-install.ts` | `requestSkillInstallFromDeepLink` asks `toolInstallAllowed('ui:skill-install')` (slice 29) |
 | `src/lib/plugin-catalog.ts` | `lookupPluginCatalogEntry` asks `toolInstallAllowed('ui:plugin-catalog-lookup')` before the lookup RPC or the feed fetch (slice 29) |
 | `electron/main.ts` | Installs the HPC bridge (`installAthenaHpcBridge`) after the tool switches, whose `applyConfig` it uses (F05 slice 06) |
+| `electron/main.ts` | Builds the upstream-setup gate (`createUpstreamSetupGate`) and asks it in `prepareLocalBackend`, in `ensureRuntime` and in `hermes:bootstrap:repair` (R02 slice 04) |
 | `src/app/session/hooks/use-model-controls.ts` | `selectModel` asks `offerLocalModelConnect` first: a local model that is not connected is not picked, the connection is offered (F05 slice 07) |
 | `src/app/contrib/wiring.tsx` | Mounts `AthenaLocalModelsDialog`, the sign-in for local models (F05 slice 07) |
 | `src/components/model-picker.tsx` | A local model's row shows `AthenaLocalModelStatus`: connected, connecting, or why not (F05 slice 08) |
@@ -1031,6 +1065,25 @@ for an app named Athena is the install root.
   bundle or a stock build is in no install root and starts as before.
 - Checked on macOS with the built bundle in a throwaway install root: exit 0, the launcher started with a clean
   environment, and nothing written to the default user data folder. Not run on Windows.
+
+## The upstream setup is refused (R02 slice 04)
+
+A stock Desktop that finds no hermes runs upstream's first-run setup: it downloads an install script from
+`raw.githubusercontent.com` and clones `NousResearch/hermes-agent` (`electron/bootstrap-runner.ts`). Athena is
+installed by Athena Setup, and the build's branch exists only on the fork, so in the Athena build that setup is off.
+
+- Feature row `R02` (`disable`, area "Install", no entries) is the switch. `electron/athena/upstream-setup.ts` asks
+  the row's own flag, not the `managed.features` master switch: `report` or `off` does not open the download.
+- Off (the build default): a start that finds no hermes shows one dialog, "Athena is not installed on this computer.
+  Run Athena Setup.", and exits with code 1. `main.ts` asks in `prepareLocalBackend`, before the first-run choice
+  screen, and again in `ensureRuntime`, before the Windows recovery hand-off and `runBootstrap`.
+- "Repair install" on the boot-failure screen (`hermes:bootstrap:repair`) answers `{ ok: false, error: <the same
+  message> }`, which the overlay shows; the app stays open and "Reload and retry" still works.
+- On (`features: { "R02": "on" }` in a dev override or the client config), and in a stock build, the gate does
+  nothing: upstream's setup and repair run as before.
+- `upstream-setup.test.ts` runs upstream's start path with every way out of the process trapped, and fails when
+  `main.ts` loses one of the three hooks (check them after an upstream merge).
+- Not run against a built app.
 
 ## A package that did not connect (R01 slice 27)
 
@@ -1124,3 +1177,6 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
 | `electron/window-below.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
 | `electron/windows-hermes-path.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
 | `electron/windows-remote-lifecycle.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
+| `electron/appimage-payload.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
+| `electron/profile-backend-confirm.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
+| `electron/profile-runs-elsewhere.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
