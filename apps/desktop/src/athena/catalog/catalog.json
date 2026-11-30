@@ -1067,7 +1067,7 @@
         "name": "EAGLE",
         "team": "EAGLE team (SickKids TCAG)"
       },
-      "requires_hermes": ">=71df574fdd",
+      "requires_hermes": ">=5dd2a3a334",
       "review": {
         "at": "2026-11-15",
         "by": "claude-code/implement-plan",
@@ -1116,7 +1116,7 @@
           "type": "toggle"
         }
       ],
-      "sha256": "af68c6378e61c3c2045ae993ef193a2dfc4b84f65a7c03f680d9b872d638b2e4",
+      "sha256": "3fdda9e1cba8c82c412d22dc5db6db6e240b4f5c920fce22f59f39a983645816",
       "skill": {
         "path": "skills/literature",
         "sha256": "0f198d8f6c594f58323e21f4fb1be3287e85930c49e1dc5d247f17288879a16e"
@@ -1567,5 +1567,5 @@
       "version": "1.0.1"
     }
   },
-  "hermes_commit": "71df574fdd0e7693945f01a62be8c67d35821cf8"
+  "hermes_commit": "5dd2a3a334d037af3ec96d0041198ed4d1cfea21"
 }
