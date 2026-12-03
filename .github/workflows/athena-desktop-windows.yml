@@ -81,6 +81,11 @@ jobs:
         with:
           command: pnpm install --frozen-lockfile
 
+      # Electron 42+ has no postinstall: unpack the locked binary the packaging step copies.
+      - name: Prepare the locked Electron runtime
+        shell: bash
+        run: node scripts/build/electron-runtime.mjs --source .
+
       - name: Build the desktop app
         working-directory: apps/desktop
         shell: bash
