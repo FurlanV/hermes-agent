@@ -646,7 +646,8 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'palette:sp-backup-agent'
   ]),
   // F19: the HPC cluster skill. The row gates the "HPC cluster" settings form (Settings › Model) and the
-  // `athena:hpc:*` IPC channels behind it. On by default; an admin can turn it off per role.
+  // `athena:hpc:*` IPC channels behind it, the session dialog's among them (`athena:hpc:session:*`, slice 19). On by
+  // default; an admin can turn it off per role.
   row('F19', 'keep', 'HPC cluster', 'HPC cluster skill', ['settings-control:hpc-cluster', ...ipc('athena:hpc:*')])
 ])
 

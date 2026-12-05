@@ -1,0 +1,239 @@
+/**
+ * The session dialog of the HPC cluster (F19 slice 19).
+ *
+ * Before the agent acts on the cluster in a chat, it proposes a session, and Electron main asks this window to
+ * show it: the working directory, the default Slurm account and partition, and the environment setup, each in a
+ * field the user can change, with Accept and Cancel.
+ *
+ * - Accept sends the values as the user left them to main (`answerHpcSession`), which checks them again and only
+ *   then lets the session take effect. Cancel, Escape and the dialog's X all answer Cancel: nothing takes effect.
+ *   A click outside the dialog does nothing, so a session is not turned down by accident.
+ * - The dialog checks with main's own rules (`checkHpcSessionValues`) only to say sooner what main would refuse.
+ * - It shows one request at a time, the oldest first, and says how many more are waiting.
+ * - Nothing here is a credential, and the dialog has no password field.
+ *
+ * Later slices add to the session (the folders, the budget, the trust level): a new value is a row in `FIELDS`.
+ */
+
+import { useStore } from '@nanostores/react'
+import { type FormEvent, useEffect, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+
+import {
+  checkHpcSessionValues,
+  type HpcSessionField,
+  type HpcSessionProblem,
+  type HpcSessionProblems
+} from '../../../electron/athena/hpc-agent-session-types'
+
+import { $hpcSessionRequests, answerHpcSession, connectHpcSessions, type HpcSessionRequest } from './hpc-session'
+
+export const HPC_SESSION_DIALOG = {
+  accept: 'Accept',
+  account: 'Slurm account',
+  accountHint: 'The default account for jobs. Leave empty for none.',
+  cancel: 'Cancel',
+  environmentSetup: 'Environment setup',
+  environmentSetupHint: 'Commands run once when the session starts, such as "module load". Leave empty for none.',
+  failed: 'Athena could not take your answer. Try again.',
+  intro:
+    'Athena wants to work on the HPC cluster in this chat with these settings. Change what is not right. Nothing runs on the cluster until you accept.',
+  more: (count: number) => (count === 1 ? '1 more chat is waiting.' : `${count} more chats are waiting.`),
+  partition: 'Slurm partition',
+  partitionHint: 'The default partition for jobs. Leave empty for none.',
+  title: 'Start an HPC session',
+  workingDirectory: 'Working directory',
+  workingDirectoryHint: 'The folder on the cluster where commands start.'
+} as const
+
+/** What the dialog says of a value main would refuse. */
+export const HPC_SESSION_PROBLEMS: Readonly<Record<HpcSessionField, Partial<Record<HpcSessionProblem, string>>>> = {
+  account: { invalid: 'That is not a Slurm account name.' },
+  environmentSetup: {
+    invalid: 'The setup holds characters that cannot be used.',
+    too_long: 'The setup is too long. Put it in a script on the cluster and run the script here.'
+  },
+  partition: { invalid: 'That is not a Slurm partition name.' },
+  workingDirectory: {
+    invalid: 'That is not a path Athena can use.',
+    not_absolute: 'Enter the full path, starting with "/".',
+    required: 'Enter a working directory.',
+    root: 'The working directory cannot be "/".',
+    shared_parent: 'That folder is shared with other people. Enter a folder of your own.'
+  }
+}
+
+const FIELDS: readonly { field: HpcSessionField; hint: string; lines: boolean; title: string }[] = [
+  {
+    field: 'workingDirectory',
+    hint: HPC_SESSION_DIALOG.workingDirectoryHint,
+    lines: false,
+    title: HPC_SESSION_DIALOG.workingDirectory
+  },
+  { field: 'account', hint: HPC_SESSION_DIALOG.accountHint, lines: false, title: HPC_SESSION_DIALOG.account },
+  { field: 'partition', hint: HPC_SESSION_DIALOG.partitionHint, lines: false, title: HPC_SESSION_DIALOG.partition },
+  {
+    field: 'environmentSetup',
+    hint: HPC_SESSION_DIALOG.environmentSetupHint,
+    lines: true,
+    title: HPC_SESSION_DIALOG.environmentSetup
+  }
+]
+
+type Values = Record<HpcSessionField, string>
+
+function SessionForm({ request, waiting }: { request: HpcSessionRequest; waiting: number }) {
+  const [values, setValues] = useState<Values>(() => ({
+    account: request.values.account ?? '',
+    environmentSetup: request.values.environmentSetup,
+    partition: request.values.partition ?? '',
+    workingDirectory: request.values.workingDirectory
+  }))
+
+  const [problems, setProblems] = useState<HpcSessionProblems>({})
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  const change = (field: HpcSessionField, value: string) => {
+    setFailed(false)
+    setProblems(current => ({ ...current, [field]: undefined }))
+    setValues(current => ({ ...current, [field]: value }))
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+
+    if (busy) {
+      return
+    }
+
+    const checked = checkHpcSessionValues(values)
+
+    if ('problems' in checked) {
+      setProblems(checked.problems)
+
+      return
+    }
+
+    setBusy(true)
+    setFailed(false)
+
+    // The values as typed: main is the one that checks them and decides what takes effect.
+    const result = await answerHpcSession({ action: 'accept', id: request.id, values })
+
+    setBusy(false)
+
+    if (!result) {
+      setFailed(true)
+    } else if (!result.ok && 'problems' in result) {
+      setProblems(result.problems)
+    }
+  }
+
+  return (
+    <form
+      className="grid gap-4"
+      data-testid="athena-hpc-session-form"
+      noValidate
+      onSubmit={event => void submit(event)}
+    >
+      <DialogHeader>
+        <DialogTitle>{HPC_SESSION_DIALOG.title}</DialogTitle>
+        <DialogDescription>{HPC_SESSION_DIALOG.intro}</DialogDescription>
+      </DialogHeader>
+      {FIELDS.map(({ field, hint, lines, title }) => {
+        const problem = problems[field] && HPC_SESSION_PROBLEMS[field][problems[field]]
+        const Field = lines ? Textarea : Input
+
+        return (
+          <label className="grid gap-1 text-xs text-(--ui-text-secondary)" key={field}>
+            {title}
+            <Field
+              aria-invalid={problem ? true : undefined}
+              autoComplete="off"
+              className={lines ? 'font-mono' : undefined}
+              disabled={busy}
+              name={`athena-hpc-session-${field}`}
+              onChange={event => change(field, event.target.value)}
+              spellCheck={false}
+              value={values[field]}
+            />
+            {problem ? (
+              <span className="text-destructive" data-testid={`athena-hpc-session-problem-${field}`} role="alert">
+                {problem}
+              </span>
+            ) : (
+              <span className="text-(--ui-text-tertiary)">{hint}</span>
+            )}
+          </label>
+        )
+      })}
+      {failed ? (
+        <p className="text-xs text-destructive" data-testid="athena-hpc-session-error" role="alert">
+          {HPC_SESSION_DIALOG.failed}
+        </p>
+      ) : null}
+      {waiting > 0 ? (
+        <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-hpc-session-more">
+          {HPC_SESSION_DIALOG.more(waiting)}
+        </p>
+      ) : null}
+      <DialogFooter>
+        <Button
+          disabled={busy}
+          onClick={() => void answerHpcSession({ action: 'cancel', id: request.id })}
+          type="button"
+          variant="ghost"
+        >
+          {HPC_SESSION_DIALOG.cancel}
+        </Button>
+        <Button disabled={busy} type="submit">
+          {HPC_SESSION_DIALOG.accept}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+/** Mounted once per window (src/app/contrib/wiring.tsx). Renders nothing until main has a request to show. */
+export function AthenaHpcSessionDialog() {
+  const requests = useStore($hpcSessionRequests)
+  const request = requests[0]
+
+  useEffect(() => connectHpcSessions(), [])
+
+  return (
+    <Dialog
+      // Escape and the X: the user turned the session down.
+      onOpenChange={next => {
+        if (!next && request) {
+          void answerHpcSession({ action: 'cancel', id: request.id })
+        }
+      }}
+      open={Boolean(request)}
+    >
+      {request ? (
+        <DialogContent
+          className="max-w-lg"
+          data-testid="athena-hpc-session-dialog"
+          // A click beside the dialog is not an answer.
+          onInteractOutside={event => event.preventDefault()}
+        >
+          {/* Another request: the form starts from its values. */}
+          <SessionForm key={request.id} request={request} waiting={requests.length - 1} />
+        </DialogContent>
+      ) : null}
+    </Dialog>
+  )
+}

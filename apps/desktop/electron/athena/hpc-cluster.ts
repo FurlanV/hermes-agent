@@ -115,6 +115,8 @@ export class HpcCluster {
   private quiet: null | Promise<HpcTestFailure | null> = null
   /** The sign-in that is waiting for its end. The next one starts after it: there is one `waiting`. */
   private attempt: null | Promise<Connection> = null
+  /** Who is told when the settings are deleted (`onReset`). */
+  private readonly resetListeners = new Set<() => void>()
 
   constructor(private readonly options: HpcClusterOptions) {
     this.log = options.log ?? (() => {})
@@ -151,6 +153,19 @@ export class HpcCluster {
     }
   }
 
+  /**
+   * Be told when the settings are deleted: whatever was agreed for the cluster as it was set up (the sessions the
+   * user accepted for the agent, hpc-agent-session.ts) is over. A sign-out does not tell: the settings stand.
+   * Returns the unsubscribe.
+   */
+  onReset(listener: () => void): () => void {
+    this.resetListeners.add(listener)
+
+    return () => {
+      this.resetListeners.delete(listener)
+    }
+  }
+
   /** Save what the form sent, or answer what is wrong with it. Nothing is saved unless every field passes. */
   save(input: unknown): HpcClusterSaveResult {
     const checked = checkHpcSettings(input)
@@ -175,6 +190,7 @@ export class HpcCluster {
     removeHpcSettingsFile(this.options.athenaDir)
     this.sessions.forgetUser(this.signedOut)
     this.dropSignIn()
+    this.reset()
 
     return this.changed()
   }
@@ -385,6 +401,12 @@ export class HpcCluster {
     this.waiting = null
     this.leave()
     waiting?.({ failure: 'sign_in_needed' })
+  }
+
+  private reset(): void {
+    for (const listener of this.resetListeners) {
+      listener()
+    }
   }
 
   private changed(): HpcClusterState {

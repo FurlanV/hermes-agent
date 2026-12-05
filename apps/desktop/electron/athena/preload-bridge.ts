@@ -37,6 +37,10 @@ const HPC_CLUSTER_DELETE = 'athena:hpc:delete'
 const HPC_CLUSTER_TEST = 'athena:hpc:test'
 const HPC_CLUSTER_SIGN_OUT = 'athena:hpc:sign-out'
 const HPC_CLUSTER_CHANGED = 'athena:hpc:changed'
+// Mirrors HPC_SESSION_CHANNELS in hpc-agent-session-types.ts (F19 slice 19: the session the agent proposes).
+const HPC_SESSION_PENDING = 'athena:hpc:session:pending'
+const HPC_SESSION_ANSWER = 'athena:hpc:session:answer'
+const HPC_SESSION_CHANGED = 'athena:hpc:session:changed'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -105,6 +109,20 @@ export function exposeAthenaBridge(): void {
 
         return () => {
           ipcRenderer.removeListener(HPC_CLUSTER_CHANGED, listener)
+        }
+      }
+    },
+    // F19 slice 19: the session the agent proposes for a chat. `answer` is the user's Accept or Cancel in the
+    // dialog: the only way a session is accepted. The calls reject while feature row F19 is off.
+    hpcSession: {
+      pending: () => ipcRenderer.invoke(HPC_SESSION_PENDING),
+      answer: (answer: unknown) => ipcRenderer.invoke(HPC_SESSION_ANSWER, answer),
+      onChanged: (callback: (requests: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(HPC_SESSION_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_SESSION_CHANGED, listener)
         }
       }
     },

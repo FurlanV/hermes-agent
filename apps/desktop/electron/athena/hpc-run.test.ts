@@ -1,7 +1,8 @@
-// F19 slices 17 and 18: `hpc_run` from end to end. The `run` operation behind the local socket in main (feature row F19),
+// F19 slices 17, 18 and 19: `hpc_run` from end to end. The `run` operation behind the local socket in main (feature row F19),
 // a sweep for a marker password over everything the socket answers, the log and the files when a command prints
 // it, and the real `athena_hpc` plugin's `hpc_run` against this build. The login node is the one that runs real
-// commands in a throwaway home (hpc-shell.test-helper.ts).
+// commands in a throwaway home (hpc-shell.test-helper.ts). Since slice 19 a chat runs nothing before its session is
+// accepted: each test here accepts one first, in a stand-in window (hpc-agent-session.test-helper.ts).
 import { execFile } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -12,6 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
+import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper'
 import { HPC_SCRUBBED } from './hpc-scrub'
 import { alive, realHomeTouched, SHELL_USER, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { HpcSocketServer, installAthenaHpcSocket } from './hpc-socket'
@@ -65,14 +67,17 @@ function install(h: ShellHarness, feature: 'off' | 'on' = 'on') {
 
   const quit: (() => void)[] = []
   const log: string[] = []
+  const window = fakeAthenaWindow()
 
   applyMainPolicies(source.snapshot())
 
   const server = installAthenaHpcSocket({
+    allWindows: window.allWindows,
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,
     clientConfig: () => ({ snapshot: () => ({ ...source.snapshot(), config }) }),
     cluster: h.cluster,
+    ipcMain: window.ipcMain,
     log: line => log.push(line),
     timings: { handshakeMs: 500, pingMs: 20 }
   })
@@ -81,7 +86,17 @@ function install(h: ShellHarness, feature: 'off' | 'on' = 'on') {
 
   closers.push(quitApp)
 
-  return { log, quit: quitApp, server }
+  return {
+    /** The user accepts the session the chat proposes, as it is shown. */
+    accept: async (chat: string) =>
+      expect(await acceptSession(readPointer(h.athenaDir), window, { chat })).toMatchObject({
+        result: { environment: 'applied', status: 'accepted' }
+      }),
+    log,
+    quit: quitApp,
+    server,
+    window
+  }
 }
 
 describe.skipIf(!posix)('`run` on the socket in main', () => {
@@ -96,6 +111,14 @@ describe.skipIf(!posix)('`run` on the socket in main', () => {
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
     const run = async (args: unknown) => (await request(readPointer(h.athenaDir), 'run', args)).result
+
+    // Nothing runs before the chat's session is accepted.
+    expect(await run({ chat: 'chat-1', command: 'echo no > ~/ran.txt' })).toMatchObject({
+      ok: true,
+      result: { status: 'session_required' }
+    })
+    expect(existsSync(path.join(h.clusterHome, 'ran.txt'))).toBe(false)
+    await app.accept('chat-1')
 
     expect(await run({ chat: 'chat-1', command: 'cd /tmp; export SAMPLE=NA12878' })).toMatchObject({
       ok: true,
@@ -131,6 +154,9 @@ describe.skipIf(!posix)('`run` on the socket in main', () => {
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
     const pointer = readPointer(h.athenaDir)
+
+    await app.accept('c')
+
     const command = 'echo $$ > ~/q.pid; echo begun; sleep 47.4242'
     const asked = await ask(pointer, 'run', { chat: 'c', command })
 
@@ -165,6 +191,7 @@ describe.skipIf(!posix)('`run` on the socket in main', () => {
     const app = install(h)
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
+    await app.accept('c')
 
     const run = async (args: Record<string, unknown>) =>
       ((await request(readPointer(h.athenaDir), 'run', { chat: 'c', ...args })).result as { result: unknown }).result
@@ -242,6 +269,7 @@ describe.skipIf(!posix)('`run` on the socket in main', () => {
     writeFileSync(path.join(h.clusterHome, 'second-half'), MARKER.slice(9))
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
+    await app.accept('chat-1')
 
     const run = async (command: string, more: Record<string, unknown> = {}) => {
       const answer = (await request(readPointer(h.athenaDir), 'run', { chat: 'chat-1', command, ...more })).result

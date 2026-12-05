@@ -450,7 +450,10 @@ describe.skipIf(!posix)('when a command does not run, or not to its end', () => 
     const h = await ready()
 
     rmSync(h.project, { recursive: true })
-    expect(await h.run('echo ran > ~/ran.txt')).toEqual({ project_folder: h.project, status: 'start_folder_missing' })
+    expect(await h.run('echo ran > ~/ran.txt')).toEqual({
+      status: 'start_folder_missing',
+      working_directory: h.project
+    })
     expect(existsSync(path.join(h.clusterHome, 'ran.txt'))).toBe(false)
     mkdirSync(h.project)
     expect(await h.run('pwd')).toEqual(done(`${h.project}\n`))

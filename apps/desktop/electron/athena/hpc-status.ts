@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slice 16): the `status` operation of the local socket (hpc-socket.ts), which is what the
+// Athena HPC cluster (F19 slices 16 and 19): the `status` operation of the local socket (hpc-socket.ts), which is what the
 // agent's `hpc_status` tool reports: whether the cluster is set up, whether main is signed in to it, as whom, and
 // which login node answered.
 //
@@ -9,15 +9,19 @@
 // - The login node's own name is asked once per connection (`hostname`) and kept until the connection goes: the
 //   login host of the config is one name for several nodes.
 // - The answer carries the settings and the names, which are not secrets. It never carries what was signed in with.
+// - While the cluster is configured the answer also says where the asking chat stands with its session (slice 19,
+//   hpc-agent-session.ts): the session the user accepted, or that there is none, and whether a proposed one is
+//   waiting in the Athena window. This needs no connection. The chat is named as for `run` (`chat`).
 
 import { randomBytes } from 'node:crypto'
 
 import type { Client } from 'ssh2'
 
+import type { HpcSessionReport } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
 import type { HpcTestFailure } from './hpc-cluster-types'
 import { hpcExec, shellQuote } from './hpc-exec'
-import type { HpcSocketOp } from './hpc-socket-types'
+import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 
 /**
  * Where the cluster stands, as a stable word:
@@ -42,20 +46,22 @@ export type HpcStatusSettings = {
   username: null | string
 }
 
-/** The `result` of a `status` request. */
+/** The `result` of a `status` request. The chat's session is there when main was given the sessions to ask. */
 export type HpcStatusResult =
   | ({
       configured: true
       connected: false
       status: Exclude<HpcStatusWord, 'connected' | 'not_configured'>
-    } & HpcStatusSettings)
+    } & HpcStatusSettings &
+      Partial<HpcSessionReport>)
   | ({
       configured: true
       connected: true
       /** The node that answered (`hostname` there); null when it did not say. */
       login_node: null | string
       status: 'connected'
-    } & HpcStatusSettings)
+    } & HpcStatusSettings &
+      Partial<HpcSessionReport>)
   | { configured: false; connected: false; status: 'not_configured' }
 
 export interface HpcStatusOptions {
@@ -63,6 +69,29 @@ export interface HpcStatusOptions {
   commandTimeoutMs?: number
   /** The whole request: the sign-in (hpc-cluster.ts `signInTimeoutMs`) and `hostname`, with room. */
   deadlineMs?: number
+  /** What to say of the asking chat's session (`HpcAgentSessions.report`). */
+  session?: (chat: null | string) => HpcSessionReport
+}
+
+const MAX_CHAT_LENGTH = 256
+
+/** The chat a request names; null when it names none. */
+function chatOf(args: Record<string, unknown>): null | string {
+  const chat = args.chat ?? null
+
+  if (typeof chat !== 'string') {
+    if (chat !== null) {
+      throw new HpcSocketError('bad_request')
+    }
+
+    return null
+  }
+
+  if (chat.length > MAX_CHAT_LENGTH) {
+    throw new HpcSocketError('bad_request')
+  }
+
+  return chat === '' ? null : chat
 }
 
 const COMMAND_TIMEOUT_MS = 10_000
@@ -129,7 +158,8 @@ export function hpcStatusOp(
 
   return {
     deadlineMs: options.deadlineMs ?? DEADLINE_MS,
-    run: async (): Promise<HpcStatusResult> => {
+    run: async (args): Promise<HpcStatusResult> => {
+      const chat = chatOf(args)
       const failure = await cluster.signInQuietly()
 
       if (failure === 'not_configured') {
@@ -138,12 +168,13 @@ export function hpcStatusOp(
 
       const { host, settings } = cluster.state()
 
-      const saved: HpcStatusSettings = {
+      const saved: HpcStatusSettings & Partial<HpcSessionReport> = {
         account: settings.account,
         host,
         partition: settings.partition,
         project_folder: settings.projectFolder,
-        username: settings.username
+        username: settings.username,
+        ...options.session?.(chat)
       }
 
       const client = cluster.client

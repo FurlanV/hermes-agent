@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 17 and 18): the `run` operation of the local socket (hpc-socket.ts), which is what
+// Athena HPC cluster (F19 slices 17, 18 and 19): the `run` operation of the local socket (hpc-socket.ts), which is what
 // the agent's `hpc_run` tool does: run a command in the chat's shell on the login node (hpc-shell.ts) and answer
 // with what it printed and its exit code.
 //
@@ -17,12 +17,17 @@
 // - A chat is named by the id the plugin sends (hermes's session id). On the cluster it is only ever a hash of it
 //   (`hpcShellKey`). A request with no chat id uses one shell for the whole Profile, and the answer says so
 //   (`shell: 'profile'`).
-// - A chat's first command starts from `initialShellState`: the one place that says where, and later with what.
+// - A chat runs nothing before the user accepted its session (slice 19, hpc-agent-session.ts): until then the
+//   answer is `session_required`, and the agent proposes one with `hpc_session`. The session says where the chat's
+//   shell starts and with what (`HpcRunSessions.prepare`); a session whose environment setup failed is told once,
+//   as `session_setup_failed`, before the chat's next command runs.
 // - The answer never carries the HPC password: the shell takes it out of the output before it gets here.
 // - Each request is told to `HpcRunOptions.record`, with how it went and never with its output: where the list of
 //   what the agent did is written from.
 
 import { createHash } from 'node:crypto'
+
+import type { Client } from 'ssh2'
 
 import type { HpcCluster } from './hpc-cluster'
 import type { HpcShell, HpcShellOutcome, HpcShellStart } from './hpc-shell'
@@ -61,6 +66,30 @@ export interface HpcRunRecord {
   outcome: string
 }
 
+/**
+ * A chat's shell, ready for a command (`start`: what its first command starts from), or the answer the command
+ * gets instead:
+ * - `session_required`: the user accepted no session for this chat;
+ * - `session_setup_failed`: the session's environment setup failed (`exit_code`: null when it ran out of time).
+ *   Told once: the chat's next command runs;
+ * - `start_folder_missing`: the session's working directory cannot be entered;
+ * - `busy`, `connection_lost`, `failed_to_start`, `too_many`: as for a command (hpc-shell.ts), met while the shell
+ *   was being started from the session.
+ */
+export type HpcShellReady =
+  | { exit_code: null | number; output: string; status: 'session_setup_failed' }
+  | { start: HpcShellStart }
+  | { status: 'busy' | 'connection_lost' | 'failed_to_start' | 'session_required' | 'too_many' }
+  | { status: 'start_folder_missing'; working_directory: string }
+
+/** The sessions the user accepted (hpc-agent-session.ts), as the `run` operation asks them. */
+export interface HpcRunSessions {
+  /** Whether the chat (by the key of its shell) has an accepted session. Asked before anything else is done. */
+  accepted: (key: string) => boolean
+  /** Start the chat's shell from its session if that is still to do, and answer what its commands start from. */
+  prepare: (key: string, client: Client) => Promise<HpcShellReady>
+}
+
 export interface HpcRunOptions {
   /** `$HERMES_HOME/athena`: names the Profile, for the shell of requests with no chat id. */
   athenaDir: string
@@ -74,6 +103,8 @@ export interface HpcRunOptions {
   nice?: boolean
   /** Told of each request once it is answered. */
   record?: (entry: HpcRunRecord) => void
+  /** The sessions the user accepted: no chat runs a command without one. */
+  sessions: HpcRunSessions
 }
 
 /** The `result` of a `run` request. */
@@ -90,8 +121,9 @@ export type HpcRunResult =
       truncated: boolean
     }
   | { code: string; message: string; status: 'refused' }
-  | { project_folder: string; status: 'start_folder_missing' }
-  | { status: 'busy' | 'connection_lost' | 'failed_to_start' | 'no_command' | 'too_many' }
+  | { exit_code: null | number; output: string; status: 'session_setup_failed' }
+  | { status: 'busy' | 'connection_lost' | 'failed_to_start' | 'no_command' | 'session_required' | 'too_many' }
+  | { status: 'start_folder_missing'; working_directory: string }
   | { status: Exclude<HpcStatusWord, 'connected'> }
 
 const allowEveryCommand: HpcCommandCheck = () => ({ allow: true })
@@ -101,13 +133,11 @@ export const hpcShellKey = (kind: 'chat' | 'profile', name: string): string =>
   createHash('sha256').update(`athena-hpc-shell:${kind}:${name}`).digest('hex').slice(0, 32)
 
 /**
- * What a chat's first command starts from: today the project folder of the settings. The session the user
- * accepted takes its place here (its working directory, the Athena tools folder on the PATH, the Slurm account and
- * partition, the environment setup that runs once).
+ * The key of a request's shell, and of its session: the chat's, or the one of the whole Profile for a request that
+ * named no chat. `athenaDir` (`$HERMES_HOME/athena`) names the Profile.
  */
-export function initialShellState(settings: { projectFolder: null | string }): HpcShellStart | null {
-  return settings.projectFolder ? { folder: settings.projectFolder } : null
-}
+export const hpcChatKey = (athenaDir: string, chat: null | string): string =>
+  chat ? hpcShellKey('chat', chat) : hpcShellKey('profile', athenaDir)
 
 interface Request {
   action: HpcRunAction
@@ -175,7 +205,7 @@ function answer(outcome: HpcShellOutcome, shell: 'chat' | 'profile', folder: str
       throw new HpcSocketError('timeout')
 
     case 'start_folder_missing':
-      return { project_folder: folder, status: outcome.status }
+      return { status: outcome.status, working_directory: folder }
 
     default:
       return { status: outcome.status }
@@ -183,12 +213,12 @@ function answer(outcome: HpcShellOutcome, shell: 'chat' | 'profile', folder: str
 }
 
 export function hpcRunOp(
-  cluster: Pick<HpcCluster, 'client' | 'signInQuietly' | 'state'>,
+  cluster: Pick<HpcCluster, 'client' | 'signInQuietly'>,
   shell: Pick<HpcShell, 'interrupt' | 'run' | 'wait'>,
   options: HpcRunOptions
 ): HpcSocketOp {
   const check = options.check ?? allowEveryCommand
-  const keyOf = (chat: null | string) => (chat ? hpcShellKey('chat', chat) : hpcShellKey('profile', options.athenaDir))
+  const keyOf = (chat: null | string) => hpcChatKey(options.athenaDir, chat)
 
   /** Start a command, once it passed the check and main is signed in. */
   const start = async (request: Request, signal: AbortSignal): Promise<HpcRunResult> => {
@@ -200,28 +230,39 @@ export function hpcRunOp(
 
     const failure = await cluster.signInQuietly()
     const client = cluster.client
-    const first = failure === 'not_configured' ? null : initialShellState(cluster.state().settings)
+    const key = keyOf(request.chat)
 
-    if (!first) {
+    if (failure === 'not_configured') {
       return { status: 'not_configured' }
+    }
+
+    // Asked before the connection: a chat with no session is told to propose one, whatever else is wrong.
+    if (!options.sessions.accepted(key)) {
+      return { status: 'session_required' }
     }
 
     if (failure || !client) {
       return { status: statusOf(failure ?? 'unreachable') }
     }
 
+    const ready = await options.sessions.prepare(key, client)
+
+    if (!('start' in ready)) {
+      return ready
+    }
+
     const outcome = await shell.run({
       client,
       command: request.command,
       cpuSeconds: options.cpuSeconds ?? 0,
-      key: keyOf(request.chat),
+      key,
       nice: options.nice ?? false,
       signal,
-      start: first,
+      start: ready.start,
       waitMs: request.waitMs
     })
 
-    return answer(outcome, request.chat ? 'chat' : 'profile', first.folder)
+    return answer(outcome, request.chat ? 'chat' : 'profile', ready.start.folder)
   }
 
   const act = async (request: Request, signal: AbortSignal): Promise<HpcRunResult> => {

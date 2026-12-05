@@ -1049,6 +1049,8 @@ override with `ATHENA_F02_BASE`).
 | `src/app/settings/model-settings.tsx` | The main page shows `AthenaLocalModelsSettings`: the HPC bridge's status, Connect / Disconnect and the remembered user name (F05 slice 08) |
 | `electron/main.ts` | Makes the app's HPC sessions (`installAthenaHpcSessions`) and hands them to the HPC bridge and to the HPC cluster (`installAthenaHpcCluster`: the settings and the connection test), which share the sign-in (F19 slices 13 and 14) |
 | `src/app/settings/model-settings.tsx` | The main page shows `AthenaHpcSettings`, the user's HPC cluster settings, under the local models (F19 slice 13) |
+| `electron/main.ts` | Hands `installAthenaHpcSocket` the app's windows, `ipcMain` and `hpcSessionAttention`, for the session dialog (F19 slice 19) |
+| `src/app/contrib/wiring.tsx` | Mounts `AthenaHpcSessionDialog`, the dialog a session on the HPC cluster is accepted in (F19 slice 19) |
 | `package.json` | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it |
 
 ## Opened without the launcher (R01 slice 26)
@@ -1362,7 +1364,10 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     `not_configured`; `not_signed_in`; `host_key_unknown`;
     `host_key_mismatch`; `unreachable`; or `connected` with `username`,
     `host`, `login_node` (the node's own `hostname`, asked once per
-    connection), `project_folder`, `account`, `partition`. Not signed in,
+    connection), `project_folder`, `account`, `partition`. While the cluster
+    is configured the answer also carries the asking chat's `session` (null,
+    or the accepted one) and `session_dialog_open` (slice 19, below); the
+    request names the chat as `run` does (`chat`). Not signed in,
     main first tries by itself with what it holds
     (`HpcCluster.signInQuietly`: a configured key, the password in memory,
     one saved on this computer) and then stays signed in, as after a test. It
@@ -1400,9 +1405,9 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     input closed and its errors in its output, and writes the state down when
     the command ends, also after `exit`, `set -e` and a syntax error. Not
     carried: shell options and the job table (`jobs`, `fg`, `wait`). A chat's
-    first command runs under a login bash, in the project folder of the
-    settings (`initialShellState` in `hpc-run.ts` is the one place that says
-    where a chat starts). The driver and the command travel as base64, and
+    first command runs under a login bash, in the working directory of the
+    chat's accepted session (slice 19, below: that first command is the
+    session's own start). The driver and the command travel as base64, and
     `bash` is named, so the user's login shell does not matter.
   - The driver's lines, each with a random token made for the run:
     `__ATHENA_<token>__:begin` before the command (a profile's greeting comes
@@ -1429,8 +1434,10 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     is not set up, signed in or reachable (main signs in by itself as there),
     `busy` (one command per chat at a time), `no_command`, `too_many` (the
     login host refused one more channel; OpenSSH allows 10 a connection),
-    `connection_lost`, `start_folder_missing` (with `project_folder`),
-    `failed_to_start`, and `refused` with a `code` and a `message`.
+    `connection_lost`, `start_folder_missing` (with `working_directory`),
+    `failed_to_start`, `refused` with a `code` and a `message`, and, since
+    slice 19, `session_required` and `session_setup_failed` (with
+    `exit_code` and `output`).
   - Long commands (slice 18): a request cannot wait for ever (hermes ends a
     tool call at 420 s, the socket a request at 360 s). `action: "run"` (the
     default; a command of at most 64 KiB) waits `wait_seconds` (default 120,
@@ -1467,3 +1474,90 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     **Never run on the cluster:** bash 4 or 5, a login shell that is not
     bash, Lmod and conda state through the state file, sshd's `MaxSessions`
     and what sshd does to a command when the connection drops.
+- The session (slice 19): `electron/athena/hpc-agent-session.ts`. Before the
+  agent acts on the cluster in a chat, the user accepts the chat's session:
+  the working directory, the default Slurm account and partition, and an
+  environment setup (`HpcSessionValues`, `hpc-agent-session-types.ts`). The
+  agent proposes one with the `hpc_session` tool, the socket's `session`
+  operation; main shows it in a dialog in the Athena window
+  (`src/athena/managed/hpc-session-dialog.tsx`, mounted in
+  `src/app/contrib/wiring.tsx`) with the four values in editable fields,
+  Accept and Cancel. It is not a hermes approval card (slice 06 found why
+  not: no fields, three settings skip it, and main gets no proof).
+  - **Only the window accepts.** A session takes effect on
+    `athena:hpc:session:answer` and nowhere else: an Electron IPC call that
+    must come from the main frame of one of the app's own windows and name
+    the id main made for the open request (`HpcAgentSessions.answer`). The
+    socket has no operation and no argument that accepts one: `session`
+    takes `{ chat?, working_directory?, account?, partition?,
+    environment_setup? }`, and any other argument is a `bad_request`. Main
+    checks what comes back from the dialog again with the same rules
+    (`checkHpcSessionValues`): the working directory passes the project
+    folder's rules, the account and the partition are Slurm names, the setup
+    is text of at most 4096 bytes with no control character but newline and
+    tab. A value that holds the HPC password is refused, from the agent and
+    from the dialog.
+  - What the proposal leaves out is filled from the saved settings
+    (`hpc.json`): the project folder, the account, the partition; no setup.
+    An empty string is a proposal ("none"). A proposal main refuses is
+    answered `invalid` with `problems` by field, and no dialog opens.
+  - IPC, under row `F19` (`ipc:athena:hpc:*`): `athena:hpc:session:pending`
+    (the open requests, for a window that opened later),
+    `athena:hpc:session:answer` (`{ id, action: "accept" | "cancel",
+    values }` → `{ ok: true }`, `{ ok: false, problems }` with the request
+    still open, or `{ ok: false, reason: "gone" }`), and
+    `athena:hpc:session:changed` (main → every window: the open requests).
+    Preload: `window.athenaDesktop.hpcSession`. A request is `{ id, values }`.
+    The dialog shows one at a time, the oldest first. Cancel, Escape and the
+    X answer Cancel; a click outside answers nothing.
+  - The wait is inside the tool call. `session` waits 300 s for the user
+    (the operation's deadline is 345 s) and then answers `waiting`; the
+    dialog stays open, as it does when the plugin leaves, and once the user
+    accepts, `status` reports the session. A second proposal for a chat
+    whose dialog is open joins that dialog (its own values are not shown).
+    With no window open the answer is `no_window` and nothing is kept. A new
+    request bounces the Dock icon or flashes the taskbar button when no
+    Athena window is in front (`hpcSessionAttention`); no window is raised
+    and the focus is not taken. At most 8 dialogs are open at once
+    (`too_many_dialogs`).
+  - The answers of `session`: `accepted` with `session` (the values in
+    effect), `changed` (the names of the values the user changed), `shell`
+    and `environment` (`applied`; `failed` with `exit_code` and `output`;
+    `not_applied` with `reason`); `waiting`; `cancelled`; `closed` (the
+    settings were deleted under the dialog); `no_window`;
+    `too_many_dialogs`; `invalid`; and the words of `status` for a cluster
+    that is not set up, signed in or reachable (no dialog opens then).
+  - Accepted sessions are in main's memory, one per chat, under the key of
+    the chat's shell (`hpcChatKey`); a request with no chat id has the one
+    session of the Profile. They are gone when the app quits. Before one is
+    accepted `run` answers `session_required` and nothing reaches the
+    cluster (`HpcRunSessions` in `hpc-run.ts`; `status` needs none).
+  - On Accept the chat's shell is started from the session
+    (`HpcShell.reset`, then one command through the driver): the chat's
+    state on the cluster is removed, and a login bash in the working
+    directory exports `SBATCH_ACCOUNT`, `SALLOC_ACCOUNT`, `SLURM_ACCOUNT`
+    and the same three for the partition (what sbatch, salloc and srun
+    read), then runs the environment setup. The driver keeps what that
+    leaves, so the setup runs once. A session accepted for a chat that had
+    one resets the chat's shell the same way; while a command of the chat
+    still runs, the reset waits for the chat's next `run`.
+  - A setup that fails (its last command's exit code is not 0, or it runs
+    longer than 120 s and is interrupted) is not passed over: the `session`
+    answer says `environment: "failed"` with the output, so does `status`,
+    and a chat that was told by neither is answered `session_setup_failed`
+    by its next `run`, once, before anything runs. A working directory that
+    cannot be entered is `not_applied` / `start_folder_missing` until it can.
+  - Dropped: row `F19` going off and the HPC settings being deleted
+    (`HpcCluster.onReset`) close the open dialogs and drop every accepted
+    session; so does quitting. A session is also over once the HPC user
+    name is not the one it was accepted under. Signing out keeps the
+    sessions.
+  - The log says that a session was proposed, accepted or cancelled, and no
+    value of one.
+  - Tests: `electron/athena/hpc-agent-session.test.ts` (the rules; the
+    sessions on the login node that runs real commands; the socket and the
+    IPC channels as main installs them, with a stand-in window,
+    `hpc-agent-session.test-helper.ts`; a claim of acceptance on the socket;
+    the real plugin's `hpc_session`), `hpc-run.test.ts`, and
+    `src/athena/managed/hpc-session-dialog.test.tsx`. **Not seen in a
+    running Desktop:** the dialog itself, the bounce and the flash.

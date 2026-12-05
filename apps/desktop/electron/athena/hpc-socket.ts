@@ -22,8 +22,11 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 
+import type { BrowserWindow, IpcMain } from 'electron'
+
 import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
+import { type HpcAgentSessionTimings, installAthenaHpcAgentSessions } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { hpcRunOp } from './hpc-run'
@@ -405,16 +408,23 @@ export class HpcSocketServer {
 // ── Installing it in main ───────────────────────────────────────────────────
 
 export interface InstallHpcSocketOptions {
+  /** The app's windows: a proposed session is shown in them, and only they can accept it (hpc-agent-session.ts). */
+  allWindows: () => readonly Pick<BrowserWindow, 'isDestroyed' | 'webContents'>[]
   /** `on('will-quit')`: the socket and its pointer file go with the app. */
   app: { on: (event: 'will-quit', listener: () => void) => unknown }
   athenaDir: string
+  /** Draw the user's eye to the Athena window without taking the focus: a session waits for an answer there. */
+  attention?: () => void
   /** The running client-config source: its snapshot says whether row F19 is on. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   /** The HPC cluster (`installAthenaHpcCluster`): the operations work over its session. */
   cluster: HpcCluster
+  /** The session dialog's channels (`athena:hpc:session:*`) are registered here. */
+  ipcMain: Pick<IpcMain, 'handle'>
   log: (line: string) => void
   platform?: NodeJS.Platform
   runtimeDir?: string
+  sessionTimings?: Partial<HpcAgentSessionTimings>
   timings?: Partial<HpcSocketTimings>
 }
 
@@ -429,13 +439,27 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // The agent's shell on the cluster (slice 17): its commands run on the cluster's connection.
   const shell = new HpcShell({ scrubber: () => options.cluster.scrubber() })
 
+  // The sessions the user accepts for the agent (slice 19): proposed over the socket, accepted only in a window.
+  const sessions = installAthenaHpcAgentSessions({
+    allWindows: options.allWindows,
+    athenaDir: options.athenaDir,
+    attention: options.attention,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    ipcMain: options.ipcMain,
+    log: options.log,
+    shell,
+    timings: options.sessionTimings
+  })
+
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
     enabled,
     log: options.log,
     ops: {
-      run: hpcRunOp(options.cluster, shell, { athenaDir: options.athenaDir }),
-      status: hpcStatusOp(options.cluster)
+      run: hpcRunOp(options.cluster, shell, { athenaDir: options.athenaDir, sessions }),
+      session: sessions.op(),
+      status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) })
     },
     platform: options.platform,
     runtimeDir: options.runtimeDir,
@@ -449,6 +473,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       server.stop()
       // With the row off nobody can ask about a command any more, or stop it.
       shell.stop()
+      // And what the user agreed to was for the tools that are now off.
+      sessions.drop()
     }
   }
 
@@ -460,6 +486,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     server.stop()
     // A command that is still running is hung up: nothing of the agent's outlives the app on the login node.
     shell.stop()
+    // A tool call that waits for the dialog is answered, not left to its deadline.
+    sessions.drop()
   }
 
   reconcile()

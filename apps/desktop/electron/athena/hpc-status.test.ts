@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
+import { fakeAthenaWindow } from './hpc-agent-session.test-helper'
 import type { BridgeKeyProvider } from './hpc-bridge-keys'
 import { keyLine, newKeyPair } from './hpc-bridge.test-helper'
 import { HpcCluster } from './hpc-cluster'
@@ -380,11 +381,15 @@ describe.skipIf(!posix)('the socket in main', () => {
 
     applyMainPolicies(source.snapshot())
 
+    const window = fakeAthenaWindow()
+
     const server = installAthenaHpcSocket({
+      allWindows: window.allWindows,
       app: { on: (_event, listener) => quit.push(listener) },
       athenaDir,
       clientConfig: () => ({ snapshot: () => ({ ...source.snapshot(), ...current }) }),
       cluster: h.cluster,
+      ipcMain: window.ipcMain,
       log: line => log.push(line),
       timings: { handshakeMs: 500, pingMs: 20 }
     })
@@ -415,7 +420,15 @@ describe.skipIf(!posix)('the socket in main', () => {
     expect((await request(readPointer(athenaDir), 'status')).result).toEqual({
       id: expect.any(String),
       ok: true,
-      result: { ...SETTINGS(), configured: true, connected: false, status: 'not_signed_in' },
+      // Since slice 19 the answer says where the asking chat stands with its session: here it has none.
+      result: {
+        ...SETTINGS(),
+        configured: true,
+        connected: false,
+        session: null,
+        session_dialog_open: false,
+        status: 'not_signed_in'
+      },
       type: 'result'
     })
 
@@ -430,12 +443,12 @@ describe.skipIf(!posix)('the socket in main', () => {
     ).not.toContain('hunter2')
   })
 
-  test('knows `run` beside it (hpc-run.test.ts), and no other operation yet', async () => {
+  test('knows `run` and `session` beside it (hpc-run.test.ts, hpc-agent-session.test.ts), and no other operation yet', async () => {
     const app = install(saved())
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
-    for (const op of ['session', 'files']) {
+    for (const op of ['files', 'jobs']) {
       expect((await request(readPointer(athenaDir), op)).result).toMatchObject({ error: 'unknown_op', ok: false })
     }
 

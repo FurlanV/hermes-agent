@@ -71,6 +71,7 @@ import {
 import { runAppInstallerChecker } from './appinstaller-checker'
 import { installApplicationMenuAfterFirstWindow } from './application-menu-startup'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
+import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
 import { installAthenaHpcCluster } from './athena/hpc-cluster'
 import { electronCredentialCipher } from './athena/hpc-credential'
@@ -15029,12 +15030,16 @@ const athenaHpcCluster = installAthenaHpcCluster({
 })
 
 // Athena (F19 slice 16): the local socket the `athena_hpc` hermes plugin reaches the cluster through. Main listens
-// only while feature row F19 is on, and names the socket in `$HERMES_HOME/athena/hpc-socket.json`.
+// only while feature row F19 is on, and names the socket in `$HERMES_HOME/athena/hpc-socket.json`. A session the
+// agent proposes (slice 19) is shown in the app's windows, and only an answer from one of them accepts it.
 installAthenaHpcSocket({
+  allWindows: () => BrowserWindow.getAllWindows(),
   app,
   athenaDir: path.join(HERMES_HOME, 'athena'),
+  attention: () => hpcSessionAttention(app, BrowserWindow.getAllWindows()),
   clientConfig: athenaClientConfig,
   cluster: athenaHpcCluster,
+  ipcMain,
   log: rememberLog
 })
 

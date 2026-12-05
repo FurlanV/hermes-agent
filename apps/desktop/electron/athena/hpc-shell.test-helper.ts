@@ -24,7 +24,14 @@ import { type Connection, Server as SshServer } from 'ssh2'
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { keyLine, type KeyPair, newKeyPair } from './hpc-bridge.test-helper'
 import { HpcCluster } from './hpc-cluster'
-import { type HpcCommandCheck, hpcRunOp, type HpcRunRecord, type HpcRunResult, hpcShellKey } from './hpc-run'
+import {
+  type HpcCommandCheck,
+  hpcRunOp,
+  type HpcRunRecord,
+  type HpcRunResult,
+  type HpcRunSessions,
+  hpcShellKey
+} from './hpc-run'
 import { HpcSessions } from './hpc-sessions'
 import { HpcShell, type HpcShellTimings } from './hpc-shell'
 import { HPC_SHELL_STATE_ROOT } from './hpc-shell-driver'
@@ -233,6 +240,11 @@ export const SHELL_PASSWORD = 'correct horse battery staple'
 const TIMINGS = { backoffMs: [20, 40, 80], hostKeyRetryMs: 60_000, keepaliveCountMax: 3, keepaliveIntervalMs: 5000 }
 
 export interface ShellHarnessOptions {
+  /**
+   * The sessions the `run` operation asks (default: every chat has one, which starts in the project folder and
+   * sets nothing up, so a test of the shell needs no dialog; hpc-agent-session.test.ts has the real ones).
+   */
+  sessions?: HpcRunSessions
   check?: HpcCommandCheck
   cpuSeconds?: number
   limits?: Partial<HpcOutputLimits>
@@ -331,7 +343,8 @@ export async function startShellHarness(options: ShellHarnessOptions = {}): Prom
     check: options.check,
     cpuSeconds: options.cpuSeconds,
     nice: options.nice,
-    record: entry => records.push(entry)
+    record: entry => records.push(entry),
+    sessions: options.sessions ?? { accepted: () => true, prepare: async () => ({ start: { folder: project } }) }
   })
 
   const of = (chat: null | string) => (chat === null ? {} : { chat })

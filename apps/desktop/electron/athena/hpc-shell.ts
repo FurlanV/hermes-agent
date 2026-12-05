@@ -73,7 +73,7 @@ export interface HpcShellOptions {
   timings?: Partial<HpcShellTimings>
 }
 
-/** What a chat's first command starts from. Built in one place: hpc-run.ts `initialShellState`. */
+/** What a chat's first command starts from: the chat's accepted session says (hpc-agent-session.ts). */
 export interface HpcShellStart {
   /** The folder the command starts in. */
   folder: string
@@ -313,6 +313,36 @@ export class HpcShell {
     const { closeMs, interruptMs, killMs, terminateMs } = this.timings
 
     return this.follow(key, command, interruptMs + terminateMs + killMs + closeMs, signal)
+  }
+
+  /**
+   * Forget a chat's shell: its state on the cluster is removed, so the chat's next command is a first one. Not
+   * while a command of the chat runs (`busy`): that command would write the state back when it ends.
+   */
+  async reset(client: Client, key: string): Promise<'busy' | 'connection_lost' | 'ok'> {
+    const before = this.commands.get(key)
+
+    if (!/^[0-9a-f]+$/.test(key)) {
+      throw new Error('not a shell key')
+    }
+
+    if (before && !before.end) {
+      return 'busy'
+    }
+
+    if (before) {
+      // How the command before ended was never read: it belonged to the shell that goes.
+      this.forget(key, before)
+    }
+
+    try {
+      const script = `rm -rf "$HOME/${HPC_SHELL_STATE_ROOT}/${key}"`
+      const result = await hpcExec(client, `sh -c ${shellQuote(script)}`, { timeoutMs: this.timings.pruneTimeoutMs })
+
+      return result.code === 0 ? 'ok' : 'connection_lost'
+    } catch {
+      return 'connection_lost'
+    }
   }
 
   /** The app quits, or the cluster's tools are turned off: every command that is running is hung up. */
