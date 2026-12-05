@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.12.10",
+  "catalog_version": "2026.12.11",
   "entries": {
     "browser": {
       "category": "built-in",
@@ -1020,7 +1020,7 @@
       "review": {
         "at": "2026-12-05",
         "by": "claude-code/implement-plan",
-        "notes": "F19 slices 17 to 23, 25 and 36: hpc_run runs a command of the agent's on the HPC login node as the signed-in user, in a shell per chat whose state is kept in the user's home on the cluster. A command that takes long is reported as still running; the agent can wait for it again or interrupt it. Nothing runs in a chat before the user accepted its session (working directory, Slurm account and partition, environment setup), which the agent proposes with hpc_session and only a dialog in the Athena window can accept; the Desktop remembers the session last accepted in each working directory and offers it again (slice 20). The connection and the credential stay in the Athena Desktop; the plugin holds neither and no tool takes one. The Desktop refuses a short list of commands before they reach the cluster (slice 21: sudo and su, another user named in scancel, scontrol or squeue, a write to a shell startup file, and the programs of hpc.denied_commands in the signed client config, and since slice 22 chmod, chown or setfacl on a path outside the session's write folders); the check reads the command's text and stops mistakes, it is not a sandbox, and any other command runs. A session also names write and read folders (slice 22), accepted in the same dialog: hpc_files lists, reads and writes files only inside them, checked by the Desktop on the path the cluster resolves, so a link that leads outside is refused; the folders do not fence hpc_run. A delete of hpc_files moves the item to a trash in its write folder and can be restored (slice 23); emptying the trash asks the user first on an approval card, from the plugin's pre_tool_call hook, which guards against a mistake and is not enforcement. The folders of hpc.denied_paths in the signed client config (slice 25) cannot be a session's folder, hpc_files refuses a path under one, and hpc_run refuses a command whose text names one. The user can pause the agent's cluster access in the Desktop's settings (slice 36): every tool then answers that access is paused. Version 1.0.0 was a new major version because the Package sends data (commands) to the cluster. On by default for every role, with a user switch; an admin can lock it on (tools.locked_on) or take it away from a role. Awaiting human review."
+        "notes": "F19 slices 17 to 25 and 36: hpc_run runs a command of the agent's on the HPC login node as the signed-in user, in a shell per chat whose state is kept in the user's home on the cluster. A command that takes long is reported as still running; the agent can wait for it again or interrupt it. Nothing runs in a chat before the user accepted its session (working directory, Slurm account and partition, environment setup), which the agent proposes with hpc_session and only a dialog in the Athena window can accept; the Desktop remembers the session last accepted in each working directory and offers it again (slice 20). The connection and the credential stay in the Athena Desktop; the plugin holds neither and no tool takes one. The Desktop refuses a short list of commands before they reach the cluster (slice 21: sudo and su, another user named in scancel, scontrol or squeue, a write to a shell startup file, and the programs of hpc.denied_commands in the signed client config, and since slice 22 chmod, chown or setfacl on a path outside the session's write folders); the check reads the command's text and stops mistakes, it is not a sandbox, and any other command runs. A session also names write and read folders (slice 22), accepted in the same dialog: hpc_files lists, reads and writes files only inside them, checked by the Desktop on the path the cluster resolves, so a link that leads outside is refused; the folders do not fence hpc_run. A delete of hpc_files moves the item to a trash in its write folder and can be restored (slice 23); emptying the trash asks the user first on an approval card, from the plugin's pre_tool_call hook, which guards against a mistake and is not enforcement. The folders of hpc.denied_paths in the signed client config (slice 25) cannot be a session's folder, hpc_files refuses a path under one, and hpc_run refuses a command whose text names one. Before hpc_run runs a destructive command (slice 24: a recursive rm, find -delete, a bulk mv, an overwrite by redirection, a write outside the write folders, a program of hpc.ask_first_commands) the same hook asks the Desktop what the command is and shows the user an approval card, with \"allow this session\" per kind of command; like the card for the trash it guards against a mistake and is not enforcement, since the Desktop cannot tell whether a card was shown. The user can pause the agent's cluster access in the Desktop's settings (slice 36): every tool then answers that access is paused. Version 1.0.0 was a new major version because the Package sends data (commands) to the cluster. On by default for every role, with a user switch; an admin can lock it on (tools.locked_on) or take it away from a role. Awaiting human review."
       },
       "roles": [
         "researcher",
@@ -1028,7 +1028,7 @@
         "trainee",
         "admin"
       ],
-      "sha256": "52ba59203c3e1707377dff6870f232560abf46c2ccf4f6d9737b44dce7d01e2a",
+      "sha256": "549ae0ad531dba75d19fbac083971e8ecaf92a9629da461a2bad4b3b6be78d94",
       "skill": {
         "name": "hpc",
         "path": "skills/hpc-cluster",
@@ -1036,13 +1036,13 @@
       },
       "source": {
         "package": "athena_hpc",
-        "version": "0.9.0"
+        "version": "0.10.0"
       },
       "status": "stable",
       "summary": "Lets the agent work on the HPC cluster (HPF) for you, over a connection the Athena Desktop holds.",
       "title": "HPC cluster",
       "user_toggle": true,
-      "version": "1.7.0"
+      "version": "1.8.0"
     },
     "learned-skills": {
       "category": "built-in",

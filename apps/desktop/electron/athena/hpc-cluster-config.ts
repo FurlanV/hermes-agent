@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 09, 21 and 25): what the signed client config says of the cluster (`hpc`): the login
+// Athena HPC cluster (F19 slices 09, 21, 24 and 25): what the signed client config says of the cluster (`hpc`): the login
 // host the command runner signs in to, the programs an admin adds to the ones main refuses to run there, and the
 // folders the agent is kept out of.
 //
@@ -14,6 +14,10 @@
 // Desktop's code (hpc-deny-list.ts): nothing here, and no value of the config, takes an entry off that one. The
 // bundled default states none. An entry that is not a bare program name is dropped, and so is everything past
 // the schema's limit.
+//
+// `hpc.ask_first_commands` (slice 24) is a list of program names too, read the same way. A command that starts one
+// asks the user first (hpc-ask-first.ts). It only adds to the kinds in the Desktop's code. A program on both lists
+// is refused: the deny list is looked at first.
 //
 // `hpc.denied_paths` (slice 25) is a list of folders on the cluster, read the same way, so a config sync takes
 // effect with no build and no restart. No session may name one, or a folder inside one (hpc-agent-session.ts,
@@ -75,4 +79,17 @@ export function hpcDeniedPaths(snapshot: null | Pick<ClientConfigSnapshot, 'conf
   const folders = listed.map(deniedPath).filter((folder): folder is string => folder !== null)
 
   return [...new Set(folders)].slice(0, HPC_MAX_DENIED_PATHS)
+}
+
+/**
+ * The programs the signed client config adds to the commands that ask the user first (`hpc.ask_first_commands`):
+ * bare program names, each once. Empty with no snapshot, no section, no list, or a value that is not a list.
+ */
+export function hpcAskFirstCommands(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): string[] {
+  const section = isRecord(snapshot?.config.hpc) ? snapshot.config.hpc : {}
+  const listed: unknown[] = Array.isArray(section.ask_first_commands) ? section.ask_first_commands : []
+
+  const names = listed.filter((name): name is string => typeof name === 'string' && HPC_PROGRAM_NAME.test(name))
+
+  return [...new Set(names)].slice(0, HPC_MAX_DENIED_COMMANDS)
 }

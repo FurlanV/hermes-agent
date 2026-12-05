@@ -684,11 +684,17 @@ describe.skipIf(!posix || !realPlugin)('the trash with the real athena_hpc plugi
     for (const [tool, args] of [
       ['hpc_files', { action: 'delete', path: 'x' }],
       ['hpc_files', { action: 'trash' }],
-      ['hpc_run', { command: 'rm -rf .athena/trash' }],
+      ['hpc_run', { command: 'ls .athena/trash' }],
       ['terminal', { action: 'empty_trash' }]
     ] as const) {
       expect((await hook(tool, args)).answer, tool).toBeNull()
     }
+
+    // Emptying it from the shell asks too, since slice 24: a recursive `rm` is a command that asks first.
+    expect((await hook('hpc_run', { command: 'rm -rf .athena/trash' })).answer).toMatchObject({
+      action: 'approve',
+      rule_key: 'hpc:rm-recursive'
+    })
 
     // Once hermes lets the call run (the user pressed Run), the trash is emptied.
     await plugin(h, { action: 'delete', path: 'old-results.tsv' })

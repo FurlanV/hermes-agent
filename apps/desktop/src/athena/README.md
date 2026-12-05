@@ -1050,6 +1050,7 @@ override with `ATHENA_F02_BASE`).
 | `electron/main.ts` | Makes the app's HPC sessions (`installAthenaHpcSessions`) and hands them to the HPC bridge and to the HPC cluster (`installAthenaHpcCluster`: the settings and the connection test), which share the sign-in (F19 slices 13 and 14) |
 | `src/app/settings/model-settings.tsx` | The main page shows `AthenaHpcSettings`, the user's HPC cluster settings, under the local models (F19 slice 13) |
 | `electron/main.ts` | Hands `installAthenaHpcSocket` the app's windows, `ipcMain` and `hpcSessionAttention`, for the session dialog (F19 slice 19) |
+| `electron/main.ts` | The three local gateway starts (`hermes gateway ensure` for a pooled profile and for the primary, `gateway restart` for a stale owner) get their parent environment through `athenaBackendEnv`, which is `athenaBackendParentEnv` (`electron/athena/backend-approval-env.ts`) with the current snapshot: while row `F19` is on, `HERMES_YOLO_MODE` is not handed on (F19 slice 24) |
 | `src/app/contrib/wiring.tsx` | Mounts `AthenaHpcSessionDialog`, the dialog a session on the HPC cluster is accepted in (F19 slice 19) |
 | `package.json` | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it |
 
@@ -1842,3 +1843,80 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     `hpc-session-dialog.test.tsx`. **Not exercised:** a signed sync into a
     running Desktop (the tests change what the snapshot returns), and the
     real cluster.
+- Ask before destructive commands (slice 24): `electron/athena/hpc-ask-first.ts`.
+  A command of `hpc_run` that is destructive in a way the trash does not undo
+  shows the user a hermes approval card before it runs. Everything else runs
+  with no card.
+  - The kinds, in the Desktop's code (`HPC_ASK_FIRST_KINDS`):
+    `rm-recursive` (`rm` with `-r`, `-R` or `--recursive`); `find-delete`
+    (`find … -delete`); `mv-bulk` (`mv` of two or more sources, or of a
+    source that is a pattern); `overwrite` (a redirection that empties its
+    target: `>`, `>|`, `&>`; not `>>`, and not to `/dev/…`);
+    `write-outside` (the target of a redirection, or what `cp`, `mv`, `rm`,
+    `tee`, `ln`, `install`, `rsync`, `scp`, `truncate`, `shred`, `unlink`,
+    an editor, `sed -i`, `perl -i`, `dd of=`, `touch`, `mkdir` or `rmdir`
+    changes, when it is a full path outside the write folders of the chat's
+    session and not under `/dev/`).
+  - The admin's list: `hpc.ask_first_commands` of the signed client config
+    (`hpcAskFirstCommands(snapshot)`), at most 64 bare program names; a
+    command that starts one is of the kind `admin:<program>`. Read from the
+    snapshot for every request, so a config sync takes effect with no build
+    and no restart. It only adds. The deny list is looked at first, so a
+    program on both admin lists is refused, not asked.
+  - Who decides and who asks. The list and the matching are in main. The
+    `athena_hpc` plugin holds neither: its `pre_tool_call` hook asks main
+    over the socket before hermes runs an `hpc_run` call, and for a command
+    of the list answers hermes `approve` with the card's text (the whole
+    command, and one sentence per kind) and a rule key.
+  - The socket's `ask_first` operation: `{ command, chat? }` →
+    `{ status: "ask", kinds: [...] }`, `{ status: "run" }` or
+    `{ status: "refused", code }` (the deny list's word; `run` is what
+    refuses and records). It needs no sign-in, sends nothing to the cluster
+    and records nothing. A chat with no accepted session is answered `run`:
+    its command will be answered `session_required`. Its deadline is 5 s;
+    the plugin waits less than that, since hermes gives a hook 30 s.
+  - The rule key is `hpc:<kinds>`: the kinds of the command, sorted and
+    joined by `+` (`hpc:rm-recursive`, `hpc:overwrite+rm-recursive`,
+    `hpc:admin:sbcast`). Hermes remembers "Allow this session" under that
+    key, per chat and in memory, so it covers that kind of command, or that
+    combination, in that chat only.
+  - When main cannot be asked. No Desktop, cluster access paused, or the
+    tools off: no card, since nothing can run and `hpc_run` says why. Main
+    is there and gives no usable answer (an older Desktop without the
+    operation, no answer in time): a card each time, with a rule key of its
+    own, that says Athena could not check the command.
+  - The reader is the deny list's (`walkHpcCommand` in `hpc-deny-list.ts`):
+    the two lists find a program in the same places and miss the same
+    things.
+  - `HERMES_YOLO_MODE`: hermes reads it when the backend starts and then
+    shows no approval card at all. `athenaBackendParentEnv`
+    (`backend-approval-env.ts`) takes it out of the environment `main.ts`
+    starts a local backend with, while row `F19` is on in an Athena build;
+    with the row off, and in a stock build, the environment is handed on as
+    it is. **Not covered:** a backend that was already running when the
+    Desktop started, a `HERMES_YOLO_MODE` line in the Profile's own `.env`,
+    `approvals.mode: off` (possible once row S44 is on) and cron's approve
+    mode. The per-chat switch (`/yolo`) is row S118b, which is not in an
+    Athena build.
+  - **What it is worth.** The card is hermes's, and main never hears of it:
+    main cannot tell a command the user accepted from one that never had a
+    card, and a request written straight to the socket runs with no card.
+    The check reads text (`hpc-ask-first.test.ts` lists what it is known to
+    miss: a program in a variable, a script, `git clean`, `rsync --delete`,
+    `find -exec rm`, `mv $FILES`, an overwrite by `cp`, a relative path
+    after `cd`). So the ask-first list guards against the model's mistakes
+    and is not a boundary. The deny list and the folder checks of the file
+    tool are what main enforces whatever a card did.
+  - **Noisy on purpose, for the owner to weigh:** every `>` to a file asks,
+    because the text does not say whether the file exists. "Allow this
+    session" on the first such card ends it for the chat.
+  - "Always allow…" in the card's menu is hermes's and is not hidden: that
+    needs a change in an upstream file. In Athena it is not saved while row
+    S46 is off.
+  - Tests: `electron/athena/hpc-ask-first.test.ts` (the table; the admin's
+    list; the operation over the socket on the login node that runs real
+    commands; the real plugin's hook when an athena checkout is there),
+    `backend-approval-env.test.ts` (the environment, and that `main.ts`
+    uses it for each backend start). **Not run:** the card in a running
+    hermes or Desktop (Run, Reject, "Allow this session" across two chats),
+    and a Desktop really started with `HERMES_YOLO_MODE=1`.

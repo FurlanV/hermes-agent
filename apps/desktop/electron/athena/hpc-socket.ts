@@ -33,8 +33,9 @@ import type { BrowserWindow, IpcMain } from 'electron'
 import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
 import { type HpcAgentSessionTimings, installAthenaHpcAgentSessions } from './hpc-agent-session'
+import { hpcAskFirstOp } from './hpc-ask-first'
 import type { HpcCluster } from './hpc-cluster'
-import { hpcDeniedCommands, hpcDeniedPaths } from './hpc-cluster-config'
+import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
 import { hpcFilesOp } from './hpc-files'
@@ -509,11 +510,28 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     timings: options.sessionTimings
   })
 
+  /** The write folders of a chat's accepted session; null when it has none. */
+  const writeFolders = (chat: null | string) => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
+
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
     enabled,
     log: options.log,
     ops: {
+      // Which commands ask the user first (slice 24): the plugin's hook asks before hermes runs an `hpc_run` call,
+      // and shows the card. Main decides which; it never learns whether a card was shown.
+      ask_first: hpcAskFirstOp({
+        askFirst: () => hpcAskFirstCommands(options.clientConfig()?.snapshot() ?? null),
+        // The deny list first, so a program on both admin lists is refused. Nothing is recorded here: `run` does.
+        refuses: (command, chat) =>
+          checkHpcCommand(command, {
+            denied: denied(),
+            deniedPaths: deniedPaths(),
+            username: username(),
+            writeFolders: writeFolders(chat)
+          })?.code ?? null,
+        writeFolders
+      }),
       // The agent's file tool (slices 22 and 23): only inside the folders of the chat's accepted session.
       files: hpcFilesOp(options.cluster, {
         athenaDir: options.athenaDir,
@@ -529,7 +547,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
           onRefused: refusal => recordRefusal('hpc_run', refusal),
           username,
           // `chmod`, `chown` and `setfacl` are refused outside the write folders of the chat's session (slice 22).
-          writeFolders: chat => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
+          writeFolders
         }),
         sessions
       }),

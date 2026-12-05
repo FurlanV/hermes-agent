@@ -3,6 +3,7 @@ import './athena/ipc-guard-install'
 
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
+import { athenaBackendParentEnv } from './athena/backend-approval-env'
 import { brandText } from './athena/brand-text'
 import { createGlobalRemoteSessionRoute, probeRemoteAuthMode } from './global-remote-session-route'
 import type { GatewayEndpoint } from './local-gateway'
@@ -11049,7 +11050,7 @@ async function dialPoolBackend(profile, entry, opts: { forceLocal?: boolean; poo
       { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
       resolveHermesCwd(),
       HERMES_HOME,
-      profileBackendParentEnv({ hermesHome: HERMES_HOME, profile })
+      athenaBackendEnv(profileBackendParentEnv({ hermesHome: HERMES_HOME, profile }))
     )
   }, async () => {
     // Same update mutual exclusion as the primary's waitForLocalStart (#73822);
@@ -11092,7 +11093,7 @@ async function restartLocalGatewayOwner(ownerProfile: string): Promise<void> {
       { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
       resolveHermesCwd(),
       HERMES_HOME,
-      profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: ownerProfile }),
+      athenaBackendEnv(profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: ownerProfile })),
       { timeoutMs: GATEWAY_RESTART_CLIENT_TIMEOUT_MS, label: 'hermes gateway restart' }
     )
   }, ownerProfile)
@@ -11517,7 +11518,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
       { ...setup.backend, env: desktopBackendSpawnEnv(setup.backend.env || {}) },
       resolveHermesCwd(),
       HERMES_HOME,
-      profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: primaryProfile })
+      athenaBackendEnv(profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: primaryProfile }))
     ), undefined, restartStaleLocalGateway)
 
     backendConnectionState.assertCurrentAttempt(connectionAttempt)
@@ -14963,6 +14964,12 @@ ipcMain.handle('hermes:connection-config:oauth-logout', async (_event, rawUrl) =
 
   return { ok: true, connected }
 })
+
+// Athena (F19 slice 24): the environment a local hermes backend is started with. While row F19 is on, the variable
+// that makes hermes skip every approval card is not handed on, so the HPC tools' ask-first cards are shown.
+function athenaBackendEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return athenaBackendParentEnv(env, athenaClientConfig()?.snapshot() ?? null)
+}
 
 // Athena (F02): the verified client config for this Profile, loaded before any
 // guarded channel registers and pushed to every window on change.

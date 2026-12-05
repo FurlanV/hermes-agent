@@ -48,6 +48,10 @@
 //
 // Pure: no I/O, no Electron. hpc-run.ts asks `hpcCommandCheck` for every command before it runs, and
 // hpc-agent-session.ts for a session's environment setup.
+//
+// The reader is shared (slice 24): `walkHpcCommand` hands every program the reader finds, and every simple command
+// with its redirections, to a visitor. hpc-ask-first.ts decides with it which commands ask the user first, so the
+// two lists read a command the same way and miss the same things.
 
 import type { HpcCommandCheck } from './hpc-run'
 
@@ -145,23 +149,37 @@ export interface HpcDenyOptions {
 // ── Reading the command's text ──────────────────────────────────────────────
 
 /** A word of a command, with its quotes taken off. What a shell would put in (`$X`, `$(…)`) is kept as written. */
-interface Word {
+export interface HpcCommandWord {
   /** Whether any part of it was quoted or escaped: a quoted `if` is a program's name, not a keyword. */
   quoted: boolean
   text: string
 }
 
+type Word = HpcCommandWord
+
 /** One simple command: what a shell would start as one program. */
-interface Simple {
+export interface HpcSimpleCommand {
   /** The bodies of the here documents it is given. */
   heredocs: string[]
   /** The files its redirections read from. */
   reads: Word[]
   /** The here strings it is given (`<<<`). */
   strings: string[]
+  /** The files its redirections empty before they write (`>`, `>|`, `&>`): among `writes`. */
+  truncates: Word[]
   words: Word[]
   /** The files its redirections write to. */
   writes: Word[]
+}
+
+type Simple = HpcSimpleCommand
+
+/** What `walkHpcCommand` tells of a command as it reads it. */
+export interface HpcCommandVisitor {
+  /** A program the reader found where a shell would start one, with its arguments. Also the one behind a wrapper. */
+  program?: (name: string, args: readonly HpcCommandWord[]) => void
+  /** A simple command, with its redirections. */
+  simple?: (simple: HpcSimpleCommand) => void
 }
 
 /** How deep a command inside a command is still read: `bash -c "bash -c '…'"`, `$( $( … ) )`. */
@@ -246,7 +264,7 @@ function closingBacktick(text: string, from: number): number {
   return text.length
 }
 
-const fresh = (): Simple => ({ heredocs: [], reads: [], strings: [], words: [], writes: [] })
+const fresh = (): Simple => ({ heredocs: [], reads: [], strings: [], truncates: [], words: [], writes: [] })
 
 /**
  * Read `text` as a shell would split it, and add every simple command in it to `out`: its own, and those of the
@@ -406,6 +424,10 @@ function scan(text: string, depth: number, out: Simple[]): void {
       current.strings.push(target.text)
     } else if (WRITING.has(operator) && !(operator === '>&' && /^(\d+|-)$/.test(target.text))) {
       current.writes.push(target)
+
+      if (operator !== '>>' && operator !== '&>>' && operator !== '<>') {
+        current.truncates.push(target)
+      }
     } else if (operator === '<') {
       current.reads.push(target)
     }
@@ -620,6 +642,8 @@ interface Context {
   deniedPaths: readonly string[]
   depth: number
   username: null | string
+  /** Told of what the reader finds (`walkHpcCommand`). */
+  visit?: HpcCommandVisitor
   writeFolders: null | readonly string[]
 }
 
@@ -665,7 +689,7 @@ function permissionTargets(name: string, args: readonly Word[]): readonly Word[]
  * Whether a path the text says in full is outside every write folder. A path the text does not say in full
  * (relative, `~`, a variable, a command's output) is not known to be.
  */
-function outsideWriteFolders(text: string, folders: readonly string[]): boolean {
+export function outsideWriteFolders(text: string, folders: readonly string[]): boolean {
   if (!text.startsWith('/') || /[$`]/.test(text)) {
     return false
   }
@@ -767,6 +791,32 @@ function deniedPathOf(simple: Simple, denied: readonly string[]): null | string 
   return null
 }
 
+/**
+ * The arguments of a program that it writes to, for the programs that change a file they are given (`WRITERS`,
+ * `sed -i`, `perl -i`, `dd of=`). Empty for any other program.
+ */
+export function hpcWrittenWords(name: string, args: readonly HpcCommandWord[]): readonly HpcCommandWord[] {
+  const files = args.filter(arg => arg.quoted || !arg.text.startsWith('-'))
+
+  if (name in WRITERS) {
+    return WRITERS[name] === 'any' ? files : files.slice(-1)
+  }
+
+  if (name === 'sed' && args.some(arg => /^(-[A-Za-z]*i|--in-place)/.test(arg.text))) {
+    return files
+  }
+
+  if (name === 'perl' && args.some(arg => /^-[A-Za-z0]*i/.test(arg.text))) {
+    return files
+  }
+
+  if (name === 'dd') {
+    return args.filter(arg => arg.text.startsWith('of=')).map(arg => ({ quoted: arg.quoted, text: arg.text.slice(3) }))
+  }
+
+  return []
+}
+
 /** What is wrong with one program and its arguments, by the rules; null when nothing is. */
 function programRefusal(name: string, args: readonly Word[], context: Context): HpcCommandRefusal | null {
   if (HPC_DENIED_PROGRAMS.includes(name)) {
@@ -803,22 +853,7 @@ function programRefusal(name: string, args: readonly Word[], context: Context): 
     return { code: 'outside_write_folders', program: name, subject: name }
   }
 
-  const files = args.filter(arg => arg.quoted || !arg.text.startsWith('-'))
-  let written: readonly Word[] = []
-
-  if (name in WRITERS) {
-    written = WRITERS[name] === 'any' ? files : files.slice(-1)
-  } else if (name === 'sed' && args.some(arg => /^(-[A-Za-z]*i|--in-place)/.test(arg.text))) {
-    written = files
-  } else if (name === 'perl' && args.some(arg => /^-[A-Za-z0]*i/.test(arg.text))) {
-    written = files
-  } else if (name === 'dd') {
-    written = args
-      .filter(arg => arg.text.startsWith('of='))
-      .map(arg => ({ quoted: arg.quoted, text: arg.text.slice(3) }))
-  }
-
-  for (const file of written) {
+  for (const file of hpcWrittenWords(name, args)) {
     const config = shellConfigFile(file)
 
     if (config) {
@@ -868,7 +903,11 @@ function wordsRefusal(given: readonly Word[], simple: Simple | null, context: Co
 
     const name = baseName(head.text)
     const args = words.slice(1)
-    const refusal = programRefusal(name, args, context)
+
+    context.visit?.program?.(name, args)
+
+    // A walk applies no rule: it reads on to the end of the command.
+    const refusal = context.visit ? null : programRefusal(name, args, context)
 
     if (refusal) {
       return refusal
@@ -939,10 +978,16 @@ function textRefusal(text: string, context: Context): HpcCommandRefusal | null {
   scan(text, 0, commands)
 
   for (const simple of commands) {
+    context.visit?.simple?.(simple)
+
     const refusal = wordsRefusal(simple.words, simple, inner)
 
     if (refusal) {
       return refusal
+    }
+
+    if (context.visit) {
+      continue
     }
 
     const first = simple.words.find(word => !ASSIGNMENT.test(word.text) && !KEYWORDS.has(word.text))
@@ -986,6 +1031,26 @@ export function checkHpcCommand(command: string, options: HpcDenyOptions): HpcCo
     })
   } catch {
     return null
+  }
+}
+
+/**
+ * Read `command` as the rules do and tell `visitor` of every program and every simple command in it: wherever a
+ * shell would start a program (see the top of this file), with no rule applied. A text the reader cannot make
+ * sense of tells of nothing. It reads text and misses what the rules miss.
+ */
+export function walkHpcCommand(command: string, visitor: HpcCommandVisitor): void {
+  try {
+    textRefusal(command, {
+      denied: new Set(),
+      deniedPaths: [],
+      depth: 0,
+      username: null,
+      visit: visitor,
+      writeFolders: null
+    })
+  } catch {
+    // not a text the reader can read: nothing more is told
   }
 }
 
