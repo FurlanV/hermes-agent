@@ -12,6 +12,8 @@
 //   content.
 // - A refusal of the file tool (slice 22, hpc-files.ts: a path outside the session's folders) is written the same
 //   way, with `id` `hpc_files` and `target` the rule and the action (`outside_write_folders:write`). Never the path.
+// - A refusal of the file transfer (slice 38, hpc-transfer.ts) is written the same way, with `id` `hpc_transfer`
+//   and `target` the rule and the direction (`outside_write_folders:upload`). Never a path, on either side.
 // - As in the Guard's lines (athena_guard/record.py), the same decision (tool, rule, subject) is written once in
 //   ten minutes: an agent that tries `sudo` five times leaves one line, not five.
 // - The deny list cannot be turned off, so `mode` is always `enforce`.
@@ -28,8 +30,8 @@ export interface HpcRecordedRefusal {
   subject: string
 }
 
-/** The agent's tools a refusal is recorded for: a command, a session's environment setup, and a file. */
-export type HpcRefusedTool = 'hpc_files' | 'hpc_run' | 'hpc_session'
+/** The agent's tools a refusal is recorded for: a command, a session's environment setup, a file, and a transfer. */
+export type HpcRefusedTool = 'hpc_files' | 'hpc_run' | 'hpc_session' | 'hpc_transfer'
 
 export type HpcRefusalRecorder = (tool: HpcRefusedTool, refusal: HpcRecordedRefusal) => void
 

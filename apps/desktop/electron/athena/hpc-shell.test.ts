@@ -624,12 +624,14 @@ describe.skipIf(!posix)('a command that takes long', () => {
   test('how a command ended is kept until it is asked for, and a wait of no time just looks', async () => {
     const h = await ready()
 
-    expect(await h.run('sleep 0.5; echo finished; exit 9', 'chat-1', 0.1)).toMatchObject({
+    expect(await h.run('sleep 0.5; echo finished; touch ~/ended; exit 9', 'chat-1', 0.1)).toMatchObject({
       output: '',
       status: 'running'
     })
     expect(await h.wait('chat-1', 0)).toMatchObject({ output: '', status: 'running' })
-    await new Promise(resolve => setTimeout(resolve, 700))
+    // Until the command has ended, however long a busy computer takes over it, and its end has been read.
+    await vi.waitFor(() => expect(existsSync(path.join(h.clusterHome, 'ended'))).toBe(true), { timeout: 15_000 })
+    await new Promise(resolve => setTimeout(resolve, 1000))
     // An interrupt that comes after the end changes nothing of it.
     expect(await h.interrupt()).toEqual(done('finished\n', 9))
     expect(await h.interrupt()).toEqual({ status: 'no_command' })
@@ -638,8 +640,10 @@ describe.skipIf(!posix)('a command that takes long', () => {
   test('a result nobody asks for is dropped after a time, and by the chat`s next command', async () => {
     const h = await ready({ timings: { keepMs: 300 } })
 
-    expect(await h.run('sleep 0.3; echo unread', 'chat-1', 0.1)).toMatchObject({ status: 'running' })
-    await new Promise(resolve => setTimeout(resolve, 900))
+    expect(await h.run('sleep 0.3; echo unread; touch ~/ended', 'chat-1', 0.1)).toMatchObject({ status: 'running' })
+    // Once the command has ended, however long a busy computer takes over it, the time its result is kept passes.
+    await vi.waitFor(() => expect(existsSync(path.join(h.clusterHome, 'ended'))).toBe(true), { timeout: 15_000 })
+    await new Promise(resolve => setTimeout(resolve, 1300))
     expect(await h.wait()).toEqual({ status: 'no_command' })
 
     expect(await h.run('sleep 0.2; echo unread-too', 'chat-1', 0.1)).toMatchObject({ status: 'running' })

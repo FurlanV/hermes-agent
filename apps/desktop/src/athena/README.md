@@ -1920,3 +1920,83 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     uses it for each backend start). **Not run:** the card in a running
     hermes or Desktop (Run, Reject, "Allow this session" across two chats),
     and a Desktop really started with `HERMES_YOLO_MODE=1`.
+- Copy a file between this computer and the cluster (slice 38):
+  `electron/athena/hpc-transfer.ts`, the socket's `transfer` operation, which
+  is what the `hpc_transfer` tool does. One file per request, at most
+  `HPC_TRANSFER_MAX_BYTES` (100 MB, the plan's open question 9). Folders
+  are not copied.
+  - The request: `{ direction: "upload" | "download", local_folder,
+    local_path, cluster_path, overwrite?, chat? }`; any other argument is a
+    `bad_request`. The answer: `{ status: "uploaded" | "downloaded", bytes,
+    cluster_path, local_path, replaced }` (the two paths as they really
+    are); `{ status: "refused", code, message }`; `{ status: "too_large",
+    size, limit_bytes }`; or only a status (`session_required`, the words
+    of `status` for a cluster that is not reachable, and the problems
+    listed in `HpcTransferProblem`).
+  - The cluster side is checked as the file tool checks, with `hpcResolve`
+    on the path the login node resolves: an upload must end inside a write
+    folder and outside its `.athena` folder (`outside_write_folders`,
+    `athena_folder`), a download must come from a read folder
+    (`outside_read_folders`), and neither may be under a folder of
+    `hpc.denied_paths` (`denied_path`). It needs an accepted session.
+  - **The side on this computer** (`hpcLocalFile`). The file must be inside
+    `local_folder`, the chat's working folder, where both really are
+    (`realpath`, every link followed): `outside_local_folder`. Whatever the
+    folder, main refuses a path with a part that starts with a dot below
+    the folder (`.ssh`, `.env`, `.git`), and anything inside the Profile
+    (`$HERMES_HOME`), `~/Library`, `~/Applications`, `~/AppData` or
+    `~/.ssh`: `protected_local_path`. And main does not take as the folder
+    the file system's root, the home folder or a folder above it, or a
+    folder inside a protected one: `local_folder_too_wide`. A download goes
+    into a folder that is there; none is made.
+  - **Who says which folder is the chat's:** the plugin, which reads it
+    from hermes at call time (the folder the Desktop opened the chat in:
+    `host_workspace` or `cwd` of hermes's record for the chat, else the
+    Profile's configured working folder), never from the tool's arguments
+    and never from the shell's current directory. Main cannot check that
+    the folder is the chat's: any program of the user's can send another
+    one over the socket. So the folder keeps the model to the chat's own
+    files, and the rules of the paragraph above are what main holds
+    whatever folder it is told. **Decided here, for the owner to confirm:**
+    a chat whose working folder is the home folder can transfer nothing.
+  - Size: an upload over the limit is refused when the file is measured on
+    this computer, before anything is sent to the login node; a download
+    when the node says the file's size, before it sends a byte of it.
+  - Nothing is replaced unless the request says `overwrite`: an upload
+    answers `exists`, a download `local_exists`. With it, only a plain file
+    is replaced, never a folder or a link.
+  - The cards are the plugin's (`pre_tool_call`, athena `transfer_card`):
+    before every download, because it takes data off the cluster, and
+    before a call with `overwrite`; each with a rule key of its own, so
+    each time is asked. **Main cannot tell whether a card was shown**: a
+    request written straight to the socket transfers with no card (slice
+    06). The size limit and the folder rules on both sides are main's,
+    whatever a card did.
+  - How the bytes travel: on an `exec` channel of the connection main
+    holds, through two steps of the file script (`hpc-files-node.ts`): `put`
+    reads the file on its input, writes it beside the target
+    (`<name>.athena-part.<pid>`) and moves it into place when every byte
+    arrived (`mv -n` unless it replaces); `get` answers the size and then
+    the file's bytes as they are. A download is written to
+    `<name>.athena-part-<random>` beside its place (mode 0600) and linked
+    or renamed into place when whole. What is cut off (a time limit of
+    300 s, a dropped connection, whoever asked leaving) is removed. **Not
+    SFTP**, though the plan names it: the login node's SFTP server would
+    resolve paths apart from the one script that checks every other file
+    request, and the tests' login node has none.
+  - A file's bytes are not text: they are not scrubbed and not returned.
+    The answer holds paths and sizes. Slice 39 owns the leak sweep of this
+    path.
+  - A refusal is a line in `policy-decisions.jsonl` with `id`
+    `hpc_transfer` and `target` the rule and the direction, never a path.
+    `HpcTransferOptions.record` is told of each request (the two paths as
+    asked, the size, how it went) for slices 37 and 44; nothing reads it
+    yet.
+  - Tests: `electron/athena/hpc-transfer.test.ts` (on the login node that
+    runs real commands, between two throwaway folders: 3 MB of binary there
+    and back, the limit, the folders on both sides, links, the protected
+    places, overwrite, nothing left half; over the socket with the policy
+    decisions; the real plugin's tool and its cards when an athena checkout
+    is there). **Not run:** a 100 MB file over a real link (the time limit
+    may be short for a slow one), Windows paths, hermes's record of a
+    chat's folder in a running Desktop, and the cards in a running hermes.

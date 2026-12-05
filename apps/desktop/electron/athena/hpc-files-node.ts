@@ -1,5 +1,5 @@
-// Athena HPC cluster (F19 slices 22 and 23): the script that does the file tool's work on the login node, and the
-// command line that runs it.
+// Athena HPC cluster (F19 slices 22, 23 and 38): the script that does the file tool's work on the login node, and
+// the command line that runs it.
 //
 // The agent's file tool (hpc-files.ts) and the trash of the settings page (hpc-trash.ts) never hand a path to a
 // shell to make sense of. Each step is one `exec` (hpc-exec.ts) of this one script, a plain `sh` script, told
@@ -20,6 +20,10 @@
 //   send the step elsewhere; it does not close it (hpc-files.ts says what is left).
 // - The trash of a folder is `<folder>/.athena/trash` only while that really is inside the folder (`trashof`): with a
 //   link in place of `.athena` or of the trash, a delete does nothing, and the trash is neither listed nor emptied.
+// - The two steps of the file transfer (slice 38, hpc-transfer.ts) carry a file's bytes as they are, not as base64:
+//   `put` reads them on its input, and `get` writes them to its output after the line `<mark>:raw`, exactly as
+//   many as the line `<mark>:size:<n>` said. `put` writes to a file beside the target and moves it into place
+//   only when all the bytes arrived, so a transfer that is cut off leaves no half file under the target's name.
 // - Nothing here is a credential, and the script is given none.
 
 import { randomBytes } from 'node:crypto'
@@ -45,7 +49,7 @@ export const HPC_FILES_SCRIPT = String.raw`
 # The Athena HPC file script: one step of the file tool on the login node.
 #
 #   $1 mark   starts every line of the answer
-#   $2 step   resolve | list | read | write | delete | origin | restore | trash | size | empty
+#   $2 step   resolve | list | read | write | put | get | delete | origin | restore | trash | size | empty
 #   $3...     the step's arguments, each "b" and then base64
 M=$1; S=$2; shift 2
 d() { printf %s "$1" | cut -c2- | base64 -d; }
@@ -148,6 +152,47 @@ write)
   [ "$ex" = 1 ] || set -C
   if (cat > "$r") 2>/dev/null; then out "written:$ex"; else out failed; fi
   ;;
+put)
+  # $1 physical path, $2 path as asked, $3 "1" to replace a file that is there, $4 how many bytes come. The bytes
+  # are the input. They go to a file beside the target first, which takes the target's place once it is whole.
+  r=$(d "$1"); same "$r" "$(d "$2")" follow || exit 0
+  [ -d "$r" ] && { out folder; exit 0; }
+  ex=0; there "$r" && ex=1
+  if [ "$ex" = 1 ]; then
+    [ "$(d "$3")" = 1 ] || { out exists; exit 0; }
+    { [ -f "$r" ] && [ ! -L "$r" ]; } || { out notfile; exit 0; }
+  fi
+  mkdir -p -- "$(dirname -- "$r")" 2>/dev/null || { out failed; exit 0; }
+  t=$r.athena-part.$$
+  set -C
+  if (cat > "$t") 2>/dev/null && [ "$(wc -c < "$t" 2>/dev/null | tr -d ' ')" = "$(d "$4")" ]; then
+    if [ "$ex" = 1 ]; then
+      if mv -f -- "$t" "$r" 2>/dev/null; then out written:1; exit 0; fi
+    else
+      # Never over something that was put there in the meantime: -n leaves it, and the part is removed.
+      mv -n -- "$t" "$r" 2>/dev/null
+      if there "$t"; then rm -f -- "$t"; out exists; exit 0; fi
+      out written:0; exit 0
+    fi
+  fi
+  rm -f -- "$t" 2>/dev/null
+  out failed
+  ;;
+get)
+  # $1 physical path, $2 path as asked, $3 the most bytes sent. After the line "raw" come the file's bytes, as
+  # many as the line "size" said, and nothing else.
+  r=$(d "$1"); same "$r" "$(d "$2")" follow || exit 0
+  there "$r" || { out missing; exit 0; }
+  [ -d "$r" ] && { out folder; exit 0; }
+  [ -f "$r" ] || { out notfile; exit 0; }
+  [ -r "$r" ] || { out unreadable; exit 0; }
+  size=$(wc -c < "$r" 2>/dev/null | tr -d ' ') || size=
+  [ -n "$size" ] || { out unreadable; exit 0; }
+  out "size:$size"
+  [ "$size" -le "$(d "$3")" ] || { out toolarge; exit 0; }
+  out raw
+  head -c "$size" < "$r"
+  ;;
 delete)
   # $1 physical path (the last name not followed), $2 path as asked, $3 the write folder it is in, $4 the delete's
   # folder name in the trash.
@@ -229,7 +274,7 @@ esac
 `
 
 export type HpcFilesStep =
-  'delete' | 'empty' | 'list' | 'origin' | 'read' | 'resolve' | 'restore' | 'size' | 'trash' | 'write'
+  'delete' | 'empty' | 'get' | 'list' | 'origin' | 'put' | 'read' | 'resolve' | 'restore' | 'size' | 'trash' | 'write'
 
 const WIRE_SCRIPT = Buffer.from(
   HPC_FILES_SCRIPT.split('\n')

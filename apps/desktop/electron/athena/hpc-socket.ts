@@ -61,6 +61,7 @@ import {
   type HpcSocketRequest
 } from './hpc-socket-types'
 import { hpcStatusOp } from './hpc-status'
+import { hpcTransferOp } from './hpc-transfer'
 import { onMainPoliciesChanged } from './main-policy'
 
 export interface HpcSocketTimings {
@@ -552,7 +553,15 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         sessions
       }),
       session: sessions.op(),
-      status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) })
+      status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) }),
+      // One file between this computer and the cluster (slice 38): the cluster side inside the session's folders,
+      // the side on this computer inside the chat's working folder and never in a protected place.
+      transfer: hpcTransferOp(options.cluster, {
+        athenaDir: options.athenaDir,
+        deniedPaths,
+        onRefused: refusal => recordRefusal('hpc_transfer', refusal),
+        sessions
+      })
     },
     paused,
     platform: options.platform,

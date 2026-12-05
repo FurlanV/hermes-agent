@@ -443,13 +443,18 @@ describe.skipIf(!posix)('the socket in main', () => {
     ).not.toContain('hunter2')
   })
 
-  test('knows `run`, `session` and `files` beside it (hpc-run.test.ts, hpc-agent-session.test.ts, hpc-files.test.ts), and no other operation yet', async () => {
+  test('knows `run`, `session`, `files`, `ask_first` and `transfer` beside it (each has its own test file), and no other operation yet', async () => {
     const app = install(saved())
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
-    for (const op of ['transfer', 'jobs']) {
+    for (const op of ['submit', 'jobs', 'cancel']) {
       expect((await request(readPointer(athenaDir), op)).result).toMatchObject({ error: 'unknown_op', ok: false })
+    }
+
+    // `ask_first` (slice 24) and `transfer` (slice 38) are there: a request without arguments is one they cannot use.
+    for (const op of ['ask_first', 'transfer']) {
+      expect((await request(readPointer(athenaDir), op)).result).toMatchObject({ error: 'bad_request', ok: false })
     }
 
     // `run` is there: a request for it without a command is one it cannot use.
