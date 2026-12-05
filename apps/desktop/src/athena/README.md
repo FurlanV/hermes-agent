@@ -1323,3 +1323,59 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     stand-in secret store: `testCipher` of `hpc-cluster.test-helper.ts`),
     `hpc-cluster-connection.test.ts` ("a password saved on this computer",
     with the leak sweep over the saved file), `hpc-settings.test.tsx`.
+- The local socket (slice 16): `electron/athena/hpc-socket.ts`, the one way
+  from the agent to the cluster. The `athena_hpc` hermes plugin (athena
+  `client/athena_hpc/`) holds no credential and no connection: each tool sends
+  one request to main, and main does it over the cluster's session. The plugin
+  is not a boundary (any program of the user can speak the protocol), so every
+  limit on what the agent may do on the cluster is enforced in main.
+  - Where (`hpc-socket-endpoint.ts`): a Unix socket,
+    `$HERMES_HOME/athena/hpc.sock`, mode 0600 from the moment it is bound. A
+    path over 100 bytes (Python refuses 104 on macOS) goes to
+    `athena-<uid>/hpc-<12 hex>.sock` in a 0700 folder of the user's own under
+    `XDG_RUNTIME_DIR` or the temp directory. A socket file a crash left is
+    probed and replaced; one somebody answers on is another Athena's and is
+    left alone. Windows: a named pipe `\\.\pipe\athena-hpc-<16 hex>`, a new
+    name per launch. **The Windows half was never run** (the check for a
+    person is athena `docs/f19/spike05/`).
+  - The pointer file, `$HERMES_HOME/athena/hpc-socket.json`, 0600, written
+    whole and renamed once main listens, removed when it stops:
+    `{"v": 1, "transport": "unix"|"pipe", "path": …, "token": <64 hex, new per
+    launch>, "pid": …}`. The plugin reads only this file.
+  - The protocol (`hpc-socket-types.ts`): one connection per request, one
+    JSON object per line (8 MB at most). Both sides prove with an
+    HMAC-SHA256 that they read the token (`hello` with a nonce each way, the
+    proofs over `server:<nonce>` and `client:<nonce>`); then
+    `{type: "request", id, op, args, proof}`; main sends `{type: "ping"}`
+    every 15 s while it works and ends with `{type: "result", id, ok: true,
+    result}` or `{ok: false, error, message}` (a stable word and a fixed
+    text: `unauthorized`, `bad_request`, `unavailable`, `unknown_op`,
+    `timeout`, `too_large`, `failed`). No request that proves itself within
+    5 s: dropped. The plugin closing the connection aborts the operation.
+  - Operations are a table (`HpcSocketOps`: a name → `{ deadlineMs, run(args,
+    { signal }) }`), given to the server by `installAthenaHpcSocket`. A
+    deadline is capped at 360 s: hermes ends a plugin's tool call at 420 s.
+    Every request passes `HpcSocketServer.admit` before its operation: the
+    one place for what main checks of all of them (today: row `F19`, and that
+    the operation exists).
+  - `status` (`hpc-status.ts`), what the `hpc_status` tool reports:
+    `not_configured`; `not_signed_in`; `host_key_unknown`;
+    `host_key_mismatch`; `unreachable`; or `connected` with `username`,
+    `host`, `login_node` (the node's own `hostname`, asked once per
+    connection), `project_folder`, `account`, `partition`. Not signed in,
+    main first tries by itself with what it holds
+    (`HpcCluster.signInQuietly`: a configured key, the password in memory,
+    one saved on this computer) and then stays signed in, as after a test. It
+    never opens a dialog: with nothing held the answer is `not_signed_in`,
+    and the plugin's text sends the user to Settings › HPC cluster, Test
+    connection.
+  - Row `F19` gates it: with the row off, or in a stock build, main does not
+    listen and writes no pointer file; the row going off closes the socket.
+    The pointer file and the socket go on `will-quit`.
+  - The log names the listen path, a refused request and errors; never the
+    token, a proof or a request's arguments.
+  - Tests: `electron/athena/hpc-socket.test.ts` (the socket, against a second
+    implementation of the plugin's half, `hpc-socket.test-helper.ts`),
+    `hpc-status.test.ts` (each state on the stand-in login node, the row, a
+    leak sweep over the socket's answers, and the real plugin from an athena
+    checkout beside this one when there is one).

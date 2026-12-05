@@ -1,0 +1,459 @@
+// Athena HPC cluster (F19 slice 16): the local socket of Electron main.
+//
+// The `athena_hpc` hermes plugin runs in the hermes daemon and holds no credential and no connection. To act on the
+// cluster it sends a request here, and main, which holds the SSH session (hpc-cluster.ts), does it and answers. This
+// is the one way from the agent to the cluster, so every limit on what the agent may do there is enforced here in
+// main: the plugin is not a boundary, since any program of the user can read the pointer file and speak the protocol.
+//
+// - Where it listens and how the plugin finds it: hpc-socket-endpoint.ts. The protocol: hpc-socket-types.ts.
+// - Other users of the computer are kept out twice. The Unix socket is made with mode 0600 (the umask is narrowed
+//   while it is bound, so it is never wider), and the pointer file is 0600. And both sides prove, with an HMAC,
+//   that they read the launch's token from the pointer file, before either acts.
+// - A connection that has not sent a request that proves itself within `handshakeMs` is dropped. A request has a
+//   deadline (its operation's, at most `HPC_SOCKET_MAX_DEADLINE_MS`); main pings while it works, so the plugin can
+//   tell a long request from a frozen main. The plugin closing the connection aborts the operation.
+// - Every request passes `admit` before its operation runs: the one place for the checks every operation gets.
+// - The socket is feature row F19's: main listens only while the row is on in an Athena build
+//   (`installAthenaHpcSocket`), and stops, removing the pointer file, when the row goes off and when the app quits.
+// - The log names the listen path, a refused request and errors; never the token, a proof, or a request's arguments.
+
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { chmodSync, mkdirSync } from 'node:fs'
+import { createServer, type Server, type Socket } from 'node:net'
+
+import type { AthenaClientConfig } from './client-config'
+import { featureStates } from './feature-registry'
+import type { HpcCluster } from './hpc-cluster'
+import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
+import {
+  chooseHpcSocketEndpoint,
+  clearStaleSocket,
+  type HpcSocketEndpoint,
+  removeHpcSocketPointer,
+  writeHpcSocketPointer
+} from './hpc-socket-endpoint'
+import {
+  HPC_SOCKET_ERRORS,
+  HPC_SOCKET_MAX_DEADLINE_MS,
+  HPC_SOCKET_MAX_LINE_BYTES,
+  HPC_SOCKET_VERSION,
+  HpcSocketError,
+  type HpcSocketErrorCode,
+  type HpcSocketOp,
+  type HpcSocketOps,
+  type HpcSocketRequest
+} from './hpc-socket-types'
+import { hpcStatusOp } from './hpc-status'
+import { onMainPoliciesChanged } from './main-policy'
+
+export interface HpcSocketTimings {
+  /** How long a connection has to send a request that proves itself. */
+  handshakeMs: number
+  /** The pause between two pings while a request is worked on. The plugin gives up after three missed ones. */
+  pingMs: number
+  /** How long a socket file found at start is given to answer the probe. */
+  probeMs: number
+}
+
+export const HPC_SOCKET_TIMINGS: HpcSocketTimings = Object.freeze({
+  handshakeMs: 5000,
+  pingMs: 15_000,
+  probeMs: 1000
+})
+
+/** More open connections than any agent needs; past it a new one is refused, so a loop cannot fill main. */
+const MAX_CONNECTIONS = 64
+
+/** The longest nonce and request id read: both are short random hex. */
+const MAX_WORD_LENGTH = 128
+
+export interface HpcSocketOptions {
+  /** `$HERMES_HOME/athena`: the pointer file lives here, and the socket when the path is short enough. */
+  athenaDir: string
+  /** Whether feature row F19 lets a request run now. Asked for every request. */
+  enabled: () => boolean
+  log?: (line: string) => void
+  /** The operations, by the name a request gives (`op`). */
+  ops: HpcSocketOps
+  /** Tests (default: this computer's). */
+  platform?: NodeJS.Platform
+  /** Tests: where the folder of the short socket path is made. */
+  runtimeDir?: string
+  timings?: Partial<HpcSocketTimings>
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+/** A short string of a message, or null. */
+const word = (value: unknown): null | string =>
+  typeof value === 'string' && value.length > 0 && value.length <= MAX_WORD_LENGTH ? value : null
+
+function parseLine(line: string): null | Record<string, unknown> {
+  try {
+    const message: unknown = JSON.parse(line)
+
+    return isRecord(message) ? message : null
+  } catch {
+    return null
+  }
+}
+
+/** The proof that the sender read this launch's token: see hpc-socket-types.ts. */
+const proofOf = (token: string, label: 'client' | 'server', nonce: string): string =>
+  createHmac('sha256', token).update(`${label}:${nonce}`).digest('hex')
+
+function sameProof(given: unknown, expected: string): boolean {
+  const mine = Buffer.from(expected)
+  const theirs = Buffer.from(typeof given === 'string' ? given : '')
+
+  return mine.length === theirs.length && timingSafeEqual(mine, theirs)
+}
+
+/** The request of a line that proved itself, or null when it is not one. */
+function readRequest(message: Record<string, unknown>): HpcSocketRequest | null {
+  const id = word(message.id)
+  const op = word(message.op)
+  const args = message.args ?? {}
+
+  return message.type === 'request' && id && op && isRecord(args) ? { args, id, op } : null
+}
+
+/** Rejects when the signal aborts, with its reason. */
+const aborted = (signal: AbortSignal): Promise<never> =>
+  new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+
+/** A Unix socket bound with mode 0600 from the start, or a named pipe; resolves once it listens. */
+function listen(server: Server, endpoint: HpcSocketEndpoint): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.once('listening', () => {
+      server.removeListener('error', reject)
+      resolve()
+    })
+
+    if (endpoint.transport === 'pipe') {
+      // Never `readableAll` or `writableAll`: they open the pipe to every user of the computer.
+      server.listen({ exclusive: true, path: endpoint.path })
+
+      return
+    }
+
+    // The path is bound inside `listen`, under this umask: there is no moment in which the socket is wider.
+    const umask = process.umask(0o177)
+
+    try {
+      server.listen(endpoint.path)
+    } finally {
+      process.umask(umask)
+    }
+  })
+}
+
+export class HpcSocketServer {
+  private readonly log: (line: string) => void
+  private readonly timings: HpcSocketTimings
+  private readonly connections = new Set<Socket>()
+
+  /** Whether main should be listening, as `start` and `stop` last said. A start that is under way looks again. */
+  private wanted = false
+  /** One start at a time, each after the one before. */
+  private settling: Promise<void> = Promise.resolve()
+  private server: null | Server = null
+  /** This launch's token (the pointer file names it); null while not listening. */
+  private token: null | string = null
+
+  constructor(private readonly options: HpcSocketOptions) {
+    this.log = options.log ?? (() => {})
+    this.timings = { ...HPC_SOCKET_TIMINGS, ...options.timings }
+  }
+
+  get listening(): boolean {
+    return this.server !== null
+  }
+
+  /** Listen, and write the pointer file once listening. Resolves when that is done, or was found impossible. */
+  start(): Promise<void> {
+    this.wanted = true
+    this.settling = this.settling.then(() => (this.wanted && !this.server ? this.open() : undefined))
+
+    return this.settling
+  }
+
+  /** Stop listening: the pointer file is removed, open connections are cut and their operations aborted. */
+  stop(): void {
+    this.wanted = false
+    this.close()
+  }
+
+  private async open(): Promise<void> {
+    const server = createServer(socket => this.accept(socket))
+
+    try {
+      // A Profile nothing of Athena's was saved in yet.
+      mkdirSync(this.options.athenaDir, { recursive: true })
+
+      const endpoint = chooseHpcSocketEndpoint(this.options)
+
+      if (endpoint.transport === 'unix' && !(await clearStaleSocket(endpoint.path, this.timings.probeMs))) {
+        this.log(`[athena] hpc socket: not listening: ${endpoint.path} is in use (another Athena is running?)`)
+
+        return
+      }
+
+      server.maxConnections = MAX_CONNECTIONS
+      await listen(server, endpoint)
+
+      if (endpoint.transport === 'unix') {
+        chmodSync(endpoint.path, 0o600)
+      }
+
+      if (!this.wanted) {
+        server.close()
+
+        return
+      }
+
+      const token = randomBytes(32).toString('hex')
+
+      this.server = server
+      this.token = token
+      server.on('error', error => this.log(`[athena] hpc socket: ${error.message}`))
+      // Written last: a plugin that finds the file finds a listener.
+      writeHpcSocketPointer(this.options.athenaDir, {
+        path: endpoint.path,
+        pid: process.pid,
+        token,
+        transport: endpoint.transport,
+        v: HPC_SOCKET_VERSION
+      })
+      this.log(`[athena] hpc socket: listening on ${endpoint.path}`)
+    } catch (error) {
+      this.close()
+      server.close()
+      this.log(`[athena] hpc socket: not listening: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  private close(): void {
+    if (this.token) {
+      removeHpcSocketPointer(this.options.athenaDir, this.token)
+    }
+
+    // Closing the server removes the socket file.
+    this.server?.close()
+    this.server = null
+    this.token = null
+
+    for (const socket of this.connections) {
+      socket.destroy()
+    }
+  }
+
+  /** One connection: the two hellos, then one request, which is handed to `serve`. */
+  private accept(socket: Socket): void {
+    const token = this.token
+    let nonce: null | string = null
+    let reading = true
+    let buffer = ''
+
+    const handshake = setTimeout(() => socket.destroy(), this.timings.handshakeMs)
+
+    this.connections.add(socket)
+    socket.setEncoding('utf8')
+    socket.on('error', () => {})
+    socket.on('close', () => {
+      clearTimeout(handshake)
+      this.connections.delete(socket)
+    })
+
+    const next = (message: null | Record<string, unknown>): void => {
+      if (!token || !message) {
+        socket.destroy()
+      } else if (nonce === null) {
+        const theirs = message.type === 'hello' && message.v === HPC_SOCKET_VERSION ? word(message.nonce) : null
+
+        if (!theirs) {
+          socket.destroy()
+
+          return
+        }
+
+        nonce = randomBytes(16).toString('hex')
+        socket.write(
+          `${JSON.stringify({ nonce, proof: proofOf(token, 'server', theirs), type: 'hello', v: HPC_SOCKET_VERSION })}\n`
+        )
+      } else {
+        // One request per connection: nothing after it is read.
+        reading = false
+        clearTimeout(handshake)
+        void this.serve(socket, message, proofOf(token, 'client', nonce))
+      }
+    }
+
+    socket.on('data', (chunk: string) => {
+      buffer = reading ? buffer + chunk : ''
+
+      if (buffer.length > HPC_SOCKET_MAX_LINE_BYTES) {
+        socket.destroy()
+
+        return
+      }
+
+      for (let end = buffer.indexOf('\n'); reading && end >= 0; end = buffer.indexOf('\n')) {
+        const line = buffer.slice(0, end)
+
+        buffer = buffer.slice(end + 1)
+        next(parseLine(line))
+      }
+    })
+  }
+
+  /**
+   * Every request passes here before its operation runs, whatever it asks for: the one place for what main checks
+   * of all of them. Answers the operation, or throws the fixed error the request gets instead.
+   */
+  private admit(request: HpcSocketRequest): HpcSocketOp {
+    if (!this.options.enabled()) {
+      throw new HpcSocketError('unavailable')
+    }
+
+    if (!Object.hasOwn(this.options.ops, request.op)) {
+      throw new HpcSocketError('unknown_op')
+    }
+
+    return this.options.ops[request.op]!
+  }
+
+  /** Answer the one request of a connection, and close. */
+  private async serve(socket: Socket, message: Record<string, unknown>, proof: string): Promise<void> {
+    const id = word(message.id) ?? ''
+
+    const refuse = (code: HpcSocketErrorCode) =>
+      socket.end(
+        `${JSON.stringify({ error: code, id, message: HPC_SOCKET_ERRORS[code], ok: false, type: 'result' })}\n`
+      )
+
+    if (!sameProof(message.proof, proof)) {
+      this.log('[athena] hpc socket: refused a request that did not prove it read the pointer file')
+      refuse('unauthorized')
+
+      return
+    }
+
+    const request = readRequest(message)
+
+    if (!request) {
+      refuse('bad_request')
+
+      return
+    }
+
+    const calling = new AbortController()
+    // The plugin left (its tool call was cancelled), or main stops: whatever is being done for it stops.
+    const left = () => calling.abort()
+    const ping = setInterval(() => socket.write('{"type":"ping"}\n'), this.timings.pingMs)
+    let deadline: ReturnType<typeof setTimeout> | undefined
+
+    socket.once('close', left)
+
+    try {
+      const op = this.admit(request)
+
+      deadline = setTimeout(
+        () => calling.abort(new HpcSocketError('timeout')),
+        Math.min(op.deadlineMs, HPC_SOCKET_MAX_DEADLINE_MS)
+      )
+
+      const running = op.run(request.args, { signal: calling.signal })
+
+      // The operation may end after the abort has answered: nobody is left to hear how.
+      running.catch(() => {})
+
+      const result = await Promise.race([running, aborted(calling.signal)])
+      const line = `${JSON.stringify({ id: request.id, ok: true, result, type: 'result' })}\n`
+
+      if (Buffer.byteLength(line) > HPC_SOCKET_MAX_LINE_BYTES) {
+        throw new HpcSocketError('too_large')
+      }
+
+      socket.end(line)
+    } catch (error) {
+      if (socket.destroyed) {
+        // The plugin left: there is nobody to answer.
+        return
+      }
+
+      if (!(error instanceof HpcSocketError)) {
+        this.log(`[athena] hpc socket: ${request.op} failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+
+      refuse(error instanceof HpcSocketError ? error.code : 'failed')
+    } finally {
+      socket.removeListener('close', left)
+      clearInterval(ping)
+      clearTimeout(deadline)
+    }
+  }
+}
+
+// ── Installing it in main ───────────────────────────────────────────────────
+
+export interface InstallHpcSocketOptions {
+  /** `on('will-quit')`: the socket and its pointer file go with the app. */
+  app: { on: (event: 'will-quit', listener: () => void) => unknown }
+  athenaDir: string
+  /** The running client-config source: its snapshot says whether row F19 is on. */
+  clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
+  /** The HPC cluster (`installAthenaHpcCluster`): the operations work over its session. */
+  cluster: HpcCluster
+  log: (line: string) => void
+  platform?: NodeJS.Platform
+  runtimeDir?: string
+  timings?: Partial<HpcSocketTimings>
+}
+
+export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSocketServer {
+  // The socket is row F19's: with the row off, or in a stock build, main does not listen and writes no pointer file.
+  const enabled = () => {
+    const snapshot = options.clientConfig()?.snapshot() ?? null
+
+    return Boolean(snapshot && snapshot.variant !== 'stock' && featureStates(snapshot.config).flag(HPC_CLUSTER_FEATURE))
+  }
+
+  const server = new HpcSocketServer({
+    athenaDir: options.athenaDir,
+    enabled,
+    log: options.log,
+    ops: { status: hpcStatusOp(options.cluster) },
+    platform: options.platform,
+    runtimeDir: options.runtimeDir,
+    timings: options.timings
+  })
+
+  const reconcile = () => {
+    if (enabled()) {
+      void server.start()
+    } else {
+      server.stop()
+    }
+  }
+
+  const unsubscribe = onMainPoliciesChanged(reconcile)
+
+  // A config that arrives while the app is quitting must not open the socket again.
+  const quit = () => {
+    unsubscribe()
+    server.stop()
+  }
+
+  reconcile()
+
+  options.app.on('will-quit', quit)
+  // `app.exit()` skips will-quit; the pointer file must not outlive the app either way.
+  process.once('exit', quit)
+
+  return server
+}

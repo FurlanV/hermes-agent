@@ -75,6 +75,7 @@ import { installAthenaHpcBridge } from './athena/hpc-bridge'
 import { installAthenaHpcCluster } from './athena/hpc-cluster'
 import { electronCredentialCipher } from './athena/hpc-credential'
 import { installAthenaHpcSessions } from './athena/hpc-sessions'
+import { installAthenaHpcSocket } from './athena/hpc-socket'
 import { onMainPoliciesChanged } from './athena/main-policy'
 import {
   ATHENA_POLICY_REFUSED,
@@ -15017,7 +15018,7 @@ installAthenaHpcBridge({
 
 // Athena (F19 slices 13 and 14): the HPC cluster settings and the connection test. Its channels (`athena:hpc:*`) are
 // feature row F19's.
-installAthenaHpcCluster({
+const athenaHpcCluster = installAthenaHpcCluster({
   allWindows: () => BrowserWindow.getAllWindows(),
   app,
   athenaDir: path.join(HERMES_HOME, 'athena'),
@@ -15025,6 +15026,16 @@ installAthenaHpcCluster({
   ipcMain,
   log: rememberLog,
   sessions: athenaHpcSessions
+})
+
+// Athena (F19 slice 16): the local socket the `athena_hpc` hermes plugin reaches the cluster through. Main listens
+// only while feature row F19 is on, and names the socket in `$HERMES_HOME/athena/hpc-socket.json`.
+installAthenaHpcSocket({
+  app,
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  cluster: athenaHpcCluster,
+  log: rememberLog
 })
 
 // Privileged channels (Hermes Cloud, updates) register through the Athena

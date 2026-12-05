@@ -22,6 +22,8 @@
 // - The password is saved on this computer only when the user ticks that in the dialog (slice 15,
 //   hpc-credential.ts): the test hands `save` to the sign-in with the password, and a later test signs in with the
 //   saved one without asking. `state().passwordSaving` says whether saving is possible and whether one is saved.
+// - The agent's tools (slice 16, hpc-status.ts) sign in with `signInQuietly`: the same sign-in and the same hold as
+//   the test's, with only what main already holds, so the user is never asked anything from there.
 // - Sign out and Delete are of the HPC as a whole: the password is forgotten for the local models too, a saved one
 //   with it (the form's "Forget" is that sign-out), and Delete also removes the file and forgets the user name.
 // - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out`, pushed on `athena:hpc:changed`). The channels
@@ -108,6 +110,10 @@ export class HpcCluster {
   private waiting: ((connection: Connection) => void) | null = null
   /** The connection test that is running (a second request gets its answer). */
   private testing: null | Promise<HpcTestResult> = null
+  /** The quiet sign-in that is running (a second request gets its answer). */
+  private quiet: null | Promise<HpcTestFailure | null> = null
+  /** The sign-in that is waiting for its end. The next one starts after it: there is one `waiting`. */
+  private attempt: null | Promise<Connection> = null
 
   constructor(private readonly options: HpcClusterOptions) {
     this.log = options.log ?? (() => {})
@@ -193,6 +199,20 @@ export class HpcCluster {
     return this.testing
   }
 
+  /**
+   * Sign in with what main already holds: the connection that is up, else a configured key, the password in
+   * memory or the one saved on this computer. For the agent's tools: the user is never asked for anything, so with
+   * nothing held the answer is `sign_in_needed` and nothing is dialed. Answers why the cluster is not signed in, or
+   * null when it is; it then keeps its hold, as after a test. The project folder and Slurm are not checked.
+   */
+  signInQuietly(): Promise<HpcTestFailure | null> {
+    this.quiet ??= this.runQuiet().finally(() => {
+      this.quiet = null
+    })
+
+    return this.quiet
+  }
+
   /** The app quits: let go of the session, and of the password unless someone else is still signed in with it. */
   stop(): void {
     this.leave()
@@ -204,6 +224,27 @@ export class HpcCluster {
     const state = this.changed()
 
     return failure ? { failure, ok: false, state } : { ok: true, state }
+  }
+
+  private async runQuiet(): Promise<HpcTestFailure | null> {
+    const username = this.sessions.signIn.username
+
+    if (!readHpcSettingsFile(this.options.athenaDir) || !username) {
+      return 'not_configured'
+    }
+
+    const up = this.client
+    const connection = await this.connect(username, null, false)
+
+    if ('client' in connection && connection.client === up) {
+      return null
+    }
+
+    const failure = 'failure' in connection ? connection.failure : null
+    this.log(`[athena] hpc cluster: sign-in for the agent's tools: ${failure ?? 'signed in'}`)
+    this.changed()
+
+    return failure
   }
 
   private async firstFailure(input: unknown): Promise<HpcTestFailure | null> {
@@ -222,8 +263,23 @@ export class HpcCluster {
       : checkCluster(connection.client, settings, { commandTimeoutMs: this.timings.commandTimeoutMs })
   }
 
-  /** The signed-in connection to the login host: the one that is up, else a new sign-in. */
-  private connect(username: string, password: null | string, save: boolean): Promise<Connection> {
+  /** The signed-in connection to the login host: the one that is up, else a new sign-in. One at a time. */
+  private async connect(username: string, password: null | string, save: boolean): Promise<Connection> {
+    while (this.attempt) {
+      await this.attempt
+    }
+
+    const attempt = this.signIn(username, password, save)
+    this.attempt = attempt
+
+    try {
+      return await attempt
+    } finally {
+      this.attempt = null
+    }
+  }
+
+  private signIn(username: string, password: null | string, save: boolean): Promise<Connection> {
     const login = hpcClusterLogin(this.options.snapshot())
 
     if (this.hold && (this.hold.host !== login.host || this.hold.port !== login.port)) {
