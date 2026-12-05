@@ -513,6 +513,7 @@ describe.skipIf(!posix)('when a command does not run, or not to its end', () => 
     expect(await h.run('sudo rm -rf /')).toEqual({
       code: 'sudo',
       message: 'Athena does not run sudo on the cluster.',
+      program: null,
       status: 'refused'
     })
     expect(h.node.connections).toBe(0)

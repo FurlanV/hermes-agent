@@ -28,7 +28,10 @@ import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
 import { type HpcAgentSessionTimings, installAthenaHpcAgentSessions } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
+import { hpcDeniedCommands } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
+import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
+import { hpcRefusalRecorder } from './hpc-refusal-record'
 import { hpcRunOp } from './hpc-run'
 import { HpcShell } from './hpc-shell'
 import {
@@ -439,6 +442,13 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // The agent's shell on the cluster (slice 17): its commands run on the cluster's connection.
   const shell = new HpcShell({ scrubber: () => options.cluster.scrubber() })
 
+  // What main refuses to run on the cluster (slice 21): the list in the Desktop's code, and the programs the signed
+  // client config adds, read from the snapshot each time so a config sync takes effect at once. A refusal is
+  // recorded as a policy decision.
+  const denied = () => hpcDeniedCommands(options.clientConfig()?.snapshot() ?? null)
+  const username = () => options.cluster.state().settings.username
+  const recordRefusal = hpcRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
+
   // The sessions the user accepts for the agent (slice 19): proposed over the socket, accepted only in a window.
   const sessions = installAthenaHpcAgentSessions({
     allWindows: options.allWindows,
@@ -448,6 +458,16 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     cluster: options.cluster,
     ipcMain: options.ipcMain,
     log: options.log,
+    // A session's environment setup is commands: it passes the same check.
+    refuses: commands => {
+      const refusal = checkHpcCommand(commands, { denied: denied(), username: username() })
+
+      if (refusal) {
+        recordRefusal('hpc_session', refusal)
+      }
+
+      return refusal !== null
+    },
     shell,
     timings: options.sessionTimings
   })
@@ -457,7 +477,11 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     enabled,
     log: options.log,
     ops: {
-      run: hpcRunOp(options.cluster, shell, { athenaDir: options.athenaDir, sessions }),
+      run: hpcRunOp(options.cluster, shell, {
+        athenaDir: options.athenaDir,
+        check: hpcCommandCheck({ denied, onRefused: refusal => recordRefusal('hpc_run', refusal), username }),
+        sessions
+      }),
       session: sessions.op(),
       status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) })
     },

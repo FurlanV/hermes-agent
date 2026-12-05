@@ -37,6 +37,9 @@
 //   line, "Same as last time", with Use and Edit. Any difference, another working directory, and a chat changing
 //   the session it has, get the full dialog. Every Accept replaces what is saved for its working directory.
 // - The HPC password is in none of this. A value that holds it is refused, from the agent and from the dialog.
+// - The environment setup is commands, so it passes the check every command passes (slice 21, hpc-deny-list.ts):
+//   a setup that holds a refused command is not a valid value (`not_allowed`), from the agent (`invalid`, nothing
+//   is shown) and from the dialog (the request stays open and says so). So no accepted session holds one.
 // - The log names that a session was proposed, accepted or cancelled; never a value of one.
 
 import { randomBytes } from 'node:crypto'
@@ -188,6 +191,8 @@ export interface HpcAgentSessionsOptions {
   log?: (line: string) => void
   /** Called with the open requests after each change: main sends them to every window. */
   onChange?: (requests: HpcSessionRequest[]) => void
+  /** Whether main refuses to run these commands on the cluster (default: it refuses none). Asked of a setup. */
+  refuses?: (commands: string) => boolean
   shell: Pick<HpcShell, 'interrupt' | 'reset' | 'run'>
   timings?: Partial<HpcAgentSessionTimings>
 }
@@ -427,7 +432,10 @@ export class HpcAgentSessions implements HpcRunSessions {
     this.changed()
   }
 
-  /** A session's values as they take effect, or what is wrong. A value that holds the HPC password is refused. */
+  /**
+   * A session's values as they take effect, or what is wrong. A value that holds the HPC password is refused, and
+   * so is an environment setup that holds a command main refuses to run.
+   */
   private check(input: unknown): { problems: HpcSessionProblems } | { values: HpcSessionValues } {
     const checked = checkHpcSessionValues(input)
 
@@ -444,6 +452,12 @@ export class HpcAgentSessions implements HpcRunSessions {
       if (value !== null && scrubber.text(value) !== value) {
         problems[field] = 'invalid'
       }
+    }
+
+    const setup = checked.values.environmentSetup
+
+    if (!problems.environmentSetup && setup !== '' && this.options.refuses?.(setup)) {
+      problems.environmentSetup = 'not_allowed'
     }
 
     return Object.keys(problems).length > 0 ? { problems } : checked
@@ -709,6 +723,8 @@ export interface InstallHpcAgentSessionsOptions {
   cluster: HpcCluster
   ipcMain: Pick<IpcMain, 'handle'>
   log: (line: string) => void
+  /** Whether main refuses to run these commands on the cluster: asked of a session's environment setup. */
+  refuses?: (commands: string) => boolean
   /** The agent's shell: a session starts a chat's shell. */
   shell: HpcShell
   timings?: Partial<HpcAgentSessionTimings>
@@ -759,6 +775,7 @@ export function installAthenaHpcAgentSessions(options: InstallHpcAgentSessionsOp
         win.webContents.send(HPC_SESSION_CHANNELS.changed, requests)
       }
     },
+    refuses: options.refuses,
     shell: options.shell,
     timings: options.timings
   })

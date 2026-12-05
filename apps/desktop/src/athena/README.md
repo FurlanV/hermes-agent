@@ -1196,7 +1196,8 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   is what a laptop with no verified config reads, and what a config without the
   section reads. The settings form never asks for the host. The local-models
   bridge keeps its own host, `local_models.login_host` (`hpc-bridge.ts`).
-  Nothing calls the helper yet. Tests: `electron/athena/hpc-cluster-config.test.ts`.
+  Tests: `electron/athena/hpc-cluster-config.test.ts`. The same file reads
+  `hpc.denied_commands` (slice 21, below).
 - The settings form (slice 13): Settings › Model, "HPC cluster"
   (`src/athena/managed/hpc-settings.tsx`), under "Local models". Four fields:
   the HPC user name and the project folder (needed), a default Slurm account and
@@ -1590,3 +1591,54 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     `hpc-agent-session.test.ts` ("the session of a working directory,
     remembered"), `src/athena/managed/hpc-session-dialog.test.tsx` ("same as
     last time").
+- The commands main refuses (slice 21): `electron/athena/hpc-deny-list.ts`,
+  pure. Every command of `hpc_run` passes `hpcCommandCheck` in main before
+  anything else is done with it (`HpcRunOptions.check`), so a request written
+  straight to the socket is refused the same. A command the rules do not
+  recognise runs.
+  - The built-in list, which only a build changes: `sudo` and `su`
+    (`denied_program`); another user named in `scancel`, `scontrol` or
+    `squeue` (`other_user`: `-u`, `--user`, and for `scontrol` `--uid` and
+    `user=`, `users=`, `userid=`, `uid=`; the user's own name, `$USER`,
+    `$LOGNAME`, `$(whoami)` and `$(id -un)` are the user); a write to a
+    shell startup file, `HPC_SHELL_CONFIG_FILES` (`shell_config_write`: a
+    redirection to one, and `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `ln`,
+    `install`, `rsync`, `scp`, `rm`, `unlink`, `truncate`, `shred`, `dd of=`
+    and the editors given one). Reading one runs.
+  - The admin's list: `hpc.denied_commands` of the signed client config
+    (`hpcDeniedCommands(snapshot)` in `hpc-cluster-config.ts`), at most 64
+    bare program names, refused wherever one starts a part of a command line
+    (`denied_by_admin`). It is read from the snapshot for every command, so
+    a config sync takes effect with no build and no restart. It only adds:
+    no value of it is read as taking a built-in entry off. An entry that is
+    not a program name is dropped. The console control is a later slice.
+  - Where a program is looked for: at the start, after `;`, `&&`, `||`,
+    `|`, `&` and a new line, inside `$( )`, backticks, `( )`, `{ }` and
+    `<( )`, after an assignment and a shell keyword, behind `env`, `nohup`,
+    `time`, `nice`, `xargs`, `exec`, `command`, `builtin`, `timeout`,
+    `stdbuf`, `setsid` and `ionice`, after `find -exec`, with a folder
+    before it, in quotes, in the string of `bash -c`, `sh -c` and `eval`,
+    and in a here document or here string given to a shell.
+  - **It reads text and can be got around** (a variable that holds the
+    program, a script written a moment ago, a command piped into a shell or
+    given to `ssh` or `srun`, a file a program opens by itself, `conda
+    init`). `hpc-deny-list.test.ts` lists what it is known to miss. It stops
+    mistakes; it is not a sandbox.
+  - The answer: `{ status: "refused", code, program, message }`, the
+    message one sentence that names what was refused and says that asking
+    again will not help. Nothing is sent to the login node. `HpcRunOptions
+    .record` is told `refused:<code>`.
+  - Recorded as a policy decision (`hpc-refusal-record.ts`), where the
+    Guard's refusals are: a line in `policy-decisions.jsonl` with `kind:
+    "tool"`, `id: "hpc_run"`, `action: "refused"`, `mode: "enforce"`,
+    `surface: "hpc"` and `target: "<code>:<program or startup file>"`, never
+    the command. As in the Guard's lines, the same decision is written once
+    in ten minutes.
+  - A session's environment setup passes the same check
+    (`HpcAgentSessionsOptions.refuses`): a setup that holds a refused
+    command is the problem `not_allowed`, from the agent (`invalid`, no
+    dialog) and from the dialog (the request stays open). It is recorded
+    with `id: "hpc_session"`.
+  - Tests: `electron/athena/hpc-deny-list.test.ts` (the table of command
+    lines), `hpc-deny.test.ts` (over the socket on the login node that runs
+    real commands, the config's list, the session's setup, the record).

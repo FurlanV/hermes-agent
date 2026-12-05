@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 17, 18 and 19): the `run` operation of the local socket (hpc-socket.ts), which is what
+// Athena HPC cluster (F19 slices 17, 18, 19 and 21): the `run` operation of the local socket (hpc-socket.ts), which is what
 // the agent's `hpc_run` tool does: run a command in the chat's shell on the login node (hpc-shell.ts) and answer
 // with what it printed and its exit code.
 //
@@ -12,8 +12,10 @@
 //   already holds, the user is never asked from here, and the answer for a cluster that is not set up, not signed
 //   in or not reachable is the same word `status` gives, which the plugin turns into the pointer to the settings.
 //   `wait` and `interrupt` need no sign-in: they are about a command that is already there.
-// - Every command passes `check` before it runs (`HpcRunOptions.check`). Today every command is allowed: the rules
-//   on what the agent may run on the cluster (the commands that are refused, the session) are added there.
+// - Every command passes `check` before it runs (`HpcRunOptions.check`), and before anything else is done: main
+//   refuses the few commands of hpc-deny-list.ts (slice 21) with `refused`, the rule's word, the program and one
+//   sentence. Nothing is sent to the login node for a refused command. The plugin is no part of this: a request
+//   written straight to the socket is refused the same.
 // - A chat is named by the id the plugin sends (hermes's session id). On the cluster it is only ever a hash of it
 //   (`hpcShellKey`). A request with no chat id uses one shell for the whole Profile, and the answer says so
 //   (`shell: 'profile'`).
@@ -49,8 +51,12 @@ const DEADLINE_ROOM_MS = 45_000
 
 export type HpcRunAction = 'interrupt' | 'run' | 'wait'
 
-/** Whether a command may run: yes, or no with a stable word and the text the agent is told. */
-export type HpcCommandVerdict = { allow: false; code: string; message: string } | { allow: true }
+/**
+ * Whether a command may run: yes, or no with the rule's stable word, the text the agent is told, and the program
+ * that was refused when the rule is about one.
+ */
+export type HpcCommandVerdict =
+  { allow: false; code: string; message: string; program?: null | string } | { allow: true }
 
 /** Decides whether a command may run. `chat` is null for a request that named none. */
 export type HpcCommandCheck = (command: string, chat: null | string) => HpcCommandVerdict
@@ -120,7 +126,7 @@ export type HpcRunResult =
       status: 'cut_off' | 'done' | 'interrupted' | 'running'
       truncated: boolean
     }
-  | { code: string; message: string; status: 'refused' }
+  | { code: string; message: string; program: null | string; status: 'refused' }
   | { exit_code: null | number; output: string; status: 'session_setup_failed' }
   | { status: 'busy' | 'connection_lost' | 'failed_to_start' | 'no_command' | 'session_required' | 'too_many' }
   | { status: 'start_folder_missing'; working_directory: string }
@@ -225,7 +231,7 @@ export function hpcRunOp(
     const verdict = check(request.command, request.chat)
 
     if (verdict.allow === false) {
-      return { code: verdict.code, message: verdict.message, status: 'refused' }
+      return { code: verdict.code, message: verdict.message, program: verdict.program ?? null, status: 'refused' }
     }
 
     const failure = await cluster.signInQuietly()

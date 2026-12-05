@@ -41,8 +41,11 @@ export interface HpcSessionValues {
   workingDirectory: string
 }
 
-/** Why a value is refused: the words of the settings form, and `too_long` for the environment setup. */
-export type HpcSessionProblem = 'too_long' | HpcSettingsProblem
+/**
+ * Why a value is refused: the words of the settings form, and for the environment setup `too_long` and
+ * `not_allowed` (it holds a command main refuses to run on the cluster, hpc-deny-list.ts).
+ */
+export type HpcSessionProblem = 'not_allowed' | 'too_long' | HpcSettingsProblem
 
 export type HpcSessionProblems = Partial<Record<HpcSessionField, HpcSessionProblem>>
 

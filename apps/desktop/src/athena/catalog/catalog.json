@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.12.5",
+  "catalog_version": "2026.12.6",
   "entries": {
     "browser": {
       "category": "built-in",
@@ -1019,7 +1019,7 @@
       "review": {
         "at": "2026-12-05",
         "by": "claude-code/implement-plan",
-        "notes": "F19 slices 17 to 20: hpc_run runs a command of the agent's on the HPC login node as the signed-in user, in a shell per chat whose state is kept in the user's home on the cluster. A command that takes long is reported as still running; the agent can wait for it again or interrupt it. Nothing runs in a chat before the user accepted its session (working directory, Slurm account and partition, environment setup), which the agent proposes with hpc_session and only a dialog in the Athena window can accept; the Desktop remembers the session last accepted in each working directory and offers it again (slice 20). The connection and the credential stay in the Athena Desktop; the plugin holds neither and no tool takes one. Any command runs: the rules on commands come with later slices. Version 1.0.0 was a new major version because the Package sends data (commands) to the cluster. On by default for every role, with a user switch; an admin can lock it on (tools.locked_on) or take it away from a role. Awaiting human review."
+        "notes": "F19 slices 17 to 21: hpc_run runs a command of the agent's on the HPC login node as the signed-in user, in a shell per chat whose state is kept in the user's home on the cluster. A command that takes long is reported as still running; the agent can wait for it again or interrupt it. Nothing runs in a chat before the user accepted its session (working directory, Slurm account and partition, environment setup), which the agent proposes with hpc_session and only a dialog in the Athena window can accept; the Desktop remembers the session last accepted in each working directory and offers it again (slice 20). The connection and the credential stay in the Athena Desktop; the plugin holds neither and no tool takes one. The Desktop refuses a short list of commands before they reach the cluster (slice 21: sudo and su, another user named in scancel, scontrol or squeue, a write to a shell startup file, and the programs of hpc.denied_commands in the signed client config); the check reads the command's text and stops mistakes, it is not a sandbox, and any other command runs. Version 1.0.0 was a new major version because the Package sends data (commands) to the cluster. On by default for every role, with a user switch; an admin can lock it on (tools.locked_on) or take it away from a role. Awaiting human review."
       },
       "roles": [
         "researcher",
@@ -1027,7 +1027,7 @@
         "trainee",
         "admin"
       ],
-      "sha256": "5af3c3a3226ccb2b8dae62a9852a861aa3d0449c2671e88d3c8e0b4c7c3f6018",
+      "sha256": "cd83a157406af7acbd4e1c39c9af123a901b88aa7f92c867e6d11ae1a6aa017d",
       "skill": {
         "name": "hpc",
         "path": "skills/hpc-cluster",
@@ -1035,13 +1035,13 @@
       },
       "source": {
         "package": "athena_hpc",
-        "version": "0.4.1"
+        "version": "0.5.0"
       },
       "status": "stable",
       "summary": "Lets the agent work on the HPC cluster (HPF) for you, over a connection the Athena Desktop holds.",
       "title": "HPC cluster",
       "user_toggle": true,
-      "version": "1.2.1"
+      "version": "1.3.0"
     },
     "learned-skills": {
       "category": "built-in",
