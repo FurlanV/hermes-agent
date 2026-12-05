@@ -18,7 +18,9 @@
 // - Whoever asked leaving (the plugin closed its connection: hermes cancelled the tool call) stops the waiting and
 //   nothing else. What ends a command from here: `interrupt`, and the channel closing, which the driver takes as a
 //   hang-up. The channel closes when the connection drops (`cut_off`: the command may or may not have finished)
-//   and when the app quits or the cluster's tools are turned off (`stop`).
+//   and when the app quits, the cluster's tools are turned off or the user pauses the agent's cluster access
+//   (`stop`). While access is paused (`HpcShellOptions.paused`, slice 36) nothing is started either: a command or a
+//   reset that got this far is answered as a connection that went.
 // - State folders no command touched for 30 days are removed, once per connection, beside the first command on it.
 //   A failure there is nobody's problem.
 //
@@ -68,6 +70,8 @@ export const HPC_SHELL_STATE_DAYS = 30
 
 export interface HpcShellOptions {
   limits?: Partial<HpcOutputLimits>
+  /** Whether the user has paused the agent's cluster access: nothing is started while they have (default: never). */
+  paused?: () => boolean
   /** A filter for one command's output that takes the HPC password out (`HpcCluster.scrubber`). */
   scrubber: () => HpcScrubber
   timings?: Partial<HpcShellTimings>
@@ -255,6 +259,10 @@ export class HpcShell {
   async run(run: HpcShellRun): Promise<HpcShellOutcome> {
     const before = this.commands.get(run.key)
 
+    if (this.options.paused?.()) {
+      return { status: 'connection_lost' }
+    }
+
     if (before && !before.end) {
       return { status: 'busy' }
     }
@@ -282,6 +290,11 @@ export class HpcShell {
       this.forget(run.key, command)
 
       return { status: refused }
+    }
+
+    if (this.options.paused?.()) {
+      // The switch was turned while the channel was being opened: the command is hung up like the others.
+      command.hangUp()
     }
 
     void command.ended.then(() => {
@@ -326,6 +339,10 @@ export class HpcShell {
       throw new Error('not a shell key')
     }
 
+    if (this.options.paused?.()) {
+      return 'connection_lost'
+    }
+
     if (before && !before.end) {
       return 'busy'
     }
@@ -345,7 +362,10 @@ export class HpcShell {
     }
   }
 
-  /** The app quits, or the cluster's tools are turned off: every command that is running is hung up. */
+  /**
+   * The app quits, the cluster's tools are turned off, or the user paused the agent's cluster access: every command
+   * that is running is hung up.
+   */
   stop(): void {
     for (const [key, command] of this.commands) {
       command.hangUp()

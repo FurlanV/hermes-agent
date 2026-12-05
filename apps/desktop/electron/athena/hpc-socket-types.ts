@@ -52,18 +52,22 @@ export interface HpcSocketPointer {
  * - `bad_request`: not a request this protocol knows (no id, no operation name, arguments that are not an object),
  *   or arguments the operation cannot use;
  * - `unavailable`: feature row F19 is off;
+ * - `paused`: the user paused the agent's cluster access in the settings (slice 36). Every operation gets it, also
+ *   one that was being worked on when the switch was turned;
  * - `unknown_op`: this build has no such operation (a newer plugin);
  * - `timeout`: the operation's deadline passed;
  * - `too_large`: the result does not fit a line;
  * - `failed`: the operation threw.
  */
 export type HpcSocketErrorCode =
-  'bad_request' | 'failed' | 'timeout' | 'too_large' | 'unauthorized' | 'unavailable' | 'unknown_op'
+  'bad_request' | 'failed' | 'paused' | 'timeout' | 'too_large' | 'unauthorized' | 'unavailable' | 'unknown_op'
 
 /** What the plugin is told with each word. Fixed texts: nothing of the request or of an exception is in them. */
 export const HPC_SOCKET_ERRORS: Readonly<Record<HpcSocketErrorCode, string>> = {
   bad_request: 'Athena could not read this HPC request.',
   failed: 'Athena could not carry out this HPC request.',
+  paused:
+    "The user has paused Athena's access to the HPC cluster, so nothing was done. Stop working on the cluster and do not try again: tell the user that cluster access is paused. They turn it back on in Settings › HPC cluster.",
   timeout: 'Athena did not finish this HPC request in time. It may not have finished: check before repeating it.',
   too_large: 'The answer to this HPC request was too large to return.',
   unauthorized: 'This HPC request did not prove it came from this Athena, so it was refused.',

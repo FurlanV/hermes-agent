@@ -1,4 +1,4 @@
-// Athena: the HPC cluster in Electron main (F19 slices 13, 14 and 15).
+// Athena: the HPC cluster in Electron main (F19 slices 13, 14, 15 and 36).
 //
 // The user's cluster settings, entered in the "HPC cluster" section of Settings › Model: the HPC user name, the
 // preferred project folder, and optionally a default Slurm account and partition. And "Test connection", which
@@ -26,7 +26,14 @@
 //   the test's, with only what main already holds, so the user is never asked anything from there.
 // - Sign out and Delete are of the HPC as a whole: the password is forgotten for the local models too, a saved one
 //   with it (the form's "Forget" is that sign-out), and Delete also removes the file and forgets the user name.
-// - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out`, pushed on `athena:hpc:changed`). The channels
+// - "Pause cluster access" (slice 36, `setPaused`): one switch that stops the agent's cluster access at once. The
+//   cluster keeps whether it is on (`paused`, in `hpc.json`, so it is still on after a restart) and tells whoever
+//   asked to be told (`onPause`): the local socket (hpc-socket.ts) then refuses every request of the agent's tools,
+//   hangs up its commands and closes its session dialogs. Nothing here changes with it: the sign-in and the
+//   connection are kept, "Test connection" works, the user's jobs are not touched, and neither are the local
+//   models. Sessions the user accepted are kept too, so turning the switch back goes on where it was. Delete
+//   removes the settings and keeps the pause: only the switch turns it off.
+// - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out|pause`, pushed on `athena:hpc:changed`). The channels
 //   are feature row F19's: they are not registered while the row is off, and each call asks the row again.
 
 import type { BrowserWindow, IpcMain } from 'electron'
@@ -51,7 +58,13 @@ import { removeHpcSavedSessions } from './hpc-saved-sessions'
 import type { HpcScrubber } from './hpc-scrub'
 import type { HpcSessionUser } from './hpc-session'
 import { HPC_SESSION_TIMINGS, type HpcSessionHold, type HpcSessions } from './hpc-sessions'
-import { readHpcSettingsFile, removeHpcSettingsFile, writeHpcSettingsFile } from './hpc-settings'
+import {
+  readHpcPaused,
+  readHpcSettingsFile,
+  removeHpcSettingsFile,
+  writeHpcPaused,
+  writeHpcSettingsFile
+} from './hpc-settings'
 import { policyRefusalMessage } from './policy-seams'
 
 export interface HpcClusterTimings {
@@ -118,12 +131,22 @@ export class HpcCluster {
   private attempt: null | Promise<Connection> = null
   /** Who is told when the settings are deleted (`onReset`). */
   private readonly resetListeners = new Set<() => void>()
+  /** Whether the user has paused the agent's cluster access. Read from the file once: main is its only writer. */
+  private pausedNow: boolean
+  /** Who is told when the pause switch is turned (`onPause`). */
+  private readonly pauseListeners = new Set<(paused: boolean) => void>()
 
   constructor(private readonly options: HpcClusterOptions) {
     this.log = options.log ?? (() => {})
     this.sessions = options.sessions
     this.timings = { ...HPC_CLUSTER_TIMINGS, ...options.timings }
     this.sessions.onSignedOut(this.signedOut)
+    this.pausedNow = readHpcPaused(options.athenaDir)
+  }
+
+  /** Whether the user has paused the agent's cluster access: asked for every request of the agent's tools. */
+  get paused(): boolean {
+    return this.pausedNow
   }
 
   /** The live connection to the cluster's login host (null while not signed in): where commands are run. */
@@ -142,6 +165,7 @@ export class HpcCluster {
 
     return {
       host: hpcClusterLogin(this.options.snapshot()).host,
+      ...(this.pausedNow ? { paused: true as const } : {}),
       ...(passwordSaving ? { passwordSaving } : {}),
       saved: saved !== null,
       settings: {
@@ -167,6 +191,45 @@ export class HpcCluster {
     }
   }
 
+  /** Be told each time the pause switch is turned, with what it now says. Returns the unsubscribe. */
+  onPause(listener: (paused: boolean) => void): () => void {
+    this.pauseListeners.add(listener)
+
+    return () => {
+      this.pauseListeners.delete(listener)
+    }
+  }
+
+  /**
+   * Turn the pause switch (`{ paused: true | false }`; anything else changes nothing). Paused takes effect at once
+   * and whatever the disk says: a file that cannot be written only means the pause is not kept over a restart.
+   */
+  setPaused(input: unknown): HpcClusterState {
+    const paused = (input as { paused?: unknown } | null | undefined)?.paused
+
+    if (typeof paused !== 'boolean' || paused === this.pausedNow) {
+      return this.state()
+    }
+
+    this.pausedNow = paused
+
+    try {
+      writeHpcPaused(this.options.athenaDir, paused)
+    } catch (error) {
+      this.log(
+        `[athena] hpc cluster: the pause was not saved: ${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+
+    this.log(`[athena] hpc cluster: the agent's cluster access is ${paused ? 'paused' : 'on again'}`)
+
+    for (const listener of this.pauseListeners) {
+      listener(paused)
+    }
+
+    return this.changed()
+  }
+
   /** Save what the form sent, or answer what is wrong with it. Nothing is saved unless every field passes. */
   save(input: unknown): HpcClusterSaveResult {
     const checked = checkHpcSettings(input)
@@ -188,10 +251,16 @@ export class HpcCluster {
 
   /**
    * Remove the saved settings, forget the user name and sign out. A saved password goes with the user name, and so
-   * do the sessions saved for each working directory (hpc-saved-sessions.ts).
+   * do the sessions saved for each working directory (hpc-saved-sessions.ts). A pause stays.
    */
   delete(): HpcClusterState {
     removeHpcSettingsFile(this.options.athenaDir)
+
+    if (this.pausedNow) {
+      // Only the switch ends a pause.
+      writeHpcPaused(this.options.athenaDir, true)
+    }
+
     removeHpcSavedSessions(this.options.athenaDir)
     this.sessions.forgetUser(this.signedOut)
     this.dropSignIn()
@@ -486,6 +555,10 @@ export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcC
     HPC_CLUSTER_CHANNELS.test,
     // With a sign-in (the dialog's password, sent once): kept in main's memory, never echoed back.
     guarded(HPC_CLUSTER_CHANNELS.test, payload => cluster.test(payload))
+  )
+  options.ipcMain.handle(
+    HPC_CLUSTER_CHANNELS.pause,
+    guarded(HPC_CLUSTER_CHANNELS.pause, payload => cluster.setPaused(payload))
   )
   options.ipcMain.handle(
     HPC_CLUSTER_CHANNELS.signOut,

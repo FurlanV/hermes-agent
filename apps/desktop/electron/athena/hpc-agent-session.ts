@@ -36,6 +36,9 @@
 //   no session yet proposes nothing that differs from it, the request says `sameAsLast` and the dialog opens as one
 //   line, "Same as last time", with Use and Edit. Any difference, another working directory, and a chat changing
 //   the session it has, get the full dialog. Every Accept replaces what is saved for its working directory.
+// - While the user has paused the agent's cluster access (slice 36) the open dialogs are closed (`closeDialogs`),
+//   no new one opens and no answer is taken. The accepted sessions are kept: turning the switch back goes on with
+//   them.
 // - The HPC password is in none of this. A value that holds it is refused, from the agent and from the dialog.
 // - The environment setup is commands, so it passes the check every command passes (slice 21, hpc-deny-list.ts):
 //   a setup that holds a refused command is not a valid value (`not_allowed`), from the agent (`invalid`, nothing
@@ -191,6 +194,8 @@ export interface HpcAgentSessionsOptions {
   log?: (line: string) => void
   /** Called with the open requests after each change: main sends them to every window. */
   onChange?: (requests: HpcSessionRequest[]) => void
+  /** Whether the user has paused the agent's cluster access (default: never). */
+  paused?: () => boolean
   /** Whether main refuses to run these commands on the cluster (default: it refuses none). Asked of a setup. */
   refuses?: (commands: string) => boolean
   shell: Pick<HpcShell, 'interrupt' | 'reset' | 'run'>
@@ -289,7 +294,7 @@ export class HpcAgentSessions implements HpcRunSessions {
       values?: unknown
     }
 
-    const request = [...this.open.values()].find(open => open.id === given.id)
+    const request = this.options.paused?.() ? undefined : [...this.open.values()].find(open => open.id === given.id)
 
     if (!request || (given.action !== 'accept' && given.action !== 'cancel')) {
       return { ok: false, reason: 'gone' }
@@ -408,14 +413,21 @@ export class HpcAgentSessions implements HpcRunSessions {
 
   /** Row F19 went off, or the HPC settings were deleted: the open dialogs are closed and no chat has a session. */
   drop(): void {
+    this.closeDialogs()
+    this.sessions.clear()
+  }
+
+  /**
+   * Close the open dialogs, each answered `closed`. The accepted sessions stay: the user paused the agent's cluster
+   * access, which ends nothing they agreed to.
+   */
+  closeDialogs(): void {
     const had = this.open.size > 0
 
     for (const request of [...this.open.values()]) {
       this.open.delete(request.key)
       request.settle({ closed: 'closed' })
     }
-
-    this.sessions.clear()
 
     if (had) {
       this.changed()
@@ -604,6 +616,11 @@ export class HpcAgentSessions implements HpcRunSessions {
       return { status: statusOf(failure) }
     }
 
+    // The switch was turned while main signed in: no dialog opens while access is paused.
+    if (this.options.paused?.()) {
+      throw new HpcSocketError('paused')
+    }
+
     const key = hpcChatKey(this.options.athenaDir, chat)
     const request = this.open.get(key) ?? this.ask(key, chat, proposed)
 
@@ -775,6 +792,7 @@ export function installAthenaHpcAgentSessions(options: InstallHpcAgentSessionsOp
         win.webContents.send(HPC_SESSION_CHANNELS.changed, requests)
       }
     },
+    paused: () => options.cluster.paused,
     refuses: options.refuses,
     shell: options.shell,
     timings: options.timings

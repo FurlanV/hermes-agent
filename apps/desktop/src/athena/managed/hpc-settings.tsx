@@ -13,6 +13,8 @@
  * - While a password is saved on this computer (slice 15: ticked in the sign-in dialog), the form says so and the
  *   button is "Forget": the same sign-out, which also removes the saved password. It is there whether or not
  *   anything signed in since the app started.
+ * - "Pause cluster access" (slice 36): one switch that stops the agent's cluster access at once. Main does the
+ *   stopping and keeps the switch over a restart; the row says what the pause leaves alone.
  * - The section says what Athena enforces on the cluster and what it does not.
  *
  * Nothing shows while feature row F19 is off, or in a stock build.
@@ -24,6 +26,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { ListRow, SectionHeading } from '@/app/settings/primitives'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { Terminal } from '@/lib/icons'
 
 import { hpcUsername } from '../../../electron/athena/hpc-bridge-types'
@@ -46,6 +49,7 @@ import {
   connectHpcCluster,
   deleteHpcCluster,
   type HpcClusterState,
+  pauseHpcCluster,
   saveHpcCluster,
   signOutHpcCluster,
   testHpcCluster
@@ -69,6 +73,12 @@ export const HPC_SETTINGS = {
   ],
   limitsTitle: 'What Athena enforces on the cluster, and what it does not',
   partition: 'Default partition',
+  pause: 'Pause cluster access',
+  pauseFailed: 'Athena could not change this. Try again.',
+  pauseHint:
+    'Stops the agent from using the cluster at once and cuts off a command it is running. Jobs already on the cluster keep running, you stay signed in, and local models keep working.',
+  pausedHint:
+    'Cluster access is paused: the agent cannot use the cluster until you turn this off. Jobs already on the cluster keep running, you stay signed in, and local models keep working. Test connection still works.',
   partitionHint: 'Optional. The Slurm partition your jobs go to.',
   passwordSaved: 'Password saved on this computer',
   projectFolder: 'Project folder',
@@ -269,6 +279,7 @@ export function AthenaHpcSettings() {
   const { outcome } = useStore($hpcClusterTest)
   // Kept here: the form starts again from what main holds after each save.
   const [note, setNote] = useState<Note | null>(null)
+  const [pauseFailed, setPauseFailed] = useState(false)
 
   useEffect(() => connectHpcCluster(), [])
 
@@ -277,6 +288,12 @@ export function AthenaHpcSettings() {
   }
 
   const passwordSaved = state.passwordSaving?.saved === true
+  const paused = state.paused === true
+
+  const pause = async (next: boolean) => {
+    setPauseFailed(false)
+    setPauseFailed(!(await pauseHpcCluster(next)))
+  }
 
   return (
     <section data-testid="athena-hpc-settings">
@@ -323,6 +340,29 @@ export function AthenaHpcSettings() {
           }
         />
       ) : null}
+      <ListRow
+        action={
+          <Switch
+            aria-label={HPC_SETTINGS.pause}
+            checked={paused}
+            data-testid="athena-hpc-pause"
+            onCheckedChange={next => void pause(next)}
+          />
+        }
+        below={
+          pauseFailed ? (
+            <p className="mt-1 text-xs text-destructive" data-testid="athena-hpc-pause-failed" role="alert">
+              {HPC_SETTINGS.pauseFailed}
+            </p>
+          ) : null
+        }
+        description={
+          <span data-athena-hpc-paused={paused ? 'yes' : 'no'} data-testid="athena-hpc-pause-hint">
+            {paused ? HPC_SETTINGS.pausedHint : HPC_SETTINGS.pauseHint}
+          </span>
+        }
+        title={HPC_SETTINGS.pause}
+      />
       <div className="mt-4 text-xs text-muted-foreground" data-testid="athena-hpc-limits">
         <p className="font-medium text-foreground">{HPC_SETTINGS.limitsTitle}</p>
         <ul className="mt-1 list-disc pl-4">

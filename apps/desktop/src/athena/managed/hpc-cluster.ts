@@ -1,5 +1,5 @@
 /**
- * The HPC cluster settings and the connection test in the renderer (F19 slices 13, 14 and 15).
+ * The HPC cluster settings and the connection test in the renderer (F19 slices 13, 14, 15 and 36).
  *
  * - `$hpcCluster` is the renderer's copy of what main holds (`window.athenaDesktop.hpcCluster`,
  *   electron/athena/hpc-cluster-types.ts): the saved settings and the login host. Main is the authority; nothing
@@ -12,6 +12,8 @@
  *   password is handed to main once and kept nowhere in the renderer: no store here ever holds it.
  * - Saving the password on this computer (slice 15) is main's: `passwordSaving` of the state says whether the dialog
  *   may offer it and whether one is saved. "Forget" in the form is the sign-out, which removes it.
+ * - "Pause cluster access" (slice 36) is main's too: `pauseHpcCluster` asks main to turn the switch, and the state's
+ *   `paused` is what main says. Nothing here stops the agent.
  */
 
 import { atom, computed } from 'nanostores'
@@ -139,6 +141,22 @@ export async function signOutHpcCluster(): Promise<void> {
     $hpcClusterTest.set({ running: false })
   } catch {
     // main said nothing: the state is as it was
+  }
+}
+
+/**
+ * Turn the "Pause cluster access" switch. Main stops the agent's cluster access, or lets it go on, and answers the
+ * state. Answers whether main did.
+ */
+export async function pauseHpcCluster(paused: boolean): Promise<boolean> {
+  try {
+    const state = await clusterApi()?.pause(paused)
+
+    setState(state)
+
+    return isState(state)
+  } catch {
+    return false
   }
 }
 

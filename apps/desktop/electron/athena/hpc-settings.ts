@@ -1,12 +1,16 @@
-// Athena HPC cluster (F19 slice 13): the saved settings file.
+// Athena HPC cluster (F19 slices 13 and 36): the saved settings file.
 //
 // `$HERMES_HOME/athena/hpc.json`, readable by the user only, written whole and renamed into place:
 //
-//   { "v": 1, "projectFolder": "/hpf/largeprojects/tcagstor/users/<name>", "account": "<name>", "partition": "<name>" }
+//   { "v": 1, "projectFolder": "/hpf/largeprojects/tcagstor/users/<name>", "account": "<name>", "partition": "<name>",
+//     "paused": true }
 //
 // - It holds no secret, and not the user name: that is the one the sign-in remembers (`hpc-bridge-user.json`,
 //   hpc-bridge-user.ts), so the settings form and the local-models dialog can never disagree about it.
 // - `account` and `partition` are left out when the user gave none.
+// - `paused` (slice 36) is there, and true, while the user has paused the agent's cluster access: so the pause is
+//   still on after the app is started again. It is not one of the settings: saving the form keeps it, and a file
+//   that holds it and no project folder is a cluster that is not set up, and paused.
 // - Keys this build does not know are kept when the file is written again: later slices add the extra write and
 //   read folders and the pinned login node. The session last accepted in each working directory is in a file of
 //   its own beside this one (hpc-saved-sessions.ts).
@@ -52,8 +56,6 @@ export function readHpcSettingsFile(athenaDir: string): HpcSettingsFile | null {
 }
 
 export function writeHpcSettingsFile(athenaDir: string, settings: HpcSettingsFile): void {
-  const file = path.join(athenaDir, HPC_SETTINGS_FILE)
-  const tmp = `${file}.${process.pid}.tmp`
   const { account: _account, partition: _partition, ...kept } = readRecord(athenaDir) ?? {}
 
   const body = {
@@ -63,6 +65,14 @@ export function writeHpcSettingsFile(athenaDir: string, settings: HpcSettingsFil
     ...(settings.account === null ? {} : { account: settings.account }),
     ...(settings.partition === null ? {} : { partition: settings.partition })
   }
+
+  writeRecord(athenaDir, body)
+}
+
+/** Write the file whole, for the user only, and rename it into place. */
+function writeRecord(athenaDir: string, body: Record<string, unknown>): void {
+  const file = path.join(athenaDir, HPC_SETTINGS_FILE)
+  const tmp = `${file}.${process.pid}.tmp`
 
   mkdirSync(athenaDir, { recursive: true })
   writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 })
@@ -74,6 +84,26 @@ export function writeHpcSettingsFile(athenaDir: string, settings: HpcSettingsFil
   }
 
   renameSync(tmp, file)
+}
+
+/** Whether the user has paused the agent's cluster access (slice 36). */
+export function readHpcPaused(athenaDir: string): boolean {
+  return readRecord(athenaDir)?.paused === true
+}
+
+/**
+ * Keep, or forget, that the agent's cluster access is paused. Everything else in the file stays. A file that would
+ * hold nothing of the user's is removed.
+ */
+export function writeHpcPaused(athenaDir: string, paused: boolean): void {
+  const { paused: _paused, ...kept } = readRecord(athenaDir) ?? {}
+  const body = { ...kept, v: 1, ...(paused ? { paused: true } : {}) }
+
+  if (Object.keys(body).length === 1) {
+    removeHpcSettingsFile(athenaDir)
+  } else {
+    writeRecord(athenaDir, body)
+  }
 }
 
 export function removeHpcSettingsFile(athenaDir: string): void {

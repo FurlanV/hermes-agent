@@ -6,6 +6,7 @@
 // Slice 15: where main offers it, the sign-in dialog has a "Save on this computer" checkbox, not ticked, and says
 // what saving is worth; where main cannot save, the box is disabled with the reason; a saved password shows in the
 // form with "Forget". Where main offers nothing, the dialog is as it was.
+// Slice 36: the "Pause cluster access" switch asks main, shows what main says, and says what the pause leaves alone.
 // Main is a stand-in (`window.athenaDesktop.hpcCluster`); electron/athena/hpc-cluster.test.ts and
 // hpc-cluster-connection.test.ts cover main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -42,6 +43,8 @@ interface FakeMain {
   passwordSaving?: HpcPasswordSaving
   /** Every password the window handed over with a test. */
   passwords: string[]
+  /** Whether the agent's cluster access is paused (slice 36). */
+  paused: boolean
   settings: HpcClusterState['settings']
   signedIn: boolean
   state: () => HpcClusterState
@@ -77,6 +80,12 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
         return () => {
           listener = () => {}
         }
+      }),
+      pause: vi.fn(async (paused: boolean) => {
+        main.paused = paused
+        listener(main.state())
+
+        return main.state()
       }),
       save: vi.fn(async (sent: Parameters<AthenaHpcClusterApi['save']>[0]) => {
         const checked = checkHpcSettings(sent)
@@ -115,10 +124,12 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
     },
     outcomes: [],
     passwords: [],
+    paused: false,
     settings,
     signedIn: false,
     state: () => ({
       host: 'slogin.ccm.sickkids.ca',
+      ...(main.paused ? { paused: true as const } : {}),
       ...(main.passwordSaving ? { passwordSaving: main.passwordSaving } : {}),
       saved: main.settings.projectFolder !== null,
       settings: main.settings,
@@ -723,5 +734,103 @@ describe('Settings › Model, "HPC cluster": saving the password on this compute
 
     act(() => $hpcBridge.set({ since: '2026-12-05T00:00:00Z', state: 'connected' }))
     expect(text()).toContain(LOCAL_MODELS_SETTINGS.intro)
+  })
+})
+
+describe('Settings › Model, "HPC cluster": Pause cluster access', () => {
+  const toggle = () => screen.getByTestId('athena-hpc-pause')
+  const hint = () => screen.getByTestId('athena-hpc-pause-hint')
+
+  test('the switch is off, and says what a pause does and what it leaves alone', async () => {
+    open(fakeMain({ account: null, partition: null, projectFolder: FOLDER, username: USER }))
+    await shown()
+
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(toggle().getAttribute('aria-label')).toBe('Pause cluster access')
+    expect(hint().dataset.athenaHpcPaused).toBe('no')
+    expect(hint().textContent).toBe(HPC_SETTINGS.pauseHint)
+
+    for (const said of [
+      'at once',
+      'Jobs already on the cluster keep running',
+      'stay signed in',
+      'local models keep working'
+    ]) {
+      expect(HPC_SETTINGS.pauseHint).toContain(said)
+      expect(HPC_SETTINGS.pausedHint).toContain(said === 'at once' ? 'paused' : said)
+    }
+
+    expect(`${HPC_SETTINGS.pauseHint} ${HPC_SETTINGS.pausedHint}`).not.toMatch(/hermes/i)
+  })
+
+  test('turned on, main is asked to pause, and the section shows what main says; turned back, the same', async () => {
+    const main = fakeMain({ account: null, partition: null, projectFolder: FOLDER, username: USER })
+
+    open(main)
+    await shown()
+
+    fireEvent.click(toggle())
+    await waitFor(() => expect(toggle().getAttribute('aria-checked')).toBe('true'))
+    expect(main.api.pause.mock.calls).toEqual([[true]])
+    expect(hint().dataset.athenaHpcPaused).toBe('yes')
+    expect(hint().textContent).toBe(HPC_SETTINGS.pausedHint)
+    expect($hpcCluster.get()?.paused).toBe(true)
+
+    // The rest of the section is as it was: the form, and Test connection.
+    expect(field('username').value).toBe(USER)
+    expect((screen.getByText(HPC_SETTINGS.test) as HTMLButtonElement).disabled).toBe(false)
+
+    fireEvent.click(toggle())
+    await waitFor(() => expect(toggle().getAttribute('aria-checked')).toBe('false'))
+    expect(main.api.pause.mock.calls).toEqual([[true], [false]])
+    expect($hpcCluster.get()?.paused).toBeUndefined()
+  })
+
+  test('a pause main holds from before shows when the section opens, also with no settings saved', async () => {
+    const main = fakeMain()
+
+    main.paused = true
+    open(main)
+    await shown()
+
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+    expect(hint().textContent).toBe(HPC_SETTINGS.pausedHint)
+  })
+
+  test('a pause made elsewhere (another window) shows here', async () => {
+    const main = fakeMain({ account: null, partition: null, projectFolder: FOLDER, username: USER })
+
+    open(main)
+    await shown()
+
+    const told = main.api.onChanged.mock.calls[0]![0]
+
+    act(() => told({ ...main.state(), paused: true }))
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+  })
+
+  test('when main does not answer, the switch stays as it was and the section says so', async () => {
+    const main = fakeMain({ account: null, partition: null, projectFolder: FOLDER, username: USER })
+
+    main.api.pause.mockRejectedValueOnce(new Error('refused'))
+    open(main)
+    await shown()
+
+    fireEvent.click(toggle())
+    expect((await screen.findByTestId('athena-hpc-pause-failed')).textContent).toBe(HPC_SETTINGS.pauseFailed)
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+  })
+
+  test('with row F19 off, or in a stock build, there is no switch and main is not asked', async () => {
+    for (const config of [snapshot({ feature: 'off' }), snapshot({ variant: 'stock' })]) {
+      const main = fakeMain({ account: null, partition: null, projectFolder: FOLDER, username: USER })
+
+      open(main, config)
+      await act(async () => {})
+      expect(screen.queryByTestId('athena-hpc-pause')).toBeNull()
+      expect(screen.queryByText(HPC_SETTINGS.pause)).toBeNull()
+      expect(main.api.pause).not.toHaveBeenCalled()
+      cleanup()
+    }
   })
 })

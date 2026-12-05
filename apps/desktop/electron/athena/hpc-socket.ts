@@ -14,6 +14,12 @@
 //   tell a long request from a frozen main. The plugin closing the connection tells the operation that nobody
 //   waits for its answer any more (its signal aborts).
 // - Every request passes `admit` before its operation runs: the one place for the checks every operation gets.
+// - "Pause cluster access" (slice 36) is one of them. While the user has the switch on (`HpcSocketOptions.paused`,
+//   which is `HpcCluster.paused`), every request is answered `paused`, whatever it asks for: `status` too. When
+//   the switch is turned on, the requests being worked on are answered `paused` (`pause`), the agent's running
+//   commands are hung up and its session dialogs closed. The check is here in main, so a request written straight
+//   to the socket is refused the same. The sign-in, the accepted sessions and the shells' state on the cluster
+//   are kept: with the switch off again the next request goes on where it was.
 // - The socket is feature row F19's: main listens only while the row is on in an Athena build
 //   (`installAthenaHpcSocket`), and stops, removing the pointer file, when the row goes off and when the app quits.
 // - The log names the listen path, a refused request and errors; never the token, a proof, or a request's arguments.
@@ -84,6 +90,8 @@ export interface HpcSocketOptions {
   log?: (line: string) => void
   /** The operations, by the name a request gives (`op`). */
   ops: HpcSocketOps
+  /** Whether the user has paused the agent's cluster access. Asked for every request (default: never). */
+  paused?: () => boolean
   /** Tests (default: this computer's). */
   platform?: NodeJS.Platform
   /** Tests: where the folder of the short socket path is made. */
@@ -165,6 +173,8 @@ export class HpcSocketServer {
   private readonly log: (line: string) => void
   private readonly timings: HpcSocketTimings
   private readonly connections = new Set<Socket>()
+  /** The requests being worked on: each one's way to stop waiting for its operation. */
+  private readonly calls = new Set<AbortController>()
 
   /** Whether main should be listening, as `start` and `stop` last said. A start that is under way looks again. */
   private wanted = false
@@ -195,6 +205,16 @@ export class HpcSocketServer {
   stop(): void {
     this.wanted = false
     this.close()
+  }
+
+  /**
+   * The user paused the agent's cluster access: every request being worked on is answered `paused` now. What its
+   * operation still does is nobody's answer any more; whoever runs the commands stops them.
+   */
+  pause(): void {
+    for (const calling of this.calls) {
+      calling.abort(new HpcSocketError('paused'))
+    }
   }
 
   private async open(): Promise<void> {
@@ -329,6 +349,11 @@ export class HpcSocketServer {
       throw new HpcSocketError('unavailable')
     }
 
+    // Before the operation is even looked up: paused, every request gets the same answer.
+    if (this.options.paused?.()) {
+      throw new HpcSocketError('paused')
+    }
+
     if (!Object.hasOwn(this.options.ops, request.op)) {
       throw new HpcSocketError('unknown_op')
     }
@@ -367,6 +392,7 @@ export class HpcSocketServer {
     let deadline: ReturnType<typeof setTimeout> | undefined
 
     socket.once('close', left)
+    this.calls.add(calling)
 
     try {
       const op = this.admit(request)
@@ -401,6 +427,7 @@ export class HpcSocketServer {
 
       refuse(error instanceof HpcSocketError ? error.code : 'failed')
     } finally {
+      this.calls.delete(calling)
       socket.removeListener('close', left)
       clearInterval(ping)
       clearTimeout(deadline)
@@ -440,7 +467,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   }
 
   // The agent's shell on the cluster (slice 17): its commands run on the cluster's connection.
-  const shell = new HpcShell({ scrubber: () => options.cluster.scrubber() })
+  const paused = () => options.cluster.paused
+  const shell = new HpcShell({ paused, scrubber: () => options.cluster.scrubber() })
 
   // What main refuses to run on the cluster (slice 21): the list in the Desktop's code, and the programs the signed
   // client config adds, read from the snapshot each time so a config sync takes effect at once. A refusal is
@@ -485,9 +513,21 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       session: sessions.op(),
       status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) })
     },
+    paused,
     platform: options.platform,
     runtimeDir: options.runtimeDir,
     timings: options.timings
+  })
+
+  // "Pause cluster access" (slice 36). From here on `admit` refuses every request. What was under way stops now:
+  // the requests being worked on are answered `paused`, the agent's commands are hung up, and its session dialogs
+  // close. Jobs on the cluster, the sign-in, the accepted sessions and the local models are not touched.
+  const unpause = options.cluster.onPause(now => {
+    if (now) {
+      server.pause()
+      shell.stop()
+      sessions.closeDialogs()
+    }
   })
 
   const reconcile = () => {
@@ -507,6 +547,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // A config that arrives while the app is quitting must not open the socket again.
   const quit = () => {
     unsubscribe()
+    unpause()
     server.stop()
     // A command that is still running is hung up: nothing of the agent's outlives the app on the login node.
     shell.stop()

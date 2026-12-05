@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 13 and 14): the user's cluster settings and the connection test, as main and the
+// Athena HPC cluster (F19 slices 13, 14 and 36): the user's cluster settings and the connection test, as main and the
 // renderer both see them, and the rules a value must pass. No runtime imports, so the renderer and the sandboxed
 // preload can use these. Main is the authority: the form checks with the same rules only to say sooner what main
 // would refuse.
@@ -15,6 +15,8 @@ export const HPC_CLUSTER_CHANNELS = Object.freeze({
   /** main → every window: the state after each change. */
   changed: 'athena:hpc:changed',
   delete: 'athena:hpc:delete',
+  /** renderer → main: `{ paused }`, the "Pause cluster access" switch (slice 36). */
+  pause: 'athena:hpc:pause',
   save: 'athena:hpc:save',
   signOut: 'athena:hpc:sign-out',
   status: 'athena:hpc:status',
@@ -47,6 +49,11 @@ export type HpcSettingsProblems = Partial<Record<HpcSettingsField, HpcSettingsPr
 export interface HpcClusterState {
   /** The login host the signed client config names (`hpc.login_host`). The form shows it and never asks for it. */
   host: string
+  /**
+   * Present, and true, while the user has paused the agent's cluster access (slice 36): main answers every request
+   * of the agent's tools with `paused`. Absent while access is not paused.
+   */
+  paused?: true
   /** Whether the password can be, and is, saved on this computer (slice 15). Absent while that is not offered. */
   passwordSaving?: HpcPasswordSaving
   /** Whether the settings were saved (`hpc.json` exists and holds a project folder). */
@@ -130,6 +137,12 @@ export interface AthenaHpcClusterApi {
   /** Remove the saved settings, and forget the user name and the sign-in with them, a saved password too. */
   delete: () => Promise<HpcClusterState>
   onChanged: (callback: (state: HpcClusterState) => void) => () => void
+  /**
+   * Pause the agent's cluster access, or turn it back on. Paused, main refuses every request of the agent's tools,
+   * cuts off the commands it is running and closes its session dialogs. The user's jobs, the sign-in and local
+   * models are not touched, and the connection test still works.
+   */
+  pause: (paused: boolean) => Promise<HpcClusterState>
   save: (settings: { [Field in HpcSettingsField]?: null | string }) => Promise<HpcClusterSaveResult>
   /** Sign out of the HPC as a whole: the password is forgotten, for local models too, and so is a saved one. */
   signOut: () => Promise<HpcClusterState>

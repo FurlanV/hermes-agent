@@ -1221,7 +1221,7 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - Delete removes `hpc.json` and forgets the user name (and so the sign-in).
   - IPC, all under row `F19` (`settings-control:hpc-cluster`,
     `ipc:athena:hpc:*`): `athena:hpc:status|save|delete` (and slice 14's
-    `test|sign-out`), pushed on `athena:hpc:changed`; preload
+    `test|sign-out`, slice 36's `pause`), pushed on `athena:hpc:changed`; preload
     `window.athenaDesktop.hpcCluster`. With the
     row off the channels are not registered and the section is hidden; in a
     stock build the section is hidden and every call is refused.
@@ -1642,3 +1642,36 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - Tests: `electron/athena/hpc-deny-list.test.ts` (the table of command
     lines), `hpc-deny.test.ts` (over the socket on the login node that runs
     real commands, the config's list, the session's setup, the record).
+- Pause cluster access (slice 36): one switch in the "HPC cluster" section
+  (`hpc-settings.tsx`) that stops the agent's cluster access at once.
+  - The switch is main's: `HpcCluster.setPaused` (`hpc-cluster.ts`), over
+    `athena:hpc:pause` (`{ paused }`, row `F19`), preload
+    `hpcCluster.pause(paused)`. The state every window is pushed
+    (`athena:hpc:changed`) carries `paused: true` while it is on.
+  - The stopping is in the local socket (`hpc-socket.ts`).
+    `HpcSocketServer.admit` answers every request with the error `paused`
+    while the switch is on, before the operation is looked up: `status`
+    too, and a request written straight to the socket. When the switch is
+    turned on, the requests being worked on are answered `paused`
+    (`HpcSocketServer.pause`), the agent's running commands are hung up
+    (`HpcShell.stop`), and its open session dialogs are closed
+    (`HpcAgentSessions.closeDialogs`). While it is on the shell starts
+    nothing and no session dialog opens or is answered, for a request that
+    was past `admit` when the switch was turned.
+  - Not touched: jobs and other processes already on the cluster, the
+    sign-in and the connection, "Test connection", and the local models
+    (the bridge holds the same connection and is told nothing).
+  - Kept, so that turning the switch back goes on where it was: the
+    sessions the user accepted, and each chat's shell state on the cluster.
+    A command that was cut off saved what it had changed, as after any
+    hang-up. The next request works with no new sign-in.
+  - The switch is kept in `hpc.json` as `"paused": true` (left out while
+    off), so it is still on after a restart. Saving the form keeps it.
+    Delete removes the settings and keeps the pause (the file is then
+    `{"v": 1, "paused": true}`): only the switch turns it off.
+  - The plugin answers `paused` with one fixed text of its own in every
+    tool (athena `PAUSED_TEXT`).
+  - Tests: `electron/athena/hpc-pause.test.ts` (on the login node that runs
+    real commands, with the real plugin when an athena checkout is there),
+    `src/athena/managed/hpc-settings.test.tsx`. **Not seen in a running
+    Desktop:** the switch itself.
