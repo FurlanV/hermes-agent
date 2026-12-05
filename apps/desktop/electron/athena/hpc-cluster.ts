@@ -36,7 +36,9 @@
 // - The extra write and read folders (slice 22) are saved with the form: they are proposed in every new session
 //   of the agent's (hpc-agent-session.ts), where the user accepts them. Saving them changes no session that is
 //   accepted already.
-// - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out|pause`, pushed on `athena:hpc:changed`). The channels
+// - The trash of the agent's deletes (slice 23): its size, and "Empty trash", are hpc-trash.ts, over
+//   `athena:hpc:trash`.
+// - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out|pause|trash`, pushed on `athena:hpc:changed`). The channels
 //   are feature row F19's: they are not registered while the row is off, and each call asks the row again.
 
 import type { BrowserWindow, IpcMain } from 'electron'
@@ -68,6 +70,7 @@ import {
   writeHpcPaused,
   writeHpcSettingsFile
 } from './hpc-settings'
+import { hpcTrash } from './hpc-trash'
 import { policyRefusalMessage } from './policy-seams'
 
 export interface HpcClusterTimings {
@@ -564,6 +567,11 @@ export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcC
   options.ipcMain.handle(
     HPC_CLUSTER_CHANNELS.pause,
     guarded(HPC_CLUSTER_CHANNELS.pause, payload => cluster.setPaused(payload))
+  )
+  options.ipcMain.handle(
+    HPC_CLUSTER_CHANNELS.trash,
+    // The user's own act: it is not the agent's, so the pause switch does not stop it.
+    guarded(HPC_CLUSTER_CHANNELS.trash, payload => hpcTrash(cluster, payload, { athenaDir: options.athenaDir }))
   )
   options.ipcMain.handle(
     HPC_CLUSTER_CHANNELS.signOut,

@@ -12,6 +12,8 @@
  *   password is handed to main once and kept nowhere in the renderer: no store here ever holds it.
  * - Saving the password on this computer (slice 15) is main's: `passwordSaving` of the state says whether the dialog
  *   may offer it and whether one is saved. "Forget" in the form is the sign-out, which removes it.
+ * - The trash of the agent's deletes (slice 23) is on the cluster: `hpcClusterTrash` asks main for its size, or to
+ *   empty it. Nothing of it is kept here.
  * - "Pause cluster access" (slice 36) is main's too: `pauseHpcCluster` asks main to turn the switch, and the state's
  *   `paused` is what main says. Nothing here stops the agent.
  */
@@ -26,7 +28,8 @@ import {
   type HpcClusterState,
   type HpcSettingsField,
   type HpcTestFailure,
-  type HpcTestResult
+  type HpcTestResult,
+  type HpcTrashResult
 } from '../../../electron/athena/hpc-cluster-types'
 
 import { $clientConfig } from './client-config'
@@ -157,6 +160,18 @@ export async function pauseHpcCluster(paused: boolean): Promise<boolean> {
     return isState(state)
   } catch {
     return false
+  }
+}
+
+/**
+ * The trash of the agent's deletes on the cluster (slice 23): ask main for its size, or to empty it. Answers what
+ * main said; null when main did not answer.
+ */
+export async function hpcClusterTrash(action: 'empty' | 'size'): Promise<HpcTrashResult | null> {
+  try {
+    return (await clusterApi()?.trash(action)) ?? null
+  } catch {
+    return null
   }
 }
 

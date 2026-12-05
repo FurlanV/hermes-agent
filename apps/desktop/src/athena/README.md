@@ -1221,7 +1221,8 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - Delete removes `hpc.json` and forgets the user name (and so the sign-in).
   - IPC, all under row `F19` (`settings-control:hpc-cluster`,
     `ipc:athena:hpc:*`): `athena:hpc:status|save|delete` (and slice 14's
-    `test|sign-out`, slice 36's `pause`), pushed on `athena:hpc:changed`; preload
+    `test|sign-out`, slice 36's `pause`, slice 23's `trash`), pushed on
+    `athena:hpc:changed`; preload
     `window.athenaDesktop.hpcCluster`. With the
     row off the channels are not registered and the section is hidden; in a
     stock build the section is hidden and every call is refused.
@@ -1742,3 +1743,42 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     `hpc-settings.test.tsx`. **Not seen in a running Desktop:** the two
     fields. **Not run on the cluster:** `sh`, `base64`, `readlink`, `stat`
     and `tail -c` as the script uses them.
+- The trash (slice 23): `hpc_files` `delete` moves a file or a folder to
+  the trash, and `restore` puts it back.
+  - Where: `<write folder>/.athena/trash/<UTC time>-<random>/<name>`, in the
+    write folder the item is in (the deepest one), with `.athena-origin`
+    beside it holding the path it came from. One folder per delete, so two
+    deletes of one name never meet. The move never leaves the write folder.
+    When the item is on another file system than its write folder (a mount
+    inside it), nothing is deleted (`other_filesystem`): the trash never
+    copies. With a link in place of `.athena` or of the trash, there is no
+    trash: a delete does nothing (`failed`), and nothing is listed or
+    emptied through the link.
+  - A delete does not follow the last name: a link goes to the trash, not
+    what it points at. A folder of the session itself is not deleted
+    (`session_folder`), and nothing inside `.athena` (`athena_folder`).
+  - `restore` takes the `trash_path` a delete answered. It puts the item
+    back where `.athena-origin` says, when that is inside the same write
+    folder, and never over something that is there (`exists`: the item
+    stays in the trash). What `.athena-origin` says is checked like any
+    path: it is a file on the cluster.
+  - `trash` lists the items (at most 200) and the size; `empty_trash`
+    removes the trash of every write folder of the session for good. The
+    agent's `empty_trash` asks the user first on a hermes approval card:
+    the plugin's `pre_tool_call` hook, with a rule key of its own per call.
+    **Main cannot tell whether the card was shown**, so a request written
+    straight to the socket empties the trash; the card guards against a
+    mistake (slice 06 says what skips a card).
+  - Nothing is removed from the trash by age. It counts against the quota
+    until it is emptied.
+  - The settings page: "Trash" in the "HPC cluster" section shows the size
+    and has "Empty trash", which asks once more. `hpc-trash.ts`, over
+    `athena:hpc:trash` (`{ action: 'size' | 'empty' }`, row `F19`), preload
+    `hpcCluster.trash(action)`. It covers the trash of the project folder,
+    the `/scratch` folder, the form's extra write folders and the working
+    directory and write folders of each remembered session. It is the
+    user's own act: it works while cluster access is paused.
+  - Tests: `electron/athena/hpc-trash.test.ts`,
+    `src/athena/managed/hpc-settings.test.tsx`. **Not tested:** a delete
+    across two real file systems (the test computer has one), and the card
+    in a running hermes.

@@ -37,6 +37,7 @@ const HPC_CLUSTER_DELETE = 'athena:hpc:delete'
 const HPC_CLUSTER_TEST = 'athena:hpc:test'
 const HPC_CLUSTER_SIGN_OUT = 'athena:hpc:sign-out'
 const HPC_CLUSTER_PAUSE = 'athena:hpc:pause'
+const HPC_CLUSTER_TRASH = 'athena:hpc:trash'
 const HPC_CLUSTER_CHANGED = 'athena:hpc:changed'
 // Mirrors HPC_SESSION_CHANNELS in hpc-agent-session-types.ts (F19 slice 19: the session the agent proposes).
 const HPC_SESSION_PENDING = 'athena:hpc:session:pending'
@@ -106,6 +107,9 @@ export function exposeAthenaBridge(): void {
       signOut: () => ipcRenderer.invoke(HPC_CLUSTER_SIGN_OUT),
       // Slice 36: the "Pause cluster access" switch.
       pause: (paused: boolean) => ipcRenderer.invoke(HPC_CLUSTER_PAUSE, { paused: paused === true }),
+      // Slice 23: the size of the trash of the agent's deletes, and "Empty trash".
+      trash: (action: 'empty' | 'size') =>
+        ipcRenderer.invoke(HPC_CLUSTER_TRASH, { action: action === 'empty' ? 'empty' : 'size' }),
       onChanged: (callback: (state: unknown) => void) => {
         const listener = (_event: unknown, next: unknown) => callback(next)
         ipcRenderer.on(HPC_CLUSTER_CHANGED, listener)

@@ -1,7 +1,8 @@
-// Athena HPC cluster (F19 slice 22): the script that does the file tool's work on the login node, and the command
-// line that runs it.
+// Athena HPC cluster (F19 slices 22 and 23): the script that does the file tool's work on the login node, and the
+// command line that runs it.
 //
-// The agent's file tool (hpc-files.ts) never hands a path to a shell to make sense of. Each step is one `exec` (hpc-exec.ts) of this one script, a plain `sh` script, told
+// The agent's file tool (hpc-files.ts) and the trash of the settings page (hpc-trash.ts) never hand a path to a
+// shell to make sense of. Each step is one `exec` (hpc-exec.ts) of this one script, a plain `sh` script, told
 // which step to do and given its arguments:
 //
 // - The script and every argument travel as base64, so no quoting rule of the user's login shell (bash, zsh or
@@ -12,11 +13,13 @@
 //   file's content, a listing) come as base64 lines between `<mark>:payload` and `<mark>:end`.
 // - A path is resolved by the node (`phys`): every link in it is followed and the answer is the physical path, with
 //   what does not exist yet below the deepest existing folder kept as written (main refuses `..` in a path before
-//   it gets here). With `nofollow` the last name is kept as it is.
+//   it gets here). With `nofollow` the last name is kept as it is: a delete moves a link, not what it points at.
 // - The steps that change something are given the physical path main checked, and the path as it was asked for:
 //   they resolve it again and do nothing when the answer is no longer the same (`changed`). They then work on the
 //   physical path. This narrows the time in which a link put in place between main's check and the step could
 //   send the step elsewhere; it does not close it (hpc-files.ts says what is left).
+// - The trash of a folder is `<folder>/.athena/trash` only while that really is inside the folder (`trashof`): with a
+//   link in place of `.athena` or of the trash, a delete does nothing, and the trash is neither listed nor emptied.
 // - Nothing here is a credential, and the script is given none.
 
 import { randomBytes } from 'node:crypto'
@@ -28,12 +31,21 @@ import { hpcExec } from './hpc-exec'
 /** The folder in a write folder where Athena keeps its own things on the cluster. */
 export const HPC_ATHENA_FOLDER = '.athena'
 
+/** In the Athena folder: the trash of the file tool's deletes, one dated folder per delete. */
+export const HPC_TRASH_FOLDER = 'trash'
+
+/** In a delete's folder of the trash: the path the item was deleted from, so a restore can put it back. */
+export const HPC_TRASH_ORIGIN_FILE = '.athena-origin'
+
+/** The most items of the trash one listing names. */
+export const HPC_TRASH_MAX_ITEMS = 200
+
 /** The script, as it is read. `hpcFilesCommandLine` sends it without its comment lines. */
 export const HPC_FILES_SCRIPT = String.raw`
 # The Athena HPC file script: one step of the file tool on the login node.
 #
 #   $1 mark   starts every line of the answer
-#   $2 step   resolve | list | read | write
+#   $2 step   resolve | list | read | write | delete | origin | restore | trash | size | empty
 #   $3...     the step's arguments, each "b" and then base64
 M=$1; S=$2; shift 2
 d() { printf %s "$1" | cut -c2- | base64 -d; }
@@ -76,6 +88,16 @@ same() {
   out changed
   return 1
 }
+# The trash of the folder $1, as a physical path, when it really is inside the folder: with a link in place of
+# ".athena" or of the trash, there is none.
+trashof() {
+  base=$(phys "$1" follow) || return 1
+  [ -n "$base" ] || return 1
+  [ "$(phys "$1/.athena/trash" follow)" = "$base/.athena/trash" ] || return 1
+  printf '%s' "$base/.athena/trash"
+}
+# The device a file is on: GNU stat, else BSD stat.
+if stat -c %d / >/dev/null 2>&1; then dev() { stat -c %d -- "$1" 2>/dev/null; }; else dev() { stat -f %d -- "$1" 2>/dev/null; }; fi
 case $S in
 resolve)
   # $1 mode, $2 path, $3... the session's folders: where each really is.
@@ -126,10 +148,88 @@ write)
   [ "$ex" = 1 ] || set -C
   if (cat > "$r") 2>/dev/null; then out "written:$ex"; else out failed; fi
   ;;
+delete)
+  # $1 physical path (the last name not followed), $2 path as asked, $3 the write folder it is in, $4 the delete's
+  # folder name in the trash.
+  r=$(d "$1"); same "$r" "$(d "$2")" nofollow || exit 0
+  there "$r" || { out missing; exit 0; }
+  tr=$(trashof "$(d "$3")") || { out failed; exit 0; }
+  t=$tr/$(d "$4")
+  mkdir -p -- "$t" 2>/dev/null || { out failed; exit 0; }
+  [ "$(phys "$t" follow)" = "$t" ] || { out failed; exit 0; }
+  a=$(dev "$(dirname -- "$r")"); b=$(dev "$t"); c=$a; name=$(basename -- "$r")
+  if [ -d "$r" ] && [ ! -L "$r" ]; then c=$(dev "$r"); fi
+  # Only a move inside one file system: it is instant, and nothing is copied.
+  if [ -z "$a" ] || [ "$a" != "$b" ] || [ "$a" != "$c" ]; then rmdir -- "$t" 2>/dev/null; out otherfs; exit 0; fi
+  if printf '%s\n' "$r" > "$t/.athena-origin" && mv -- "$r" "$t/$name" 2>/dev/null; then
+    out "trashed:$(e "$t/$name")"
+  else
+    rm -f -- "$t/.athena-origin"; rmdir -- "$t" 2>/dev/null
+    out failed
+  fi
+  ;;
+origin)
+  # $1 physical path of an item in the trash, $2 path as asked: where it was deleted from.
+  t=$(d "$1"); same "$t" "$(d "$2")" nofollow || exit 0
+  there "$t" || { out missing; exit 0; }
+  out "origin:$(e "$(head -c 4097 "$(dirname -- "$t")/.athena-origin" 2>/dev/null)")"
+  ;;
+restore)
+  # $1 physical path of the item in the trash, $2 that path as asked, $3 physical path to put it back at, $4 that
+  # path as the trash recorded it.
+  t=$(d "$1"); same "$t" "$(d "$2")" nofollow || exit 0
+  o=$(d "$3"); same "$o" "$(d "$4")" nofollow || exit 0
+  there "$t" || { out missing; exit 0; }
+  there "$o" && { out exists; exit 0; }
+  mkdir -p -- "$(dirname -- "$o")" 2>/dev/null || { out failed; exit 0; }
+  # Never over something: -n leaves what is there, and the item then stays in the trash.
+  mv -n -- "$t" "$o" 2>/dev/null
+  if there "$t"; then
+    if there "$o"; then out exists; else out failed; fi
+    exit 0
+  fi
+  s=$(dirname -- "$t"); rm -f -- "$s/.athena-origin"; rmdir -- "$s" 2>/dev/null
+  out restored
+  ;;
+trash)
+  # $1 the most items named, $2... folders: what is in the trash of each, and its size.
+  max=$(d "$1"); shift; n=0
+  for f; do
+    tr=$(trashof "$(d "$f")") || continue
+    [ -d "$tr" ] || continue
+    kb=$(du -sk -- "$tr" 2>/dev/null | cut -f1); [ -n "$kb" ] || kb=0
+    out "size:$kb"
+    for s in "$tr"/*; do
+      [ -d "$s" ] || continue
+      for i in "$s"/* "$s"/.[!.]* "$s"/..?*; do
+        there "$i" || continue
+        [ "$(basename -- "$i")" = .athena-origin ] && continue
+        n=$((n + 1))
+        if [ "$n" -gt "$max" ]; then out more; break 3; fi
+        out "item:$(e "$i"):$(e "$(head -c 4097 "$s/.athena-origin" 2>/dev/null)")"
+      done
+    done
+  done
+  out done
+  ;;
+size | empty)
+  # $1... folders: the size of the trash of each, after it was emptied when that is the step.
+  for f; do
+    tr=$(trashof "$(d "$f")") || continue
+    [ -d "$tr" ] || continue
+    [ "$S" = empty ] && rm -rf -- "$tr" 2>/dev/null
+    # What is still there after an empty could not be removed.
+    kb=0
+    if [ -d "$tr" ]; then kb=$(du -sk -- "$tr" 2>/dev/null | cut -f1); [ -n "$kb" ] || kb=0; fi
+    out "size:$kb"
+  done
+  out done
+  ;;
 esac
 `
 
-export type HpcFilesStep = 'list' | 'read' | 'resolve' | 'write'
+export type HpcFilesStep =
+  'delete' | 'empty' | 'list' | 'origin' | 'read' | 'resolve' | 'restore' | 'size' | 'trash' | 'write'
 
 const WIRE_SCRIPT = Buffer.from(
   HPC_FILES_SCRIPT.split('\n')

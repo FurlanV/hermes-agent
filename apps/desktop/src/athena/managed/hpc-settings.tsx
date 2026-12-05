@@ -1,11 +1,13 @@
 /**
- * Settings › Model, "HPC cluster" (F19 slices 13, 14, 15, 22 and 36): where a user says who they are on the cluster and where
+ * Settings › Model, "HPC cluster" (F19 slices 13, 14, 15, 22, 23 and 36): where a user says who they are on the cluster and where
  * Athena works there, and tests the connection.
  *
  * - The fields: the HPC user name and the project folder (both needed), a default Slurm account and partition
  *   (optional), and more write and read folders for the agent, one per line (optional, slice 22). The project
  *   folder is proposed from the user name until the user edits it. The folders are proposed in each new session,
  *   where the user accepts them; the read folders say that what the agent reads goes to the model.
+ * - "Trash" (slice 23): the size of the trash of the agent's deletes on the cluster, and "Empty trash", which asks
+ *   once more before main removes it for good.
  * - Electron main saves them (`saveHpcCluster`) and is the authority on what may be saved; the form checks with the
  *   same rules (electron/athena/hpc-cluster-types.ts) so a mistake is named before Save. No password is asked here.
  * - The settings can be changed or deleted at any time.
@@ -52,6 +54,7 @@ import {
   connectHpcCluster,
   deleteHpcCluster,
   type HpcClusterState,
+  hpcClusterTrash,
   pauseHpcCluster,
   saveHpcCluster,
   signOutHpcCluster,
@@ -62,6 +65,9 @@ export const HPC_SETTINGS = {
   account: 'Default account',
   accountHint: 'Optional. The Slurm account your jobs are charged to.',
   delete: 'Delete',
+  emptyTrash: 'Empty trash',
+  emptyTrashCancel: 'Keep',
+  emptyTrashConfirm: 'Delete for good',
   failed: 'Athena could not save the settings. Try again.',
   forget: 'Forget',
   forgetHint:
@@ -72,7 +78,7 @@ export const HPC_SETTINGS = {
   limits: [
     'Your password never reaches the model. Only Athena on this computer signs in to the cluster.',
     'On the cluster the agent is you. It can never do more than your own account can.',
-    'The file tool reads and writes only inside the folders of the session you accept.',
+    'The file tool reads and writes only inside the folders of the session you accept, and what it deletes goes to the trash.',
     'Commands the agent runs in the shell are not held to those folders. Athena checks commands before they run, to stop mistakes. The checks are not a sandbox: they do not catch everything.'
   ],
   limitsTitle: 'What Athena enforces on the cluster, and what it does not',
@@ -99,12 +105,30 @@ export const HPC_SETTINGS = {
   testFailed: 'Athena could not run the test. Try again.',
   testing: 'Testing…',
   title: 'HPC cluster',
+  trash: 'Trash',
+  trashEmpty: 'The trash is empty.',
+  trashFailed: 'Athena could not look at the trash. Try again.',
+  trashHint:
+    'Files the agent deletes on the cluster go to a trash folder (.athena/trash) and can be restored. They count against your quota until you empty the trash.',
+  trashSignIn: 'Test the connection to see the trash.',
+  trashSize: (kilobytes: number) => `The trash holds ${hpcTrashSize(kilobytes)}.`,
   username: 'HPC username',
   usernameHint: 'The name you sign in to the cluster with. Local models use the same one.',
   writeFolders: 'More write folders',
   writeFoldersHint:
-    'Optional, one per line. Folders the agent may also write files in, beside the working directory and your /scratch folder.'
+    'Optional, one per line. Folders the agent may also write and delete files in, beside the working directory and your /scratch folder.'
 } as const
+
+/** A size on the cluster in plain words, from kilobytes. */
+export function hpcTrashSize(kilobytes: number): string {
+  if (kilobytes < 1024) {
+    return `${kilobytes} KB`
+  }
+
+  const megabytes = kilobytes / 1024
+
+  return megabytes < 1024 ? `${Math.round(megabytes)} MB` : `${(megabytes / 1024).toFixed(1)} GB`
+}
 
 /** What the form says of a list of folders main would refuse. */
 const FOLDER_LIST_PROBLEMS: Partial<Record<HpcSettingsProblem, string>> = {
@@ -297,6 +321,92 @@ function HpcSettingsForm({
   )
 }
 
+/**
+ * The trash of the agent's deletes on the cluster (slice 23): its size, and "Empty trash", which asks once more
+ * before main removes it for good. The size is asked when the row shows and main is signed in.
+ */
+function HpcTrashRow({ signedIn }: { signedIn: boolean }) {
+  const [size, setSize] = useState<'failed' | 'unknown' | number>('unknown')
+  const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+
+  const ask = async (action: 'empty' | 'size') => {
+    setBusy(true)
+    const result = await hpcClusterTrash(action)
+    setBusy(false)
+    setConfirming(false)
+    setSize(result?.ok ? result.kilobytes : result && result.failure !== 'failed' ? 'unknown' : 'failed')
+  }
+
+  useEffect(() => {
+    if (signedIn) {
+      void ask('size')
+    } else {
+      setSize('unknown')
+      setConfirming(false)
+    }
+  }, [signedIn])
+
+  const said =
+    size === 'failed'
+      ? HPC_SETTINGS.trashFailed
+      : size === 'unknown'
+        ? signedIn
+          ? null
+          : HPC_SETTINGS.trashSignIn
+        : size === 0
+          ? HPC_SETTINGS.trashEmpty
+          : HPC_SETTINGS.trashSize(size)
+
+  return (
+    <ListRow
+      action={
+        confirming ? (
+          <span className="flex items-center gap-2">
+            <Button disabled={busy} onClick={() => setConfirming(false)} size="sm" type="button" variant="ghost">
+              {HPC_SETTINGS.emptyTrashCancel}
+            </Button>
+            <Button
+              data-testid="athena-hpc-trash-confirm"
+              disabled={busy}
+              onClick={() => void ask('empty')}
+              size="sm"
+              type="button"
+              variant="destructive"
+            >
+              {HPC_SETTINGS.emptyTrashConfirm}
+            </Button>
+          </span>
+        ) : (
+          <Button
+            data-testid="athena-hpc-trash-empty"
+            disabled={busy || !signedIn || size === 0}
+            onClick={() => setConfirming(true)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {HPC_SETTINGS.emptyTrash}
+          </Button>
+        )
+      }
+      below={
+        said ? (
+          <p
+            className={size === 'failed' ? 'mt-1 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}
+            data-testid="athena-hpc-trash-size"
+            role={size === 'failed' ? 'alert' : 'status'}
+          >
+            {said}
+          </p>
+        ) : null
+      }
+      description={HPC_SETTINGS.trashHint}
+      title={HPC_SETTINGS.trash}
+    />
+  )
+}
+
 /** Settings › Model: the "HPC cluster" section. Renders nothing while row F19 is off, or in a stock build. */
 export function AthenaHpcSettings() {
   const on = useStore($hpcClusterOn)
@@ -389,6 +499,7 @@ export function AthenaHpcSettings() {
         }
         title={HPC_SETTINGS.pause}
       />
+      {state.saved ? <HpcTrashRow signedIn={state.signedIn} /> : null}
       <div className="mt-4 text-xs text-muted-foreground" data-testid="athena-hpc-limits">
         <p className="font-medium text-foreground">{HPC_SETTINGS.limitsTitle}</p>
         <ul className="mt-1 list-disc pl-4">

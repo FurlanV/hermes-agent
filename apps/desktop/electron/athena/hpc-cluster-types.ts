@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 13, 14, 22 and 36): the user's cluster settings and the connection test, as main
+// Athena HPC cluster (F19 slices 13, 14, 22, 23 and 36): the user's cluster settings and the connection test, as main
 // and the renderer both see them, and the rules a value must pass. No runtime imports, so the renderer and the sandboxed
 // preload can use these. Main is the authority: the form checks with the same rules only to say sooner what main
 // would refuse.
@@ -20,7 +20,9 @@ export const HPC_CLUSTER_CHANNELS = Object.freeze({
   save: 'athena:hpc:save',
   signOut: 'athena:hpc:sign-out',
   status: 'athena:hpc:status',
-  test: 'athena:hpc:test'
+  test: 'athena:hpc:test',
+  /** renderer → main: `{ action: 'size' | 'empty' }`, the trash of the agent's deletes (slice 23). */
+  trash: 'athena:hpc:trash'
 } as const)
 
 export type HpcSettingsField = 'account' | 'partition' | 'projectFolder' | 'readFolders' | 'username' | 'writeFolders'
@@ -151,6 +153,15 @@ export const HPC_TEST_FAILURES: Readonly<Record<HpcTestFailure, string>> = {
 
 export type HpcClusterSaveResult = { ok: false; problems: HpcSettingsProblems } | { ok: true; state: HpcClusterState }
 
+/**
+ * What main says of the trash (slice 23): how many trash folders it found and their size together, after emptying
+ * them when that was asked. Or why it could not look: `not_configured` (no settings saved), `not_signed_in` (main
+ * is not signed in to the cluster: the user tests the connection first), `failed` (the cluster did not answer).
+ */
+export type HpcTrashResult =
+  | { emptied: boolean; folders: number; kilobytes: number; ok: true }
+  | { failure: 'failed' | 'not_configured' | 'not_signed_in'; ok: false }
+
 /** `window.athenaDesktop.hpcCluster` (preload-bridge.ts). Every call is refused while feature row F19 is off. */
 export interface AthenaHpcClusterApi {
   /** Remove the saved settings, and forget the user name and the sign-in with them, a saved password too. */
@@ -166,6 +177,11 @@ export interface AthenaHpcClusterApi {
   /** Sign out of the HPC as a whole: the password is forgotten, for local models too, and so is a saved one. */
   signOut: () => Promise<HpcClusterState>
   status: () => Promise<HpcClusterState>
+  /**
+   * The trash of the agent's deletes on the cluster (slice 23): its size (`size`), or empty it (`empty`) and
+   * answer what is left. It covers the trash of every folder the settings and the remembered sessions name.
+   */
+  trash: (action: 'empty' | 'size') => Promise<HpcTrashResult>
   /**
    * Test the connection with the saved settings. With a sign-in (the dialog's password, sent once): main keeps it
    * in memory and signs in with it, and with `save` saves it on this computer once the cluster has accepted it.

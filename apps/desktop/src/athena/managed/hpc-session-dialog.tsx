@@ -70,7 +70,7 @@ export const HPC_SESSION_DIALOG = {
   workingDirectoryHint: 'The folder on the cluster where commands start. The agent may always write files here.',
   writeFolders: 'Write folders',
   writeFoldersHint:
-    'More folders the agent may write files in, one per line. Leave empty for the working directory only.'
+    'More folders the agent may write and delete files in, one per line. Leave empty for the working directory only.'
 } as const
 
 /** What the dialog says of a folder in a list that main would refuse. */

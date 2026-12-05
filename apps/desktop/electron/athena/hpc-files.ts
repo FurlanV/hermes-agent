@@ -1,8 +1,8 @@
-// Athena HPC cluster (F19 slice 22): the `files` operation of the local socket (hpc-socket.ts), which is what the
-// agent's `hpc_files` tool does: list, read and write files on the cluster, inside the folders of the chat's
-// session.
+// Athena HPC cluster (F19 slices 22 and 23): the `files` operation of the local socket (hpc-socket.ts), which is
+// what the agent's `hpc_files` tool does: list, read, write and delete files on the cluster, inside the folders of
+// the chat's session, and restore what it deleted.
 //
-// - **Only inside the session's folders.** A write must end inside a write folder of the
+// - **Only inside the session's folders.** A write, a delete and a restore must end inside a write folder of the
 //   session the user accepted for the chat (the working directory and its write folders), a read and a listing
 //   inside a read folder (the write folders and its read folders); hpc-agent-session-types.ts. The read limit is a
 //   data-privacy rule: what is read goes to the model and the capture queue. The check is here in main, so a
@@ -10,7 +10,7 @@
 // - **On the path the cluster resolves.** The login node works out where the path really is, every link followed
 //   (hpc-files-node.ts `phys`), and where each folder of the session really is, in one step; main compares the
 //   two. So a link inside a write folder that points outside is outside. `..` in a path is refused, not worked
-//   out.
+//   out. A delete does not follow the last name: it moves a link, not what the link points at.
 // - **The race main cannot close.** Between main's check and the step that acts, something on the cluster (the
 //   agent's own shell, another program of the user's, a colleague with access to the folder) can swap a folder of
 //   the path for a link. The step resolves the path again and does nothing when the answer changed, and a new file
@@ -25,12 +25,24 @@
 //   A write takes at most `HPC_FILES_MAX_WRITE_BYTES`, and does not replace a file unless asked (`overwrite`).
 //   A listing is `ls -lA`, cut at `HPC_FILES_MAX_LIST_BYTES`.
 // - The HPC password is taken out of what is returned (the content and the listing), as for a command's output.
-// - The file tool writes nothing inside a write folder's `.athena` folder (`athena_folder`), where Athena keeps its
-//   own things on the cluster. It can be listed and read.
+// - **Delete moves to the trash** (slice 23): `<write folder>/.athena/trash/<time>-<random>/<name>`, in the write
+//   folder the item is in, so it stays on its file system, is instant and can be restored. The folder also holds
+//   `.athena-origin`, the path the item was deleted from. A delete that would have to copy (the item is on
+//   another file system than its write folder: a mount inside it) is not done, and neither is one where a link
+//   stands in place of the `.athena` folder or of the trash. `restore` puts an item back where
+//   it was, when that is still inside the same write folder, and never over something that is there. `trash`
+//   lists what is in the trash; `empty_trash` removes it for good, for every write folder of the session. The
+//   agent's `empty_trash` shows the user a card first: that is the plugin's `pre_tool_call` hook, a guard against
+//   mistakes that main cannot check (slice 06), so nothing here knows whether the card was shown. Nothing is
+//   removed from the trash by age: it counts against the quota until it is emptied.
+// - The file tool changes nothing inside a write folder's `.athena` folder (`athena_folder`): the trash is only
+//   changed by `delete`, `restore` and `empty_trash`. It can be listed and read.
 // - A refusal is answered `refused` with the rule's word and one sentence, and told to `onRefused`, which records
 //   it as a policy decision (hpc-refusal-record.ts): the rule and the action, never the path.
 // - Each request is told to `HpcFilesOptions.record`, with the path and how it went and never with content: where
 //   the list of what the agent did is written from (slices 37 and 44).
+
+import { randomBytes } from 'node:crypto'
 
 import type { Client } from 'ssh2'
 
@@ -39,6 +51,8 @@ import type { HpcCluster } from './hpc-cluster'
 import { insideFolder } from './hpc-cluster-types'
 import {
   HPC_ATHENA_FOLDER,
+  HPC_TRASH_FOLDER,
+  HPC_TRASH_MAX_ITEMS,
   type HpcFilesAnswer,
   type HpcFilesFailure,
   hpcFilesStep,
@@ -69,24 +83,32 @@ const MAX_CHAT_LENGTH = 256
 const STEP_TIMEOUT_MS = 30_000
 const DEADLINE_MS = 150_000
 
-export type HpcFilesAction = 'list' | 'read' | 'write'
+export type HpcFilesAction = 'delete' | 'empty_trash' | 'list' | 'read' | 'restore' | 'trash' | 'write'
 
-const ACTIONS: readonly string[] = ['list', 'read', 'write']
+const ACTIONS: readonly string[] = ['delete', 'empty_trash', 'list', 'read', 'restore', 'trash', 'write']
 
 /**
  * The rule a request was refused under:
- * - `outside_write_folders`: a write that ends outside the session's write folders;
+ * - `outside_write_folders`: a write, a delete or a restore that ends outside the session's write folders;
  * - `outside_read_folders`: a read or a listing outside its read folders;
- * - `athena_folder`: a write inside a write folder's `.athena` folder.
+ * - `athena_folder`: a write or a delete inside a write folder's `.athena` folder;
+ * - `session_folder`: a delete of one of the session's folders itself.
  */
-export type HpcFilesRefusalCode = 'athena_folder' | 'outside_read_folders' | 'outside_write_folders'
+export type HpcFilesRefusalCode = 'athena_folder' | 'outside_read_folders' | 'outside_write_folders' | 'session_folder'
 
 const AGAIN = 'Asking again, or giving the path another way, will not help.'
 
 export const HPC_FILES_REFUSALS: Readonly<Record<HpcFilesRefusalCode, string>> = {
-  athena_folder: `Athena did not do this: the path is inside ".athena", the folder Athena keeps its own things in. The file tool does not write there. ${AGAIN}`,
+  athena_folder: `Athena did not do this: the path is inside ".athena", the folder Athena keeps its own things in (the trash is there). The file tool only changes it with "delete", "restore" and "empty_trash". ${AGAIN}`,
   outside_read_folders: `Athena did not do this: the path is outside this session's read folders, also when a link leads there. Athena reads files only inside them, because what is read goes to the model. ${AGAIN} If the user wants this folder read, propose a session that names it as a read folder.`,
-  outside_write_folders: `Athena did not do this: the path is outside this session's write folders, also when a link leads there. Athena writes files only inside them. ${AGAIN} If the user wants this folder changed, propose a session that names it as a write folder.`
+  outside_write_folders: `Athena did not do this: the path is outside this session's write folders, also when a link leads there. Athena writes and deletes files only inside them. ${AGAIN} If the user wants this folder changed, propose a session that names it as a write folder.`,
+  session_folder: `Athena did not do this: the path is one of this session's own folders, which the file tool does not delete. ${AGAIN}`
+}
+
+/** One item of the trash: where it is now, and where it was deleted from (null: the trash does not say). */
+export interface HpcTrashItem {
+  original_path: null | string
+  trash_path: string
 }
 
 /** The `result` of a `files` request. A path in it is the physical one: where the cluster says the file is. */
@@ -103,7 +125,10 @@ export type HpcFilesResult =
     }
   | { bytes: number; created: boolean; path: string; status: 'written' }
   | { code: HpcFilesRefusalCode; message: string; status: 'refused' }
+  | { folders: number; kilobytes: number; status: 'emptied' }
+  | { items: HpcTrashItem[]; kilobytes: number; more: boolean; status: 'trash' }
   | { listing: string; path: string; status: 'listed'; truncated: boolean }
+  | { path: string; status: 'deleted' | 'restored'; trash_path: string }
   | { path?: string; status: HpcFilesProblem }
   | { status: Exclude<HpcStatusWord, 'connected'> }
 
@@ -114,7 +139,10 @@ export type HpcFilesResult =
  *   links);
  * - `changed`: the path led somewhere else when the step ran than when main checked it. Nothing was done;
  * - `not_found`, `is_folder` (a read or a write named a folder), `not_a_file` (neither a file nor a folder: a
- *   device, a pipe), `exists` (a write without `overwrite` found something there), `unreadable`;
+ *   device, a pipe), `exists` (a write without `overwrite`, or a restore, found something there), `unreadable`;
+ * - `other_filesystem`: the item is on another file system than its write folder, so the trash would have to copy;
+ * - `not_in_trash`: a restore named a path that is not an item of the trash of a write folder, or the trash does
+ *   not say where it came from;
  * - `too_large`: the content of a write is over the limit;
  * - `failed`: the cluster refused the step (permissions, a full quota);
  * - `timed_out`, `connection_lost`: the step gave no answer. It may or may not have been done;
@@ -129,6 +157,8 @@ export type HpcFilesProblem =
   | 'is_folder'
   | 'not_a_file'
   | 'not_found'
+  | 'not_in_trash'
+  | 'other_filesystem'
   | 'session_required'
   | 'timed_out'
   | 'too_large'
@@ -141,8 +171,10 @@ export interface HpcFilesRecord {
   chat: null | string
   /** The answer's status, or `refused:<code>`. */
   outcome: string
-  /** The path as it was asked for; null when the request named none. */
+  /** The path as it was asked for; null for an action that names none. */
   path: null | string
+  /** Where a deleted item went, and where a restored one came from; else null. */
+  trashPath: null | string
 }
 
 /** The sessions the user accepted (hpc-agent-session.ts), as the `files` operation asks them. */
@@ -154,6 +186,8 @@ export interface HpcFilesSessions {
 export interface HpcFilesOptions {
   /** `$HERMES_HOME/athena`: names the Profile, for the session of requests with no chat id. */
   athenaDir: string
+  /** The time, for the name of a delete's folder in the trash (tests). */
+  now?: () => Date
   /** Told of each refusal: where it is recorded as a policy decision. Never given the path. */
   onRefused?: (refusal: { code: HpcFilesRefusalCode; subject: HpcFilesAction }) => void
   /** Told of each request once it is answered. */
@@ -244,7 +278,17 @@ function physical(value: string | undefined): null | string {
   return `/${text.split('/').filter(Boolean).join('/')}`
 }
 
+/** A delete's folder name in the trash: the time (UTC) and a random end, so two deletes never share one. */
+const TRASH_STAMP = /^\d{8}T\d{6}Z-[0-9a-f]{6}$/
+
+const trashStamp = (now: Date): string =>
+  `${now
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d+Z$/, 'Z')}-${randomBytes(3).toString('hex')}`
+
 const athenaFolder = (root: string): string => `${root}/${HPC_ATHENA_FOLDER}`
+const trashFolder = (root: string): string => `${athenaFolder(root)}/${HPC_TRASH_FOLDER}`
 
 /** Where a path and the session's folders really are, as the node resolved them in one step. */
 interface Resolved {
@@ -294,6 +338,10 @@ async function resolve(
   }
 }
 
+/** The write folder a path is in: the deepest one. */
+const rootOf = (path: string, roots: readonly string[]): null | string =>
+  roots.filter(root => insideFolder(path, root)).sort((a, b) => b.length - a.length)[0] ?? null
+
 /** A word the script answered with instead of doing the step, as the answer's status. */
 function stepProblem(answer: HpcFilesAnswer): HpcFilesProblem | null {
   const words: Readonly<Record<string, HpcFilesProblem>> = {
@@ -303,6 +351,7 @@ function stepProblem(answer: HpcFilesAnswer): HpcFilesProblem | null {
     folder: 'is_folder',
     missing: 'not_found',
     notfile: 'not_a_file',
+    otherfs: 'other_filesystem',
     unreadable: 'unreadable'
   }
 
@@ -336,6 +385,7 @@ export function hpcFilesOp(
   options: HpcFilesOptions
 ): HpcSocketOp {
   const timeoutMs = options.stepTimeoutMs ?? STEP_TIMEOUT_MS
+  const now = options.now ?? (() => new Date())
 
   const refused = (code: HpcFilesRefusalCode, action: HpcFilesAction): HpcFilesResult => {
     options.onRefused?.({ code, subject: action })
@@ -497,6 +547,185 @@ export function hpcFilesOp(
     return { bytes: content.length, created: written === '0', path: resolved.path, status: 'written' }
   }
 
+  const remove = async (client: Client, path: string, folders: HpcSessionFolders): Promise<HpcFilesResult> => {
+    const resolved = await resolve(client, 'nofollow', path, folders, timeoutMs)
+
+    if ('failure' in resolved) {
+      return { status: resolved.failure }
+    }
+
+    if (!resolved.path) {
+      return { status: 'unresolvable' }
+    }
+
+    const refusal = writeRefusal(resolved.path, resolved)
+
+    if (refusal) {
+      return refused(refusal, 'delete')
+    }
+
+    if (resolved.read.includes(resolved.path)) {
+      return refused('session_folder', 'delete')
+    }
+
+    const root = rootOf(resolved.path, resolved.write)!
+    const answer = await hpcFilesStep(client, 'delete', [resolved.path, path, root, trashStamp(now())], { timeoutMs })
+
+    if ('failure' in answer) {
+      return { status: answer.failure }
+    }
+
+    const trashed = physical(lineValue(answer, 'trashed'))
+
+    if (!trashed) {
+      return { path: resolved.path, status: stepProblem(answer) ?? 'failed' }
+    }
+
+    return { path: resolved.path, status: 'deleted', trash_path: trashed }
+  }
+
+  const restore = async (client: Client, path: string, folders: HpcSessionFolders): Promise<HpcFilesResult> => {
+    const item = await resolve(client, 'nofollow', path, folders, timeoutMs)
+
+    if ('failure' in item) {
+      return { status: item.failure }
+    }
+
+    if (!item.path) {
+      return { status: 'unresolvable' }
+    }
+
+    // An item of the trash is `<write folder>/.athena/trash/<a delete's folder>/<name>`, and nothing else is.
+    const root = item.write.find(candidate => {
+      const [stamp, name, ...more] = item.path!.startsWith(`${trashFolder(candidate)}/`)
+        ? item.path!.slice(trashFolder(candidate).length + 1).split('/')
+        : []
+
+      return stamp !== undefined && TRASH_STAMP.test(stamp) && Boolean(name) && more.length === 0
+    })
+
+    if (!root) {
+      // A path outside the write folders is refused as one; a path inside them that is no item is just not one.
+      return item.write.some(candidate => insideFolder(item.path!, candidate))
+        ? { path: item.path, status: 'not_in_trash' }
+        : refused('outside_write_folders', 'restore')
+    }
+
+    const told = await hpcFilesStep(client, 'origin', [item.path, path], { timeoutMs })
+
+    if ('failure' in told) {
+      return { status: told.failure }
+    }
+
+    const problem = stepProblem(told)
+
+    if (problem) {
+      return { path: item.path, status: problem }
+    }
+
+    // What the trash says is a file on the cluster, which anything there can write: it is a path to check like any
+    // other, and no more.
+    const recorded = pathValue(lineValue(told, 'origin') ?? '')?.replace(/\n$/, '')
+    const origin = recorded?.startsWith('/') ? hpcFilePath(recorded, '/') : null
+
+    if (!origin) {
+      return { path: item.path, status: 'not_in_trash' }
+    }
+
+    const target = await resolve(client, 'nofollow', origin, folders, timeoutMs)
+
+    if ('failure' in target) {
+      return { status: target.failure }
+    }
+
+    if (!target.path) {
+      return { status: 'unresolvable' }
+    }
+
+    // Back into the write folder it came from: the trash and the place are then on one file system.
+    if (!insideFolder(target.path, root) || target.path === root) {
+      return refused('outside_write_folders', 'restore')
+    }
+
+    if (insideFolder(target.path, athenaFolder(root))) {
+      return refused('athena_folder', 'restore')
+    }
+
+    const answer = await hpcFilesStep(client, 'restore', [item.path, path, target.path, origin], { timeoutMs })
+
+    if ('failure' in answer) {
+      return { status: answer.failure }
+    }
+
+    if (!answer.lines.includes('restored')) {
+      return { path: target.path, status: stepProblem(answer) ?? 'failed' }
+    }
+
+    return { path: target.path, status: 'restored', trash_path: item.path }
+  }
+
+  /** The session's write folders, where the cluster says they are: the trash is in each. */
+  const writeRoots = async (
+    client: Client,
+    folders: HpcSessionFolders
+  ): Promise<{ failure: HpcFilesFailure } | string[]> => {
+    const resolved = await resolve(client, 'follow', folders.workingDirectory, folders, timeoutMs)
+
+    return 'failure' in resolved ? resolved : [...new Set(resolved.write)]
+  }
+
+  const trash = async (client: Client, folders: HpcSessionFolders, empty: boolean): Promise<HpcFilesResult> => {
+    const roots = await writeRoots(client, folders)
+
+    if ('failure' in roots) {
+      return { status: roots.failure }
+    }
+
+    const answer = empty
+      ? await hpcFilesStep(client, 'empty', roots, { timeoutMs })
+      : await hpcFilesStep(client, 'trash', [String(HPC_TRASH_MAX_ITEMS), ...roots], {
+          maxBytes: 4 * 1024 * 1024,
+          timeoutMs
+        })
+
+    if ('failure' in answer) {
+      return { status: answer.failure }
+    }
+
+    if (!answer.lines.includes('done')) {
+      return { status: 'connection_lost' }
+    }
+
+    const sizes = answer.lines
+      .filter(line => line.startsWith('size:'))
+      .map(line => Number(line.slice('size:'.length)))
+      .filter(size => Number.isSafeInteger(size) && size >= 0)
+
+    const kilobytes = sizes.reduce((sum, size) => sum + size, 0)
+
+    if (empty) {
+      return { folders: sizes.length, kilobytes, status: 'emptied' }
+    }
+
+    const items: HpcTrashItem[] = []
+
+    for (const line of answer.lines) {
+      const [word, item, origin] = line.split(':')
+      const trashPath = word === 'item' ? physical(item) : null
+
+      if (trashPath) {
+        const recorded = pathValue(origin ?? '')?.replace(/\n$/, '')
+
+        items.push({
+          original_path: recorded?.startsWith('/') ? hpcFilePath(recorded, '/') : null,
+          trash_path: trashPath
+        })
+      }
+    }
+
+    return { items, kilobytes, more: answer.lines.includes('more'), status: 'trash' }
+  }
+
   const act = async (request: Request): Promise<HpcFilesResult> => {
     const failure = await cluster.signInQuietly()
     const client = cluster.client
@@ -516,6 +745,10 @@ export function hpcFilesOp(
       return { status: statusOf(failure ?? 'unreachable') }
     }
 
+    if (request.action === 'trash' || request.action === 'empty_trash') {
+      return trash(client, folders, request.action === 'empty_trash')
+    }
+
     // A listing with no path is of the working directory; every other action names its path.
     const path = hpcFilePath(
       request.path ?? (request.action === 'list' ? folders.workingDirectory : ''),
@@ -527,11 +760,17 @@ export function hpcFilesOp(
     }
 
     switch (request.action) {
+      case 'delete':
+        return remove(client, path, folders)
+
       case 'list':
         return list(client, path, folders)
 
       case 'read':
         return read(client, path, folders, request)
+
+      case 'restore':
+        return restore(client, path, folders)
 
       case 'write':
         return write(client, path, folders, request)
@@ -543,13 +782,16 @@ export function hpcFilesOp(
     run: async args => {
       const request = readArgs(args)
 
-      const told = (outcome: string) =>
-        options.record?.({ action: request.action, chat: request.chat, outcome, path: request.path })
+      const told = (outcome: string, trashPath: null | string = null) =>
+        options.record?.({ action: request.action, chat: request.chat, outcome, path: request.path, trashPath })
 
       try {
         const result = await act(request)
 
-        told(result.status === 'refused' ? `refused:${result.code}` : result.status)
+        told(
+          result.status === 'refused' ? `refused:${result.code}` : result.status,
+          'trash_path' in result ? result.trash_path : null
+        )
 
         return result
       } catch (error) {

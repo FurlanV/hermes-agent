@@ -5,7 +5,7 @@
 // recorded; a shared software path can be read and not written; sizes are bounded and binary is not returned; the
 // password is taken out. Then behind the local socket in main, with the sessions a window accepts: a folder added
 // in the dialog applies only after Accept, refusals are lines in `policy-decisions.jsonl`, and `chmod` outside the
-// write folders is refused in `hpc_run`.
+// write folders is refused in `hpc_run`. The trash is hpc-trash.test.ts.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -294,7 +294,8 @@ describe.skipIf(!posix)('`files`: write, read and list inside the session`s fold
       action: 'write',
       chat: 'chat-1',
       outcome: 'written',
-      path: 'alias/in.txt'
+      path: 'alias/in.txt',
+      trashPath: null
     })
     // No content is in the record.
     expect(JSON.stringify(records)).not.toContain('"ok"')

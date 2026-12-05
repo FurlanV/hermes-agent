@@ -19,13 +19,14 @@ import {
   HPC_TEST_FAILURES,
   HPC_TEST_PASSED,
   type HpcClusterState,
-  type HpcTestFailure
+  type HpcTestFailure,
+  type HpcTrashResult
 } from '../../../electron/athena/hpc-cluster-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { installFeaturePolicy } from './feature-policy'
 import { $hpcCluster, $hpcClusterTest } from './hpc-cluster'
-import { AthenaHpcSettings, HPC_SETTINGS, HPC_SETTINGS_PROBLEMS } from './hpc-settings'
+import { AthenaHpcSettings, HPC_SETTINGS, HPC_SETTINGS_PROBLEMS, hpcTrashSize } from './hpc-settings'
 import { $hpcBridge, $localModelsDialog, openLocalModelsDialog, resetLocalModels } from './local-models'
 import { AthenaLocalModelsDialog, HPC_CLUSTER_DIALOG, LOCAL_MODELS_DIALOG, SAVE_PASSWORD } from './local-models-dialog'
 import { AthenaLocalModelsSettings, LOCAL_MODELS_SETTINGS } from './local-models-settings'
@@ -48,6 +49,8 @@ interface FakeMain {
   settings: HpcClusterState['settings']
   signedIn: boolean
   state: () => HpcClusterState
+  /** The size of the trash on the cluster, in kilobytes (slice 23); null: main cannot look at it. */
+  trash: null | number
 }
 
 /** The outcomes of a test that end before, or at, the sign-in: main is not signed in after them. */
@@ -127,6 +130,17 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
         return outcome === 'passed'
           ? { ok: true, state: main.state() }
           : { failure: outcome, ok: false, state: main.state() }
+      }),
+      trash: vi.fn(async (action: 'empty' | 'size'): Promise<HpcTrashResult> => {
+        if (main.trash === null) {
+          return { failure: 'failed', ok: false }
+        }
+
+        if (action === 'empty') {
+          main.trash = 0
+        }
+
+        return { emptied: action === 'empty', folders: main.trash > 0 ? 1 : 0, kilobytes: main.trash, ok: true }
       })
     },
     outcomes: [],
@@ -141,7 +155,8 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
       saved: main.settings.projectFolder !== null,
       settings: main.settings,
       signedIn: main.signedIn
-    })
+    }),
+    trash: 0
   }
 
   return main
@@ -816,6 +831,86 @@ describe('Settings › Model, "HPC cluster": more write and read folders', () =>
 
     expect((await screen.findByTestId(`athena-hpc-problem-${name}`)).textContent).toBe(reason)
     expect(main.api.save).not.toHaveBeenCalled()
+  })
+})
+
+describe('Settings › Model, "HPC cluster": the trash', () => {
+  const SAVED = { account: null, partition: null, projectFolder: FOLDER, username: USER }
+  const size = () => screen.findByTestId('athena-hpc-trash-size')
+  const empty = () => screen.getByTestId<HTMLButtonElement>('athena-hpc-trash-empty')
+
+  test('with nothing saved there is no trash row; saved and not signed in, it says to test the connection', async () => {
+    const main = fakeMain()
+
+    open(main)
+    await shown()
+    expect(screen.queryByText(HPC_SETTINGS.trash)).toBeNull()
+    cleanup()
+
+    open(fakeMain(SAVED))
+
+    const section = await shown()
+
+    expect(section.textContent).toContain(HPC_SETTINGS.trashHint)
+    expect((await size()).textContent).toBe(HPC_SETTINGS.trashSignIn)
+    expect(empty().disabled).toBe(true)
+    // Main is not asked for something it cannot look at.
+    expect(main.api.trash).not.toHaveBeenCalled()
+    expect(HPC_SETTINGS.trashHint).toContain('can be restored')
+    expect(HPC_SETTINGS.trashHint).toContain('count against your quota')
+  })
+
+  test('signed in, the size of the trash is shown; "Empty trash" asks once more, and then main empties it', async () => {
+    const main = fakeMain(SAVED)
+
+    main.signedIn = true
+    main.trash = 12_800
+    open(main)
+    await shown()
+
+    await waitFor(async () => expect((await size()).textContent).toBe('The trash holds 13 MB.'))
+    expect(main.api.trash.mock.calls).toEqual([['size']])
+
+    // The first press only asks; Keep changes nothing.
+    fireEvent.click(empty())
+    expect(screen.getByTestId('athena-hpc-trash-confirm').textContent).toBe(HPC_SETTINGS.emptyTrashConfirm)
+    expect(main.api.trash.mock.calls).toEqual([['size']])
+    fireEvent.click(screen.getByText(HPC_SETTINGS.emptyTrashCancel))
+    expect(screen.queryByTestId('athena-hpc-trash-confirm')).toBeNull()
+    expect(main.trash).toBe(12_800)
+
+    fireEvent.click(empty())
+    fireEvent.click(screen.getByTestId('athena-hpc-trash-confirm'))
+    await waitFor(async () => expect((await size()).textContent).toBe(HPC_SETTINGS.trashEmpty))
+    expect(main.api.trash.mock.calls).toEqual([['size'], ['empty']])
+    expect(main.trash).toBe(0)
+    // Nothing is left to empty.
+    expect(empty().disabled).toBe(true)
+  })
+
+  test('when main cannot look at the trash the row says so', async () => {
+    const main = fakeMain(SAVED)
+
+    main.signedIn = true
+    main.trash = null
+    open(main)
+    await shown()
+
+    const said = await size()
+
+    await waitFor(() => expect(said.textContent).toBe(HPC_SETTINGS.trashFailed))
+    expect(said.getAttribute('role')).toBe('alert')
+  })
+
+  test('a size is said in plain units', () => {
+    expect([0, 512, 1024, 12_800, 1_048_576, 5_500_000].map(hpcTrashSize)).toEqual([
+      '0 KB',
+      '512 KB',
+      '1 MB',
+      '13 MB',
+      '1.0 GB',
+      '5.2 GB'
+    ])
   })
 })
 
