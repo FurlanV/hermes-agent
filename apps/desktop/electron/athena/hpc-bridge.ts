@@ -14,55 +14,41 @@
 //   or whose loopback port cannot be opened, is `down` on its own and is asked for again on the retry backoff; the
 //   others work meanwhile. A request that fails on a server that was up marks that server down the same way.
 // - The bridge never sees a model server's API key: hermes sends it, from managed scope.
+// - The connection is an HPC session's (hpc-session.ts, F19 slice 02): the host-key check, the sign-in, the
+//   keepalives and the reconnect are there, and the bridge is the session's first user. What stays here is what the
+//   connection is for: the forwards, the record, and the status the Desktop shows.
 // - It runs only while feature row F05 is on, `local_models.enabled` is true, the config names the hosts, the build
 //   pins a host key for the login host and main holds something to sign in with: a configured key
 //   (hpc-bridge-keys.ts) or the password the user entered (hpc-bridge-user.ts). Otherwise nothing is contacted and
 //   the status says why.
-// - The login host's key is checked against the pinned ones before any authentication is sent. Another key ends
-//   the connection there (`host_key_mismatch`). Nothing is ever trusted on first use.
-// - Signing in (F05 slice 07): with a configured key, public-key authentication only, as before. Without one, the
-//   user's HPC user name and password, entered once in the Desktop's dialog (`signIn`). The password is held in
-//   main's memory for the app's run (`BridgePassword`), so a reconnect after a drop, a sleep or a network change
-//   asks nothing. It is forgotten on quit, on Disconnect, when local models go off, and the moment the login host
-//   refuses it; a refused password is sent once and never again. It is sent only after the host key matched a pin,
-//   as `password` authentication, or as the answer to a `keyboard-interactive` request with exactly one hidden
-//   prompt that asks for a password. Anything else the login host asks for (a second factor, a new password) ends
-//   the sign-in with `auth_unsupported`. Nothing is written on the HPC. The user name is remembered for the next
-//   launch (`hpc-bridge-user.json`); the password never reaches a file, a log line, a status or the record.
+// - Signing in (F05 slice 07): with a configured key, or with the user's HPC user name and password, entered once
+//   in the Desktop's dialog (`signIn`). The password is held in main's memory for the app's run, in the sign-in the
+//   session reads (`HpcSignIn`). It is forgotten on quit, on Disconnect, when local models go off, and the moment
+//   the login host refuses it. The user name is remembered for the next launch (`hpc-bridge-user.json`); the
+//   password never reaches a file, a log line, a status or the record.
 // - Every forward listens on 127.0.0.1 only. Each server's port is chosen once and kept in
 //   `$HERMES_HOME/athena/hpc-bridge-port.json`, so the address hermes is pinned to is the same after every launch;
 //   another port is taken only when that one is in use.
 // - While a forward is up the Profile's bridge record lists it with its port (hpc-bridge-record.ts). The record is
 //   removed the moment the connection is lost and written again when it is back, and rewritten when one server
 //   comes or goes; `athena config apply` runs after each change so hermes's providers follow at once.
-// - A lost connection is retried with a capped backoff (the cap keeps recovery within 30 s of the network
-//   returning); keepalives notice a dead link; a wake from sleep reconnects at once.
+// - A lost connection is retried by the session with a capped backoff (the cap keeps recovery within 30 s of the
+//   network returning); keepalives notice a dead link; a wake from sleep reconnects at once.
 // - Status over guarded IPC (`athena:hpc-bridge:status|connect|disconnect`, pushed on `athena:hpc-bridge:changed`).
 //   The channels are feature row F05's, so they are not registered while the row is off.
-//
-// The SSH client is `ssh2` (MIT): plain JavaScript on node:crypto, bundled into main, no native addon. It is loaded
-// on the first connection attempt, never at startup (`loadSsh2` says why).
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer, type Server as NetServer, type Socket } from 'node:net'
 import path from 'node:path'
 
 import type { BrowserWindow, IpcMain } from 'electron'
-import type * as Ssh2Module from 'ssh2'
-import type { Client, ConnectConfig } from 'ssh2'
+import type { Client } from 'ssh2'
 
 import type { AthenaClientConfig } from './client-config'
 import { devOverridesFromEnv } from './client-config'
 import type { ClientConfigSnapshot } from './client-config-types'
 import { featureStates } from './feature-registry'
-import {
-  type BridgeKeyProvider,
-  devBridgeKeyProvider,
-  hostKeyFingerprint,
-  type HostKeyPins,
-  hostKeyTable,
-  pinnedHostKeys
-} from './hpc-bridge-keys'
+import { type BridgeKeyProvider, devBridgeKeyProvider, type HostKeyPins, hostKeyTable } from './hpc-bridge-keys'
 import { DEFAULT_MODEL_SERVER, MODEL_SERVER_ID, removeBridgeRecord, writeBridgeRecord } from './hpc-bridge-record'
 import {
   HPC_BRIDGE_CHANNELS,
@@ -72,60 +58,17 @@ import {
   type HpcBridgeState,
   type HpcBridgeStatus
 } from './hpc-bridge-types'
-import {
-  bridgePassword,
-  BridgePassword,
-  bridgeUsername,
-  forgetBridgeUser,
-  readBridgeUser,
-  writeBridgeUser
-} from './hpc-bridge-user'
+import { bridgePassword, bridgeUsername } from './hpc-bridge-user'
+import { HpcSession, type HpcSessionTimings, type HpcSessionUser, HpcSignIn, loadSsh2 } from './hpc-session'
 import { onMainPoliciesChanged } from './main-policy'
 import { LOCAL_MODELS_FEATURE } from './model-policy'
 import { policyRefusalMessage } from './policy-seams'
 
-export { HPC_BRIDGE_CHANNELS }
+export { HPC_BRIDGE_CHANNELS, loadSsh2 }
 export type { HpcBridgeCredential, HpcBridgeServerState, HpcBridgeServerStatus, HpcBridgeState, HpcBridgeStatus }
 
 export const BRIDGE_PORT_FILE = 'hpc-bridge-port.json'
 export const BRIDGE_ADDRESS = '127.0.0.1'
-
-// ── The SSH library ─────────────────────────────────────────────────────────
-
-type Ssh2 = typeof Ssh2Module
-
-let ssh2: null | Promise<Ssh2> = null
-
-/**
- * Load ssh2 when the bridge first needs it. Main is bundled as one ES module, where CommonJS's `__dirname` does
- * not exist, and ssh2's Pageant agent (never used here) reads it while the module loads: imported at the top, it
- * would stop main at startup with a ReferenceError. An undeclared name is looked up on the global object, so the
- * name exists there for the moment of the load and is taken away again. `hpc-bridge-bundle.test.ts` loads a
- * bundle built like main's.
- */
-export function loadSsh2(): Promise<Ssh2> {
-  ssh2 ??= (async () => {
-    const scope = globalThis as { __dirname?: string }
-    const missing = !('__dirname' in scope)
-
-    if (missing) {
-      scope.__dirname = path.dirname(process.execPath)
-    }
-
-    try {
-      const loaded = (await import('ssh2')) as Ssh2 & { default?: Ssh2 }
-
-      // CommonJS seen through an ES import: the names are on the namespace, or only on its default.
-      return typeof loaded.Client === 'function' ? loaded : (loaded.default ?? loaded)
-    } finally {
-      if (missing) {
-        delete scope.__dirname
-      }
-    }
-  })()
-
-  return ssh2
-}
 
 // ── What the config asks for ────────────────────────────────────────────────
 
@@ -295,19 +238,12 @@ function listen(server: NetServer, port: number): Promise<number> {
 
 // ── The bridge ──────────────────────────────────────────────────────────────
 
-export interface BridgeTimings {
+/** The session's timings, and the bridge's own. `backoffMs` also paces the checks of a model server that is down. */
+export interface BridgeTimings extends HpcSessionTimings {
   /** Wait this long after the record changed before running `athena config apply` (changes within it run once). */
   applyDebounceMs: number
-  /** The wait before each retry after a failure; the last one repeats. Also paces the checks of a server that is down. */
-  backoffMs: readonly number[]
-  /** The wait before asking a host again after it answered with a key that is not pinned. */
-  hostKeyRetryMs: number
-  keepaliveCountMax: number
-  keepaliveIntervalMs: number
   /** How long the login host may take to say whether it reaches a model server. */
   probeTimeoutMs: number
-  /** How long the TCP connect, the handshake and the sign-in may take together. */
-  readyTimeoutMs: number
 }
 
 /**
@@ -347,25 +283,6 @@ export interface HpcBridgeOptions {
 const samePlan = (a: BridgePlan | null, b: BridgePlan | null): boolean =>
   a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b)
 
-/** A stable word for why a connection ended, from ssh2's error. */
-function failureReason(error: unknown): string {
-  const { code, level } = (error ?? {}) as { code?: unknown; level?: unknown }
-
-  if (level === 'client-authentication') {
-    return 'auth_failed'
-  }
-
-  if (level === 'client-timeout') {
-    return 'timeout'
-  }
-
-  if (level === 'client-socket' || level === 'client-dns' || typeof code === 'string') {
-    return 'unreachable'
-  }
-
-  return 'connection_lost'
-}
-
 /** One model server's forward: its loopback listener (kept across reconnects) and whether the server answers. */
 interface Forward {
   /** How many checks in a row found the server down (paces the next one). */
@@ -388,11 +305,10 @@ export class HpcBridge {
   private plan: BridgePlan | null = null
   /** The user disconnected: stay off until asked to connect. */
   private paused = false
-  /** Bumped by every start and stop: what an older attempt started is then dropped where it lands. */
+  /** Bumped by every start and stop: listeners an older attempt was opening are then dropped where they land. */
   private generation = 0
-  private attempts = 0
-  private client: Client | null = null
-  private ready = false
+  /** The connection to the plan's login host. Kept across restarts while the login host stays the same. */
+  private session: HpcSession | null = null
   /** Whether `connected` was announced for the current connection (after the first server answered, or all failed). */
   private announced = false
   /** One forward per model server of the plan, by server id. A listener outlives the connection it served. */
@@ -400,7 +316,6 @@ export class HpcBridge {
   /** The ports the bridge record on disk lists, as JSON ('' while there is no record). */
   private recorded = ''
   private readonly sockets = new Set<Socket>()
-  private retryTimer: NodeJS.Timeout | null = null
   private applyTimer: NodeJS.Timeout | null = null
   /** The first attempt of the current start, up to the point where it dials (or finds it cannot). */
   private starting: Promise<void> = Promise.resolve()
@@ -408,14 +323,8 @@ export class HpcBridge {
   private reconciling = false
   private reconcileAgain = false
   private stopped = false
-  /** The password of the sign-in, in memory only (F05 slice 07). Nothing here reads it but the connection attempt. */
-  private readonly password = new BridgePassword()
-  /** The user name of the password sign-in: entered now, or remembered from an earlier launch. Not a secret. */
-  private username: null | string
-  /** Whether the last look found a configured key (a key wins over the password). */
-  private keyHeld = false
-  /** What the current connection signed in with (null while there is none). */
-  private clientAuth: 'key' | 'password' | null = null
+  /** What main signs in with: the key, or the user name and the password (held there, in memory only). */
+  private readonly login: HpcSignIn
   /** Called at each new status (a sign-in waits here for its attempt to settle). */
   private readonly watchers = new Set<() => void>()
 
@@ -423,19 +332,19 @@ export class HpcBridge {
     this.log = options.log ?? (() => {})
     this.now = options.now ?? Date.now
     this.timings = { ...BRIDGE_TIMINGS, ...options.timings }
-    this.username = readBridgeUser(options.athenaDir)
+    this.login = new HpcSignIn({ athenaDir: options.athenaDir, keyProvider: options.keyProvider, log: this.log })
     this.current = {
       credential: 'none',
       reason: 'feature_off',
       since: new Date(this.now()).toISOString(),
       state: 'off',
-      ...(this.username ? { username: this.username } : {})
+      ...(this.login.username ? { username: this.login.username } : {})
     }
   }
 
-  /** What main holds to sign in with: a configured key wins, else the password entered since the app started. */
-  private credential(): HpcBridgeCredential {
-    return this.keyHeld ? 'key' : this.password.held ? 'password' : 'none'
+  /** The session's live connection (null while it is not signed in). */
+  private get client(): Client | null {
+    return this.session?.client ?? null
   }
 
   status(): HpcBridgeStatus {
@@ -484,7 +393,7 @@ export class HpcBridge {
 
     if (off) {
       // Not wanted (the row or the switch went off, or the user disconnected): nothing is kept to sign in with.
-      this.password.forget()
+      this.login.forgetPassword()
       this.teardown()
       this.setStatus('off', off)
 
@@ -537,8 +446,7 @@ export class HpcBridge {
     }
 
     // The user name is written down only once the login host has accepted the sign-in (`ready`).
-    this.username = username
-    this.password.set(password)
+    this.login.enter(username, password)
     this.paused = false
     this.restart()
     await this.starting
@@ -575,7 +483,7 @@ export class HpcBridge {
   /** The user disconnects: the forwards close and stay closed until `connect`, and the password is forgotten. */
   disconnect(): HpcBridgeStatus {
     this.paused = true
-    this.password.forget()
+    this.login.forgetPassword()
     this.reconcile()
     this.announce()
 
@@ -587,16 +495,9 @@ export class HpcBridge {
    * opened with it closes. A bridge on a configured key is not touched.
    */
   forgetUser(): HpcBridgeStatus {
-    this.username = null
-    this.password.forget()
+    this.login.forgetUser()
 
-    try {
-      forgetBridgeUser(this.options.athenaDir)
-    } catch (error) {
-      this.log(`[athena] hpc bridge: could not forget the user name: ${String(error)}`)
-    }
-
-    if (this.plan && !this.keyHeld) {
+    if (this.plan && this.login.credential() !== 'key') {
       this.restart()
     }
 
@@ -617,7 +518,7 @@ export class HpcBridge {
   kick(options: { force?: boolean } = {}): void {
     const refused = this.current.reason === 'auth_failed' || this.current.reason === 'auth_unsupported'
 
-    if (!this.plan || (this.ready && !options.force) || refused) {
+    if (!this.plan || (this.client && !options.force) || refused) {
       return
     }
 
@@ -627,7 +528,7 @@ export class HpcBridge {
   /** The app quits: close everything and remove the record, synchronously. */
   stop(): void {
     this.stopped = true
-    this.password.forget()
+    this.login.forgetPassword()
     this.teardown()
     this.setStatus('off', bridgeOffReason(this.options.snapshot()) ?? 'disconnected')
 
@@ -675,8 +576,8 @@ export class HpcBridge {
     const servers = state === 'connected' ? this.serverStatuses() : undefined
     const port = servers?.[DEFAULT_MODEL_SERVER]?.port
     const sameState = this.current.state === state && this.current.reason === reason
-    const credential = this.credential()
-    const username = this.username ?? undefined
+    const credential = this.login.credential()
+    const username = this.login.username ?? undefined
 
     if (
       sameState &&
@@ -722,31 +623,13 @@ export class HpcBridge {
   private teardown(options: { keepListeners?: boolean } = {}): void {
     this.generation += 1
     this.plan = null
-    this.attempts = 0
-
-    if (this.retryTimer) {
-      clearTimeout(this.retryTimer)
-      this.retryTimer = null
-    }
-
-    const client = this.client
-    this.client = null
-    this.clientAuth = null
-    this.ready = false
+    this.session?.close()
     this.announced = false
     this.closeSockets()
     this.resetForwards()
 
     if (!options.keepListeners) {
       this.closeListeners()
-    }
-
-    if (client) {
-      try {
-        client.destroy()
-      } catch {
-        // already gone
-      }
     }
 
     this.syncRecord()
@@ -792,7 +675,7 @@ export class HpcBridge {
   private upPorts(): Record<string, number> {
     const ports: Record<string, number> = {}
 
-    if (this.ready) {
+    if (this.client) {
       for (const [id, forward] of this.forwards) {
         if (forward.state === 'up' && forward.listener && forward.port !== null) {
           ports[id] = forward.port
@@ -857,23 +740,75 @@ export class HpcBridge {
   // ── Connecting ────────────────────────────────────────────────────────────
 
   private begin(): void {
-    this.attempts = 0
-    this.starting = this.attempt(this.generation, true)
+    const { loginHost, loginPort } = this.plan!
+
+    if (this.session?.host !== loginHost || this.session.port !== loginPort) {
+      this.session = new HpcSession({
+        host: loginHost,
+        hostKeys: this.options.hostKeys,
+        log: this.log,
+        port: loginPort,
+        signIn: this.login,
+        timings: this.timings
+      })
+      this.session.attach(this.sessionUser)
+    }
+
+    this.starting = this.session.open()
   }
 
-  private retryLater(generation: number, delayMs?: number): void {
-    const backoff = this.timings.backoffMs
-    const delay = delayMs ?? backoff[Math.min(this.attempts, backoff.length - 1)] ?? 15_000
-    this.attempts += 1
+  /** What the bridge does when its session says the connection came, went, or cannot be made. */
+  private readonly sessionUser: HpcSessionUser = {
+    blocked: (state, reason) => {
+      // Nothing can connect: no port stays open for a forward that cannot work.
+      this.closeListeners()
+      this.setStatus(state, reason)
+    },
+    connected: client => {
+      this.announced = false
 
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = null
-
-      if (generation === this.generation) {
-        void this.attempt(generation, false)
+      // One connection, one forward per model server. Each server is asked for once before its models are
+      // offered: a server that is down (or a port that could not be opened) does not hold the others back.
+      for (const forward of this.forwards.values()) {
+        if (forward.listener) {
+          forward.state = 'checking'
+          delete forward.reason
+          this.check(client, forward)
+        }
       }
-    }, delay)
-    this.retryTimer.unref?.()
+
+      this.serversChanged()
+    },
+    connecting: () => this.setStatus('connecting'),
+    disconnected: (reason, auth) => {
+      const generation = this.generation
+      this.announced = false
+      this.closeSockets()
+      this.resetForwards()
+      this.syncRecord()
+
+      // The record change restarted the bridge: the new start says the status.
+      if (generation !== this.generation) {
+        return
+      }
+
+      if ((reason === 'auth_failed' || reason === 'auth_unsupported') && auth === 'password') {
+        // The login host did not take the password, and the session forgot it: nothing stays open.
+        this.closeListeners()
+      }
+
+      this.setStatus('down', reason)
+    },
+    prepare: async () => {
+      const open = await this.ensureListeners(this.generation, this.plan!)
+
+      if (open === 0) {
+        // Not one forward can listen: there is nothing to connect for, and the session tries again later.
+        this.setStatus('down', 'local_port_unavailable')
+      }
+
+      return Boolean(open)
+    }
   }
 
   /** A loopback listener for one model server, on the port it had before when that is still free. */
@@ -986,313 +921,13 @@ export class HpcBridge {
     return open
   }
 
-  private async attempt(generation: number, announce: boolean): Promise<void> {
-    const plan = this.plan
-
-    if (!plan || generation !== this.generation) {
-      return
-    }
-
-    // The pins first: a host this build does not pin is never contacted, whatever key the laptop has.
-    const pins = pinnedHostKeys(this.options.hostKeys, plan.loginHost, plan.loginPort)
-
-    if (pins.fingerprints.size === 0) {
-      this.closeListeners()
-      this.setStatus('host_key_unknown')
-
-      return
-    }
-
-    let key: Awaited<ReturnType<BridgeKeyProvider>> = null
-
-    try {
-      key = await this.options.keyProvider()
-    } catch (error) {
-      this.log(
-        `[athena] hpc bridge: the key could not be read: ${error instanceof Error ? error.message : String(error)}`
-      )
-    }
-
-    if (generation !== this.generation) {
-      return
-    }
-
-    this.keyHeld = Boolean(key)
-
-    if (key) {
-      // A configured key wins (slice 06's path, unchanged): a password entered beside it is dropped unused.
-      this.password.forget()
-    }
-
-    const password = key ? null : this.password.use()
-    const username = key ? key.username : this.username
-
-    if (!key && (password === null || !username)) {
-      // Nothing to sign in with: the Desktop's dialog asks for the user name and password (`signIn`).
-      this.closeListeners()
-      this.setStatus('no_key')
-
-      return
-    }
-
-    const open = await this.ensureListeners(generation, plan)
-
-    if (open === null) {
-      return
-    }
-
-    if (open === 0) {
-      // Not one forward can listen: there is nothing to connect for. Tried again like a failed connection.
-      this.setStatus('down', 'local_port_unavailable')
-      this.retryLater(generation)
-
-      return
-    }
-
-    if (announce) {
-      this.setStatus('connecting')
-    }
-
-    let client: Client
-
-    try {
-      client = new (await loadSsh2()).Client()
-    } catch (error) {
-      // The build is broken, not the network: say so once and stop.
-      this.log(
-        `[athena] hpc bridge: the SSH library did not load: ${error instanceof Error ? error.message : String(error)}`
-      )
-
-      if (generation === this.generation) {
-        this.setStatus('down', 'ssh_unavailable')
-      }
-
-      return
-    }
-
-    if (generation !== this.generation) {
-      return
-    }
-
-    let reason: null | string = null
-    let gone = false
-
-    const lost = (fallback: string) => {
-      if (gone) {
-        return
-      }
-
-      gone = true
-
-      try {
-        client.destroy()
-      } catch {
-        // already gone
-      }
-
-      this.clientGone(generation, client, reason ?? fallback)
-    }
-
-    client.on('ready', () => {
-      if (generation !== this.generation || client !== this.client) {
-        client.destroy()
-
-        return
-      }
-
-      this.ready = true
-      this.attempts = 0
-      this.announced = false
-
-      if (!key && username && readBridgeUser(this.options.athenaDir) !== username) {
-        try {
-          writeBridgeUser(this.options.athenaDir, username)
-        } catch (error) {
-          this.log(`[athena] hpc bridge: could not remember the user name: ${String(error)}`)
-        }
-      }
-
-      // One connection, one forward per model server. Each server is asked for once before its models are
-      // offered: a server that is down (or a port that could not be opened) does not hold the others back.
-      for (const forward of this.forwards.values()) {
-        if (forward.listener) {
-          forward.state = 'checking'
-          delete forward.reason
-          this.check(generation, client, forward)
-        }
-      }
-
-      this.serversChanged()
-    })
-    client.on('error', error => {
-      reason ??= failureReason(error)
-      this.log(`[athena] hpc bridge: ${plan.loginHost}:${plan.loginPort}: ${error.message}`)
-      lost('connection_lost')
-    })
-    client.on('close', () => lost('connection_lost'))
-    // The login host wants the password changed: not something the bridge does.
-    client.on('change password', () => {
-      reason = 'auth_unsupported'
-      lost('auth_unsupported')
-    })
-    this.client = client
-    this.clientAuth = key ? 'key' : 'password'
-
-    // The password sign-in (F05 slice 07). ssh2 calls this only after the host key passed `hostVerifier` below, so
-    // nothing here runs for a host whose key is not pinned. One step at a time:
-    //   1. `none`: asks the login host which methods it takes (as OpenSSH does); sends the user name only;
-    //   2. the password, once: as `password` when the host takes that, else as the answer to `keyboard-interactive`;
-    //   3. whatever comes back that is not success ends the sign-in. The password is never sent a second time, so
-    //      a wrong one costs one failed attempt on the account, not two.
-    let step = 0
-    let prompted = false
-
-    const answerPrompt = (
-      _name: string,
-      _instructions: string,
-      _language: string,
-      prompts: readonly { echo?: boolean; prompt: string }[],
-      finish: (answers: string[]) => void
-    ) => {
-      const only = prompts.length === 1 ? prompts[0] : null
-
-      // Exactly one hidden prompt that asks for a password, once. A second round, a visible prompt, several
-      // prompts or another question (a verification code) is not answered.
-      if (prompted || !only || only.echo === true || !/password/i.test(only.prompt)) {
-        reason = 'auth_unsupported'
-        this.log('[athena] hpc bridge: the login host asked for more than one password; sign-in stopped')
-        lost('auth_unsupported')
-
-        return
-      }
-
-      prompted = true
-      finish([password!])
-    }
-
-    const passwordAuth = (
-      methodsLeft: null | readonly string[],
-      partial: boolean | null,
-      next: (auth: unknown) => void
-    ) => {
-      step += 1
-
-      if (step === 1) {
-        next({ type: 'none', username })
-
-        return
-      }
-
-      const methods = methodsLeft ?? []
-
-      if (step === 2 && methods.includes('password')) {
-        next({ password, type: 'password', username })
-      } else if (step === 2 && methods.includes('keyboard-interactive')) {
-        next({ prompt: answerPrompt, type: 'keyboard-interactive', username })
-      } else {
-        // No method takes a password, or the password was accepted and more is asked for (`partial`): not
-        // supported. Otherwise the login host refused the password.
-        reason ??= step === 2 || partial ? 'auth_unsupported' : 'auth_failed'
-        next(false)
-      }
-    }
-
-    const config: ConnectConfig = {
-      // With a key: public key only (no `none` probe, no password, no agent, no keyboard prompts).
-      authHandler: (key ? ['publickey'] : passwordAuth) as never,
-      host: plan.loginHost,
-      hostVerifier: (hostKey: Buffer) => {
-        const trusted = pins.fingerprints.has(hostKeyFingerprint(hostKey))
-
-        if (!trusted) {
-          // Returning false ends the handshake here: the user's name and key have not been sent.
-          reason = 'host_key_mismatch'
-          this.log(
-            `[athena] hpc bridge: ${plan.loginHost} answered with host key ${hostKeyFingerprint(hostKey)}, ` +
-              'which is not pinned in this build; refused'
-          )
-        }
-
-        return trusted
-      },
-      keepaliveCountMax: this.timings.keepaliveCountMax,
-      keepaliveInterval: this.timings.keepaliveIntervalMs,
-      port: plan.loginPort,
-      readyTimeout: this.timings.readyTimeoutMs,
-      username: username!,
-      ...(key ? { passphrase: key.passphrase, privateKey: key.privateKey } : {}),
-      ...(pins.algorithms ? { algorithms: { serverHostKey: pins.algorithms as never } } : {})
-    }
-
-    try {
-      client.connect(config)
-    } catch (error) {
-      // ssh2 throws at once for a key it cannot parse.
-      reason = 'key_unreadable'
-      this.log(`[athena] hpc bridge: the key cannot be used: ${error instanceof Error ? error.message : String(error)}`)
-      lost('key_unreadable')
-    }
-  }
-
-  private clientGone(generation: number, client: Client, reason: string): void {
-    if (client !== this.client) {
-      return
-    }
-
-    const wasReady = this.ready
-    const auth = this.clientAuth
-    this.client = null
-    this.clientAuth = null
-    this.ready = false
-    this.announced = false
-    this.closeSockets()
-    this.resetForwards()
-    this.syncRecord()
-
-    if (generation !== this.generation) {
-      return
-    }
-
-    if (wasReady && reason === 'unreachable') {
-      // A socket error on a connection that was up (a reset, a broken pipe) is the connection going away.
-      reason = 'connection_lost'
-    }
-
-    if (reason === 'key_unreadable') {
-      this.closeListeners()
-      this.setStatus('no_key', reason)
-
-      return
-    }
-
-    const refused = reason === 'auth_failed' || reason === 'auth_unsupported'
-
-    if (refused && auth === 'password') {
-      // A password the login host does not take is not kept, and so cannot be sent again. Nothing stays open, and
-      // the user name falls back to the one an accepted sign-in left (if any).
-      this.password.forget()
-      this.username = readBridgeUser(this.options.athenaDir)
-      this.closeListeners()
-    }
-
-    this.setStatus('down', reason)
-
-    if (refused) {
-      // The login host refused the key or the password. Asking again and again would only look like an attack (and
-      // locks an account): wait for a new sign-in, a config change or the user.
-      return
-    }
-
-    this.retryLater(generation, reason === 'host_key_mismatch' ? this.timings.hostKeyRetryMs : undefined)
-  }
-
   // ── The model servers ─────────────────────────────────────────────────────
 
   /**
    * Ask the login host whether it reaches one model server: open a channel to it and close it again. Nothing is
    * sent to the model server. The answer (or none within `probeTimeoutMs`) sets the server `up` or `down`.
    */
-  private check(generation: number, client: Client, forward: Forward): void {
+  private check(client: Client, forward: Forward): void {
     const { server } = forward
     let settled = false
 
@@ -1304,7 +939,7 @@ export class HpcBridge {
       settled = true
       clearTimeout(timer)
 
-      if (generation !== this.generation || client !== this.client || !this.ready) {
+      if (client !== this.client) {
         return
       }
 
@@ -1312,7 +947,7 @@ export class HpcBridge {
         this.log(`[athena] hpc bridge: model server ${server.id} (${server.host}:${server.port}) not reached: ${why}`)
       }
 
-      this.setForward(generation, client, forward, up)
+      this.setForward(client, forward, up)
     }
 
     const timer = setTimeout(() => done(false, 'no answer'), this.timings.probeTimeoutMs)
@@ -1333,7 +968,7 @@ export class HpcBridge {
   }
 
   /** One model server answered, or did not: record it, tell the status, and ask a server that is down again later. */
-  private setForward(generation: number, client: Client, forward: Forward, up: boolean): void {
+  private setForward(client: Client, forward: Forward, up: boolean): void {
     if (forward.checkTimer) {
       clearTimeout(forward.checkTimer)
       forward.checkTimer = null
@@ -1353,8 +988,8 @@ export class HpcBridge {
       forward.checkTimer = setTimeout(() => {
         forward.checkTimer = null
 
-        if (generation === this.generation && client === this.client && this.ready) {
-          this.check(generation, client, forward)
+        if (client === this.client) {
+          this.check(client, forward)
         }
       }, delay)
       forward.checkTimer.unref?.()
@@ -1375,7 +1010,7 @@ export class HpcBridge {
       this.announced = true
     }
 
-    if (this.announced && this.ready) {
+    if (this.announced && this.client) {
       this.setStatus('connected')
     }
   }
@@ -1385,11 +1020,10 @@ export class HpcBridge {
   private forward(id: string, socket: Socket): void {
     const client = this.client
     const forward = this.forwards.get(id)
-    const generation = this.generation
     socket.on('error', () => {})
 
     // A server that is not up is not offered (its models are off the list); it is asked for again on its own.
-    if (!client || !this.ready || !forward || forward.state !== 'up') {
+    if (!client || !forward || forward.state !== 'up') {
       socket.destroy()
 
       return
@@ -1411,8 +1045,8 @@ export class HpcBridge {
             socket.destroy()
 
             // This server went away: its models leave the list, the other servers are not touched.
-            if (generation === this.generation && client === this.client && this.ready && forward.state === 'up') {
-              this.setForward(generation, client, forward, false)
+            if (client === this.client && forward.state === 'up') {
+              this.setForward(client, forward, false)
             }
 
             return
