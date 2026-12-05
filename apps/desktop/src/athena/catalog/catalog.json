@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.11.20",
+  "catalog_version": "2026.12.1",
   "entries": {
     "browser": {
       "category": "built-in",
@@ -986,6 +986,56 @@
       "title": "Files",
       "user_toggle": true,
       "version": "1.1.0"
+    },
+    "hpc-cluster": {
+      "category": "built-in",
+      "default_on": true,
+      "group": "Research",
+      "icon": "server",
+      "id": "hpc-cluster",
+      "kind": "plugin",
+      "owner": "athena-team",
+      "permissions": {
+        "data": [],
+        "executes_code": false,
+        "filesystem": "none",
+        "network": []
+      },
+      "provides": {
+        "tools": [
+          "hpc_status"
+        ],
+        "toolsets": [
+          "hpc"
+        ]
+      },
+      "requires_hermes": ">=5dd2a3a334",
+      "review": {
+        "at": "2026-12-04",
+        "by": "claude-code/implement-plan",
+        "notes": "F19 slice 12: one tool, hpc_status, with no arguments, which answers that the cluster is not configured and points to Settings \u203a HPC cluster. It reads and reaches nothing. On by default for every role, with a user switch; an admin can lock it on (tools.locked_on) or take it away from a role. Awaiting human review."
+      },
+      "roles": [
+        "researcher",
+        "clinician",
+        "trainee",
+        "admin"
+      ],
+      "sha256": "7985b721f68fa9bf5cc1595b0d1fa31e8e34f265da361525ddaf69475119790f",
+      "skill": {
+        "name": "hpc",
+        "path": "skills/hpc-cluster",
+        "sha256": "698ee37c7237b16dbdbe912ee8d1222ce3a1724a87bdbb52702d0cf5610bf3ce"
+      },
+      "source": {
+        "package": "athena_hpc",
+        "version": "0.1.0"
+      },
+      "status": "stable",
+      "summary": "Lets the agent work on the HPC cluster (HPF) for you, over a connection the Athena Desktop holds.",
+      "title": "HPC cluster",
+      "user_toggle": true,
+      "version": "0.1.0"
     },
     "learned-skills": {
       "category": "built-in",
