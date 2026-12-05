@@ -644,7 +644,10 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'settings:backup',
     'palette:set-backup-agent',
     'palette:sp-backup-agent'
-  ])
+  ]),
+  // F19: the HPC cluster skill. The row will gate the "HPC cluster" settings form and the `athena:hpc:*` IPC
+  // channels. On by default; an admin can turn it off per role. No entries yet: nothing reads the row.
+  row('F19', 'keep', 'HPC cluster', 'HPC cluster skill')
 ])
 
 export const FEATURE_ROW_BY_ID: ReadonlyMap<string, FeatureRow> = new Map(FEATURE_ROWS.map(r => [r.id, r]))

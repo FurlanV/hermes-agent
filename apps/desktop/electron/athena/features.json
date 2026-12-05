@@ -1128,6 +1128,14 @@
       "area": "Backup & Transfer",
       "title": "Settings › Backup & Transfer: back up this agent",
       "config_keys": []
+    },
+    {
+      "id": "F19",
+      "mark": "keep",
+      "default": "on",
+      "area": "HPC cluster",
+      "title": "HPC cluster skill",
+      "config_keys": []
     }
   ]
 }
