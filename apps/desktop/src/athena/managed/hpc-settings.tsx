@@ -132,6 +132,7 @@ export function hpcTrashSize(kilobytes: number): string {
 
 /** What the form says of a list of folders main would refuse. */
 const FOLDER_LIST_PROBLEMS: Partial<Record<HpcSettingsProblem, string>> = {
+  denied_path: 'Your administrator does not allow Athena in one of these folders. Take it out.',
   invalid: 'One of these is not a folder path Athena can use.',
   not_absolute: 'Enter full paths, each starting with /.',
   root: 'A folder cannot be /.',
@@ -144,6 +145,7 @@ export const HPC_SETTINGS_PROBLEMS: Readonly<Record<HpcSettingsField, Partial<Re
   account: { invalid: 'That is not a Slurm account name.' },
   partition: { invalid: 'That is not a Slurm partition name.' },
   projectFolder: {
+    denied_path: 'Your administrator does not allow Athena in that folder. Choose another one.',
     invalid: 'That is not a folder path Athena can use.',
     not_absolute: 'Enter the full path, starting with /.',
     required: 'Enter your project folder.',

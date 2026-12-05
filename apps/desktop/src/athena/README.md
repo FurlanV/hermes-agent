@@ -1197,7 +1197,8 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   section reads. The settings form never asks for the host. The local-models
   bridge keeps its own host, `local_models.login_host` (`hpc-bridge.ts`).
   Tests: `electron/athena/hpc-cluster-config.test.ts`. The same file reads
-  `hpc.denied_commands` (slice 21, below).
+  `hpc.denied_commands` (slice 21, below) and `hpc.denied_paths` (slice 25,
+  below).
 - The settings form (slice 13): Settings › Model, "HPC cluster"
   (`src/athena/managed/hpc-settings.tsx`), under "Local models". Four fields:
   the HPC user name and the project folder (needed), a default Slurm account and
@@ -1731,9 +1732,9 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     `chgrp`, and a program that changes permissions itself.
   - Seams: `HpcFilesOptions.record` (what was asked and how it went, never
     content: slices 37 and 44); `writeRefusal` and the two folder checks in
-    `hpc-files.ts` are where slice 25's denied paths go, and
-    `HpcDenyOptions` where its text check goes; slice 38's transfer checks
-    its cluster path with `resolve` in `hpc-files.ts` the same way; slice
+    `hpc-files.ts` are where slice 25's denied paths went, and
+    `HpcDenyOptions` where its text check went; slice 38's transfer checks
+    its cluster path with `hpcResolve` in `hpc-files.ts` the same way; slice
     24's ask-first cards are `before_call` in the plugin.
   - Tests: `electron/athena/hpc-files.test.ts` (on the login node that runs
     real commands, over the socket with a stand-in window, and with the real
@@ -1782,3 +1783,62 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     `src/athena/managed/hpc-settings.test.tsx`. **Not tested:** a delete
     across two real file systems (the test computer has one), and the card
     in a running hermes.
+- The folders the lab has denied (slice 25): `hpc.denied_paths` of the
+  signed client config, at most 32 full paths of folders on the cluster
+  (`hpcDeniedPaths(snapshot)` in `hpc-cluster-config.ts`; an entry that is
+  not a full path as athena's schema takes one is dropped). It is read from
+  the snapshot each time it is needed, so a config sync takes effect with no
+  build and no restart. The bundled default names none: with no verified
+  config, or an empty list, nothing changes. The console control is a later
+  slice.
+  - The rule is `deniedFolderOf` (`hpc-cluster-types.ts`): a folder is
+    denied when it is one of the list or inside one. A folder above a denied
+    one is not: it can be a session's folder, and what is under the denied
+    one is still refused by the file tool.
+  - The settings form: `HpcCluster.save` passes the list to
+    `checkHpcSettings`, which refuses the project folder and each write and
+    read folder that is denied, with the problem `denied_path`. The form
+    shows the reason on the field. Only main holds the list; the form
+    learns of it from main's answer.
+  - The session dialog: `HpcAgentSessions.check` refuses a working
+    directory, a write folder and a read folder the same way. From the
+    agent the proposal is answered `invalid` and nothing is shown; from the
+    dialog the request stays open and the field says why. A session
+    accepted, or remembered, before a folder was denied keeps its values:
+    the file tool is what holds then. A remembered session, or saved
+    settings, that name a folder denied since are refused when they are
+    proposed again, so the agent has to name the folders itself.
+  - `hpc_files`: the node resolves each denied folder in the same step as
+    the path and the session's folders (`hpcResolve`), and main refuses a
+    path that ends in one, or inside one, with `denied_path`: for `list`,
+    `read`, `write`, `delete` and `restore`, whatever the session says, also
+    through a link, and also when the config names the folder by a link.
+    Recorded as `denied_path:<action>`, never the path.
+  - `hpc_run`: a command whose text names a denied folder is refused
+    (`denied_path` in `hpc-deny-list.ts`), and so is a session's
+    environment setup that does (`not_allowed`). The folder, or a path under
+    it, is looked for in every word of a command, in the target of a
+    redirection either way, and in a here document or here string; `//` and
+    `/./` are read as a shell reads them, and `..` is worked out in a word
+    that is a full path. Recorded as `denied_path:<the folder as the config
+    names it>`, never the command.
+  - **The check on `hpc_run` reads text.** Known to run: a relative path
+    after `cd` to the folder above, a path put together from a variable or a
+    command, a pattern that finds the folder (`/hpf/pat*`), a link that
+    leads there, a name that is encoded or read from a file, an array
+    assignment, a script, and a command on a folder above (`ls -R /hpf`).
+    Known to be refused though harmless: a command that only mentions the
+    path (`echo`, a commit message). It stops a mistake, not a determined
+    model; `hpc-deny-list.test.ts` pins both lists.
+  - The command line of the resolve step grows with the list, which is why
+    the schema bounds it (32 folders of at most 512 characters): with the
+    session's folders it stays under the 128 KiB one argument may have on
+    Linux.
+  - Tests: `electron/athena/hpc-denied-paths.test.ts` (the list, the form's
+    rules and `HpcCluster.save`, and over the socket on the login node that
+    runs real commands: the dialog, the file tool through a link, the
+    command, the record, an empty list, a list that changes),
+    `hpc-deny-list.test.ts` (the table), `hpc-settings.test.tsx`,
+    `hpc-session-dialog.test.tsx`. **Not exercised:** a signed sync into a
+    running Desktop (the tests change what the snapshot returns), and the
+    real cluster.

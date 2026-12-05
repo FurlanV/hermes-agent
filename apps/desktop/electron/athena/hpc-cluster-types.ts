@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 13, 14, 22, 23 and 36): the user's cluster settings and the connection test, as main
+// Athena HPC cluster (F19 slices 13, 14, 22, 23, 25 and 36): the user's cluster settings and the connection test, as main
 // and the renderer both see them, and the rules a value must pass. No runtime imports, so the renderer and the sandboxed
 // preload can use these. Main is the authority: the form checks with the same rules only to say sooner what main
 // would refuse.
@@ -56,9 +56,11 @@ export interface HpcClusterSettings {
  * Why a value is refused, as a stable word: `required` (empty), `invalid` (not a user name, a Slurm name or a path
  * Athena can use), and for a folder `not_absolute`, `root` (`/`) and `shared_parent` (a folder other people's
  * folders are in). A list of folders is refused with the word of its first folder that does not pass, or with
- * `too_many`.
+ * `too_many`. `denied_path` (slice 25): the folder is one the signed client config keeps the agent out of
+ * (`hpc.denied_paths`), or is inside one. Only main says it: the form and the dialog do not hold the list.
  */
-export type HpcSettingsProblem = 'invalid' | 'not_absolute' | 'required' | 'root' | 'shared_parent' | 'too_many'
+export type HpcSettingsProblem =
+  'denied_path' | 'invalid' | 'not_absolute' | 'required' | 'root' | 'shared_parent' | 'too_many'
 
 export type HpcSettingsProblems = Partial<Record<HpcSettingsField, HpcSettingsProblem>>
 
@@ -295,6 +297,38 @@ export function folderList(value: unknown): { folders: string[] } | { problem: H
 /** Whether a path is a folder or inside it. Both as they are kept: absolute, no doubled or trailing `/`. */
 export const insideFolder = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`)
 
+/** The most folders `hpc.denied_paths` may name, and the longest one (athena_schemas `HPC_MAX_DENIED_PATHS`). */
+export const HPC_MAX_DENIED_PATHS = 32
+export const HPC_MAX_DENIED_PATH_LENGTH = 512
+
+/**
+ * A folder as `hpc.denied_paths` names one (athena_schemas `ClusterFolder`): a full path with no `.` or `..` part,
+ * no doubled or trailing `/` and no control character, never `/`. Null for anything else.
+ */
+export function deniedPath(value: unknown): null | string {
+  if (
+    typeof value !== 'string' ||
+    value.length > HPC_MAX_DENIED_PATH_LENGTH ||
+    !value.startsWith('/') ||
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) {
+    return null
+  }
+
+  const parts = value.slice(1).split('/')
+
+  return parts.some(part => part === '' || part === '.' || part === '..') ? null : value
+}
+
+/**
+ * The denied folder a path is, or is inside; null when it is in none. Both as they are kept (`insideFolder`). A
+ * folder above a denied one is in none: it can be a session's folder, and the file tool still refuses what is
+ * under the denied one (hpc-files.ts).
+ */
+export const deniedFolderOf = (path: string, denied: readonly string[]): null | string =>
+  denied.find(folder => insideFolder(path, folder)) ?? null
+
 /** A Slurm account or partition name: letters, digits and `_ . + @ -`, never starting with `-`. */
 const SLURM_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+@-]{0,63}$/
 
@@ -309,8 +343,15 @@ export function slurmName(value: unknown): null | string | undefined {
   return SLURM_NAME.test(text) ? text : undefined
 }
 
-/** The settings as they are saved, or what is wrong with each field. */
-export function checkHpcSettings(input: unknown): { problems: HpcSettingsProblems } | { settings: HpcClusterSettings } {
+/**
+ * The settings as they are saved, or what is wrong with each field. `denied` is `hpc.denied_paths` of the signed
+ * client config, which main passes: the project folder and every write and read folder must be outside them
+ * (`denied_path`).
+ */
+export function checkHpcSettings(
+  input: unknown,
+  denied: readonly string[] = []
+): { problems: HpcSettingsProblems } | { settings: HpcClusterSettings } {
   const given = (input && typeof input === 'object' ? input : {}) as { [Field in HpcSettingsField]?: unknown }
   const problems: HpcSettingsProblems = {}
   const username = hpcUsername(given.username)
@@ -352,6 +393,22 @@ export function checkHpcSettings(input: unknown): { problems: HpcSettingsProblem
     'problem' in writeFolders ||
     'problem' in readFolders
   ) {
+    return { problems }
+  }
+
+  if (deniedFolderOf(folder.folder, denied)) {
+    problems.projectFolder = 'denied_path'
+  }
+
+  if (writeFolders.folders.some(entry => deniedFolderOf(entry, denied))) {
+    problems.writeFolders = 'denied_path'
+  }
+
+  if (readFolders.folders.some(entry => deniedFolderOf(entry, denied))) {
+    problems.readFolders = 'denied_path'
+  }
+
+  if (Object.keys(problems).length > 0) {
     return { problems }
   }
 

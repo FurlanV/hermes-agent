@@ -317,6 +317,28 @@ describe('Settings › Model, "HPC cluster"', () => {
     expect(screen.queryByTestId('athena-hpc-note')).toBeNull()
   })
 
+  test('a folder the administrator keeps Athena out of is refused by main, and the form says why (slice 25)', async () => {
+    const main = fakeMain()
+    main.api.save.mockResolvedValueOnce({
+      ok: false,
+      problems: { projectFolder: 'denied_path', readFolders: 'denied_path' }
+    })
+    open(main)
+    await shown()
+
+    type('username', USER)
+    save()
+
+    expect((await screen.findByTestId('athena-hpc-problem-projectFolder')).textContent).toBe(
+      HPC_SETTINGS_PROBLEMS.projectFolder.denied_path
+    )
+    expect(screen.getByTestId('athena-hpc-problem-readFolders').textContent).toBe(
+      HPC_SETTINGS_PROBLEMS.readFolders.denied_path
+    )
+    expect(HPC_SETTINGS_PROBLEMS.writeFolders.denied_path).toMatch(/administrator does not allow Athena/)
+    expect(screen.queryByTestId('athena-hpc-note')).toBeNull()
+  })
+
   test('an empty form names both needed fields; a save main could not make says so', async () => {
     const main = fakeMain()
     open(main)

@@ -2,14 +2,14 @@
   "about": "sha256 of each athena file the Desktop bundles, and of its canonical JSON where the copy is embedded in TypeScript. Written by `node apps/desktop/src/athena/scripts/athena-copies.mjs --write`; `--check` (and the Windows build workflow) fail when a fork copy differs, athena CI when an athena file does.",
   "schema_version": 1,
   "athena_repo": "FurlanV/athena",
-  "athena_commit": "a7fc78a0712d4e219f479bbb4b5c7ebc268563e0",
+  "athena_commit": "576e1202bc661f3709c05c15764f814baf7008c1",
   "canonical_json": "json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False), UTF-8",
   "files": [
     {
       "athena": "client/catalog/catalog.json",
       "copy": "apps/desktop/src/athena/catalog/catalog.json",
       "compare": "bytes",
-      "sha256": "eb51657f2ccb77618c7c5fde6fd0b483d22104f73ae1e64c02ae7fbd7bd6548c"
+      "sha256": "3e4aee1a3da14928ebdcdab5d305da4140066c377b730630021690828a45c715"
     },
     {
       "athena": "shared/athena_schemas/src/athena_schemas/data/trusted-keys.json",

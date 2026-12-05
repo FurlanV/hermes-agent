@@ -49,7 +49,7 @@ import type { ClientConfigSnapshot } from './client-config-types'
 import { featureStates } from './feature-registry'
 import { bridgePassword } from './hpc-bridge-user'
 import { checkCluster } from './hpc-cluster-checks'
-import { hpcClusterLogin } from './hpc-cluster-config'
+import { hpcClusterLogin, hpcDeniedPaths } from './hpc-cluster-config'
 import {
   checkHpcSettings,
   HPC_CLUSTER_CHANNELS,
@@ -240,7 +240,8 @@ export class HpcCluster {
 
   /** Save what the form sent, or answer what is wrong with it. Nothing is saved unless every field passes. */
   save(input: unknown): HpcClusterSaveResult {
-    const checked = checkHpcSettings(input)
+    // The folders the signed client config keeps the agent out of (slice 25) cannot be saved as a folder of its.
+    const checked = checkHpcSettings(input, hpcDeniedPaths(this.options.snapshot()))
 
     if ('problems' in checked) {
       return { ok: false, problems: checked.problems }

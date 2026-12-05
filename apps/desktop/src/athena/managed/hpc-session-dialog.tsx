@@ -75,6 +75,7 @@ export const HPC_SESSION_DIALOG = {
 
 /** What the dialog says of a folder in a list that main would refuse. */
 const FOLDER_LIST_PROBLEMS: Partial<Record<HpcSessionProblem, string>> = {
+  denied_path: 'Your administrator does not allow Athena in one of these folders. Take it out.',
   invalid: 'One of these is not a path Athena can use.',
   not_absolute: 'Enter full paths, each starting with "/".',
   root: 'A folder cannot be "/".',
@@ -88,12 +89,13 @@ export const HPC_SESSION_PROBLEMS: Readonly<Record<HpcSessionField, Partial<Reco
   environmentSetup: {
     invalid: 'The setup holds characters that cannot be used.',
     not_allowed:
-      'The setup holds a command Athena does not run on the cluster: sudo or su, another user in scancel, scontrol or squeue, a change to a shell startup file such as .bashrc, or a program your administrator has listed.',
+      'The setup holds a command Athena does not run on the cluster: sudo or su, another user in scancel, scontrol or squeue, a change to a shell startup file such as .bashrc, a program your administrator has listed, or a folder your administrator does not allow Athena in.',
     too_long: 'The setup is too long. Put it in a script on the cluster and run the script here.'
   },
   partition: { invalid: 'That is not a Slurm partition name.' },
   readFolders: FOLDER_LIST_PROBLEMS,
   workingDirectory: {
+    denied_path: 'Your administrator does not allow Athena in that folder. Enter another one.',
     invalid: 'That is not a path Athena can use.',
     not_absolute: 'Enter the full path, starting with "/".',
     required: 'Enter a working directory.',

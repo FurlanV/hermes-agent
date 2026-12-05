@@ -1,5 +1,6 @@
-// Athena HPC cluster (F19 slices 09 and 21): what the signed client config says of the cluster (`hpc`): the login host
-// the command runner signs in to, and the programs an admin adds to the ones main refuses to run there.
+// Athena HPC cluster (F19 slices 09, 21 and 25): what the signed client config says of the cluster (`hpc`): the login
+// host the command runner signs in to, the programs an admin adds to the ones main refuses to run there, and the
+// folders the agent is kept out of.
 //
 // The signed client config names it (`hpc.login_host`, `hpc.login_port`), not the settings form: so the host always
 // has a pinned key (hpc-bridge-host-keys.ts) and an admin can change it. A laptop with no verified config, and a
@@ -13,9 +14,16 @@
 // Desktop's code (hpc-deny-list.ts): nothing here, and no value of the config, takes an entry off that one. The
 // bundled default states none. An entry that is not a bare program name is dropped, and so is everything past
 // the schema's limit.
+//
+// `hpc.denied_paths` (slice 25) is a list of folders on the cluster, read the same way, so a config sync takes
+// effect with no build and no restart. No session may name one, or a folder inside one (hpc-agent-session.ts,
+// hpc-cluster.ts); the file tool refuses a path under one (hpc-files.ts); and a command whose text names one is
+// refused (hpc-deny-list.ts). An entry that is not a full path as the schema takes one is dropped. The bundled
+// default states none, so with no verified config nothing is denied.
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import type { ClientConfigSnapshot } from './client-config-types'
+import { deniedPath, HPC_MAX_DENIED_PATHS } from './hpc-cluster-types'
 import { HPC_MAX_DENIED_COMMANDS, HPC_PROGRAM_NAME } from './hpc-deny-list'
 
 export interface HpcClusterLogin {
@@ -55,4 +63,16 @@ export function hpcDeniedCommands(snapshot: null | Pick<ClientConfigSnapshot, 'c
   const names = listed.filter((name): name is string => typeof name === 'string' && HPC_PROGRAM_NAME.test(name))
 
   return [...new Set(names)].slice(0, HPC_MAX_DENIED_COMMANDS)
+}
+
+/**
+ * The folders on the cluster the signed client config keeps the agent out of (`hpc.denied_paths`): full paths, each
+ * once. Empty with no snapshot, no section, no list, or a value that is not a list.
+ */
+export function hpcDeniedPaths(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): string[] {
+  const section = isRecord(snapshot?.config.hpc) ? snapshot.config.hpc : {}
+  const listed: unknown[] = Array.isArray(section.denied_paths) ? section.denied_paths : []
+  const folders = listed.map(deniedPath).filter((folder): folder is string => folder !== null)
+
+  return [...new Set(folders)].slice(0, HPC_MAX_DENIED_PATHS)
 }

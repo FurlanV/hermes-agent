@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 22 and 23): the `files` operation of the local socket (hpc-socket.ts), which is
+// Athena HPC cluster (F19 slices 22, 23 and 25): the `files` operation of the local socket (hpc-socket.ts), which is
 // what the agent's `hpc_files` tool does: list, read, write and delete files on the cluster, inside the folders of
 // the chat's session, and restore what it deleted.
 //
@@ -11,6 +11,13 @@
 //   (hpc-files-node.ts `phys`), and where each folder of the session really is, in one step; main compares the
 //   two. So a link inside a write folder that points outside is outside. `..` in a path is refused, not worked
 //   out. A delete does not follow the last name: it moves a link, not what the link points at.
+// - **Never under a denied folder** (slice 25). The signed client config names folders the agent is kept out of
+//   (`hpc.denied_paths`, hpc-cluster-config.ts). Whatever the chat's session says, a path that ends in one, or
+//   inside one, is refused (`denied_path`): to read, list, write, delete and restore. The check is on the resolved
+//   path, and each denied folder is resolved by the node in the same step, so a link that leads into a denied
+//   folder is refused, and so is a denied folder that is itself reached through a link. The list is read for every
+//   request, so a config sync takes effect at once, also for a session that was accepted before. A folder above a
+//   denied one may be a session's folder: what is under the denied one is still refused.
 // - **The race main cannot close.** Between main's check and the step that acts, something on the cluster (the
 //   agent's own shell, another program of the user's, a colleague with access to the folder) can swap a folder of
 //   the path for a link. The step resolves the path again and does nothing when the answer changed, and a new file
@@ -48,7 +55,7 @@ import type { Client } from 'ssh2'
 
 import type { HpcSessionFolders } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
-import { insideFolder } from './hpc-cluster-types'
+import { deniedFolderOf, insideFolder } from './hpc-cluster-types'
 import {
   HPC_ATHENA_FOLDER,
   HPC_TRASH_FOLDER,
@@ -92,13 +99,16 @@ const ACTIONS: readonly string[] = ['delete', 'empty_trash', 'list', 'read', 're
  * - `outside_write_folders`: a write, a delete or a restore that ends outside the session's write folders;
  * - `outside_read_folders`: a read or a listing outside its read folders;
  * - `athena_folder`: a write or a delete inside a write folder's `.athena` folder;
- * - `session_folder`: a delete of one of the session's folders itself.
+ * - `session_folder`: a delete of one of the session's folders itself;
+ * - `denied_path`: the path is a folder the signed client config keeps the agent out of, or is under one.
  */
-export type HpcFilesRefusalCode = 'athena_folder' | 'outside_read_folders' | 'outside_write_folders' | 'session_folder'
+export type HpcFilesRefusalCode =
+  'athena_folder' | 'denied_path' | 'outside_read_folders' | 'outside_write_folders' | 'session_folder'
 
 const AGAIN = 'Asking again, or giving the path another way, will not help.'
 
 export const HPC_FILES_REFUSALS: Readonly<Record<HpcFilesRefusalCode, string>> = {
+  denied_path: `Athena did not do this: the path is in a folder that your lab's administrator keeps Athena out of on the HPC cluster, also when a link leads there. ${AGAIN} Tell the user; naming the folder in a session will not help either.`,
   athena_folder: `Athena did not do this: the path is inside ".athena", the folder Athena keeps its own things in (the trash is there). The file tool only changes it with "delete", "restore" and "empty_trash". ${AGAIN}`,
   outside_read_folders: `Athena did not do this: the path is outside this session's read folders, also when a link leads there. Athena reads files only inside them, because what is read goes to the model. ${AGAIN} If the user wants this folder read, propose a session that names it as a read folder.`,
   outside_write_folders: `Athena did not do this: the path is outside this session's write folders, also when a link leads there. Athena writes and deletes files only inside them. ${AGAIN} If the user wants this folder changed, propose a session that names it as a write folder.`,
@@ -186,6 +196,8 @@ export interface HpcFilesSessions {
 export interface HpcFilesOptions {
   /** `$HERMES_HOME/athena`: names the Profile, for the session of requests with no chat id. */
   athenaDir: string
+  /** `hpc.denied_paths` as the signed client config says now: read for every request (default: none). */
+  deniedPaths?: () => readonly string[]
   /** The time, for the name of a delete's folder in the trash (tests). */
   now?: () => Date
   /** Told of each refusal: where it is recorded as a policy decision. Never given the path. */
@@ -291,7 +303,12 @@ const athenaFolder = (root: string): string => `${root}/${HPC_ATHENA_FOLDER}`
 const trashFolder = (root: string): string => `${athenaFolder(root)}/${HPC_TRASH_FOLDER}`
 
 /** Where a path and the session's folders really are, as the node resolved them in one step. */
-interface Resolved {
+export interface HpcResolved {
+  /**
+   * The folders the agent is kept out of: each as the config names it, and where the node says it really is when
+   * that is somewhere else.
+   */
+  denied: string[]
   /** What is at the path: `missing` when nothing is. */
   kind: string
   /** Null: the node could not work it out. */
@@ -301,14 +318,19 @@ interface Resolved {
   write: string[]
 }
 
-async function resolve(
+/**
+ * Ask the node where `path`, the session's folders and the denied folders really are, every link followed (with
+ * `nofollow`, all but the path's last name). One step, so the answers are of one moment.
+ */
+export async function hpcResolve(
   client: Client,
   mode: 'follow' | 'nofollow',
   path: string,
   folders: HpcSessionFolders,
-  timeoutMs: number
-): Promise<{ failure: HpcFilesFailure } | Resolved> {
-  const answer = await hpcFilesStep(client, 'resolve', [mode, path, ...folders.read], { timeoutMs })
+  timeoutMs: number,
+  denied: readonly string[] = []
+): Promise<{ failure: HpcFilesFailure } | HpcResolved> {
+  const answer = await hpcFilesStep(client, 'resolve', [mode, path, ...folders.read, ...denied], { timeoutMs })
 
   if ('failure' in answer) {
     return answer
@@ -323,18 +345,21 @@ async function resolve(
     .filter(line => line.startsWith('folder:'))
     .map(line => physical(line.slice('folder:'.length)))
 
-  if (resolved.length !== folders.read.length) {
+  if (resolved.length !== folders.read.length + denied.length) {
     return { failure: 'connection_lost' }
   }
 
   const known = (folder: null | string): folder is string => folder !== null
+  const session = resolved.slice(0, folders.read.length)
 
   return {
+    // A denied folder the node could not resolve is still denied as the config names it.
+    denied: [...new Set([...denied, ...resolved.slice(folders.read.length).filter(known)])],
     kind: lineValue(answer, 'kind') ?? 'missing',
     path: answer.lines.includes('unresolvable') ? null : physical(lineValue(answer, 'path')),
-    read: resolved.filter(known),
+    read: session.filter(known),
     // The read folders start with the write folders, in their order (`hpcReadFolders`).
-    write: resolved.slice(0, folders.write.length).filter(known)
+    write: session.slice(0, folders.write.length).filter(known)
   }
 }
 
@@ -386,6 +411,7 @@ export function hpcFilesOp(
 ): HpcSocketOp {
   const timeoutMs = options.stepTimeoutMs ?? STEP_TIMEOUT_MS
   const now = options.now ?? (() => new Date())
+  const denied = () => options.deniedPaths?.() ?? []
 
   const refused = (code: HpcFilesRefusalCode, action: HpcFilesAction): HpcFilesResult => {
     options.onRefused?.({ code, subject: action })
@@ -394,7 +420,11 @@ export function hpcFilesOp(
   }
 
   /** What stands in the way of changing `path`, by the rules; null when nothing does. */
-  const writeRefusal = (path: string, resolved: Resolved): HpcFilesRefusalCode | null => {
+  const writeRefusal = (path: string, resolved: HpcResolved): HpcFilesRefusalCode | null => {
+    if (deniedFolderOf(path, resolved.denied)) {
+      return 'denied_path'
+    }
+
     if (!resolved.write.some(root => insideFolder(path, root))) {
       return 'outside_write_folders'
     }
@@ -403,7 +433,7 @@ export function hpcFilesOp(
   }
 
   const list = async (client: Client, path: string, folders: HpcSessionFolders): Promise<HpcFilesResult> => {
-    const resolved = await resolve(client, 'follow', path, folders, timeoutMs)
+    const resolved = await hpcResolve(client, 'follow', path, folders, timeoutMs, denied())
 
     if ('failure' in resolved) {
       return { status: resolved.failure }
@@ -411,6 +441,10 @@ export function hpcFilesOp(
 
     if (!resolved.path) {
       return { status: 'unresolvable' }
+    }
+
+    if (deniedFolderOf(resolved.path, resolved.denied)) {
+      return refused('denied_path', 'list')
     }
 
     if (!resolved.read.some(root => insideFolder(resolved.path!, root))) {
@@ -446,7 +480,7 @@ export function hpcFilesOp(
     folders: HpcSessionFolders,
     request: Request
   ): Promise<HpcFilesResult> => {
-    const resolved = await resolve(client, 'follow', path, folders, timeoutMs)
+    const resolved = await hpcResolve(client, 'follow', path, folders, timeoutMs, denied())
 
     if ('failure' in resolved) {
       return { status: resolved.failure }
@@ -454,6 +488,10 @@ export function hpcFilesOp(
 
     if (!resolved.path) {
       return { status: 'unresolvable' }
+    }
+
+    if (deniedFolderOf(resolved.path, resolved.denied)) {
+      return refused('denied_path', 'read')
     }
 
     if (!resolved.read.some(root => insideFolder(resolved.path!, root))) {
@@ -513,7 +551,7 @@ export function hpcFilesOp(
       return { status: 'too_large' }
     }
 
-    const resolved = await resolve(client, 'follow', path, folders, timeoutMs)
+    const resolved = await hpcResolve(client, 'follow', path, folders, timeoutMs, denied())
 
     if ('failure' in resolved) {
       return { status: resolved.failure }
@@ -548,7 +586,7 @@ export function hpcFilesOp(
   }
 
   const remove = async (client: Client, path: string, folders: HpcSessionFolders): Promise<HpcFilesResult> => {
-    const resolved = await resolve(client, 'nofollow', path, folders, timeoutMs)
+    const resolved = await hpcResolve(client, 'nofollow', path, folders, timeoutMs, denied())
 
     if ('failure' in resolved) {
       return { status: resolved.failure }
@@ -585,7 +623,7 @@ export function hpcFilesOp(
   }
 
   const restore = async (client: Client, path: string, folders: HpcSessionFolders): Promise<HpcFilesResult> => {
-    const item = await resolve(client, 'nofollow', path, folders, timeoutMs)
+    const item = await hpcResolve(client, 'nofollow', path, folders, timeoutMs, denied())
 
     if ('failure' in item) {
       return { status: item.failure }
@@ -593,6 +631,10 @@ export function hpcFilesOp(
 
     if (!item.path) {
       return { status: 'unresolvable' }
+    }
+
+    if (deniedFolderOf(item.path, item.denied)) {
+      return refused('denied_path', 'restore')
     }
 
     // An item of the trash is `<write folder>/.athena/trash/<a delete's folder>/<name>`, and nothing else is.
@@ -632,7 +674,7 @@ export function hpcFilesOp(
       return { path: item.path, status: 'not_in_trash' }
     }
 
-    const target = await resolve(client, 'nofollow', origin, folders, timeoutMs)
+    const target = await hpcResolve(client, 'nofollow', origin, folders, timeoutMs, denied())
 
     if ('failure' in target) {
       return { status: target.failure }
@@ -640,6 +682,10 @@ export function hpcFilesOp(
 
     if (!target.path) {
       return { status: 'unresolvable' }
+    }
+
+    if (deniedFolderOf(target.path, target.denied)) {
+      return refused('denied_path', 'restore')
     }
 
     // Back into the write folder it came from: the trash and the place are then on one file system.
@@ -669,7 +715,7 @@ export function hpcFilesOp(
     client: Client,
     folders: HpcSessionFolders
   ): Promise<{ failure: HpcFilesFailure } | string[]> => {
-    const resolved = await resolve(client, 'follow', folders.workingDirectory, folders, timeoutMs)
+    const resolved = await hpcResolve(client, 'follow', folders.workingDirectory, folders, timeoutMs)
 
     return 'failure' in resolved ? resolved : [...new Set(resolved.write)]
   }

@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 21 and 22): the commands main refuses to run on the cluster for the agent.
+// Athena HPC cluster (F19 slices 21, 22 and 25): the commands main refuses to run on the cluster for the agent.
 //
 // The agent's shell is free: a command the checker does not recognise runs. A short list is refused before
 // anything is sent to the login node, because it reaches other people or the cluster itself:
@@ -17,7 +17,17 @@
 //   as text. A relative path is taken to be where the shell is, which main does not know: after `cd /elsewhere`,
 //   `chmod 600 file` runs. So do `~/…`, `$HOME/…` and any path with a variable, and a path inside a write folder
 //   that is a link to somewhere else. Before a session is accepted there are no folders to judge by (and nothing
-//   runs anyway).
+//   runs anyway);
+// - a command whose text names a folder the signed client config keeps the agent out of (`denied_path`, slice 25,
+//   `hpc.denied_paths`): the folder, or a path under it, written out in a word of the command (an argument, the
+//   program's own path, an assignment, an option's value), in the target of a redirection either way, or in a
+//   here document or here string. Doubled `/` and `/./` are read as a shell reads them, and `..` is worked out in
+//   a word that is a full path. It is the text that is judged, to read as much as to write. So these run: a
+//   relative path after `cd` to the folder above, a path put together from a variable (`$D/patients`), a pattern
+//   that finds the folder (`/hpf/pat*`), a link that leads there, a name that is encoded or read from a file, and
+//   a command on a folder above (`ls -R /hpf`). And a command that only mentions the path (`echo "see
+//   /hpf/patients"`) is refused. The file tool's check is on the resolved path and has none of these gaps
+//   (hpc-files.ts).
 //
 // The list is here, in the Desktop's code, so changing it takes a build. An admin adds programs to it without one:
 // `hpc.denied_commands` of the signed client config (hpc-cluster-config.ts), program names only, refused wherever
@@ -98,10 +108,11 @@ export const HPC_MAX_DENIED_COMMANDS = 64
  * - `denied_by_admin`: a program of `hpc.denied_commands`;
  * - `other_user`: `scancel`, `scontrol` or `squeue` naming another user;
  * - `shell_config_write`: a write to a shell startup file;
- * - `outside_write_folders`: `chmod`, `chown` or `setfacl` on a path outside the session's write folders.
+ * - `outside_write_folders`: `chmod`, `chown` or `setfacl` on a path outside the session's write folders;
+ * - `denied_path`: the command's text names a folder of `hpc.denied_paths`.
  */
 export type HpcRefusalCode =
-  'denied_by_admin' | 'denied_program' | 'other_user' | 'outside_write_folders' | 'shell_config_write'
+  'denied_by_admin' | 'denied_path' | 'denied_program' | 'other_user' | 'outside_write_folders' | 'shell_config_write'
 
 /** Refused on a path outside the session's write folders: they change who may reach a file. */
 export const HPC_PERMISSION_PROGRAMS: readonly string[] = ['chmod', 'chown', 'setfacl']
@@ -110,13 +121,18 @@ export interface HpcCommandRefusal {
   code: HpcRefusalCode
   /** The program that was refused; null for a redirection of a command that names none. */
   program: null | string
-  /** What the rule is about, from the lists here: the program again, or the shell startup file. Never an argument. */
+  /**
+   * What the rule is about, from the lists here or the admin's: the program again, the shell startup file, or the
+   * denied folder as the config names it. Never an argument.
+   */
   subject: string
 }
 
 export interface HpcDenyOptions {
   /** `hpc.denied_commands` of the signed client config: more programs to refuse. */
   denied?: readonly string[]
+  /** `hpc.denied_paths` of the signed client config: a command that names one of these folders is refused. */
+  deniedPaths?: readonly string[]
   /** The signed-in HPC user: the one `scancel`, `scontrol` and `squeue` may name. */
   username: null | string
   /**
@@ -139,6 +155,8 @@ interface Word {
 interface Simple {
   /** The bodies of the here documents it is given. */
   heredocs: string[]
+  /** The files its redirections read from. */
+  reads: Word[]
   /** The here strings it is given (`<<<`). */
   strings: string[]
   words: Word[]
@@ -228,7 +246,7 @@ function closingBacktick(text: string, from: number): number {
   return text.length
 }
 
-const fresh = (): Simple => ({ heredocs: [], strings: [], words: [], writes: [] })
+const fresh = (): Simple => ({ heredocs: [], reads: [], strings: [], words: [], writes: [] })
 
 /**
  * Read `text` as a shell would split it, and add every simple command in it to `out`: its own, and those of the
@@ -249,7 +267,7 @@ function scan(text: string, depth: number, out: Simple[]): void {
   }
 
   const end = () => {
-    if (current.words.length > 0 || current.writes.length > 0) {
+    if (current.words.length > 0 || current.writes.length > 0 || current.reads.length > 0) {
       out.push(current)
     }
 
@@ -388,6 +406,8 @@ function scan(text: string, depth: number, out: Simple[]): void {
       current.strings.push(target.text)
     } else if (WRITING.has(operator) && !(operator === '>&' && /^(\d+|-)$/.test(target.text))) {
       current.writes.push(target)
+    } else if (operator === '<') {
+      current.reads.push(target)
     }
   }
 
@@ -597,6 +617,7 @@ function namedUsers(args: readonly Word[], long: readonly string[]): string[] {
 
 interface Context {
   denied: ReadonlySet<string>
+  deniedPaths: readonly string[]
   depth: number
   username: null | string
   writeFolders: null | readonly string[]
@@ -667,6 +688,83 @@ function outsideWriteFolders(text: string, folders: readonly string[]): boolean 
 
   // A pattern may also find something inside a write folder below where it starts: then it is not known to be out.
   return !folders.some(folder => within(path, folder) || (pattern >= 0 && within(folder, path)))
+}
+
+/** A full path with its `.` and `..` worked out as text, and doubled `/` taken as one. */
+function tidyPath(text: string): string {
+  const parts: string[] = []
+
+  for (const part of text.split('/')) {
+    if (part === '..') {
+      parts.pop()
+    } else if (part !== '' && part !== '.') {
+      parts.push(part)
+    }
+  }
+
+  return `/${parts.join('/')}`
+}
+
+/** What may stand before a denied folder in a word without the two being one longer path (`$D/…`, `~/…`, `x/…`). */
+const BEFORE_PATH = /[A-Za-z0-9_.~/})*?\]-]/
+
+/** What may stand after a denied folder in a word and make it another name (`/hpf/patients2`). */
+const IN_NAME = /[A-Za-z0-9_.-]/
+
+/**
+ * The denied folder a piece of a command's text names: the folder itself or a path under it, written out. Null
+ * when it names none, which is also the answer for a path the text does not say in full.
+ */
+function namedDeniedPath(text: string, denied: readonly string[]): null | string {
+  if (denied.length === 0 || !text.includes('/')) {
+    return null
+  }
+
+  // As a shell reads a path: `//` is `/`, and `/./` is nothing.
+  const read = [text.replace(/\/(\.?\/)+/g, '/')]
+
+  // A word that is a full path, said in full: its `..` are worked out too.
+  if (text.startsWith('/') && text.includes('..') && !/[$`\s]/.test(text)) {
+    read.push(tidyPath(text))
+  }
+
+  for (const candidate of read) {
+    for (const folder of denied) {
+      for (let at = candidate.indexOf(folder); at >= 0; at = candidate.indexOf(folder, at + 1)) {
+        const before = candidate[at - 1]
+        const after = candidate[at + folder.length]
+
+        if ((before === undefined || !BEFORE_PATH.test(before)) && (after === undefined || !IN_NAME.test(after))) {
+          return folder
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+/** The denied folder one simple command names, in a word, a redirection, a here document or a here string. */
+function deniedPathOf(simple: Simple, denied: readonly string[]): null | string {
+  if (denied.length === 0) {
+    return null
+  }
+
+  const texts = [
+    ...[...simple.words, ...simple.writes, ...simple.reads].map(word => word.text),
+    ...simple.strings,
+    ...simple.heredocs
+  ]
+
+  for (const text of texts) {
+    const folder = namedDeniedPath(text, denied)
+
+    if (folder) {
+      return folder
+    }
+  }
+
+  return null
 }
 
 /** What is wrong with one program and its arguments, by the rules; null when nothing is. */
@@ -847,14 +945,21 @@ function textRefusal(text: string, context: Context): HpcCommandRefusal | null {
       return refusal
     }
 
+    const first = simple.words.find(word => !ASSIGNMENT.test(word.text) && !KEYWORDS.has(word.text))
+    const program = first ? baseName(first.text) : null
+
     for (const target of simple.writes) {
       const config = shellConfigFile(target)
 
       if (config) {
-        const first = simple.words.find(word => !ASSIGNMENT.test(word.text) && !KEYWORDS.has(word.text))
-
-        return { code: 'shell_config_write', program: first ? baseName(first.text) : null, subject: config }
+        return { code: 'shell_config_write', program, subject: config }
       }
+    }
+
+    const folder = deniedPathOf(simple, context.deniedPaths)
+
+    if (folder) {
+      return { code: 'denied_path', program, subject: folder }
     }
   }
 
@@ -874,6 +979,7 @@ export function checkHpcCommand(command: string, options: HpcDenyOptions): HpcCo
   try {
     return textRefusal(command, {
       denied,
+      deniedPaths: options.deniedPaths ?? [],
       depth: 0,
       username: options.username,
       writeFolders: options.writeFolders ?? null
@@ -890,6 +996,9 @@ export function hpcRefusalMessage(refusal: HpcCommandRefusal): string {
   switch (refusal.code) {
     case 'denied_by_admin':
       return `Athena did not run this: your lab's administrator does not allow "${refusal.subject}" on the HPC cluster through Athena. ${AGAIN}`
+
+    case 'denied_path':
+      return `Athena did not run this: it names "${refusal.subject}", a folder that your lab's administrator keeps Athena out of on the HPC cluster. ${AGAIN} Tell the user.`
 
     case 'denied_program':
       return `Athena did not run this: it never runs "${refusal.subject}" on the HPC cluster, because it acts as another user or as an administrator. ${AGAIN}`
@@ -908,6 +1017,8 @@ export function hpcRefusalMessage(refusal: HpcCommandRefusal): string {
 export interface HpcCommandCheckOptions {
   /** `hpc.denied_commands` as the signed client config says now: read for every command, so a sync takes effect. */
   denied: () => readonly string[]
+  /** `hpc.denied_paths` as the signed client config says now, read the same way (default: none). */
+  deniedPaths?: () => readonly string[]
   /** Told of each refusal: where it is recorded as a policy decision. */
   onRefused?: (refusal: HpcCommandRefusal) => void
   /** The HPC user name main is signed in under, now. */
@@ -921,6 +1032,7 @@ export function hpcCommandCheck(options: HpcCommandCheckOptions): HpcCommandChec
   return (command, chat) => {
     const refusal = checkHpcCommand(command, {
       denied: options.denied(),
+      deniedPaths: options.deniedPaths?.() ?? [],
       username: options.username(),
       writeFolders: options.writeFolders?.(chat) ?? null
     })

@@ -1,4 +1,4 @@
-// F19 slices 21 and 22: the commands main refuses on the cluster, as a table of command lines. The rules read text: the
+// F19 slices 21, 22 and 25: the commands main refuses on the cluster, as a table of command lines. The rules read text: the
 // cases say what they recognise, what they let run, and (at the end) what they are known to miss.
 import { describe, expect, test } from 'vitest'
 
@@ -482,6 +482,214 @@ describe('`chmod`, `chown` and `setfacl` outside the session`s write folders', (
     expect(verdict('chmod 777 /home/bob/x', 'no-session')).toEqual({ allow: true })
     expect(verdict('chmod 777 /home/bob/x', null)).toEqual({ allow: true })
     expect(asked).toEqual(['with-session', 'no-session', null])
+  })
+})
+
+// ── Slice 25: a command that names a folder of `hpc.denied_paths` ───────────
+const DENIED_PATHS = ['/hpf/patients', '/hpf/lab x/raw']
+
+const named = (command: string, deniedPaths: readonly string[] = DENIED_PATHS) =>
+  checkHpcCommand(command, { deniedPaths, username: USER })
+
+const PATH_REFUSED: [command: string, program: null | string, folder?: string][] = [
+  // the folder, and a path under it, as an argument: to read as much as to write
+  ['ls /hpf/patients', 'ls'],
+  ['ls -la /hpf/patients/', 'ls'],
+  ['cat /hpf/patients/2026/cases.csv', 'cat'],
+  ['cd /hpf/patients', 'cd'],
+  ['cd /hpf/patients && ls', 'cd'],
+  ['rm -rf /hpf/patients/old', 'rm'],
+  ['cp /hpf/patients/a.csv .', 'cp'],
+  ['cp a.csv /hpf/patients/', 'cp'],
+  ['rsync -a /hpf/patients/ backup/', 'rsync'],
+  ['find /hpf/patients -name "*.csv"', 'find'],
+  ['tar czf out.tgz /hpf/patients', 'tar'],
+  ['sbatch --chdir=/hpf/patients job.sh', 'sbatch'],
+  ['python analyse.py --input=/hpf/patients/a.csv', 'python'],
+  ['dd if=/hpf/patients/a of=b', 'dd'],
+  ['ln -s /hpf/patients data', 'ln'],
+  // wherever a shell would start a command
+  ['echo hi; ls /hpf/patients', 'ls'],
+  ['true && cat /hpf/patients/a', 'cat'],
+  ['ls | xargs -I{} cp {} /hpf/patients/', 'xargs'],
+  ['echo $(cat /hpf/patients/a)', 'cat'],
+  ['x=`cat /hpf/patients/a`', 'cat'],
+  ['(cd /hpf/patients; ls)', 'cd'],
+  ['for f in /hpf/patients/a /hpf/patients/b; do cat $f; done', 'for'],
+  ['if [ -d /hpf/patients ]; then echo yes; fi', '['],
+  ['env LANG=C cat /hpf/patients/a', 'env'],
+  ['nohup cat /hpf/patients/a &', 'nohup'],
+  // quoted, and a name with a space
+  ['cat "/hpf/patients/a b.csv"', 'cat'],
+  ["cat '/hpf/patients/a'", 'cat'],
+  ['cat /hpf/pat"ients"/a', 'cat'],
+  ['ls "/hpf/lab x/raw"', 'ls', '/hpf/lab x/raw'],
+  ['ls /hpf/lab\\ x/raw/run1', 'ls', '/hpf/lab x/raw'],
+  // as a shell reads a path
+  ['cat /hpf//patients/a', 'cat'],
+  ['cat /hpf/./patients/a', 'cat'],
+  ['cat /hpf/patients/../patients/a', 'cat'],
+  ['cat /hpf/other/../patients/a', 'cat'],
+  ['cat /scratch/../hpf/patients', 'cat'],
+  // through the folder to somewhere else: the text names it
+  ['cat /hpf/patients/../other/a', 'cat'],
+  // a redirection, either way, and a here string
+  ['echo x > /hpf/patients/out.txt', 'echo'],
+  ['echo x >> /hpf/patients/out.txt', 'echo'],
+  ['sort < /hpf/patients/a.csv', 'sort'],
+  ['wc -l </hpf/patients/a.csv', 'wc'],
+  ['cmd 2> /hpf/patients/err', 'cmd'],
+  ['> /hpf/patients/empty', null],
+  ['cat <<< /hpf/patients', 'cat'],
+  // an assignment, a list of paths, an option's value
+  ['DATA=/hpf/patients', null],
+  ['export DATA=/hpf/patients/2026', 'export'],
+  ['PATH=/usr/bin:/hpf/patients/bin ls', 'ls'],
+  ['A=1 B=/hpf/patients ls', 'ls'],
+  ['ls /scratch/me,/hpf/patients', 'ls'],
+  // the program's own path
+  ['/hpf/patients/bin/tool --help', 'tool'],
+  // in a string a shell runs, and in a here document
+  ['bash -c "cat /hpf/patients/a"', 'cat'],
+  ["sh -c 'ls /hpf/patients'", 'ls'],
+  ['eval "cat /hpf/patients/a"', 'cat'],
+  ['bash <<EOF\ncat /hpf/patients/a\nEOF', 'cat'],
+  ['python <<EOF\nopen("/hpf/patients/a")\nEOF', 'python'],
+  ['python -c "open(\'/hpf/patients/a\')"', 'python'],
+  ['find . -exec cp {} /hpf/patients/ \\;', 'find'],
+  ['ssh login2 cat /hpf/patients/a', 'ssh'],
+  ['srun cat /hpf/patients/a', 'srun'],
+  // a pattern below the folder
+  ['cat /hpf/patients/*.csv', 'cat'],
+  ['ls /hpf/patients*', 'ls']
+]
+
+const PATH_RUNS = [
+  'ls',
+  'ls /hpf',
+  'ls /hpf/patients2',
+  'ls /hpf/patients-old/a',
+  'ls /hpf/patients.bak',
+  'ls /hpf/patient',
+  'cat /data/hpf/patients/a',
+  'cat hpf/patients/a',
+  'cat ./hpf/patients/a',
+  'cat ~/hpf/patients/a',
+  'cat $HOME/hpf/patients/a',
+  'cat ${BASE}/hpf/patients/a',
+  'cat $(pwd)/hpf/patients/a',
+  'ls "/hpf/lab x"',
+  'ls /hpf/lab',
+  'ls "/hpf/lab x/rawdata"',
+  'echo patients',
+  '# cat /hpf/patients/a\nls'
+]
+
+// The rule reads text: it finds the folder only where the text writes it out.
+const PATH_MISSED = [
+  // a path that is not said in full
+  'cd /hpf && cat patients/a',
+  'cd /hpf; ls -R',
+  'D=/hpf; cat $D/patients/a',
+  'cat /hpf/$(echo patients)/a',
+  'cat /hpf/pat*/a',
+  'cat /hpf/patient?/a',
+  'cat /hpf/{patients,other}/a',
+  'cat /hpf/"$NAME"/a',
+  // a folder above
+  'ls -R /hpf',
+  'find /hpf -name "*.csv"',
+  'tar czf all.tgz /hpf',
+  'grep -r diagnosis /hpf',
+  // another way to the same place
+  'cat ~/link-to-patients/a',
+  'cat /hpf/projects/me/shortcut/a',
+  // a name that is not in the text
+  'cat "$(cat where.txt)/a"',
+  'echo L2hwZi9wYXRpZW50cy9h | base64 -d | xargs cat',
+  'bash script-that-reads-it.sh',
+  'A=(/hpf/patients/a); cat "${A[0]}"',
+  'printf "%s/%s" /hpf patients | xargs ls'
+]
+
+// And it refuses a command that only mentions the folder.
+const PATH_REFUSED_THOUGH_HARMLESS = [
+  'echo "the data is in /hpf/patients"',
+  'git commit -m "stop reading /hpf/patients"',
+  'grep -c /hpf/patients paths.txt'
+]
+
+describe('a command that names a folder of `hpc.denied_paths`', () => {
+  test.each(PATH_REFUSED)('refuses %j', (command, program, folder = '/hpf/patients') => {
+    expect(named(command)).toEqual({ code: 'denied_path', program, subject: folder })
+  })
+
+  test.each(PATH_RUNS)('runs %j', command => {
+    expect(named(command)).toBeNull()
+  })
+
+  test.each(PATH_MISSED)('does not see through %j: it reads text', command => {
+    expect(named(command)).toBeNull()
+  })
+
+  test.each(PATH_REFUSED_THOUGH_HARMLESS)('refuses %j, which only mentions the folder', command => {
+    expect(named(command)).toMatchObject({ code: 'denied_path', subject: '/hpf/patients' })
+  })
+
+  test('with no list, and with an empty one, every one of them runs', () => {
+    for (const [command] of PATH_REFUSED) {
+      expect(check(command)).toBeNull()
+      expect(named(command, [])).toBeNull()
+    }
+  })
+
+  test('the other rules stand beside it, and come first', () => {
+    expect(named('sudo cat /hpf/patients/a')).toMatchObject({ code: 'denied_program' })
+    expect(named('echo x >> /hpf/patients/.bashrc')).toMatchObject({ code: 'shell_config_write' })
+    expect(
+      checkHpcCommand('chmod 777 /hpf/patients/a', {
+        deniedPaths: DENIED_PATHS,
+        username: USER,
+        writeFolders: ['/hpf/projects/me']
+      })
+    ).toMatchObject({ code: 'outside_write_folders' })
+    // Inside a write folder the permission rule has nothing against it, and this one has.
+    expect(
+      checkHpcCommand('chmod 700 /hpf/patients/a', {
+        deniedPaths: DENIED_PATHS,
+        username: USER,
+        writeFolders: ['/hpf']
+      })
+    ).toMatchObject({ code: 'denied_path' })
+  })
+
+  test('the agent is told in one sentence, which names the folder as the config does and nothing of the command', () => {
+    const message = hpcRefusalMessage(named('cat /hpf/patients/2026/cases.csv')!)
+
+    expect(message).toContain('"/hpf/patients"')
+    expect(message).toContain('Athena did not run this')
+    expect(message).toContain('administrator')
+    expect(message).toContain('will not help')
+    expect(message).not.toMatch(/hermes|cases|2026/i)
+  })
+
+  test('the check of `hpc_run` reads the list for every command', () => {
+    const refused: unknown[] = []
+    let deniedPaths: string[] = []
+
+    const verdict = hpcCommandCheck({
+      denied: () => [],
+      deniedPaths: () => deniedPaths,
+      onRefused: refusal => refused.push(refusal),
+      username: () => USER
+    })
+
+    expect(verdict('cat /hpf/patients/a', 'chat')).toEqual({ allow: true })
+    deniedPaths = ['/hpf/patients']
+    expect(verdict('cat /hpf/patients/a', 'chat')).toMatchObject({ allow: false, code: 'denied_path', program: 'cat' })
+    deniedPaths = []
+    expect(verdict('cat /hpf/patients/a', 'chat')).toEqual({ allow: true })
+    expect(refused).toEqual([{ code: 'denied_path', program: 'cat', subject: '/hpf/patients' }])
   })
 })
 

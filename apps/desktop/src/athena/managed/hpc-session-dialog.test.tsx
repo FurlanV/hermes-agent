@@ -365,6 +365,27 @@ describe('the HPC session dialog', () => {
     expect((await screen.findByTestId('athena-hpc-session-error')).textContent).toBe(HPC_SESSION_DIALOG.failed)
   })
 
+  test('a folder the administrator keeps Athena out of is refused by main, and the dialog says why and stays (slice 25)', async () => {
+    const main = fakeMain([request('r1')])
+
+    main.api.answer.mockResolvedValueOnce({
+      ok: false,
+      problems: { readFolders: 'denied_path', workingDirectory: 'denied_path' }
+    })
+    open(main)
+    await shown()
+    accept()
+    expect((await screen.findByTestId('athena-hpc-session-problem-workingDirectory')).textContent).toBe(
+      HPC_SESSION_PROBLEMS.workingDirectory.denied_path
+    )
+    expect(screen.getByTestId('athena-hpc-session-problem-readFolders').textContent).toBe(
+      HPC_SESSION_PROBLEMS.readFolders.denied_path
+    )
+    expect(HPC_SESSION_PROBLEMS.writeFolders.denied_path).toMatch(/administrator does not allow Athena/)
+    expect(screen.getByTestId('athena-hpc-session-dialog')).toBeTruthy()
+    expect(main.accepted).toEqual([])
+  })
+
   test('a request answered in another window, or closed by main, closes here', async () => {
     const main = fakeMain([request('r1')])
 

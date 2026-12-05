@@ -34,7 +34,7 @@ import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
 import { type HpcAgentSessionTimings, installAthenaHpcAgentSessions } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
-import { hpcDeniedCommands } from './hpc-cluster-config'
+import { hpcDeniedCommands, hpcDeniedPaths } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
 import { hpcFilesOp } from './hpc-files'
@@ -475,6 +475,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // client config adds, read from the snapshot each time so a config sync takes effect at once. A refusal is
   // recorded as a policy decision.
   const denied = () => hpcDeniedCommands(options.clientConfig()?.snapshot() ?? null)
+  // The folders the signed client config keeps the agent out of (slice 25), read the same way.
+  const deniedPaths = () => hpcDeniedPaths(options.clientConfig()?.snapshot() ?? null)
   const username = () => options.cluster.state().settings.username
   const recordRefusal = hpcRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
@@ -485,11 +487,17 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     attention: options.attention,
     clientConfig: options.clientConfig,
     cluster: options.cluster,
+    deniedPaths,
     ipcMain: options.ipcMain,
     log: options.log,
     // A session's environment setup is commands: it passes the same check.
     refuses: (commands, writeFolders) => {
-      const refusal = checkHpcCommand(commands, { denied: denied(), username: username(), writeFolders })
+      const refusal = checkHpcCommand(commands, {
+        denied: denied(),
+        deniedPaths: deniedPaths(),
+        username: username(),
+        writeFolders
+      })
 
       if (refusal) {
         recordRefusal('hpc_session', refusal)
@@ -509,6 +517,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       // The agent's file tool (slices 22 and 23): only inside the folders of the chat's accepted session.
       files: hpcFilesOp(options.cluster, {
         athenaDir: options.athenaDir,
+        deniedPaths,
         onRefused: refusal => recordRefusal('hpc_files', refusal),
         sessions
       }),
@@ -516,6 +525,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         athenaDir: options.athenaDir,
         check: hpcCommandCheck({
           denied,
+          deniedPaths,
           onRefused: refusal => recordRefusal('hpc_run', refusal),
           username,
           // `chmod`, `chown` and `setfacl` are refused outside the write folders of the chat's session (slice 22).

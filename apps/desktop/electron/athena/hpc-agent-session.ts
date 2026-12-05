@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 19, 20 and 22): the session the user accepts before the agent acts on the cluster in a chat.
+// Athena HPC cluster (F19 slices 19, 20, 22 and 25): the session the user accepts before the agent acts on the cluster in a chat.
 //
 // A session is the working directory, the write and read folders, the default Slurm account and partition and the
 // environment setup the agent works with in one chat (hpc-agent-session-types.ts). The agent proposes one with the `hpc_session` tool, which is
@@ -49,6 +49,12 @@
 // - The environment setup is commands, so it passes the check every command passes (slice 21, hpc-deny-list.ts):
 //   a setup that holds a refused command is not a valid value (`not_allowed`), from the agent (`invalid`, nothing
 //   is shown) and from the dialog (the request stays open and says so). So no accepted session holds one.
+// - The folders the signed client config keeps the agent out of (slice 25, `hpc.denied_paths`): a working
+//   directory, a write folder or a read folder that is one, or is inside one, is not a valid value
+//   (`denied_path`), from the agent (`invalid`, nothing is shown) and from the dialog (the request stays open and
+//   says so). The list is read when a value is checked, so a config sync takes effect at the next proposal or
+//   answer. A session accepted before a folder was denied keeps its values; the file tool refuses the folder
+//   whatever the session says (hpc-files.ts).
 // - The log names that a session was proposed, accepted or cancelled; never a value of one.
 
 import { randomBytes } from 'node:crypto'
@@ -75,6 +81,7 @@ import {
 import type { HpcCluster } from './hpc-cluster'
 import {
   defaultScratchFolder,
+  deniedFolderOf,
   HPC_CLUSTER_FEATURE,
   HPC_MAX_FOLDERS,
   HPC_SHARED_SOFTWARE_PATHS,
@@ -233,6 +240,8 @@ export interface HpcAgentSessionsOptions {
   /** Draw the user's eye to the Athena window without taking the focus (a new request opened). */
   attention?: () => void
   cluster: Pick<HpcCluster, 'client' | 'scrubber' | 'signInQuietly' | 'state'>
+  /** `hpc.denied_paths` as the signed client config says now: no folder of a session is one, or inside one. */
+  deniedPaths?: () => readonly string[]
   /** Whether an Athena window is there to show a dialog in. */
   hasWindow: () => boolean
   log?: (line: string) => void
@@ -511,7 +520,8 @@ export class HpcAgentSessions implements HpcRunSessions {
 
   /**
    * A session's values as they take effect, or what is wrong. A value that holds the HPC password is refused, and
-   * so is an environment setup that holds a command main refuses to run.
+   * so are a folder the signed client config keeps the agent out of and an environment setup that holds a command
+   * main refuses to run.
    */
   private check(input: unknown): { problems: HpcSessionProblems } | { values: HpcSessionValues } {
     const checked = checkHpcSessionValues(input)
@@ -530,6 +540,21 @@ export class HpcAgentSessions implements HpcRunSessions {
       if (text !== null && scrubber.text(text) !== text) {
         problems[field] = 'invalid'
       }
+    }
+
+    const denied = this.options.deniedPaths?.() ?? []
+    const { readFolders, workingDirectory, writeFolders } = checked.values
+
+    if (!problems.workingDirectory && deniedFolderOf(workingDirectory, denied)) {
+      problems.workingDirectory = 'denied_path'
+    }
+
+    if (!problems.writeFolders && writeFolders.some(folder => deniedFolderOf(folder, denied))) {
+      problems.writeFolders = 'denied_path'
+    }
+
+    if (!problems.readFolders && readFolders.some(folder => deniedFolderOf(folder, denied))) {
+      problems.readFolders = 'denied_path'
     }
 
     const setup = checked.values.environmentSetup
@@ -818,6 +843,8 @@ export interface InstallHpcAgentSessionsOptions {
   /** The running client-config source: its snapshot says whether row F19 is on. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   cluster: HpcCluster
+  /** `hpc.denied_paths` as the signed client config says now (default: none). */
+  deniedPaths?: () => readonly string[]
   ipcMain: Pick<IpcMain, 'handle'>
   log: (line: string) => void
   /** Whether main refuses to run these commands on the cluster: asked of a session's environment setup. */
@@ -865,6 +892,7 @@ export function installAthenaHpcAgentSessions(options: InstallHpcAgentSessionsOp
     athenaDir: options.athenaDir,
     attention: options.attention,
     cluster: options.cluster,
+    deniedPaths: options.deniedPaths,
     hasWindow: () => live().length > 0,
     log: options.log,
     onChange: requests => {

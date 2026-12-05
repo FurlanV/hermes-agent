@@ -70,8 +70,9 @@ export const hpcReadFolders = (values: HpcSessionValues): string[] => [
 
 /**
  * Why a value is refused: the words of the settings form (a list of folders has the word of its first folder that
- * does not pass, or `too_many`), and for the environment setup `too_long` and `not_allowed` (it holds a command
- * main refuses to run on the cluster, hpc-deny-list.ts).
+ * does not pass, or `too_many`; `denied_path` for a folder the signed client config keeps the agent out of, which
+ * only main says), and for the environment setup `too_long` and `not_allowed` (it holds a command main refuses to
+ * run on the cluster, hpc-deny-list.ts).
  */
 export type HpcSessionProblem = 'not_allowed' | 'too_long' | HpcSettingsProblem
 
