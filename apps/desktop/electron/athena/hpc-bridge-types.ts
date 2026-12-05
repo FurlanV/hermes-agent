@@ -1,5 +1,6 @@
 // Athena HPC bridge: what main tells the renderer about it (F05 slices 06 and 07). No runtime imports, so the
-// renderer and the sandboxed preload can use these.
+// renderer and the sandboxed preload can use these. The rule for an HPC user name is here for the same reason: the
+// HPC cluster settings form checks with it (F19 slice 13).
 
 /**
  * - `off`: the bridge is not wanted. `reason`: `feature_off` (row F05), `switch_off` (`local_models.enabled`),
@@ -40,6 +41,16 @@ export interface HpcBridgeServerStatus {
  * since the app started (memory only), or nothing. With `none` a connection needs the sign-in dialog.
  */
 export type HpcBridgeCredential = 'key' | 'none' | 'password'
+
+/** A POSIX-style account name, as an HPC login is: letters, digits, `.`, `_`, `-`; never starting with `-`. */
+const USERNAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/
+
+/** The user name as the login host takes it, or null when it is not one. */
+export function hpcUsername(value: unknown): null | string {
+  const name = typeof value === 'string' ? value.trim() : ''
+
+  return USERNAME.test(name) ? name : null
+}
 
 /** What the sign-in dialog sends, once: the HPC user name and password. Main keeps the password in memory only. */
 export interface HpcBridgeSignIn {

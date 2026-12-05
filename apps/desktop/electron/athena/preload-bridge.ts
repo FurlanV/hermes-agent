@@ -29,6 +29,11 @@ const HPC_BRIDGE_CONNECT = 'athena:hpc-bridge:connect'
 const HPC_BRIDGE_DISCONNECT = 'athena:hpc-bridge:disconnect'
 const HPC_BRIDGE_FORGET_USER = 'athena:hpc-bridge:forget-user'
 const HPC_BRIDGE_CHANGED = 'athena:hpc-bridge:changed'
+// Mirrors HPC_CLUSTER_CHANNELS in hpc-cluster-types.ts (F19 slice 13: the HPC cluster settings).
+const HPC_CLUSTER_STATUS = 'athena:hpc:status'
+const HPC_CLUSTER_SAVE = 'athena:hpc:save'
+const HPC_CLUSTER_DELETE = 'athena:hpc:delete'
+const HPC_CLUSTER_CHANGED = 'athena:hpc:changed'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -79,6 +84,20 @@ export function exposeAthenaBridge(): void {
 
         return () => {
           ipcRenderer.removeListener(HPC_BRIDGE_CHANGED, listener)
+        }
+      }
+    },
+    // F19 slice 13: the HPC cluster settings. The calls reject while feature row F19 is off.
+    hpcCluster: {
+      status: () => ipcRenderer.invoke(HPC_CLUSTER_STATUS),
+      save: (settings: unknown) => ipcRenderer.invoke(HPC_CLUSTER_SAVE, settings),
+      delete: () => ipcRenderer.invoke(HPC_CLUSTER_DELETE),
+      onChanged: (callback: (state: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(HPC_CLUSTER_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_CLUSTER_CHANGED, listener)
         }
       }
     },

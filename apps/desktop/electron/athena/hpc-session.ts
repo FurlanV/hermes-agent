@@ -133,6 +133,29 @@ export class HpcSignIn {
     this.password.forget()
   }
 
+  /**
+   * The user saved this name in the HPC cluster settings (F19 slice 13). It is the one user name of every sign-in,
+   * so it is written down at once, where a name typed into the dialog waits for a login host to accept it. A
+   * password entered under another name goes with that name.
+   */
+  remember(username: string): void {
+    if (this.name !== username) {
+      this.password.forget()
+    }
+
+    this.name = username
+
+    if (readBridgeUser(this.options.athenaDir) === username) {
+      return
+    }
+
+    try {
+      writeBridgeUser(this.options.athenaDir, username)
+    } catch (error) {
+      this.log(`[athena] hpc bridge: could not remember the user name: ${String(error)}`)
+    }
+  }
+
   /** Forget the remembered user name, and the password with it. */
   forgetUser(): void {
     this.name = null

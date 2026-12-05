@@ -1045,6 +1045,8 @@ override with `ATHENA_F02_BASE`).
 | `src/app/contrib/wiring.tsx` | Mounts `AthenaLocalModelsDialog`, the sign-in for local models (F05 slice 07) |
 | `src/components/model-picker.tsx` | A local model's row shows `AthenaLocalModelStatus`: connected, connecting, or why not (F05 slice 08) |
 | `src/app/settings/model-settings.tsx` | The main page shows `AthenaLocalModelsSettings`: the HPC bridge's status, Connect / Disconnect and the remembered user name (F05 slice 08) |
+| `electron/main.ts` | Installs the HPC cluster settings (`installAthenaHpcCluster`) after the HPC bridge, whose remembered user name they share (F19 slice 13) |
+| `src/app/settings/model-settings.tsx` | The main page shows `AthenaHpcSettings`, the user's HPC cluster settings, under the local models (F19 slice 13) |
 | `package.json` | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it |
 
 ## Opened without the launcher (R01 slice 26)
@@ -1191,3 +1193,31 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   section reads. The settings form never asks for the host. The local-models
   bridge keeps its own host, `local_models.login_host` (`hpc-bridge.ts`).
   Nothing calls the helper yet. Tests: `electron/athena/hpc-cluster-config.test.ts`.
+- The settings form (slice 13): Settings › Model, "HPC cluster"
+  (`src/athena/managed/hpc-settings.tsx`), under "Local models". Four fields:
+  the HPC user name and the project folder (needed), a default Slurm account and
+  partition (optional). The folder is proposed from the user name
+  (`/hpf/largeprojects/tcagstor/users/<name>`) until the user edits it. The
+  section also says what Athena enforces on the cluster and what it does not.
+  - The rules (`electron/athena/hpc-cluster-types.ts` `checkHpcSettings`, pure,
+    shared by main and the form; main is the authority): the folder is an
+    absolute path with no `.` or `..` part, never `/`, never a folder at the
+    top (`/hpf`, `/scratch`, `/home`) and never a folder above the users' own
+    ones (`/hpf/largeprojects/tcagstor/users` and its parents).
+  - Saved by main (`electron/athena/hpc-cluster.ts`, `hpc-settings.ts`) to
+    `$HERMES_HOME/athena/hpc.json`, mode 0600, written whole and renamed:
+    `{"v": 1, "projectFolder": …, "account": …, "partition": …}`. No secret.
+    Keys this build does not know are kept on a rewrite.
+  - The user name is not in that file. It is the one the HPC sign-in remembers
+    (`hpc-bridge-user.json`): Save hands it to the sign-in
+    (`HpcBridge.rememberUser`), so the local-models dialog offers it; a sign-in
+    there under another name is what the form shows next. Saving another name
+    ends a password sign-in made under the old one.
+  - Delete removes `hpc.json` and forgets the user name (and so the sign-in).
+  - IPC, all under row `F19` (`settings-control:hpc-cluster`,
+    `ipc:athena:hpc:*`): `athena:hpc:status|save|delete`, pushed on
+    `athena:hpc:changed`; preload `window.athenaDesktop.hpcCluster`. With the
+    row off the channels are not registered and the section is hidden; in a
+    stock build the section is hidden and every call is refused.
+  - Tests: `electron/athena/hpc-cluster.test.ts`,
+    `src/athena/managed/hpc-settings.test.tsx`.

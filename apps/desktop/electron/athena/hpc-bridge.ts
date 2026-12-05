@@ -506,6 +506,23 @@ export class HpcBridge {
     return this.current
   }
 
+  /**
+   * The user saved a name in the HPC cluster settings (F19 slice 13): the sign-in dialog offers it from now on. A
+   * bridge signed in under another name with a password closes, as after `forgetUser`.
+   */
+  rememberUser(username: string): HpcBridgeStatus {
+    const signedOut = this.login.username !== username && this.login.credential() === 'password'
+    this.login.remember(username)
+
+    if (signedOut && this.plan) {
+      this.restart()
+    }
+
+    this.announce()
+
+    return this.current
+  }
+
   /** Tell the status again when what main holds, or the user name, changed under the same state. */
   private announce(): void {
     this.setStatus(this.current.state, this.current.reason)

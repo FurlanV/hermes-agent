@@ -13,19 +13,14 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-export const BRIDGE_USER_FILE = 'hpc-bridge-user.json'
+import { hpcUsername } from './hpc-bridge-types'
 
-/** A POSIX-style account name, as an HPC login is: letters, digits, `.`, `_`, `-`; never starting with `-`. */
-const USERNAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/
+export const BRIDGE_USER_FILE = 'hpc-bridge-user.json'
 
 const MAX_PASSWORD_LENGTH = 1024
 
 /** The user name as the login host takes it, or null when it is not one. */
-export function bridgeUsername(value: unknown): null | string {
-  const name = typeof value === 'string' ? value.trim() : ''
-
-  return USERNAME.test(name) ? name : null
-}
+export const bridgeUsername = hpcUsername
 
 /** A password as typed (not trimmed: spaces may be part of it), or null when it is empty or absurdly long. */
 export function bridgePassword(value: unknown): null | string {
