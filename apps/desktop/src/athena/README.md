@@ -1180,3 +1180,14 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
 | `electron/appimage-payload.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
 | `electron/profile-backend-confirm.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
 | `electron/profile-runs-elsewhere.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
+
+## HPC cluster (F19)
+
+- The login host (slice 09): `electron/athena/hpc-cluster-config.ts`.
+  `hpcClusterLogin(snapshot)` gives the host and port the cluster's command
+  runner signs in to, from the client config's `hpc.login_host` and
+  `hpc.login_port`. The bundled default names `slogin.ccm.sickkids.ca:22`; that
+  is what a laptop with no verified config reads, and what a config without the
+  section reads. The settings form never asks for the host. The local-models
+  bridge keeps its own host, `local_models.login_host` (`hpc-bridge.ts`).
+  Nothing calls the helper yet. Tests: `electron/athena/hpc-cluster-config.test.ts`.
