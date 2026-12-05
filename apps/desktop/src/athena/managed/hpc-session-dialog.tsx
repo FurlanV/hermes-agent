@@ -1,5 +1,5 @@
 /**
- * The session dialog of the HPC cluster (F19 slice 19).
+ * The session dialog of the HPC cluster (F19 slices 19 and 20).
  *
  * Before the agent acts on the cluster in a chat, it proposes a session, and Electron main asks this window to
  * show it: the working directory, the default Slurm account and partition, and the environment setup, each in a
@@ -9,6 +9,9 @@
  *   then lets the session take effect. Cancel, Escape and the dialog's X all answer Cancel: nothing takes effect.
  *   A click outside the dialog does nothing, so a session is not turned down by accident.
  * - The dialog checks with main's own rules (`checkHpcSessionValues`) only to say sooner what main would refuse.
+ * - A request main marks `sameAsLast` (slice 20: the values last accepted in this working directory, proposed again
+ *   in a new chat) opens as one line, "Same as last time", with a summary and the buttons Use and Edit. Use
+ *   accepts the values as they are; Edit shows the fields, and from there the dialog is the full one.
  * - It shows one request at a time, the oldest first, and says how many more are waiting.
  * - Nothing here is a credential, and the dialog has no password field.
  *
@@ -44,6 +47,7 @@ export const HPC_SESSION_DIALOG = {
   account: 'Slurm account',
   accountHint: 'The default account for jobs. Leave empty for none.',
   cancel: 'Cancel',
+  edit: 'Edit',
   environmentSetup: 'Environment setup',
   environmentSetupHint: 'Commands run once when the session starts, such as "module load". Leave empty for none.',
   failed: 'Athena could not take your answer. Try again.',
@@ -52,7 +56,10 @@ export const HPC_SESSION_DIALOG = {
   more: (count: number) => (count === 1 ? '1 more chat is waiting.' : `${count} more chats are waiting.`),
   partition: 'Slurm partition',
   partitionHint: 'The default partition for jobs. Leave empty for none.',
+  sameAsLast: 'Same as last time',
+  sameIntro: 'Athena wants to work on the HPC cluster in this chat. Nothing runs on the cluster until you accept.',
   title: 'Start an HPC session',
+  use: 'Use',
   workingDirectory: 'Working directory',
   workingDirectoryHint: 'The folder on the cluster where commands start.'
 } as const
@@ -92,6 +99,82 @@ const FIELDS: readonly { field: HpcSessionField; hint: string; lines: boolean; t
 ]
 
 type Values = Record<HpcSessionField, string>
+
+/** A session in one line: the working directory, then what is set of the account, the partition and the setup. */
+export function hpcSessionSummary(values: HpcSessionRequest['values']): string {
+  const [first = '', ...rest] = values.environmentSetup.split('\n')
+  const setup = first.length > 60 || rest.length > 0 ? `${first.slice(0, 60)}…` : first
+
+  return [
+    values.workingDirectory,
+    values.account === null ? 'no account' : `account ${values.account}`,
+    values.partition === null ? 'no partition' : `partition ${values.partition}`,
+    values.environmentSetup === '' ? 'no setup' : `setup: ${setup}`
+  ].join(' · ')
+}
+
+/** The one-line dialog: the session accepted last time in this working directory, with Use and Edit. */
+function SameAsLast({ onEdit, request, waiting }: { onEdit: () => void; request: HpcSessionRequest; waiting: number }) {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  async function use() {
+    setBusy(true)
+    setFailed(false)
+
+    const result = await answerHpcSession({ action: 'accept', id: request.id, values: request.values })
+
+    setBusy(false)
+
+    if (!result) {
+      setFailed(true)
+    } else if (!result.ok && 'problems' in result) {
+      // Main no longer takes what it saved (its rules changed): the fields say what is wrong.
+      onEdit()
+    }
+  }
+
+  return (
+    <div className="grid gap-4" data-testid="athena-hpc-session-same">
+      <DialogHeader>
+        <DialogTitle>{HPC_SESSION_DIALOG.title}</DialogTitle>
+        <DialogDescription>{HPC_SESSION_DIALOG.sameIntro}</DialogDescription>
+      </DialogHeader>
+      <p className="text-sm break-words" data-testid="athena-hpc-session-summary">
+        <span className="font-medium">{HPC_SESSION_DIALOG.sameAsLast}:</span> {hpcSessionSummary(request.values)}
+      </p>
+      {failed ? (
+        <p className="text-xs text-destructive" data-testid="athena-hpc-session-error" role="alert">
+          {HPC_SESSION_DIALOG.failed}
+        </p>
+      ) : null}
+      {waiting > 0 ? (
+        <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-hpc-session-more">
+          {HPC_SESSION_DIALOG.more(waiting)}
+        </p>
+      ) : null}
+      <DialogFooter>
+        <Button disabled={busy} onClick={onEdit} type="button" variant="ghost">
+          {HPC_SESSION_DIALOG.edit}
+        </Button>
+        <Button disabled={busy} onClick={() => void use()} type="button">
+          {HPC_SESSION_DIALOG.use}
+        </Button>
+      </DialogFooter>
+    </div>
+  )
+}
+
+/** One request: the one line when it is the same as last time, until the user asks for the fields. */
+function SessionRequest({ request, waiting }: { request: HpcSessionRequest; waiting: number }) {
+  const [editing, setEditing] = useState(!request.sameAsLast)
+
+  return editing ? (
+    <SessionForm request={request} waiting={waiting} />
+  ) : (
+    <SameAsLast onEdit={() => setEditing(true)} request={request} waiting={waiting} />
+  )
+}
 
 function SessionForm({ request, waiting }: { request: HpcSessionRequest; waiting: number }) {
   const [values, setValues] = useState<Values>(() => ({
@@ -230,8 +313,8 @@ export function AthenaHpcSessionDialog() {
           // A click beside the dialog is not an answer.
           onInteractOutside={event => event.preventDefault()}
         >
-          {/* Another request: the form starts from its values. */}
-          <SessionForm key={request.id} request={request} waiting={requests.length - 1} />
+          {/* Another request: the dialog starts from its values. */}
+          <SessionRequest key={request.id} request={request} waiting={requests.length - 1} />
         </DialogContent>
       ) : null}
     </Dialog>

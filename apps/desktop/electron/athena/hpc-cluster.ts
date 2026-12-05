@@ -47,6 +47,7 @@ import {
   type HpcTestFailure,
   type HpcTestResult
 } from './hpc-cluster-types'
+import { removeHpcSavedSessions } from './hpc-saved-sessions'
 import type { HpcScrubber } from './hpc-scrub'
 import type { HpcSessionUser } from './hpc-session'
 import { HPC_SESSION_TIMINGS, type HpcSessionHold, type HpcSessions } from './hpc-sessions'
@@ -185,9 +186,13 @@ export class HpcCluster {
     return { ok: true, state: this.changed() }
   }
 
-  /** Remove the saved settings, forget the user name and sign out. A saved password goes with the user name. */
+  /**
+   * Remove the saved settings, forget the user name and sign out. A saved password goes with the user name, and so
+   * do the sessions saved for each working directory (hpc-saved-sessions.ts).
+   */
   delete(): HpcClusterState {
     removeHpcSettingsFile(this.options.athenaDir)
+    removeHpcSavedSessions(this.options.athenaDir)
     this.sessions.forgetUser(this.signedOut)
     this.dropSignIn()
     this.reset()

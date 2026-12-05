@@ -1497,7 +1497,8 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     is text of at most 4096 bytes with no control character but newline and
     tab. A value that holds the HPC password is refused, from the agent and
     from the dialog.
-  - What the proposal leaves out is filled from the saved settings
+  - What the proposal leaves out is filled from the session last accepted
+    in its working directory (slice 20, below), else from the saved settings
     (`hpc.json`): the project folder, the account, the partition; no setup.
     An empty string is a proposal ("none"). A proposal main refuses is
     answered `invalid` with `problems` by field, and no dialog opens.
@@ -1507,7 +1508,8 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     values }` → `{ ok: true }`, `{ ok: false, problems }` with the request
     still open, or `{ ok: false, reason: "gone" }`), and
     `athena:hpc:session:changed` (main → every window: the open requests).
-    Preload: `window.athenaDesktop.hpcSession`. A request is `{ id, values }`.
+    Preload: `window.athenaDesktop.hpcSession`. A request is `{ id, values,
+    sameAsLast }`.
     The dialog shows one at a time, the oldest first. Cancel, Escape and the
     X answer Cancel; a click outside answers nothing.
   - The wait is inside the tool call. `session` waits 300 s for the user
@@ -1561,3 +1563,30 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     the real plugin's `hpc_session`), `hpc-run.test.ts`, and
     `src/athena/managed/hpc-session-dialog.test.tsx`. **Not seen in a
     running Desktop:** the dialog itself, the bounce and the flash.
+- The session of a working directory, remembered (slice 20):
+  `electron/athena/hpc-saved-sessions.ts`. Every Accept saves the session
+  for its working directory, in place of the one saved there before.
+  - The file: `$HERMES_HOME/athena/hpc-saved-sessions.json`, beside
+    `hpc.json`, mode 0600, written whole and renamed: `{"v": 1, "sessions":
+    [{"workingDirectory": …, "account": …, "partition": …,
+    "environmentSetup": …}, …]}`, the newest first, one per working
+    directory, at most 32 (the oldest goes). No user name, no password, no
+    chat. It is read with the rules an accepted session passes: an entry
+    that does not pass is left out, and another version reads as empty.
+  - "Same as last time": when a chat that has no session yet proposes for
+    a working directory with a saved session, and nothing it proposes
+    differs from it (what it leaves out is taken from the saved session),
+    the request says `sameAsLast: true` and the dialog opens as one line,
+    "Same as last time" with a summary, and the buttons Use and Edit. Use
+    sends the values back as they are; Edit shows the fields, and the
+    dialog is the full one from there. Main treats both as any other
+    Accept: the values are checked again, and saved.
+  - The full dialog opens for a proposal that differs in any value, for
+    another working directory, and for a chat that changes the session it
+    already has.
+  - Deleting the HPC settings removes the file (`HpcCluster.delete`).
+    Signing out keeps it.
+  - Tests: `electron/athena/hpc-saved-sessions.test.ts` (the file),
+    `hpc-agent-session.test.ts` ("the session of a working directory,
+    remembered"), `src/athena/managed/hpc-session-dialog.test.tsx` ("same as
+    last time").

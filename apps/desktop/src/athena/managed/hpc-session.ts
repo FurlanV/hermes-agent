@@ -1,5 +1,5 @@
 /**
- * The session the agent proposes for a chat on the HPC cluster, in the renderer (F19 slice 19).
+ * The session the agent proposes for a chat on the HPC cluster, in the renderer (F19 slices 19 and 20).
  *
  * - `$hpcSessionRequests` is the renderer's copy of the requests main holds open
  *   (`window.athenaDesktop.hpcSession`, electron/athena/hpc-agent-session-types.ts). The dialog

@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slice 19): the agent's session on the cluster, as main and the renderer both see
+// Athena HPC cluster (F19 slices 19 and 20): the agent's session on the cluster, as main and the renderer both see
 // it, and the rules its values must pass. No runtime imports beyond the settings' own rules, so the renderer and the
 // sandboxed preload can use these. Main is the authority: the dialog checks with the same rules only to say sooner
 // what main would refuse.
@@ -53,6 +53,11 @@ export const HPC_SESSION_MAX_SETUP_BYTES = 4096
 export interface HpcSessionRequest {
   /** Made by main for this request; an answer names it. */
   id: string
+  /**
+   * Whether these are the values last accepted in this working directory, proposed again in a chat that has no
+   * session yet (slice 20): the dialog then opens as one line, "Same as last time", with Use and Edit.
+   */
+  sameAsLast: boolean
   values: HpcSessionValues
 }
 

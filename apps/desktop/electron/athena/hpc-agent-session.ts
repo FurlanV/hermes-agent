@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slice 19): the session the user accepts before the agent acts on the cluster in a chat.
+// Athena HPC cluster (F19 slices 19 and 20): the session the user accepts before the agent acts on the cluster in a chat.
 //
 // A session is the working directory, the default Slurm account and partition and the environment setup the agent
 // works with in one chat (hpc-agent-session-types.ts). The agent proposes one with the `hpc_session` tool, which is
@@ -31,6 +31,11 @@
 // - Row F19 going off and the HPC settings being deleted close the open dialogs and drop every accepted session
 //   (`drop`). A session is also over when the HPC user name is no longer the one it was accepted under: its shell
 //   was that user's. Signing out keeps the sessions: the session is not the sign-in.
+// - The session last accepted in each working directory is saved (slice 20, hpc-saved-sessions.ts). A proposal for
+//   a working directory that has one takes what it leaves out from it, before the saved settings. When a chat with
+//   no session yet proposes nothing that differs from it, the request says `sameAsLast` and the dialog opens as one
+//   line, "Same as last time", with Use and Edit. Any difference, another working directory, and a chat changing
+//   the session it has, get the full dialog. Every Accept replaces what is saved for its working directory.
 // - The HPC password is in none of this. A value that holds it is refused, from the agent and from the dialog.
 // - The log names that a session was proposed, accepted or cancelled; never a value of one.
 
@@ -49,12 +54,14 @@ import {
   type HpcSessionField,
   type HpcSessionProblems,
   type HpcSessionRequest,
-  type HpcSessionValues
+  type HpcSessionValues,
+  sameHpcSession
 } from './hpc-agent-session-types'
 import type { HpcCluster } from './hpc-cluster'
-import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
+import { HPC_CLUSTER_FEATURE, projectFolder } from './hpc-cluster-types'
 import { shellQuote } from './hpc-exec'
 import { hpcChatKey, type HpcRunSessions, type HpcShellReady } from './hpc-run'
+import { savedHpcSession, saveHpcSession } from './hpc-saved-sessions'
 import type { HpcShell } from './hpc-shell'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { type HpcStatusWord, statusOf } from './hpc-status'
@@ -162,6 +169,7 @@ type Settled = { accepted: Accepted; changed: string[] } | { closed: 'cancelled'
 interface Open {
   id: string
   key: string
+  sameAsLast: boolean
   /** Resolves with the user's answer, or when the dialog is closed for them. */
   settled: Promise<Settled>
   settle: (how: Settled) => void
@@ -262,7 +270,7 @@ export class HpcAgentSessions implements HpcRunSessions {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcSessionRequest[] {
-    return [...this.open.values()].map(({ id, values }) => ({ id, values }))
+    return [...this.open.values()].map(({ id, sameAsLast, values }) => ({ id, sameAsLast, values }))
   }
 
   /**
@@ -305,6 +313,15 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     this.sessions.set(request.key, accepted)
     this.log('[athena] hpc session: accepted in the Athena window')
+
+    try {
+      // The next chat in this working directory is offered the same again.
+      saveHpcSession(this.options.athenaDir, checked.values)
+    } catch (error) {
+      this.log(
+        `[athena] hpc session: not saved for next time: ${error instanceof Error ? error.message : String(error)}`
+      )
+    }
 
     const client = this.options.cluster.client
 
@@ -613,19 +630,26 @@ export class HpcAgentSessions implements HpcRunSessions {
     }
   }
 
-  /** Open a request for the user: the proposal, with what it leaves out taken from the saved settings. */
+  /**
+   * Open a request for the user: the proposal, with what it leaves out taken from the session last accepted in its
+   * working directory, else from the saved settings.
+   */
   private ask(
     key: string,
     chat: null | string,
     proposed: { [Field in HpcSessionField]?: string }
   ): HpcSessionResult | Open {
     const { settings } = this.options.cluster.state()
+    const workingDirectory = proposed.workingDirectory?.trim() || settings.projectFolder
+    // Looked up by the folder as it would be kept (no doubled or trailing `/`).
+    const folder = projectFolder(workingDirectory)
+    const last = 'folder' in folder ? savedHpcSession(this.options.athenaDir, folder.folder) : null
 
     const checked = this.check({
-      account: proposed.account ?? settings.account,
-      environmentSetup: proposed.environmentSetup ?? '',
-      partition: proposed.partition ?? settings.partition,
-      workingDirectory: proposed.workingDirectory?.trim() || settings.projectFolder
+      account: proposed.account ?? (last ? last.account : settings.account),
+      environmentSetup: proposed.environmentSetup ?? last?.environmentSetup ?? '',
+      partition: proposed.partition ?? (last ? last.partition : settings.partition),
+      workingDirectory
     })
 
     if ('problems' in checked) {
@@ -654,6 +678,8 @@ export class HpcAgentSessions implements HpcRunSessions {
     const request: Open = {
       id: randomBytes(16).toString('hex'),
       key,
+      // "Same as last time" is for a chat's first session, when nothing proposed differs from what was accepted.
+      sameAsLast: last !== null && this.of(key) === null && sameHpcSession(checked.values, last),
       settle,
       settled,
       shell: chat ? 'chat' : 'profile',

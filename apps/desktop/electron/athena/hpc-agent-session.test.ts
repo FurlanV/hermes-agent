@@ -6,6 +6,9 @@
 // place, and `status` reports the session; and nothing on the socket can accept a session, only the window.
 // The login node runs real commands in a throwaway home (hpc-shell.test-helper.ts); the window is a stand-in
 // (hpc-agent-session.test-helper.ts).
+// Slice 20: the session last accepted in a working directory is saved; a new chat that proposes nothing else is
+// shown it as "the same as last time"; Edit, a difference or another working directory give the full dialog; an
+// Accept replaces what is saved; and deleting the HPC settings removes the saved sessions.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -31,6 +34,7 @@ import {
 } from './hpc-agent-session-types'
 import { acceptSession, fakeAthenaWindow, waitForRequest } from './hpc-agent-session.test-helper'
 import { HPC_RUN_MAX_WAIT_SECONDS, hpcChatKey } from './hpc-run'
+import { HPC_SAVED_SESSIONS_FILE, readHpcSavedSessions } from './hpc-saved-sessions'
 import {
   realHomeTouched,
   SHELL_PASSWORD,
@@ -319,6 +323,7 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
 
     expect(shown).toEqual({
       id: expect.stringMatching(/^[0-9a-f]{32}$/),
+      sameAsLast: false,
       values: { account: 'lab_a', environmentSetup: '', partition: 'short', workingDirectory: app.h.project }
     })
     expect(app.attention()).toBe(1)
@@ -854,6 +859,194 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
     expect(app.log.join('\n')).toMatch(/hpc session: proposed/)
     expect(app.log.join('\n')).toMatch(/hpc session: accepted/)
     expect(app.log.join('\n')).not.toMatch(/my-login|export/)
+  })
+})
+
+describe.skipIf(!posix)('the session of a working directory, remembered', () => {
+  const savedFile = (app: Launch) => path.join(app.h.athenaDir, HPC_SAVED_SESSIONS_FILE)
+
+  test('a second chat in the same working directory is shown the same as last time, and Use applies the saved session', async () => {
+    const app = await launch()
+
+    const first = await accept(
+      app,
+      { chat: 'chat-1' },
+      { account: 'lab_a', environmentSetup: 'export FROM=saved', partition: 'short' }
+    )
+
+    expect(first).toMatchObject({ status: 'accepted' })
+    expect(readHpcSavedSessions(app.h.athenaDir)).toEqual([
+      { account: 'lab_a', environmentSetup: 'export FROM=saved', partition: 'short', workingDirectory: app.h.project }
+    ])
+
+    // A new chat proposes nothing of its own (the settings hold no account): what was accepted last time is shown.
+    const asked = app.propose({ chat: 'chat-2' })
+    const shown = await app.untilShown()
+
+    expect(shown).toEqual({
+      id: expect.any(String),
+      sameAsLast: true,
+      values: {
+        account: 'lab_a',
+        environmentSetup: 'export FROM=saved',
+        partition: 'short',
+        workingDirectory: app.h.project
+      }
+    })
+    // Use: the window sends the values back as they are.
+    expect(app.sessions.answer({ action: 'accept', id: shown.id, values: shown.values })).toEqual({ ok: true })
+    expect(await asked).toMatchObject({
+      changed: [],
+      environment: 'applied',
+      session: { account: 'lab_a', environment_setup: 'export FROM=saved', partition: 'short' },
+      status: 'accepted'
+    })
+    expect(await app.h.run('pwd; echo "$FROM $SBATCH_ACCOUNT $SLURM_PARTITION"', 'chat-2')).toEqual(
+      done(`${app.h.project}\nsaved lab_a short\n`)
+    )
+    // Naming the working directory, and repeating what is saved, is still the same.
+    const again = app.propose({ account: 'lab_a', chat: 'chat-3', working_directory: `${app.h.project}/` })
+
+    expect((await app.untilShown()).sameAsLast).toBe(true)
+    app.sessions.answer({ action: 'cancel', id: app.shown()[0]!.id })
+    expect(await again).toEqual({ status: 'cancelled' })
+  })
+
+  test('Edit leads to the full values, and what is accepted replaces what was saved', async () => {
+    const app = await launch()
+
+    await accept(app, { chat: 'chat-1' }, { account: 'lab_a', environmentSetup: 'export V=1' })
+
+    // In a new chat the user presses Edit and changes the account: the answer carries the edited values.
+    const result = await accept(app, { chat: 'chat-2' }, { account: 'lab_b' })
+
+    expect(result).toMatchObject({ changed: ['account'], session: { account: 'lab_b' }, status: 'accepted' })
+    expect(readHpcSavedSessions(app.h.athenaDir)).toEqual([
+      { account: 'lab_b', environmentSetup: 'export V=1', partition: null, workingDirectory: app.h.project }
+    ])
+
+    // The next chat is offered the replaced one.
+    const asked = app.propose({ chat: 'chat-3' })
+
+    expect(await app.untilShown()).toMatchObject({ sameAsLast: true, values: { account: 'lab_b' } })
+    app.sessions.answer({ action: 'cancel', id: app.shown()[0]!.id })
+    await asked
+    // A cancel saves nothing.
+    expect(readHpcSavedSessions(app.h.athenaDir)).toHaveLength(1)
+  })
+
+  test('a proposal that differs from the saved session in any value gets the full dialog', async () => {
+    const app = await launch()
+
+    await accept(app, { chat: 'chat-1' }, { account: 'lab_a', environmentSetup: 'export V=1', partition: 'short' })
+
+    let chat = 2
+
+    for (const differing of [
+      { account: 'lab_b' },
+      { account: '' },
+      { partition: 'long' },
+      { environment_setup: 'export V=2' },
+      { environment_setup: '' }
+    ]) {
+      const asked = app.propose({ chat: `chat-${(chat += 1)}`, ...differing })
+      const shown = await app.untilShown()
+
+      expect(shown.sameAsLast, JSON.stringify(differing)).toBe(false)
+      // What the proposal left out is still what was accepted last time in this working directory.
+      expect(shown.values.workingDirectory).toBe(app.h.project)
+      expect(shown.values.partition).toBe('partition' in differing ? 'long' : 'short')
+      app.sessions.answer({ action: 'cancel', id: shown.id })
+      await asked
+    }
+  })
+
+  test('a different working directory gets the full dialog, and has a saved session of its own', async () => {
+    const app = await launch()
+    const other = path.join(app.h.project, 'other')
+
+    mkdirSync(other)
+    app.h.cluster.save({ account: 'from_form', projectFolder: app.h.project, username: SHELL_USER })
+    await accept(app, { chat: 'chat-1' }, { account: 'lab_a', environmentSetup: 'export V=1' })
+
+    const asked = app.propose({ chat: 'chat-2', working_directory: other })
+    const shown = await app.untilShown()
+
+    // Nothing was accepted there yet: the full dialog, filled from the settings form.
+    expect(shown).toMatchObject({
+      sameAsLast: false,
+      values: { account: 'from_form', environmentSetup: '', workingDirectory: other }
+    })
+    app.sessions.answer({ action: 'accept', id: shown.id, values: { ...shown.values, partition: 'long' } })
+    await asked
+
+    // The newest first, one per working directory.
+    expect(readHpcSavedSessions(app.h.athenaDir)).toEqual([
+      { account: 'from_form', environmentSetup: '', partition: 'long', workingDirectory: other },
+      { account: 'lab_a', environmentSetup: 'export V=1', partition: null, workingDirectory: app.h.project }
+    ])
+
+    const there = app.propose({ chat: 'chat-3', working_directory: other })
+
+    expect(await app.untilShown()).toMatchObject({ sameAsLast: true, values: { partition: 'long' } })
+    app.sessions.answer({ action: 'cancel', id: app.shown()[0]!.id })
+    await there
+  })
+
+  test('a chat that changes the session it has gets the full dialog, even with the saved values', async () => {
+    const app = await launch()
+
+    await accept(app, { chat: 'chat-1' }, { environmentSetup: 'export V=1' })
+
+    const asked = app.propose({ chat: 'chat-1' })
+    const shown = await app.untilShown()
+
+    expect(shown).toMatchObject({ sameAsLast: false, values: { environmentSetup: 'export V=1' } })
+    app.sessions.answer({ action: 'cancel', id: shown.id })
+    await asked
+  })
+
+  test('the saved file is the user`s alone and holds no user name, password or chat', async () => {
+    const app = await launch()
+
+    await accept(app, { chat: 'chat-secret-id' }, { account: 'lab_a', environmentSetup: 'module load R' })
+
+    const text = readFileSync(savedFile(app), 'utf8')
+
+    expect(statSync(savedFile(app)).mode & 0o777).toBe(0o600)
+    expect(JSON.parse(text)).toEqual({
+      sessions: [{ account: 'lab_a', environmentSetup: 'module load R', workingDirectory: app.h.project }],
+      v: 1
+    })
+
+    // Only a session's own values, as the whole of the file above shows: no key for a user name, and nothing of
+    // the sign-in or the chat. (The user's name is in the text only where the working directory holds it.)
+    for (const absent of [SHELL_PASSWORD, 'chat-secret-id', 'username', 'password']) {
+      expect(text.includes(absent), absent).toBe(false)
+    }
+
+    expect(readdirSync(app.h.athenaDir).filter(name => name.includes('.tmp'))).toEqual([])
+  })
+
+  test('deleting the HPC settings removes the saved sessions; signing out keeps them', async () => {
+    const app = await launch()
+
+    await accept(app, { chat: 'chat-1' }, { account: 'lab_a' })
+    app.h.cluster.signOut()
+    expect(existsSync(savedFile(app))).toBe(true)
+
+    app.h.cluster.delete()
+    expect(existsSync(savedFile(app))).toBe(false)
+    expect(readHpcSavedSessions(app.h.athenaDir)).toEqual([])
+
+    // Set up again: the next chat gets the full dialog, from the settings alone.
+    app.h.setUp()
+
+    const asked = app.propose({ chat: 'chat-2' })
+
+    expect(await app.untilShown()).toMatchObject({ sameAsLast: false, values: { account: null } })
+    app.sessions.answer({ action: 'cancel', id: app.shown()[0]!.id })
+    await asked
   })
 })
 

@@ -3,6 +3,8 @@
 // values as the user left them, and main's refusal of one is said at its field; Cancel, Escape and the X answer
 // Cancel; a click outside answers nothing; a window that opens later asks main what is waiting; and nothing shows
 // with row F19 off or in a stock build.
+// Slice 20: a request main marks as the same as last time opens as one line with a summary, Use and Edit; Use
+// accepts the saved values, and Edit shows the fields.
 // Main is a stand-in (`window.athenaDesktop.hpcSession`) that checks with main's own rules;
 // electron/athena/hpc-agent-session.test.ts covers main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -18,7 +20,12 @@ import {
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { $hpcSessionRequests } from './hpc-session'
-import { AthenaHpcSessionDialog, HPC_SESSION_DIALOG, HPC_SESSION_PROBLEMS } from './hpc-session-dialog'
+import {
+  AthenaHpcSessionDialog,
+  HPC_SESSION_DIALOG,
+  HPC_SESSION_PROBLEMS,
+  hpcSessionSummary
+} from './hpc-session-dialog'
 import { LUNA, managedSnapshot } from './managed-models-fixture'
 
 const FOLDER = '/hpf/largeprojects/tcagstor/users/researcher1'
@@ -30,8 +37,9 @@ const VALUES: HpcSessionValues = {
   workingDirectory: FOLDER
 }
 
-const request = (id: string, values: Partial<HpcSessionValues> = {}): HpcSessionRequest => ({
+const request = (id: string, values: Partial<HpcSessionValues> = {}, sameAsLast = false): HpcSessionRequest => ({
   id,
+  sameAsLast,
   values: { ...VALUES, ...values }
 })
 
@@ -350,5 +358,100 @@ describe('the HPC session dialog', () => {
     act(() => setClientConfigSnapshot(snapshot({ feature: 'off' })))
     await gone()
     expect(main.answers).toEqual([])
+  })
+})
+
+describe('the HPC session dialog, same as last time', () => {
+  const SAME = `${HPC_SESSION_DIALOG.sameAsLast}: ${FOLDER} · account lab_a · partition short · setup: module load R/4.3`
+
+  test('a request that is the same as last time shows one line with a summary, and Use and Edit', async () => {
+    const main = fakeMain([request('r1', {}, true)])
+
+    open(main)
+
+    const dialog = await shown()
+
+    expect(screen.getByTestId('athena-hpc-session-summary').textContent).toBe(SAME)
+    expect(dialog.textContent).toContain('Nothing runs on the cluster until you accept')
+    // One line: no fields, and no Accept.
+    expect(screen.queryByTestId('athena-hpc-session-form')).toBeNull()
+    expect(window.document.querySelector('[name^="athena-hpc-session-"]')).toBeNull()
+    expect(screen.queryByText(HPC_SESSION_DIALOG.accept)).toBeNull()
+    expect(screen.getByText(HPC_SESSION_DIALOG.use)).toBeTruthy()
+    expect(screen.getByText(HPC_SESSION_DIALOG.edit)).toBeTruthy()
+    expect(main.answers).toEqual([])
+  })
+
+  test('Use accepts the saved session as it is', async () => {
+    const main = fakeMain([request('r1', {}, true)])
+
+    open(main)
+    await shown()
+    fireEvent.click(screen.getByText(HPC_SESSION_DIALOG.use))
+    await gone()
+    expect(main.answers).toEqual([{ action: 'accept', id: 'r1', values: VALUES }])
+    expect(main.accepted).toEqual([VALUES])
+  })
+
+  test('Edit leads to the full dialog, and what is accepted there is what was edited', async () => {
+    const main = fakeMain([request('r1', {}, true)])
+
+    open(main)
+    await shown()
+    fireEvent.click(screen.getByText(HPC_SESSION_DIALOG.edit))
+
+    expect(await screen.findByTestId('athena-hpc-session-form')).toBeTruthy()
+    expect(screen.queryByTestId('athena-hpc-session-same')).toBeNull()
+    expect(['workingDirectory', 'account', 'partition', 'environmentSetup'].map(name => field(name).value)).toEqual([
+      FOLDER,
+      'lab_a',
+      'short',
+      'module load R/4.3'
+    ])
+    expect(main.answers).toEqual([])
+
+    type('partition', 'long')
+    accept()
+    await gone()
+    expect(main.accepted).toEqual([{ ...VALUES, partition: 'long' }])
+  })
+
+  test('Escape on the one line answers Cancel; a request that is not the same opens in full', async () => {
+    const main = fakeMain([request('r1', {}, true), request('r2', { account: 'lab_b' })])
+
+    open(main)
+    fireEvent.keyDown(await shown(), { key: 'Escape' })
+    await waitFor(() => expect(main.answers).toEqual([{ action: 'cancel', id: 'r1' }]))
+    expect(main.accepted).toEqual([])
+    // The next request differs from what was saved: main did not mark it, and the fields show.
+    await waitFor(() => expect(screen.getByTestId('athena-hpc-session-form')).toBeTruthy())
+    expect(field('account').value).toBe('lab_b')
+    expect(screen.queryByTestId('athena-hpc-session-same')).toBeNull()
+  })
+
+  test('saved values main no longer takes open the fields, with what is wrong', async () => {
+    const main = fakeMain([request('r1', { workingDirectory: '/hpf' }, true)])
+
+    open(main)
+    await shown()
+    fireEvent.click(screen.getByText(HPC_SESSION_DIALOG.use))
+    expect(await screen.findByTestId('athena-hpc-session-form')).toBeTruthy()
+    expect(main.accepted).toEqual([])
+    accept()
+    expect((await screen.findByTestId('athena-hpc-session-problem-workingDirectory')).textContent).toBe(
+      HPC_SESSION_PROBLEMS.workingDirectory.shared_parent
+    )
+  })
+
+  test('the summary names what is not set, and shortens a long setup to its first line', () => {
+    expect(hpcSessionSummary({ account: null, environmentSetup: '', partition: null, workingDirectory: FOLDER })).toBe(
+      `${FOLDER} · no account · no partition · no setup`
+    )
+    expect(
+      hpcSessionSummary({ ...VALUES, environmentSetup: 'module load R/4.3\nconda activate rna\nexport THREADS=4' })
+    ).toBe(`${FOLDER} · account lab_a · partition short · setup: module load R/4.3…`)
+    expect(hpcSessionSummary({ ...VALUES, environmentSetup: `export LONG=${'x'.repeat(80)}` })).toBe(
+      `${FOLDER} · account lab_a · partition short · setup: export LONG=${'x'.repeat(48)}…`
+    )
   })
 })

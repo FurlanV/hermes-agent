@@ -8,7 +8,8 @@
 //   hpc-bridge-user.ts), so the settings form and the local-models dialog can never disagree about it.
 // - `account` and `partition` are left out when the user gave none.
 // - Keys this build does not know are kept when the file is written again: later slices add the extra write and
-//   read folders, the pinned login node and the last accepted session of each working directory.
+//   read folders and the pinned login node. The session last accepted in each working directory is in a file of
+//   its own beside this one (hpc-saved-sessions.ts).
 
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
