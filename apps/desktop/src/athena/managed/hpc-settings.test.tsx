@@ -3,11 +3,15 @@
 // Save; the user name follows the local-models sign-in; and nothing shows with row F19 off or in a stock build.
 // "Test connection" says in words how main's test ended, asks for the password in the sign-in dialog when main has
 // nothing to sign in with, and hands it to main once.
+// Slice 15: where main offers it, the sign-in dialog has a "Save on this computer" checkbox, not ticked, and says
+// what saving is worth; where main cannot save, the box is disabled with the reason; a saved password shows in the
+// form with "Forget". Where main offers nothing, the dialog is as it was.
 // Main is a stand-in (`window.athenaDesktop.hpcCluster`); electron/athena/hpc-cluster.test.ts and
 // hpc-cluster-connection.test.ts cover main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type { HpcPasswordSaving } from '../../../electron/athena/hpc-bridge-types'
 import {
   type AthenaHpcClusterApi,
   checkHpcSettings,
@@ -21,8 +25,8 @@ import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } fro
 import { installFeaturePolicy } from './feature-policy'
 import { $hpcCluster, $hpcClusterTest } from './hpc-cluster'
 import { AthenaHpcSettings, HPC_SETTINGS, HPC_SETTINGS_PROBLEMS } from './hpc-settings'
-import { $hpcBridge, $localModelsDialog, resetLocalModels } from './local-models'
-import { AthenaLocalModelsDialog, HPC_CLUSTER_DIALOG, LOCAL_MODELS_DIALOG } from './local-models-dialog'
+import { $hpcBridge, $localModelsDialog, openLocalModelsDialog, resetLocalModels } from './local-models'
+import { AthenaLocalModelsDialog, HPC_CLUSTER_DIALOG, LOCAL_MODELS_DIALOG, SAVE_PASSWORD } from './local-models-dialog'
 import { AthenaLocalModelsSettings, LOCAL_MODELS_SETTINGS } from './local-models-settings'
 import { LUNA, managedSnapshot, QWEN } from './managed-models-fixture'
 
@@ -34,6 +38,8 @@ interface FakeMain {
   api: { [Call in keyof AthenaHpcClusterApi]: ReturnType<typeof vi.fn<AthenaHpcClusterApi[Call]>> }
   /** What main's next connection tests answer, in order (then: passed). `sign_in_needed` is said while no password came. */
   outcomes: (HpcTestFailure | 'passed')[]
+  /** What main says of saving the password on this computer (slice 15); absent: it offers nothing. */
+  passwordSaving?: HpcPasswordSaving
   /** Every password the window handed over with a test. */
   passwords: string[]
   settings: HpcClusterState['settings']
@@ -87,10 +93,14 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
       signOut: vi.fn(async () => {
         main.signedIn = false
 
+        if (main.passwordSaving) {
+          main.passwordSaving = { ...main.passwordSaving, saved: false }
+        }
+
         return main.state()
       }),
       status: vi.fn(async () => main.state()),
-      test: vi.fn(async (signIn?: { password: string }) => {
+      test: vi.fn(async (signIn?: { password: string; save?: boolean }) => {
         if (signIn) {
           main.passwords.push(signIn.password)
         }
@@ -109,6 +119,7 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
     signedIn: false,
     state: () => ({
       host: 'slogin.ccm.sickkids.ca',
+      ...(main.passwordSaving ? { passwordSaving: main.passwordSaving } : {}),
       saved: main.settings.projectFolder !== null,
       settings: main.settings,
       signedIn: main.signedIn
@@ -528,5 +539,189 @@ describe('Settings › Model, "HPC cluster": Test connection', () => {
     act(() => setClientConfigSnapshot(local('off')))
     expect(text()).toContain(LOCAL_MODELS_SETTINGS.intro)
     expect(text()).not.toContain(LOCAL_MODELS_SETTINGS.introCluster)
+  })
+})
+
+describe('Settings › Model, "HPC cluster": saving the password on this computer', () => {
+  const SAVED = { account: 'tcag', partition: 'gpu', projectFolder: FOLDER, username: USER }
+  const SECRET = 'correct horse battery staple'
+  const testButton = () => screen.getByText(HPC_SETTINGS.test).closest('button')!
+  const password = () => window.document.querySelector<HTMLInputElement>('input[name="athena-hpc-password"]')!
+  const dialog = () => screen.findByTestId('athena-local-models-dialog')
+  const box = () => screen.getByTestId('athena-hpc-save-password') as HTMLButtonElement
+
+  async function askedBy(main: FakeMain) {
+    main.outcomes = ['sign_in_needed']
+    ;(window as { athenaDesktop?: unknown }).athenaDesktop = { hpcCluster: main.api }
+    setClientConfigSnapshot(snapshot())
+    render(
+      <>
+        <AthenaHpcSettings />
+        <AthenaLocalModelsDialog />
+      </>
+    )
+    await shown()
+    fireEvent.click(testButton())
+
+    return dialog()
+  }
+
+  const signIn = async () => {
+    fireEvent.change(password(), { target: { value: SECRET } })
+    fireEvent.submit(screen.getByTestId('athena-local-models-form'))
+    await waitFor(() => expect(screen.queryByTestId('athena-local-models-dialog')).toBeNull())
+  }
+
+  test('the checkbox is there, not ticked, with what saving is worth; not ticked, main is not asked to save', async () => {
+    const main = fakeMain(SAVED)
+    main.passwordSaving = { canSave: true, saved: false }
+    const shownDialog = await askedBy(main)
+
+    expect(shownDialog.textContent).toContain(SAVE_PASSWORD.save)
+    expect(shownDialog.textContent).toContain(SAVE_PASSWORD.kept)
+    expect(shownDialog.textContent).toContain(SAVE_PASSWORD.worth)
+    // The password can be saved here, so the dialog does not say it never is.
+    expect(shownDialog.textContent).not.toContain(LOCAL_MODELS_DIALOG.passwordKept)
+    expect([box().getAttribute('aria-checked'), box().disabled]).toEqual(['false', false])
+    expect(screen.queryByTestId('athena-hpc-save-blocked')).toBeNull()
+
+    await signIn()
+    expect(main.api.test.mock.calls).toEqual([[], [{ password: SECRET }]])
+  })
+
+  test('ticked, the choice goes to main with the password, once', async () => {
+    const main = fakeMain(SAVED)
+    main.passwordSaving = { canSave: true, saved: false }
+    await askedBy(main)
+
+    fireEvent.click(box())
+    expect(box().getAttribute('aria-checked')).toBe('true')
+    await signIn()
+
+    expect(main.api.test.mock.calls).toEqual([[], [{ password: SECRET, save: true }]])
+    expect(window.document.body.innerHTML).not.toContain(SECRET)
+  })
+
+  test.each([
+    ['no_secret_store', SAVE_PASSWORD.blocked.no_secret_store],
+    ['unavailable', SAVE_PASSWORD.blocked.unavailable]
+  ] as const)('where main cannot save (%s) the checkbox is disabled, with the reason', async (reason, words) => {
+    const main = fakeMain(SAVED)
+    main.passwordSaving = { canSave: false, reason, saved: false }
+    await askedBy(main)
+
+    expect([box().getAttribute('aria-checked'), box().disabled]).toEqual(['false', true])
+    expect(screen.getByTestId('athena-hpc-save-blocked').textContent).toBe(words)
+
+    fireEvent.click(box())
+    await signIn()
+    expect(main.api.test.mock.calls).toEqual([[], [{ password: SECRET }]])
+  })
+
+  test('where main offers nothing the dialog is as it was: no checkbox, and the password is never saved', async () => {
+    const shownDialog = await askedBy(fakeMain(SAVED))
+
+    expect(screen.queryByTestId('athena-hpc-save-password')).toBeNull()
+    expect(shownDialog.textContent).toContain(LOCAL_MODELS_DIALOG.passwordKept)
+    expect(shownDialog.textContent).not.toContain(SAVE_PASSWORD.save)
+  })
+
+  test('a saved password shows in the form before any sign-in, and Forget removes it', async () => {
+    const main = fakeMain(SAVED)
+    main.passwordSaving = { canSave: true, saved: true }
+    open(main)
+    const section = await shown()
+
+    expect(section.textContent).toContain(HPC_SETTINGS.passwordSaved)
+    expect(screen.getByTestId('athena-hpc-password-saved').textContent).toBe(HPC_SETTINGS.forgetHint)
+    expect(screen.queryByTestId('athena-hpc-signed-in')).toBeNull()
+    expect(screen.queryByText(HPC_SETTINGS.signOut)).toBeNull()
+
+    fireEvent.click(screen.getByText(HPC_SETTINGS.forget))
+    await waitFor(() => expect(screen.queryByTestId('athena-hpc-password-saved')).toBeNull())
+
+    expect(main.api.signOut).toHaveBeenCalledTimes(1)
+    expect(section.textContent).not.toContain(HPC_SETTINGS.passwordSaved)
+  })
+
+  test('signed in with a saved password: the row says both, and its button is Forget', async () => {
+    const main = fakeMain(SAVED)
+    main.passwordSaving = { canSave: true, saved: true }
+    main.signedIn = true
+    open(main)
+    await shown()
+
+    expect(screen.getByTestId('athena-hpc-signed-in').textContent).toBe(HPC_SETTINGS.signedIn)
+    expect(screen.getByTestId('athena-hpc-password-saved').textContent).toBe(HPC_SETTINGS.forgetHint)
+    expect(screen.queryByText(HPC_SETTINGS.signOut)).toBeNull()
+
+    fireEvent.click(screen.getByText(HPC_SETTINGS.forget))
+    await waitFor(() => expect(screen.queryByTestId('athena-hpc-signed-in')).toBeNull())
+  })
+
+  test('a password the local-models sign-in saved, or removed, is this form`s too', async () => {
+    const main = fakeMain(SAVED)
+    main.passwordSaving = { canSave: true, saved: false }
+    open(main)
+    await shown()
+    expect(screen.queryByTestId('athena-hpc-password-saved')).toBeNull()
+
+    main.passwordSaving = { canSave: true, saved: true }
+    act(() =>
+      $hpcBridge.set({
+        passwordSaving: main.passwordSaving,
+        since: '2026-12-05T00:00:00Z',
+        state: 'connected',
+        username: USER
+      })
+    )
+
+    expect(await screen.findByTestId('athena-hpc-password-saved')).toBeTruthy()
+  })
+
+  test('the local-models dialog has the same checkbox, and hands the choice to main with the sign-in', async () => {
+    const connect = vi.fn(async (_signIn?: unknown) => ({
+      credential: 'password' as const,
+      passwordSaving: { canSave: true, saved: true },
+      since: '2026-12-05T00:00:00Z',
+      state: 'connected' as const
+    }))
+
+    ;(window as { athenaDesktop?: unknown }).athenaDesktop = { hpcBridge: { connect } }
+    $hpcBridge.set({ passwordSaving: { canSave: true, saved: false }, since: '2026-12-05T00:00:00Z', state: 'no_key' })
+    render(<AthenaLocalModelsDialog />)
+    act(() => openLocalModelsDialog())
+
+    const shownDialog = await dialog()
+
+    expect(shownDialog.textContent).toContain(SAVE_PASSWORD.kept)
+    expect(shownDialog.textContent).toContain(SAVE_PASSWORD.worth)
+    expect(shownDialog.textContent).not.toContain(LOCAL_MODELS_DIALOG.passwordKept)
+
+    const name = window.document.querySelector<HTMLInputElement>('input[name="athena-hpc-username"]')!
+
+    fireEvent.change(name, { target: { value: USER } })
+    fireEvent.click(box())
+    await signIn()
+
+    expect(connect.mock.calls).toEqual([[{ password: SECRET, save: true, username: USER }]])
+  })
+
+  test('the local-models section says Disconnect removes a saved password, where one can be saved', () => {
+    setClientConfigSnapshot(managedSnapshot([LUNA, QWEN], { localModelsFeature: 'on', localModelsSwitch: true }))
+    $hpcBridge.set({
+      passwordSaving: { canSave: true, saved: true },
+      since: '2026-12-05T00:00:00Z',
+      state: 'connected'
+    })
+    render(<AthenaLocalModelsSettings />)
+
+    const text = () => screen.getByTestId('athena-local-models-settings').textContent ?? ''
+
+    expect(text()).toContain(LOCAL_MODELS_SETTINGS.introSaving)
+    expect(text()).not.toContain('never saves it')
+
+    act(() => $hpcBridge.set({ since: '2026-12-05T00:00:00Z', state: 'connected' }))
+    expect(text()).toContain(LOCAL_MODELS_SETTINGS.intro)
   })
 })

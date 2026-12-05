@@ -66,6 +66,9 @@ export const LOCAL_MODELS_SETTINGS = {
     'Local models run on the HPC. Athena connects to them from this computer while it is open. Disconnecting also forgets your password; Athena never saves it.',
   /** Added while the HPC cluster settings are there (F19 slice 14): it is one sign-in for both. */
   introCluster: 'It also signs you out of the HPC cluster.',
+  /** Said instead of `intro` where the password can be saved on this computer (F19 slice 15). */
+  introSaving:
+    'Local models run on the HPC. Athena connects to them from this computer while it is open. Disconnecting also forgets your password, and removes it from this computer if you saved it there.',
   title: 'Local models',
   username: 'Remembered HPC username',
   usernameHint: 'Filled in for you the next time you connect. Forgetting it also disconnects.'
@@ -108,7 +111,7 @@ export function AthenaLocalModelsSettings() {
     <section data-testid="athena-local-models-settings">
       <SectionHeading icon={Network} title={LOCAL_MODELS_SETTINGS.title} />
       <p className="mb-3 text-xs text-muted-foreground">
-        {LOCAL_MODELS_SETTINGS.intro}
+        {status?.passwordSaving ? LOCAL_MODELS_SETTINGS.introSaving : LOCAL_MODELS_SETTINGS.intro}
         {cluster ? ` ${LOCAL_MODELS_SETTINGS.introCluster}` : null}
       </p>
       <div className="grid gap-1">

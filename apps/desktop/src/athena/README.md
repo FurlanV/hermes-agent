@@ -569,6 +569,8 @@ a real filter.
     signs in to the HPC from this computer with your HPC account." and "Your
     password is kept only while Athena is open and is never saved.", with the
     fields "HPC username" (the remembered one filled in) and "HPC password".
+    Where the password can be saved on this computer (F19 slice 15, below)
+    it has a "Save on this computer" checkbox and says that instead.
     On Connect the password leaves the field and goes to main once; the
     field is empty from then on, whatever main answers, and closing the dialog
     unmounts the form. No store, storage or log in the renderer holds it.
@@ -1272,3 +1274,52 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     `hpc-cluster-connection.test.ts` (with the leak sweep), on the stand-in
     login node of `hpc-cluster.test-helper.ts`, which runs each command with
     the machine's shell in a made-up home.
+- Save on this computer (slice 15): `electron/athena/hpc-credential.ts`. The
+  sign-in dialog (both purposes: it is one sign-in) has a "Save on this
+  computer" checkbox, not ticked.
+  - Not ticked: as before. The password is in main's memory only
+    (`HpcSignIn`), and the next launch asks again. A password saved earlier
+    is removed: the user has just chosen not to keep this one.
+  - Ticked: the choice goes to main with the password (`save: true` on
+    `athena:hpc-bridge:connect` and `athena:hpc:test`). Once a login host has
+    accepted the password (`HpcSignIn.accepted`), and only then, main
+    encrypts it with Electron `safeStorage` and writes
+    `$HERMES_HOME/athena/hpc-credential.bin`, mode 0600, written whole and
+    renamed: the 8 bytes `AHPCCRED`, one version byte (1), then what
+    `safeStorage` made of `{"username": …, "password": …}`.
+  - Read: when a connection attempt finds no password in memory
+    (`HpcSignIn.take`), for the remembered user name. So the next launch
+    signs in without asking, when the bridge or the cluster wants its
+    connection; a saved file alone dials nothing. The bridge may ask before
+    the app is ready, when `safeStorage` does not answer yet: the sessions
+    that waited are opened once it is (`HpcSessions.openWithSaved`).
+  - Removed: when a login host refuses a password (sent once, never again);
+    on sign-out (Local models' Disconnect, the form's Sign out and Forget);
+    when the user name is forgotten or another one is saved (Local models'
+    Forget, the form's Delete and Save); and when the file cannot be used
+    (another format, another computer or user, damaged, another user name:
+    logged without anything it held).
+  - Never saved where the secret store protects nothing: Linux with no
+    secret service (`getSelectedStorageBackend()` is `basic_text` or
+    `unknown`), and any system whose store cannot encrypt
+    (`isEncryptionAvailable()`). The store is asked only to save or to read
+    a saved password: on macOS asking is itself a Keychain access, so the
+    second case is known from the first save that found it.
+  - What main says: `passwordSaving: { canSave, reason?, saved }` on the
+    cluster state and on the bridge status (`reason`: `no_secret_store`,
+    `unavailable`). The checkbox is disabled with the reason when
+    `canSave` is false. The form shows "Password saved on this computer"
+    with "Forget" (the sign-out) while `saved` is true. No new channel.
+  - Row `F19` gates it (`installAthenaHpcSessions`): with the row off, or in
+    a stock build, `passwordSaving` is absent, the dialog is as before
+    ("…is never saved."), `save` is not followed, and a saved file is
+    neither read nor removed (a sign-out still removes it).
+  - It is not upstream's "Encrypt saved secrets with the OS keychain"
+    setting (row S87), which nothing here reads.
+  - What it is worth: the file is safe from a copied disk or backup and from
+    other users of the computer, not from a program running as the user on
+    Windows or Linux. The dialog says so.
+  - Tests: `electron/athena/hpc-credential.test.ts` (the store, with a
+    stand-in secret store: `testCipher` of `hpc-cluster.test-helper.ts`),
+    `hpc-cluster-connection.test.ts` ("a password saved on this computer",
+    with the leak sweep over the saved file), `hpc-settings.test.tsx`.

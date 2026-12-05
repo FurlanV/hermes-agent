@@ -73,6 +73,7 @@ import { installApplicationMenuAfterFirstWindow } from './application-menu-start
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
 import { installAthenaHpcCluster } from './athena/hpc-cluster'
+import { electronCredentialCipher } from './athena/hpc-credential'
 import { installAthenaHpcSessions } from './athena/hpc-sessions'
 import { onMainPoliciesChanged } from './athena/main-policy'
 import {
@@ -14987,9 +14988,13 @@ const athenaUpstreamSetup = createUpstreamSetupGate({
 const athenaToolPrefs = installAthenaToolPrefs({ hermesHome: HERMES_HOME, ipcMain, log: rememberLog })
 
 // Athena (F19 slice 14): what the app signs in to the HPC with and over. The HPC bridge and the HPC cluster share it,
-// so one sign-in serves both, and one connection when they name the same login host.
+// so one sign-in serves both, and one connection when they name the same login host. A password the user asks to
+// save on this computer (slice 15) is encrypted with safeStorage, which is asked only then and to read it back.
 const athenaHpcSessions = installAthenaHpcSessions({
+  app,
   athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  credentialCipher: electronCredentialCipher(app, safeStorage),
   installStamp: INSTALL_STAMP,
   log: rememberLog
 })

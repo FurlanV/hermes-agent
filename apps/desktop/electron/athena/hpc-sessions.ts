@@ -16,11 +16,17 @@
 // - Signing out is of the HPC as a whole (`signOut`, `forgetUser`, and `rememberUser` with another name): the
 //   password is forgotten, every connection made with it is closed, and each holder is told
 //   (`onSignedOut`). A connection on a configured key is not touched.
+// - A password the user asked to save on this computer (F19 slice 15, hpc-credential.ts) is the sign-in's to write,
+//   read and remove. The owner only makes the store, for row F19, and opens the sessions that waited for a sign-in
+//   once the app is ready and the saved password can be read (`openWithSaved`).
 
 import type { Client } from 'ssh2'
 
-import { devOverridesFromEnv } from './client-config'
+import { type AthenaClientConfig, devOverridesFromEnv } from './client-config'
+import { featureStates } from './feature-registry'
 import { type BridgeKeyProvider, devBridgeKeyProvider, type HostKeyPins, hostKeyTable } from './hpc-bridge-keys'
+import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
+import { type HpcCredentialCipher, HpcCredentialStore } from './hpc-credential'
 import { HpcSession, type HpcSessionTimings, type HpcSessionUser, HpcSignIn } from './hpc-session'
 
 /**
@@ -42,6 +48,8 @@ export interface HpcSessionsOptions {
   hostKeys: HostKeyPins
   keyProvider: BridgeKeyProvider
   log?: (line: string) => void
+  /** Where a password the user asked to save is kept (hpc-credential.ts). Without it nothing is saved or read. */
+  saved?: HpcCredentialStore
   timings?: Partial<HpcSessionTimings>
 }
 
@@ -80,7 +88,12 @@ export class HpcSessions {
   constructor(private readonly options: HpcSessionsOptions) {
     this.log = options.log ?? (() => {})
     this.timings = { ...HPC_SESSION_TIMINGS, ...options.timings }
-    this.signIn = new HpcSignIn({ athenaDir: options.athenaDir, keyProvider: options.keyProvider, log: this.log })
+    this.signIn = new HpcSignIn({
+      athenaDir: options.athenaDir,
+      keyProvider: options.keyProvider,
+      log: this.log,
+      saved: options.saved
+    })
   }
 
   /** A claim on the session of a login host, for one user of it. Nothing connects until `open`. */
@@ -147,9 +160,22 @@ export class HpcSessions {
     }
   }
 
-  /** The user signs out of the HPC: the password is forgotten. `by` is the listener of whoever asked (not told). */
+  /**
+   * The user signs out of the HPC: the password is forgotten, a saved one too. `by` is the listener of whoever
+   * asked (not told).
+   */
   signOut(by?: () => void): void {
-    this.endSignIn(() => this.signIn.forgetPassword(), by)
+    this.endSignIn(() => this.signIn.signOut(), by)
+  }
+
+  /**
+   * The saved password can be read now (the app is ready: the secret store answers from then on). A session that
+   * found nothing to sign in with before that is opened with it.
+   */
+  openWithSaved(): void {
+    if (this.signIn.saving()?.saved) {
+      this.openWaiting()
+    }
   }
 
   /** Forget the remembered user name, and sign out with it. */
@@ -264,6 +290,15 @@ export class HpcSessions {
 
 export interface InstallHpcSessionsOptions {
   athenaDir: string
+  /** `whenReady()`: from then on the secret store can be asked for a saved password. */
+  app?: { whenReady: () => Promise<unknown> }
+  /** The running client-config source: its snapshot says whether row F19 is on, and so whether saving is. */
+  clientConfig?: () => null | Pick<AthenaClientConfig, 'snapshot'>
+  /**
+   * What encrypts a password the user asked to save on this computer (`electronCredentialCipher`). Without it, as
+   * in a bridge that makes its own sessions, nothing is ever saved.
+   */
+  credentialCipher?: HpcCredentialCipher
   env?: Record<string, string | undefined>
   /** Tests: the pinned host keys (default: the build's table, plus the development file). */
   hostKeys?: HostKeyPins
@@ -279,11 +314,31 @@ export function installAthenaHpcSessions(options: InstallHpcSessionsOptions): Hp
   const env = options.env ?? process.env
   const devOverrides = devOverridesFromEnv(env, options.installStamp)
 
-  return new HpcSessions({
+  // Saving is row F19's: with the row off, or in a stock build, the store offers, saves and reads nothing.
+  const savingOn = () => {
+    const snapshot = options.clientConfig?.()?.snapshot() ?? null
+
+    return Boolean(snapshot && snapshot.variant !== 'stock' && featureStates(snapshot.config).flag(HPC_CLUSTER_FEATURE))
+  }
+
+  const sessions = new HpcSessions({
     athenaDir: options.athenaDir,
     hostKeys: options.hostKeys ?? hostKeyTable(env, devOverrides, options.log),
     keyProvider: options.keyProvider ?? devBridgeKeyProvider(env, devOverrides, options.log),
     log: options.log,
+    saved: options.credentialCipher
+      ? new HpcCredentialStore({
+          athenaDir: options.athenaDir,
+          cipher: options.credentialCipher,
+          enabled: savingOn,
+          log: options.log
+        })
+      : undefined,
     timings: options.timings
   })
+
+  // The bridge may have asked for its connection while the app was starting, before the secret store answers.
+  void options.app?.whenReady().then(() => sessions.openWithSaved())
+
+  return sessions
 }

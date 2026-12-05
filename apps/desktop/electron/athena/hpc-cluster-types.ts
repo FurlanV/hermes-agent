@@ -3,7 +3,7 @@
 // preload can use these. Main is the authority: the form checks with the same rules only to say sooner what main
 // would refuse.
 
-import { hpcUsername } from './hpc-bridge-types'
+import { type HpcPasswordSaving, hpcUsername } from './hpc-bridge-types'
 
 /** The feature row that gates the "HPC cluster" settings and the `athena:hpc:*` channels. */
 export const HPC_CLUSTER_FEATURE = 'F19'
@@ -47,6 +47,8 @@ export type HpcSettingsProblems = Partial<Record<HpcSettingsField, HpcSettingsPr
 export interface HpcClusterState {
   /** The login host the signed client config names (`hpc.login_host`). The form shows it and never asks for it. */
   host: string
+  /** Whether the password can be, and is, saved on this computer (slice 15). Absent while that is not offered. */
+  passwordSaving?: HpcPasswordSaving
   /** Whether the settings were saved (`hpc.json` exists and holds a project folder). */
   saved: boolean
   /** What is saved; the user name is there as soon as either sign-in or the form remembered one. */
@@ -125,18 +127,19 @@ export type HpcClusterSaveResult = { ok: false; problems: HpcSettingsProblems } 
 
 /** `window.athenaDesktop.hpcCluster` (preload-bridge.ts). Every call is refused while feature row F19 is off. */
 export interface AthenaHpcClusterApi {
-  /** Remove the saved settings, and forget the user name and the sign-in with them. */
+  /** Remove the saved settings, and forget the user name and the sign-in with them, a saved password too. */
   delete: () => Promise<HpcClusterState>
   onChanged: (callback: (state: HpcClusterState) => void) => () => void
   save: (settings: { [Field in HpcSettingsField]?: null | string }) => Promise<HpcClusterSaveResult>
-  /** Sign out of the HPC as a whole: the password is forgotten, for local models too. */
+  /** Sign out of the HPC as a whole: the password is forgotten, for local models too, and so is a saved one. */
   signOut: () => Promise<HpcClusterState>
   status: () => Promise<HpcClusterState>
   /**
    * Test the connection with the saved settings. With a sign-in (the dialog's password, sent once): main keeps it
-   * in memory and signs in with it. Answers once the test is over.
+   * in memory and signs in with it, and with `save` saves it on this computer once the cluster has accepted it.
+   * Answers once the test is over.
    */
-  test: (signIn?: { password: string }) => Promise<HpcTestResult>
+  test: (signIn?: { password: string; save?: boolean }) => Promise<HpcTestResult>
 }
 
 // ── The rules ───────────────────────────────────────────────────────────────

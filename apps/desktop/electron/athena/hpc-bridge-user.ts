@@ -3,9 +3,11 @@
 // The bridge signs in to the login host with the user's HPC user name and password. Nothing is installed on the HPC.
 //
 // - The password lives in one place: a private field of `BridgePassword`, in Electron main's memory, for the app's
-//   run. It is never written to a file, a log line, a status, the bridge record or a snapshot, and it never goes to
-//   the Athena server. It is forgotten on quit, on Disconnect, and the moment the login host refuses it. The holder
+//   run. It is never written to a log line, a status, the bridge record or a snapshot, and it never goes to the
+//   Athena server. It is forgotten on quit, on Disconnect, and the moment the login host refuses it. The holder
 //   prints as `[password]` wherever it is logged, inspected or serialised.
+// - It is written to a file only when the user ticks "Save on this computer" in the dialog (F19 slice 15), and
+//   then encrypted by the system's secret store: hpc-credential.ts.
 // - The user name is not a secret. It is remembered for the next launch in
 //   `$HERMES_HOME/athena/hpc-bridge-user.json` (`{"username": "<name>"}`, beside the bridge's remembered ports), so
 //   the dialog asks only for the password again.

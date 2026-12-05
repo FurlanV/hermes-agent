@@ -1,5 +1,5 @@
 /**
- * Settings › Model, "HPC cluster" (F19 slices 13 and 14): where a user says who they are on the cluster and where
+ * Settings › Model, "HPC cluster" (F19 slices 13, 14 and 15): where a user says who they are on the cluster and where
  * Athena works there, and tests the connection.
  *
  * - Four fields: the HPC user name and the project folder (both needed), a default Slurm account and partition
@@ -10,6 +10,9 @@
  * - "Test connection" (slice 14) tests what is saved: main signs in and says the first thing that is wrong, in
  *   words (`HPC_TEST_FAILURES`). When main has nothing to sign in with, the sign-in dialog asks for the password
  *   (local-models-dialog.tsx). While signed in, "Sign out" signs out of the HPC as a whole, local models too.
+ * - While a password is saved on this computer (slice 15: ticked in the sign-in dialog), the form says so and the
+ *   button is "Forget": the same sign-out, which also removes the saved password. It is there whether or not
+ *   anything signed in since the app started.
  * - The section says what Athena enforces on the cluster and what it does not.
  *
  * Nothing shows while feature row F19 is off, or in a stock build.
@@ -53,6 +56,9 @@ export const HPC_SETTINGS = {
   accountHint: 'Optional. The Slurm account your jobs are charged to.',
   delete: 'Delete',
   failed: 'Athena could not save the settings. Try again.',
+  forget: 'Forget',
+  forgetHint:
+    'Your password is saved on this computer. Forget removes it and signs you out, of local models too; Athena asks for it again at the next sign-in.',
   host: (host: string) => `Athena connects to ${host}.`,
   intro:
     'Athena can work on the HPC cluster for you, from this computer and with your own HPC account. Say who you are there and where Athena should work.',
@@ -64,6 +70,7 @@ export const HPC_SETTINGS = {
   limitsTitle: 'What Athena enforces on the cluster, and what it does not',
   partition: 'Default partition',
   partitionHint: 'Optional. The Slurm partition your jobs go to.',
+  passwordSaved: 'Password saved on this computer',
   projectFolder: 'Project folder',
   projectFolderHint: 'Where Athena works on the cluster: the full path of a folder of your own.',
   save: 'Save',
@@ -269,6 +276,8 @@ export function AthenaHpcSettings() {
     return null
   }
 
+  const passwordSaved = state.passwordSaving?.saved === true
+
   return (
     <section data-testid="athena-hpc-settings">
       <SectionHeading icon={Terminal} title={HPC_SETTINGS.title} />
@@ -291,15 +300,27 @@ export function AthenaHpcSettings() {
               : HPC_TEST_FAILURES[outcome]}
         </p>
       ) : null}
-      {state.signedIn ? (
+      {state.signedIn || passwordSaved ? (
         <ListRow
           action={
             <Button onClick={() => void signOutHpcCluster()} size="sm" variant="outline">
-              {HPC_SETTINGS.signOut}
+              {passwordSaved ? HPC_SETTINGS.forget : HPC_SETTINGS.signOut}
             </Button>
           }
-          description={HPC_SETTINGS.signOutHint}
-          title={<span data-testid="athena-hpc-signed-in">{HPC_SETTINGS.signedIn}</span>}
+          description={
+            passwordSaved ? (
+              <span data-testid="athena-hpc-password-saved">{HPC_SETTINGS.forgetHint}</span>
+            ) : (
+              HPC_SETTINGS.signOutHint
+            )
+          }
+          title={
+            state.signedIn ? (
+              <span data-testid="athena-hpc-signed-in">{HPC_SETTINGS.signedIn}</span>
+            ) : (
+              HPC_SETTINGS.passwordSaved
+            )
+          }
         />
       ) : null}
       <div className="mt-4 text-xs text-muted-foreground" data-testid="athena-hpc-limits">

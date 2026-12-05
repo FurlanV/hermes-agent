@@ -16,7 +16,8 @@
  *   (`localModelGrace`). Otherwise it moves to the role default as for a removed model, with a note that says the
  *   model is not connected and a Connect button that brings the session back to it (`reconnectSession`).
  * - The password is typed into the dialog (local-models-dialog.tsx) and handed to main once, by `signIn`. It is
- *   kept nowhere in the renderer: no store here ever holds it.
+ *   kept nowhere in the renderer: no store here ever holds it. Whether main may save it on this computer, and
+ *   whether one is saved, is main's to say (`passwordSaving` of the status, F19 slice 15).
  */
 
 import { atom, computed } from 'nanostores'
@@ -149,8 +150,8 @@ export function connectFailure(status: HpcBridgeStatus | null): null | string {
 }
 
 /**
- * Hand the dialog's user name and password to main, once. Answers main's status when the attempt has settled. The
- * password is not kept here, and no store sees it.
+ * Hand the dialog's user name and password to main, once, with whether the user ticked "Save on this computer".
+ * Answers main's status when the attempt has settled. The password is not kept here, and no store sees it.
  */
 export async function signInToLocalModels(signIn: HpcBridgeSignIn): Promise<HpcBridgeStatus | null> {
   const api = bridgeApi()
@@ -160,7 +161,11 @@ export async function signInToLocalModels(signIn: HpcBridgeSignIn): Promise<HpcB
   }
 
   try {
-    const status: unknown = await api.connect({ password: signIn.password, username: signIn.username })
+    const status: unknown = await api.connect({
+      password: signIn.password,
+      ...(signIn.save ? { save: true } : {}),
+      username: signIn.username
+    })
 
     setStatus(status)
 

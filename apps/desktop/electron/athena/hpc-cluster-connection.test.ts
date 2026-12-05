@@ -3,6 +3,10 @@
 // kept in memory, sent once and written nowhere. After a test that signed in the cluster stays signed in.
 // Everything runs against a stand-in login node on loopback (hpc-cluster.test-helper.ts) that runs each command
 // with this machine's shell in a made-up home; no real host is contacted and no key of the developer's is read.
+//
+// F19 slice 15: "Save on this computer". A password the user asked to save is written, encrypted, once the cluster
+// accepted it; the next launch signs in with it; a refusal, Forget, Delete and another user name remove it. The
+// secret store is a stand-in (`testCipher`): the real one is never asked.
 import {
   chmodSync,
   existsSync,
@@ -36,8 +40,11 @@ import {
   type FakeSlurm,
   installFakeSlurm,
   localShell,
-  startClusterNode
+  startClusterNode,
+  type TestCipher,
+  testCipher
 } from './hpc-cluster.test-helper'
+import { HPC_CREDENTIAL_FILE, HpcCredentialStore } from './hpc-credential'
 import { HpcSessions, installAthenaHpcSessions } from './hpc-sessions'
 import { HPC_SETTINGS_FILE } from './hpc-settings'
 import { applyMainPolicies } from './main-policy'
@@ -75,7 +82,13 @@ interface Harness {
 }
 
 function harness(
-  options: { hostKeys?: Record<string, string[]>; keyProvider?: BridgeKeyProvider; timeoutMs?: number } = {}
+  options: {
+    /** The secret store a password may be saved with (slice 15). Without it nothing is ever saved. */
+    cipher?: TestCipher
+    hostKeys?: Record<string, string[]>
+    keyProvider?: BridgeKeyProvider
+    timeoutMs?: number
+  } = {}
 ): Harness {
   const log: string[] = []
   const changes: HpcClusterState[] = []
@@ -85,6 +98,9 @@ function harness(
     hostKeys: options.hostKeys ?? pins(),
     keyProvider: options.keyProvider ?? (() => null),
     log: line => log.push(line),
+    saved: options.cipher
+      ? new HpcCredentialStore({ athenaDir, cipher: options.cipher, enabled: () => true, log: line => log.push(line) })
+      : undefined,
     timings: FAST
   })
 
@@ -432,6 +448,233 @@ function fakeIpc(): FakeIpc {
   return ipc
 }
 
+describe('a password saved on this computer', () => {
+  let cipher: TestCipher
+
+  const credential = () => path.join(athenaDir, HPC_CREDENTIAL_FILE)
+
+  /** The app starts again on the same Profile and the same computer: nothing is in memory. */
+  const relaunch = (before: Harness, options = {}) => {
+    before.cluster.stop()
+    expect(before.sessions.signIn.credential()).toBe('none')
+
+    return harness({ cipher, ...options })
+  }
+
+  beforeEach(() => {
+    cipher = testCipher()
+  })
+
+  test('not ticked: nothing is written, and the next launch asks again', async () => {
+    const h = saved({}, { cipher })
+
+    expect(h.cluster.state().passwordSaving).toEqual({ canSave: true, saved: false })
+    expect(await h.cluster.test({ password: PASSWORD })).toMatchObject({ ok: true })
+    expect(await h.cluster.test({ password: PASSWORD, save: 'yes' })).toMatchObject({ ok: true })
+    expect(existsSync(credential())).toBe(false)
+    expect(cipher.asked).toBe(0)
+
+    const next = relaunch(h)
+
+    expect(await next.cluster.test()).toMatchObject({
+      failure: 'sign_in_needed',
+      state: { passwordSaving: { canSave: true, saved: false } }
+    })
+    expect(node.passwords).toEqual([PASSWORD])
+  })
+
+  test('ticked: saved once the cluster accepted it, and the next launch signs in without asking', async () => {
+    const h = saved({}, { cipher })
+
+    expect(await h.cluster.test({ password: PASSWORD, save: true })).toMatchObject({
+      ok: true,
+      state: { passwordSaving: { canSave: true, saved: true }, signedIn: true }
+    })
+
+    if (posix) {
+      expect(statSync(credential()).mode & 0o777).toBe(0o600)
+    }
+
+    const next = relaunch(h)
+
+    // A saved password is no reason to connect: nothing is dialed, and the secret store is not asked, until
+    // something needs the connection.
+    cipher.asked = 0
+    expect(next.cluster.state()).toMatchObject({ passwordSaving: { saved: true }, signedIn: false })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(node.connections).toBe(1)
+    expect(cipher.asked).toBe(0)
+
+    expect(await next.cluster.test()).toMatchObject({ ok: true, state: { signedIn: true } })
+    expect(node.passwords).toEqual([PASSWORD, PASSWORD])
+    expect(next.sessions.signIn.credential()).toBe('password')
+  })
+
+  test('ticked, but the cluster refuses the password: it is never saved', async () => {
+    const h = saved({}, { cipher })
+
+    expect(await h.cluster.test({ password: 'not the password', save: true })).toMatchObject({
+      failure: 'wrong_password',
+      state: { passwordSaving: { saved: false } }
+    })
+    expect(existsSync(credential())).toBe(false)
+    expect(cipher.asked).toBe(0)
+
+    // The next password, not ticked, is not saved on the strength of the earlier tick.
+    expect(await h.cluster.test({ password: PASSWORD })).toMatchObject({ ok: true })
+    expect(existsSync(credential())).toBe(false)
+  })
+
+  test('ticked, but the login host never answered with its key: nothing is saved', async () => {
+    const h = saved({}, { cipher, hostKeys: pins(newKeyPair().public) })
+
+    expect(await failureOf(h.cluster.test({ password: PASSWORD, save: true }))).toBe('host_key_mismatch')
+    expect(existsSync(credential())).toBe(false)
+  })
+
+  test('a saved password the cluster refuses is sent once, removed at once, and the user is asked again', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+    const next = relaunch(h)
+    // The password was changed on the cluster since.
+    account.password = 'a new password'
+
+    expect(await next.cluster.test()).toMatchObject({
+      failure: 'wrong_password',
+      state: { passwordSaving: { saved: false }, signedIn: false }
+    })
+    expect(existsSync(credential())).toBe(false)
+    expect(next.sessions.signIn.credential()).toBe('none')
+    expect(await failureOf(next.cluster.test())).toBe('sign_in_needed')
+    await new Promise(resolve => setTimeout(resolve, 150))
+    expect(node.passwords).toEqual([PASSWORD, PASSWORD])
+  })
+
+  test('Forget (the sign-out) removes the file and the copy in memory: the next sign-in asks again', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+
+    expect(h.cluster.signOut()).toMatchObject({ passwordSaving: { saved: false }, saved: true, signedIn: false })
+    expect(existsSync(credential())).toBe(false)
+    expect(h.sessions.signIn.credential()).toBe('none')
+    expect(await failureOf(h.cluster.test())).toBe('sign_in_needed')
+    expect(await failureOf(relaunch(h).cluster.test())).toBe('sign_in_needed')
+    expect(node.passwords).toEqual([PASSWORD])
+  })
+
+  test('Forget before anything signed in at this launch removes the file too', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+    const next = relaunch(h)
+
+    expect(next.cluster.signOut()).toMatchObject({ passwordSaving: { saved: false } })
+    expect(existsSync(credential())).toBe(false)
+    expect(await failureOf(next.cluster.test())).toBe('sign_in_needed')
+  })
+
+  test('deleting the HPC settings removes the saved password with them', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+
+    expect(h.cluster.delete()).toMatchObject({ passwordSaving: { saved: false }, saved: false })
+    expect(existsSync(credential())).toBe(false)
+    expect(h.sessions.signIn.credential()).toBe('none')
+
+    expect(h.cluster.save({ projectFolder: project, username: USER })).toMatchObject({ ok: true })
+    expect(await failureOf(h.cluster.test())).toBe('sign_in_needed')
+  })
+
+  test('saving another user name removes the password saved for the old one', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+
+    expect(h.cluster.save({ projectFolder: project, username: 'researcher2' })).toMatchObject({ ok: true })
+    expect(existsSync(credential())).toBe(false)
+    expect(await failureOf(h.cluster.test())).toBe('sign_in_needed')
+    expect(node.passwords).toEqual([PASSWORD])
+  })
+
+  test('a password saved for another user name than the remembered one is ignored and removed', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+    h.cluster.stop()
+    // The remembered user name changed under the app (the file was edited, or restored from elsewhere).
+    writeFileSync(path.join(athenaDir, BRIDGE_USER_FILE), JSON.stringify({ username: 'researcher2' }))
+    const next = harness({ cipher })
+
+    expect(await failureOf(next.cluster.test())).toBe('sign_in_needed')
+    expect(existsSync(credential())).toBe(false)
+    expect(node.passwords).toEqual([PASSWORD])
+    expect(next.log).toContain('[athena] hpc: the saved password cannot be used (saved for another user name); removed')
+  })
+
+  test('a file copied from another computer is treated as absent and removed', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+    h.cluster.stop()
+    const next = harness({ cipher: testCipher() })
+
+    expect(await failureOf(next.cluster.test())).toBe('sign_in_needed')
+    expect(existsSync(credential())).toBe(false)
+    expect(node.passwords).toEqual([PASSWORD])
+  })
+
+  test('a new sign-in that is not ticked replaces a saved password with nothing', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+    const next = relaunch(h)
+    // The secret store is locked at this launch, so the dialog asked.
+    cipher.available = false
+    expect(await failureOf(next.cluster.test())).toBe('sign_in_needed')
+    expect(existsSync(credential())).toBe(true)
+
+    expect(await next.cluster.test({ password: PASSWORD })).toMatchObject({ ok: true })
+    expect(existsSync(credential())).toBe(false)
+  })
+
+  test.each(['basic_text', 'unknown'])(
+    'Linux with no secret service (%s): not offered, nothing is written, the password stays in memory',
+    async name => {
+      cipher.name = name
+      const h = saved({}, { cipher })
+
+      expect(h.cluster.state().passwordSaving).toEqual({ canSave: false, reason: 'no_secret_store', saved: false })
+      // Main decides, not the checkbox: a request to save is not followed.
+      expect(await h.cluster.test({ password: PASSWORD, save: true })).toMatchObject({ ok: true })
+      expect(readdirSync(athenaDir).sort()).toEqual([BRIDGE_USER_FILE, HPC_SETTINGS_FILE].sort())
+      expect(cipher.asked).toBe(0)
+
+      // In memory it serves a reconnect, as without the checkbox.
+      node.drop()
+      await vi.waitFor(() => expect(node.passwords).toEqual([PASSWORD, PASSWORD]))
+      expect(await failureOf(relaunch(h).cluster.test())).toBe('sign_in_needed')
+    }
+  )
+
+  test('a secret store that cannot encrypt: nothing is written, and the form is told why', async () => {
+    cipher.available = false
+    const h = saved({}, { cipher })
+
+    expect(await h.cluster.test({ password: PASSWORD, save: true })).toMatchObject({
+      ok: true,
+      state: { passwordSaving: { canSave: false, reason: 'unavailable', saved: false }, signedIn: true }
+    })
+    expect(existsSync(credential())).toBe(false)
+  })
+
+  test('with a configured key nothing is saved, and a saved password is not read', async () => {
+    const key = newKeyPair()
+    await node.close()
+    node = await startClusterNode({ account, authorizedKey: key.public, exec })
+    const h = saved({}, { cipher, keyProvider: () => ({ privateKey: key.private, username: USER }) })
+
+    expect(await h.cluster.test({ password: PASSWORD, save: true })).toMatchObject({ ok: true })
+    expect(existsSync(credential())).toBe(false)
+    expect(node.passwords).toEqual([])
+    expect(cipher.asked).toBe(0)
+  })
+})
+
 describe.skipIf(!posix)('in the app: the cluster and the local models', () => {
   const TARGET_HOST = 'model-node.test'
   const TARGET_PORT = 9931
@@ -455,7 +698,7 @@ describe.skipIf(!posix)('in the app: the cluster and the local models', () => {
     managed: { ...(bundled.managed as object), features: 'enforce' }
   })
 
-  function install(first: Record<string, unknown>) {
+  function install(first: Record<string, unknown>, cipher?: TestCipher) {
     const current = { config: first }
     const sent: unknown[][] = []
     const log: string[] = []
@@ -488,7 +731,10 @@ describe.skipIf(!posix)('in the app: the cluster and the local models', () => {
     })
 
     const sessions = installAthenaHpcSessions({
+      app,
       athenaDir,
+      clientConfig: clientConfig as never,
+      credentialCipher: cipher,
       env: {},
       hostKeys: { ...pins(), [`${HOST}:${other.port}`]: [keyLine(other.hostKey.public)] },
       installStamp: { brand: 'athena' },
@@ -871,5 +1117,252 @@ describe.skipIf(!posix)('in the app: the cluster and the local models', () => {
     // The marker did reach the one place it is for: the login node, after its host key was checked.
     expect(node.passwords).toEqual([WRONG, MARKER, MARKER, MARKER])
     expect(app.sessions.signIn.credential()).toBe('none')
+  })
+
+  describe('a password saved on this computer', () => {
+    const credential = () => path.join(athenaDir, HPC_CREDENTIAL_FILE)
+    const signIn = { password: PASSWORD, save: true, username: USER }
+
+    const quit = (app: ReturnType<typeof install>) => {
+      app.quit.forEach(listener => listener())
+      expect(app.sessions.signIn.credential()).toBe('none')
+    }
+
+    test('ticked in the local-models dialog: the next launch connects the local models without asking', async () => {
+      const cipher = testCipher()
+      const app = install(document(), cipher)
+      await bridgeState(app, 'no_key')
+
+      expect(app.bridge.status().passwordSaving).toEqual({ canSave: true, saved: false })
+      expect(await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)).toMatchObject({
+        credential: 'password',
+        passwordSaving: { canSave: true, saved: true },
+        state: 'connected'
+      })
+      expect(app.cluster.state().passwordSaving).toEqual({ canSave: true, saved: true })
+      quit(app)
+
+      const next = install(document(), cipher)
+      await bridgeState(next, 'connected')
+
+      expect(next.bridge.status()).toMatchObject({ credential: 'password', passwordSaving: { saved: true } })
+      expect(await next.test()).toMatchObject({ ok: true })
+      expect(node.passwords).toEqual([PASSWORD, PASSWORD])
+    })
+
+    test('not ticked in the local-models dialog: the next launch asks again', async () => {
+      const cipher = testCipher()
+      const app = install(document(), cipher)
+      await bridgeState(app, 'no_key')
+      await app.invoke(HPC_BRIDGE_CHANNELS.connect, { password: PASSWORD, username: USER })
+      await bridgeState(app, 'connected')
+      quit(app)
+
+      const next = install(document(), cipher)
+      await bridgeState(next, 'no_key')
+
+      expect(existsSync(credential())).toBe(false)
+      expect(await next.test()).toMatchObject({ failure: 'sign_in_needed' })
+      expect(node.passwords).toEqual([PASSWORD])
+    })
+
+    test('a saved password the login host refuses at launch is removed, and the dialog has to ask', async () => {
+      const cipher = testCipher()
+      const app = install(document(), cipher)
+      await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)
+      quit(app)
+      account.password = 'a new password'
+
+      const next = install(document(), cipher)
+      await vi.waitFor(() => expect(next.bridge.status()).toMatchObject({ reason: 'auth_failed', state: 'down' }))
+
+      expect(next.bridge.status()).toMatchObject({ credential: 'none', passwordSaving: { saved: false } })
+      expect(existsSync(credential())).toBe(false)
+      await new Promise(resolve => setTimeout(resolve, 150))
+      expect(node.passwords).toEqual([PASSWORD, PASSWORD])
+    })
+
+    test('Disconnect in the local models, and Forget there, remove the saved password', async () => {
+      const cipher = testCipher()
+      const app = install(document(), cipher)
+      await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)
+
+      expect(app.invoke(HPC_BRIDGE_CHANNELS.disconnect)).toMatchObject({ passwordSaving: { saved: false } })
+      expect(existsSync(credential())).toBe(false)
+      expect(app.sent.findLast(([channel]) => channel === HPC_CLUSTER_CHANNELS.changed)).toEqual([
+        HPC_CLUSTER_CHANNELS.changed,
+        expect.objectContaining({ passwordSaving: { canSave: true, saved: false } })
+      ])
+
+      await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)
+      expect(existsSync(credential())).toBe(true)
+      expect(app.invoke(HPC_BRIDGE_CHANNELS.forgetUser)).toMatchObject({ passwordSaving: { saved: false } })
+      expect(existsSync(credential())).toBe(false)
+    })
+
+    test('Forget in the HPC cluster form tells the local models: their status says nothing is saved', async () => {
+      const cipher = testCipher()
+      const app = install(document(), cipher)
+      await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)
+
+      expect(app.invoke(HPC_CLUSTER_CHANNELS.signOut)).toMatchObject({ passwordSaving: { saved: false } })
+      await bridgeState(app, 'no_key')
+      expect(app.bridge.status()).toMatchObject({ credential: 'none', passwordSaving: { saved: false } })
+      expect(existsSync(credential())).toBe(false)
+    })
+
+    test('local models going off forgets the password in memory, not the saved one', async () => {
+      const cipher = testCipher()
+      const app = install(document(), cipher)
+      await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)
+
+      app.current.config = document({ switchOn: false })
+      app.bridge.reconcile()
+      expect(app.sessions.signIn.credential()).toBe('none')
+      expect(existsSync(credential())).toBe(true)
+
+      app.current.config = document()
+      app.bridge.reconcile()
+      await bridgeState(app, 'connected')
+      expect(node.passwords).toEqual([PASSWORD, PASSWORD])
+    })
+
+    test('a saved password the secret store cannot open while the app starts is used once it is ready', async () => {
+      const cipher = testCipher()
+      const app = install(document(), cipher)
+      await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)
+      quit(app)
+
+      cipher.available = false
+      const next = install(document(), cipher)
+      await bridgeState(next, 'no_key')
+      expect(existsSync(credential())).toBe(true)
+
+      cipher.available = true
+      next.sessions.openWithSaved()
+      await bridgeState(next, 'connected')
+      expect(node.passwords).toEqual([PASSWORD, PASSWORD])
+    })
+
+    test('with row F19 off nothing is offered or saved, and a saved file is ignored, not removed', async () => {
+      const cipher = testCipher()
+      const app = install(document(), cipher)
+      await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)
+      const before = readFileSync(credential())
+
+      // The row goes off, and local models off and on again: nothing is in memory.
+      app.current.config = document({ feature: 'off', switchOn: false })
+      app.bridge.reconcile()
+      app.current.config = document({ feature: 'off' })
+      app.bridge.reconcile()
+      await bridgeState(app, 'no_key')
+
+      expect(app.bridge.status()).not.toHaveProperty('passwordSaving')
+      expect(readFileSync(credential()).equals(before)).toBe(true)
+
+      // A request to save is not followed: the sign-in is as it was before this plan.
+      rmSync(credential())
+      expect(await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)).toMatchObject({ state: 'connected' })
+      expect(app.bridge.status()).not.toHaveProperty('passwordSaving')
+      expect(existsSync(credential())).toBe(false)
+    })
+
+    test('without a secret store given (a bridge that makes its own sessions) nothing is ever saved', async () => {
+      const app = install(document())
+
+      expect(await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)).toMatchObject({ state: 'connected' })
+      expect(app.bridge.status()).not.toHaveProperty('passwordSaving')
+      expect(app.cluster.state()).not.toHaveProperty('passwordSaving')
+      expect(existsSync(credential())).toBe(false)
+    })
+
+    test('a saved marker password is in no file in any form, and in no log line, message, answer or state', async () => {
+      const MARKER = 'M4rk3r-p@ss "w0rd" \\ é 7f3a9c'
+      const WRONG = 'Wr0ng-m4rker <pw> 51d0e2'
+      account.password = MARKER
+      const cipher = testCipher()
+      const answers: unknown[] = []
+      const apps: ReturnType<typeof install>[] = []
+
+      const forms = (secret: string) => [
+        secret,
+        Buffer.from(secret).toString('base64'),
+        Buffer.from(secret).toString('hex'),
+        encodeURIComponent(secret),
+        JSON.stringify(secret).slice(1, -1)
+      ]
+
+      const secrets = [...forms(MARKER), ...forms(WRONG)]
+
+      const clean = (what: string, text: string) => {
+        for (const secret of secrets) {
+          expect(text.includes(secret), `${what} holds the password`).toBe(false)
+        }
+      }
+
+      const filesUnder = (root: string): string[] =>
+        (existsSync(root) ? readdirSync(root) : []).flatMap(name => {
+          const file = path.join(root, name)
+
+          return statSync(file).isDirectory() ? filesUnder(file) : [file]
+        })
+
+      const sweep = (when: string, savedNow: boolean) => {
+        const files = [path.join(home, 'hermes'), path.join(home, 'cluster')].flatMap(filesUnder)
+
+        expect(files.map(file => path.basename(file)).includes(HPC_CREDENTIAL_FILE)).toBe(savedNow)
+
+        for (const file of files) {
+          clean(`${when}: ${file}`, readFileSync(file).toString('utf8'))
+          clean(`${when}: ${file} (latin1)`, readFileSync(file).toString('latin1'))
+        }
+
+        clean(`${when}: an IPC answer`, JSON.stringify(answers))
+        clean(`${when}: a command on the login host`, node.commands.join('\n'))
+
+        for (const app of apps) {
+          clean(`${when}: the log`, app.log.join('\n'))
+          clean(`${when}: a message to a window`, JSON.stringify(app.sent))
+          clean(`${when}: the cluster state`, JSON.stringify(app.cluster.state()))
+          clean(`${when}: the bridge status`, JSON.stringify(app.bridge.status()))
+          clean(`${when}: the cluster, inspected`, inspect(app.cluster, { depth: 8 }))
+          clean(`${when}: the sessions, inspected`, inspect(app.sessions, { depth: 8 }))
+          clean(`${when}: the sessions, as JSON`, JSON.stringify(app.sessions.signIn))
+        }
+      }
+
+      // A refused password ticked to be saved, then the right one, saved.
+      apps.push(install(document(), cipher))
+      await bridgeState(apps[0]!, 'no_key')
+      answers.push(await apps[0]!.invoke(HPC_CLUSTER_CHANNELS.test, { password: WRONG, save: true }))
+      expect(answers[0]).toMatchObject({ failure: 'wrong_password' })
+      sweep('refused', false)
+      answers.push(await apps[0]!.invoke(HPC_CLUSTER_CHANNELS.test, { password: MARKER, save: true }))
+      expect(answers[1]).toMatchObject({ ok: true, state: { passwordSaving: { saved: true } } })
+      await bridgeState(apps[0]!, 'connected')
+      sweep('saved', true)
+      quit(apps[0]!)
+      sweep('after quit', true)
+
+      // The next launch signs in with the saved one; then a file that is not this computer's is dropped.
+      apps.push(install(document(), cipher))
+      await bridgeState(apps[1]!, 'connected')
+      answers.push(await apps[1]!.test(), apps[1]!.invoke(HPC_CLUSTER_CHANNELS.status))
+      sweep('signed in with the saved password', true)
+      quit(apps[1]!)
+
+      apps.push(install(document(), testCipher()))
+      await bridgeState(apps[2]!, 'no_key')
+      answers.push(await apps[2]!.test())
+      sweep('a file of another computer', false)
+
+      answers.push(await apps[2]!.invoke(HPC_BRIDGE_CHANNELS.connect, { password: MARKER, save: true, username: USER }))
+      sweep('saved again', true)
+      answers.push(apps[2]!.invoke(HPC_CLUSTER_CHANNELS.signOut))
+      sweep('forgotten', false)
+
+      // The marker reached the one place it is for, and the wrong one was sent once.
+      expect(node.passwords).toEqual([WRONG, MARKER, MARKER, MARKER])
+    })
   })
 })

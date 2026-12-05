@@ -38,8 +38,9 @@ import {
   type HostKeyPins,
   pinnedHostKeys
 } from './hpc-bridge-keys'
-import type { HpcBridgeCredential } from './hpc-bridge-types'
+import type { HpcBridgeCredential, HpcPasswordSaving } from './hpc-bridge-types'
 import { BridgePassword, forgetBridgeUser, readBridgeUser, writeBridgeUser } from './hpc-bridge-user'
+import type { HpcCredentialStore } from './hpc-credential'
 
 // ── The SSH library ─────────────────────────────────────────────────────────
 
@@ -85,6 +86,8 @@ export interface HpcSignInOptions {
   athenaDir: string
   keyProvider: BridgeKeyProvider
   log?: (line: string) => void
+  /** Where a password the user asked to save is kept (F19 slice 15). Without it nothing is ever saved or read. */
+  saved?: HpcCredentialStore
 }
 
 /** What one connection attempt signs in with: a configured key, or the user name and password. */
@@ -99,6 +102,10 @@ export interface HpcSignInHeld {
  * What main holds to sign in to the HPC with, for every session: a configured key (it wins), else the user name and
  * the password the user entered since the app started. The password is in this object's memory and nowhere else;
  * nothing but a session's connection attempt reads it (`take`).
+ *
+ * A password the user asked to save on this computer (F19 slice 15) is also in the saved-password file
+ * (hpc-credential.ts), encrypted: written when a login host accepts it, read when an attempt has no password in
+ * memory, and removed when a login host refuses it, when the user signs out, and when the user name changes.
  */
 export class HpcSignIn {
   private readonly log: (line: string) => void
@@ -108,6 +115,8 @@ export class HpcSignIn {
   private name: null | string
   /** Whether the last look found a configured key (a key wins over the password). */
   private keyHeld = false
+  /** The user ticked "Save on this computer" for the password in memory, and no login host has accepted it yet. */
+  private saveAsked = false
 
   constructor(private readonly options: HpcSignInOptions) {
     this.log = options.log ?? (() => {})
@@ -123,14 +132,36 @@ export class HpcSignIn {
     return this.keyHeld ? 'key' : this.password.held ? 'password' : 'none'
   }
 
-  /** The user signed in from the dialog. The user name is written down only once a login host has accepted it. */
-  enter(username: string, password: string): void {
-    this.name = username
-    this.password.set(password)
+  /** Whether the password can be, and is, saved on this computer; undefined while that is not offered. */
+  saving(): HpcPasswordSaving | undefined {
+    return this.options.saved?.state()
   }
 
+  /**
+   * The user signed in from the dialog. The user name is written down only once a login host has accepted it, and
+   * so is the password when the user asked to save it (`save`). Without `save` a password saved before is removed:
+   * the user has just chosen that this one is not kept.
+   */
+  enter(username: string, password: string, save = false): void {
+    this.name = username
+    this.password.set(password)
+    this.saveAsked = save
+
+    if (!save && this.saving()?.saved) {
+      this.options.saved?.forget()
+    }
+  }
+
+  /** Forget the password in memory. A saved one stays: it is what the next sign-in uses. */
   forgetPassword(): void {
     this.password.forget()
+    this.saveAsked = false
+  }
+
+  /** The user signs out: the password is forgotten, in memory and on this computer. */
+  signOut(): void {
+    this.forgetPassword()
+    this.options.saved?.forget()
   }
 
   /**
@@ -140,7 +171,7 @@ export class HpcSignIn {
    */
   remember(username: string): void {
     if (this.name !== username) {
-      this.password.forget()
+      this.signOut()
     }
 
     this.name = username
@@ -156,10 +187,10 @@ export class HpcSignIn {
     }
   }
 
-  /** Forget the remembered user name, and the password with it. */
+  /** Forget the remembered user name, and the password with it, a saved one too. */
   forgetUser(): void {
     this.name = null
-    this.password.forget()
+    this.signOut()
 
     try {
       forgetBridgeUser(this.options.athenaDir)
@@ -190,9 +221,18 @@ export class HpcSignIn {
 
     if (key) {
       // A configured key wins (F05 slice 06's path, unchanged): a password entered beside it is dropped unused.
-      this.password.forget()
+      this.forgetPassword()
 
       return { key, password: null, username: key.username }
+    }
+
+    if (!this.password.held && this.name) {
+      // Nothing was entered in this run: the password saved on this computer for this user name, if there is one.
+      const saved = this.options.saved?.load(this.name) ?? null
+
+      if (saved !== null) {
+        this.password.set(saved)
+      }
     }
 
     const password = this.password.use()
@@ -200,9 +240,21 @@ export class HpcSignIn {
     return password !== null && this.name ? { key: null, password, username: this.name } : null
   }
 
-  /** A login host accepted the sign-in: the user name of a password sign-in is remembered for the next launch. */
+  /**
+   * A login host accepted the sign-in: the user name of a password sign-in is remembered for the next launch, and
+   * the password is saved on this computer when the user asked for that. Only an accepted password is ever saved.
+   */
   accepted(held: HpcSignInHeld): void {
-    if (held.key || readBridgeUser(this.options.athenaDir) === held.username) {
+    if (held.key) {
+      return
+    }
+
+    if (this.saveAsked && held.password !== null && held.password === this.password.use()) {
+      this.saveAsked = false
+      this.options.saved?.save(held.username, held.password)
+    }
+
+    if (readBridgeUser(this.options.athenaDir) === held.username) {
       return
     }
 
@@ -215,10 +267,16 @@ export class HpcSignIn {
 
   /**
    * A login host refused the password: it is not kept, and so cannot be sent again, by this session or another.
-   * The user name falls back to the one an accepted sign-in left (if any).
+   * A saved password goes too: it is the one that was refused, or one the user has just replaced. The user name
+   * falls back to the one an accepted sign-in left (if any).
    */
   refused(): void {
-    this.password.forget()
+    this.forgetPassword()
+
+    if (this.saving()) {
+      this.options.saved?.forget()
+    }
+
     this.name = readBridgeUser(this.options.athenaDir)
   }
 }

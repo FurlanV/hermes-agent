@@ -1,4 +1,4 @@
-// Athena: the HPC cluster in Electron main (F19 slices 13 and 14).
+// Athena: the HPC cluster in Electron main (F19 slices 13, 14 and 15).
 //
 // The user's cluster settings, entered in the "HPC cluster" section of Settings › Model: the HPC user name, the
 // preferred project folder, and optionally a default Slurm account and partition. And "Test connection", which
@@ -16,11 +16,14 @@
 //   so what comes next needs no second sign-in.
 // - The test (`test`), in order, stopping at the first failure: the login host has a pinned key and answers with
 //   it; the sign-in works (a configured key, else the password: asked in the Desktop's dialog, handed to main once,
-//   kept in memory only, sent once and never again when refused); the project folder exists and can be written
+//   kept in memory, sent once and never again when refused); the project folder exists and can be written
 //   to; Slurm answers and knows the default account and partition (hpc-cluster-checks.ts). The answer is a stable
 //   word (`HpcTestFailure`); no answer, log line or state ever carries what was signed in with.
-// - Sign out and Delete are of the HPC as a whole: the password is forgotten for the local models too, and
-//   Delete also removes the file and forgets the user name.
+// - The password is saved on this computer only when the user ticks that in the dialog (slice 15,
+//   hpc-credential.ts): the test hands `save` to the sign-in with the password, and a later test signs in with the
+//   saved one without asking. `state().passwordSaving` says whether saving is possible and whether one is saved.
+// - Sign out and Delete are of the HPC as a whole: the password is forgotten for the local models too, a saved one
+//   with it (the form's "Forget" is that sign-out), and Delete also removes the file and forgets the user name.
 // - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out`, pushed on `athena:hpc:changed`). The channels
 //   are feature row F19's: they are not registered while the row is off, and each call asks the row again.
 
@@ -120,9 +123,11 @@ export class HpcCluster {
 
   state(): HpcClusterState {
     const saved = readHpcSettingsFile(this.options.athenaDir)
+    const passwordSaving = this.sessions.signIn.saving()
 
     return {
       host: hpcClusterLogin(this.options.snapshot()).host,
+      ...(passwordSaving ? { passwordSaving } : {}),
       saved: saved !== null,
       settings: {
         account: saved?.account ?? null,
@@ -153,10 +158,7 @@ export class HpcCluster {
     return { ok: true, state: this.changed() }
   }
 
-  /**
-   * Remove the saved settings, forget the user name and sign out. A saved password is forgotten here too, once
-   * there is one (slice 15).
-   */
+  /** Remove the saved settings, forget the user name and sign out. A saved password goes with the user name. */
   delete(): HpcClusterState {
     removeHpcSettingsFile(this.options.athenaDir)
     this.sessions.forgetUser(this.signedOut)
@@ -165,7 +167,10 @@ export class HpcCluster {
     return this.changed()
   }
 
-  /** Sign out of the HPC as a whole: the password is forgotten, and the local models' connection closes with ours. */
+  /**
+   * Sign out of the HPC as a whole: the password is forgotten, in memory and on this computer, and the local
+   * models' connection closes with ours.
+   */
   signOut(): HpcClusterState {
     this.sessions.signOut(this.signedOut)
     this.dropSignIn()
@@ -175,8 +180,10 @@ export class HpcCluster {
 
   /**
    * Test the connection with the saved settings. `input` may carry the dialog's password (`{ password }`): it is
-   * kept in main's memory and signed in with, once. Answers the first thing that is wrong (`sign_in_needed` when
-   * the dialog has to ask), or that nothing is. After a sign-in that worked the cluster stays signed in.
+   * kept in main's memory and signed in with, once; with `save: true` it is saved on this computer once the
+   * cluster has accepted it. Answers the first thing that is wrong (`sign_in_needed` when the dialog has to ask:
+   * nothing is held and no password is saved), or that nothing is. After a sign-in that worked the cluster stays
+   * signed in.
    */
   test(input?: unknown): Promise<HpcTestResult> {
     this.testing ??= this.runTest(input).finally(() => {
@@ -207,8 +214,8 @@ export class HpcCluster {
       return 'not_configured'
     }
 
-    const password = bridgePassword((input as { password?: unknown } | null | undefined)?.password)
-    const connection = await this.connect(username, password)
+    const signIn = (input ?? {}) as { password?: unknown; save?: unknown }
+    const connection = await this.connect(username, bridgePassword(signIn.password), signIn.save === true)
 
     return 'failure' in connection
       ? connection.failure
@@ -216,7 +223,7 @@ export class HpcCluster {
   }
 
   /** The signed-in connection to the login host: the one that is up, else a new sign-in. */
-  private connect(username: string, password: null | string): Promise<Connection> {
+  private connect(username: string, password: null | string, save: boolean): Promise<Connection> {
     const login = hpcClusterLogin(this.options.snapshot())
 
     if (this.hold && (this.hold.host !== login.host || this.hold.port !== login.port)) {
@@ -230,7 +237,7 @@ export class HpcCluster {
     }
 
     if (password !== null) {
-      this.sessions.signIn.enter(username, password)
+      this.sessions.signIn.enter(username, password, save)
     }
 
     return new Promise(resolve => {

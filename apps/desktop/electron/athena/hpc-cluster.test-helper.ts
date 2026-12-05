@@ -2,9 +2,11 @@
 // user's password (or one public key), answers each `exec` from a handler the test gives, and forwards
 // `direct-tcpip` channels like the login node of the bridge tests (hpc-bridge.test-helper.ts, which refuses
 // sessions). Nothing here leaves 127.0.0.1, and no real host is ever named in a connection.
+//
+// And a stand-in for the system's secret store (F19 slice 15, `testCipher`): no test asks the real one.
 
 import { execFile } from 'node:child_process'
-import { timingSafeEqual } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { type AddressInfo, connect, createServer, type Socket } from 'node:net'
 import path from 'node:path'
@@ -12,6 +14,7 @@ import path from 'node:path'
 import { type AuthenticationType, type Connection, Server as SshServer, utils } from 'ssh2'
 
 import { type KeyPair, newKeyPair } from './hpc-bridge.test-helper'
+import type { HpcCredentialCipher } from './hpc-credential'
 
 /** What the node answers a command with. */
 export interface ExecAnswer {
@@ -259,4 +262,52 @@ export function installFakeSlurm(home: string, slurm: FakeSlurm): void {
   program('sacctmgr', slurm.accounts)
   // A profile that also prints, as many do: the test reads its own marked lines only.
   writeFileSync(path.join(home, '.bash_profile'), `export PATH="${bin}:$PATH"\necho "Welcome to the cluster"\n`)
+}
+
+// ── A stand-in secret store ─────────────────────────────────────────────────
+
+export interface TestCipher extends HpcCredentialCipher {
+  /** How often the store was asked to encrypt, to decrypt, or whether it can. */
+  asked: number
+  /** What `isAvailable` answers (a locked keyring, an app that is not ready). */
+  available: boolean
+  /** What `backend` answers (`basic_text`: Linux with no secret service). */
+  name: string
+}
+
+/**
+ * A secret store for tests: AES-256-GCM under a key made for this cipher, as the real one encrypts under a key of
+ * this computer and user. Another `testCipher()` is another computer: it cannot read what this one wrote.
+ */
+export function testCipher(): TestCipher {
+  const key = randomBytes(32)
+
+  const cipher: TestCipher = {
+    asked: 0,
+    available: true,
+    backend: () => cipher.name,
+    decrypt: data => {
+      cipher.asked += 1
+      const opener = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
+      opener.setAuthTag(data.subarray(12, 28))
+
+      return Buffer.concat([opener.update(data.subarray(28)), opener.final()]).toString('utf8')
+    },
+    encrypt: text => {
+      cipher.asked += 1
+      const iv = randomBytes(12)
+      const sealer = createCipheriv('aes-256-gcm', key, iv)
+      const sealed = Buffer.concat([sealer.update(text, 'utf8'), sealer.final()])
+
+      return Buffer.concat([iv, sealer.getAuthTag(), sealed])
+    },
+    isAvailable: () => {
+      cipher.asked += 1
+
+      return cipher.available
+    },
+    name: 'gnome_libsecret'
+  }
+
+  return cipher
 }

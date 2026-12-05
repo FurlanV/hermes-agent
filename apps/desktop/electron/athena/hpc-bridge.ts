@@ -29,8 +29,10 @@
 // - Signing in (F05 slice 07): with a configured key, or with the user's HPC user name and password, entered once
 //   in the Desktop's dialog (`signIn`). The password is held in main's memory for the app's run, in the sign-in the
 //   session reads (`HpcSignIn`). It is forgotten on quit, on Disconnect, when local models go off (unless the HPC
-//   cluster is signed in with it), and the moment the login host refuses it. The user name is remembered for the next launch (`hpc-bridge-user.json`); the
-//   password never reaches a file, a log line, a status or the record.
+//   cluster is signed in with it), and the moment the login host refuses it. The user name is remembered for the
+//   next launch (`hpc-bridge-user.json`); the password never reaches a log line, a status or the record, and no
+//   file unless the user ticked "Save on this computer" in the dialog (F19 slice 15, hpc-credential.ts: encrypted
+//   by the system's secret store, and removed on Disconnect, on Forget and when the login host refuses it).
 // - Every forward listens on 127.0.0.1 only. Each server's port is chosen once and kept in
 //   `$HERMES_HOME/athena/hpc-bridge-port.json`, so the address hermes is pinned to is the same after every launch;
 //   another port is taken only when that one is in use.
@@ -450,9 +452,16 @@ export class HpcBridge {
    * has settled: `connected`, or why not (`down` with `auth_failed` when the login host refused the password; the
    * password is then already forgotten, no port is left open and no user name was written). With a
    * configured key the key is used and the password is dropped unused. While local models are off nothing is kept.
+   * With `save: true` (the dialog's "Save on this computer", F19 slice 15) an accepted password is also saved on
+   * this computer, encrypted (hpc-credential.ts); a refused one never is.
    */
   async signIn(input: unknown): Promise<HpcBridgeStatus> {
-    const { password: rawPassword, username: rawUsername } = (input ?? {}) as { password?: unknown; username?: unknown }
+    const {
+      password: rawPassword,
+      save,
+      username: rawUsername
+    } = (input ?? {}) as { password?: unknown; save?: unknown; username?: unknown }
+
     const username = bridgeUsername(rawUsername)
     const password = bridgePassword(rawPassword)
 
@@ -464,8 +473,9 @@ export class HpcBridge {
       return this.current
     }
 
-    // The user name is written down only once the login host has accepted the sign-in (`ready`).
-    this.login.enter(username, password)
+    // The user name is written down only once the login host has accepted the sign-in (`ready`), and so is the
+    // password when the user ticked "Save on this computer" (F19 slice 15).
+    this.login.enter(username, password, save === true)
     this.paused = false
     this.restart()
     await this.starting
@@ -608,12 +618,14 @@ export class HpcBridge {
     const sameState = this.current.state === state && this.current.reason === reason
     const credential = this.login.credential()
     const username = this.login.username ?? undefined
+    const passwordSaving = this.login.saving()
 
     if (
       sameState &&
       this.current.port === port &&
       this.current.credential === credential &&
       this.current.username === username &&
+      JSON.stringify(this.current.passwordSaving) === JSON.stringify(passwordSaving) &&
       JSON.stringify(this.current.servers) === JSON.stringify(servers)
     ) {
       return
@@ -621,6 +633,7 @@ export class HpcBridge {
 
     this.current = {
       credential,
+      ...(passwordSaving === undefined ? {} : { passwordSaving }),
       ...(port === undefined ? {} : { port }),
       ...(reason === undefined ? {} : { reason }),
       ...(servers === undefined ? {} : { servers }),

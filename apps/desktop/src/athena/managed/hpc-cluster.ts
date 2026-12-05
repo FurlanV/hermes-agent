@@ -1,5 +1,5 @@
 /**
- * The HPC cluster settings and the connection test in the renderer (F19 slices 13 and 14).
+ * The HPC cluster settings and the connection test in the renderer (F19 slices 13, 14 and 15).
  *
  * - `$hpcCluster` is the renderer's copy of what main holds (`window.athenaDesktop.hpcCluster`,
  *   electron/athena/hpc-cluster-types.ts): the saved settings and the login host. Main is the authority; nothing
@@ -10,6 +10,8 @@
  * - "Test connection" asks main to run the test (`testHpcCluster`). When main holds nothing to sign in with, the
  *   sign-in dialog opens (local-models-dialog.tsx) and the test runs again with the password typed there. The
  *   password is handed to main once and kept nowhere in the renderer: no store here ever holds it.
+ * - Saving the password on this computer (slice 15) is main's: `passwordSaving` of the state says whether the dialog
+ *   may offer it and whether one is saved. "Forget" in the form is the sign-out, which removes it.
  */
 
 import { atom, computed } from 'nanostores'
@@ -98,10 +100,11 @@ export async function deleteHpcCluster(): Promise<boolean> {
 
 /**
  * Test the connection with the saved settings. Without a password main signs in with what it holds; when it holds
- * nothing the sign-in dialog opens, and its Connect runs the test again with the password. The password goes to
- * main once and is not kept here. Answers what main said; null when main did not answer.
+ * nothing the sign-in dialog opens, and its Connect runs the test again with the password, and with `save` when the
+ * user ticked "Save on this computer". The password goes to main once and is not kept here. Answers what main said;
+ * null when main did not answer.
  */
-export async function testHpcCluster(password?: string): Promise<HpcTestResult | null> {
+export async function testHpcCluster(password?: string, save = false): Promise<HpcTestResult | null> {
   const api = clusterApi()
 
   if (!api) {
@@ -111,7 +114,7 @@ export async function testHpcCluster(password?: string): Promise<HpcTestResult |
   $hpcClusterTest.set({ running: true })
 
   try {
-    const result = await (password === undefined ? api.test() : api.test({ password }))
+    const result = await (password === undefined ? api.test() : api.test({ password, ...(save ? { save: true } : {}) }))
     const askFirst = result.failure === 'sign_in_needed' && password === undefined
 
     setState(result.state)
@@ -129,7 +132,7 @@ export async function testHpcCluster(password?: string): Promise<HpcTestResult |
   }
 }
 
-/** Sign out of the HPC: main forgets the password, for the local models too. */
+/** Sign out of the HPC: main forgets the password, for the local models too, and removes a saved one. */
 export async function signOutHpcCluster(): Promise<void> {
   try {
     setState(await clusterApi()?.signOut())
@@ -158,11 +161,17 @@ export function connectHpcCluster(): () => void {
     }
   })
 
-  // The local-models sign-in remembered another user name, or forgot it: it is this form's too.
+  // The local-models sign-in remembered another user name, or forgot it: it is this form's too. So is a password it
+  // saved on this computer, or removed.
   const offBridge = $hpcBridge.listen(status => {
     const shown = $hpcCluster.get()
 
-    if (shown && status && (status.username ?? null) !== shown.settings.username) {
+    if (
+      shown &&
+      status &&
+      ((status.username ?? null) !== shown.settings.username ||
+        (status.passwordSaving?.saved ?? false) !== (shown.passwordSaving?.saved ?? false))
+    ) {
       refresh(api)
     }
   })
