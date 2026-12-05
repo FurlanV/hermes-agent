@@ -29,10 +29,13 @@ const HPC_BRIDGE_CONNECT = 'athena:hpc-bridge:connect'
 const HPC_BRIDGE_DISCONNECT = 'athena:hpc-bridge:disconnect'
 const HPC_BRIDGE_FORGET_USER = 'athena:hpc-bridge:forget-user'
 const HPC_BRIDGE_CHANGED = 'athena:hpc-bridge:changed'
-// Mirrors HPC_CLUSTER_CHANNELS in hpc-cluster-types.ts (F19 slice 13: the HPC cluster settings).
+// Mirrors HPC_CLUSTER_CHANNELS in hpc-cluster-types.ts (F19 slices 13 and 14: the HPC cluster settings, and the
+// connection test).
 const HPC_CLUSTER_STATUS = 'athena:hpc:status'
 const HPC_CLUSTER_SAVE = 'athena:hpc:save'
 const HPC_CLUSTER_DELETE = 'athena:hpc:delete'
+const HPC_CLUSTER_TEST = 'athena:hpc:test'
+const HPC_CLUSTER_SIGN_OUT = 'athena:hpc:sign-out'
 const HPC_CLUSTER_CHANGED = 'athena:hpc:changed'
 
 export function exposeAthenaBridge(): void {
@@ -87,11 +90,15 @@ export function exposeAthenaBridge(): void {
         }
       }
     },
-    // F19 slice 13: the HPC cluster settings. The calls reject while feature row F19 is off.
+    // F19 slices 13 and 14: the HPC cluster settings and the connection test. The calls reject while feature row
+    // F19 is off. `test` may carry the sign-in dialog's password: handed to main once, kept nowhere here.
     hpcCluster: {
       status: () => ipcRenderer.invoke(HPC_CLUSTER_STATUS),
       save: (settings: unknown) => ipcRenderer.invoke(HPC_CLUSTER_SAVE, settings),
       delete: () => ipcRenderer.invoke(HPC_CLUSTER_DELETE),
+      test: (signIn?: { password: string }) =>
+        signIn ? ipcRenderer.invoke(HPC_CLUSTER_TEST, signIn) : ipcRenderer.invoke(HPC_CLUSTER_TEST),
+      signOut: () => ipcRenderer.invoke(HPC_CLUSTER_SIGN_OUT),
       onChanged: (callback: (state: unknown) => void) => {
         const listener = (_event: unknown, next: unknown) => callback(next)
         ipcRenderer.on(HPC_CLUSTER_CHANGED, listener)

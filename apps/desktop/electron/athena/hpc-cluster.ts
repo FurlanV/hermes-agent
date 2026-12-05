@@ -1,55 +1,122 @@
-// Athena: the HPC cluster in Electron main (F19 slice 13).
+// Athena: the HPC cluster in Electron main (F19 slices 13 and 14).
 //
 // The user's cluster settings, entered in the "HPC cluster" section of Settings › Model: the HPC user name, the
-// preferred project folder, and optionally a default Slurm account and partition.
+// preferred project folder, and optionally a default Slurm account and partition. And "Test connection", which
+// signs in to the cluster and says the first thing that is wrong.
 //
 // - Main is the authority on what may be saved (hpc-cluster-types.ts `checkHpcSettings`): the form checks with the
 //   same rules, and main checks again.
 // - The folder, the account and the partition are in `$HERMES_HOME/athena/hpc.json` (hpc-settings.ts). The user
-//   name is not: it is the one the HPC sign-in remembers, so saving it here is what the local-models dialog offers,
-//   and a sign-in there is what this form shows.
-// - Delete removes the file and forgets the user name, and the sign-in with it.
-// - Over guarded IPC (`athena:hpc:status|save|delete`, pushed on `athena:hpc:changed`). The channels are feature
-//   row F19's: they are not registered while the row is off, and each call asks the row again.
+//   name is not: it is the one the HPC sign-in remembers (hpc-sessions.ts), so saving it here is what the
+//   local-models dialog offers, and a sign-in there is what this form shows.
 // - The login host is not a setting: the signed client config names it (hpc-cluster-config.ts).
+// - The connection is an HPC session's (hpc-session.ts), held through the app's sessions (hpc-sessions.ts). When
+//   the local-models bridge names the same login host, both work over one connection; else each has its own and
+//   one sign-in serves both. The cluster holds its session from a test that signed in until the user signs out,
+//   so what comes next needs no second sign-in.
+// - The test (`test`), in order, stopping at the first failure: the login host has a pinned key and answers with
+//   it; the sign-in works (a configured key, else the password: asked in the Desktop's dialog, handed to main once,
+//   kept in memory only, sent once and never again when refused); the project folder exists and can be written
+//   to; Slurm answers and knows the default account and partition (hpc-cluster-checks.ts). The answer is a stable
+//   word (`HpcTestFailure`); no answer, log line or state ever carries what was signed in with.
+// - Sign out and Delete are of the HPC as a whole: the password is forgotten for the local models too, and
+//   Delete also removes the file and forgets the user name.
+// - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out`, pushed on `athena:hpc:changed`). The channels
+//   are feature row F19's: they are not registered while the row is off, and each call asks the row again.
 
 import type { BrowserWindow, IpcMain } from 'electron'
+import type { Client } from 'ssh2'
 
 import type { AthenaClientConfig } from './client-config'
 import type { ClientConfigSnapshot } from './client-config-types'
 import { featureStates } from './feature-registry'
+import { bridgePassword } from './hpc-bridge-user'
+import { checkCluster } from './hpc-cluster-checks'
 import { hpcClusterLogin } from './hpc-cluster-config'
 import {
   checkHpcSettings,
   HPC_CLUSTER_CHANNELS,
   HPC_CLUSTER_FEATURE,
   type HpcClusterSaveResult,
-  type HpcClusterState
+  type HpcClusterState,
+  type HpcTestFailure,
+  type HpcTestResult
 } from './hpc-cluster-types'
+import type { HpcSessionUser } from './hpc-session'
+import { HPC_SESSION_TIMINGS, type HpcSessionHold, type HpcSessions } from './hpc-sessions'
 import { readHpcSettingsFile, removeHpcSettingsFile, writeHpcSettingsFile } from './hpc-settings'
 import { policyRefusalMessage } from './policy-seams'
 
-/** The HPC user name every sign-in shares (the HPC bridge holds it: hpc-bridge.ts). */
-export interface HpcClusterUser {
-  /** Forget the user name, and the sign-in with it. */
-  forget: () => void
-  /** Remember this name as the one to sign in with. */
-  remember: (username: string) => void
-  username: () => null | string
+export interface HpcClusterTimings {
+  /** How long each command of the connection test may take on the login host. */
+  commandTimeoutMs: number
+  /** How long the connection test waits for the sign-in to end, one way or the other. */
+  signInTimeoutMs: number
 }
+
+export const HPC_CLUSTER_TIMINGS: HpcClusterTimings = Object.freeze({
+  commandTimeoutMs: 20_000,
+  signInTimeoutMs: HPC_SESSION_TIMINGS.readyTimeoutMs + 5000
+})
 
 export interface HpcClusterOptions {
   /** `$HERMES_HOME/athena`: the settings file lives here. */
   athenaDir: string
+  log?: (line: string) => void
   /** Called with the state after each change. */
   onChange?: (state: HpcClusterState) => void
+  /** The app's HPC sessions: the sign-in and the connections, shared with the local-models bridge. */
+  sessions: HpcSessions
   /** The current client-config snapshot (null before there is one). */
   snapshot: () => null | Pick<ClientConfigSnapshot, 'config'>
-  user: HpcClusterUser
+  timings?: Partial<HpcClusterTimings>
+}
+
+type Connection = { client: Client } | { failure: HpcTestFailure }
+
+/** Why the session could not connect, in the test's words. */
+function connectFailure(reason: string, auth: 'key' | 'password' | null): HpcTestFailure {
+  switch (reason) {
+    case 'auth_failed':
+      return auth === 'key' ? 'key_refused' : 'wrong_password'
+
+    case 'auth_unsupported':
+      return 'second_factor'
+
+    case 'host_key_mismatch':
+      return 'host_key_mismatch'
+
+    case 'ssh_unavailable':
+      return 'ssh_unavailable'
+
+    default:
+      return 'unreachable'
+  }
 }
 
 export class HpcCluster {
-  constructor(private readonly options: HpcClusterOptions) {}
+  private readonly log: (line: string) => void
+  private readonly sessions: HpcSessions
+  private readonly timings: HpcClusterTimings
+
+  /** The cluster's claim on the session of the login host: from a test that signed in, until the user signs out. */
+  private hold: HpcSessionHold | null = null
+  /** The connection test that is waiting for its sign-in to end. */
+  private waiting: ((connection: Connection) => void) | null = null
+  /** The connection test that is running (a second request gets its answer). */
+  private testing: null | Promise<HpcTestResult> = null
+
+  constructor(private readonly options: HpcClusterOptions) {
+    this.log = options.log ?? (() => {})
+    this.sessions = options.sessions
+    this.timings = { ...HPC_CLUSTER_TIMINGS, ...options.timings }
+    this.sessions.onSignedOut(this.signedOut)
+  }
+
+  /** The live connection to the cluster's login host (null while not signed in): where commands are run. */
+  get client(): Client | null {
+    return this.hold?.client ?? null
+  }
 
   state(): HpcClusterState {
     const saved = readHpcSettingsFile(this.options.athenaDir)
@@ -61,8 +128,9 @@ export class HpcCluster {
         account: saved?.account ?? null,
         partition: saved?.partition ?? null,
         projectFolder: saved?.projectFolder ?? null,
-        username: this.options.user.username()
-      }
+        username: this.sessions.signIn.username
+      },
+      signedIn: this.client !== null
     }
   }
 
@@ -76,17 +144,178 @@ export class HpcCluster {
 
     const { username, ...file } = checked.settings
     writeHpcSettingsFile(this.options.athenaDir, file)
-    this.options.user.remember(username)
+
+    // Another name than the one signed in with signs out.
+    if (this.sessions.rememberUser(username, this.signedOut)) {
+      this.dropSignIn()
+    }
 
     return { ok: true, state: this.changed() }
   }
 
-  /** Remove the saved settings. A saved password is forgotten here too, once there is one (slice 15). */
+  /**
+   * Remove the saved settings, forget the user name and sign out. A saved password is forgotten here too, once
+   * there is one (slice 15).
+   */
   delete(): HpcClusterState {
     removeHpcSettingsFile(this.options.athenaDir)
-    this.options.user.forget()
+    this.sessions.forgetUser(this.signedOut)
+    this.dropSignIn()
 
     return this.changed()
+  }
+
+  /** Sign out of the HPC as a whole: the password is forgotten, and the local models' connection closes with ours. */
+  signOut(): HpcClusterState {
+    this.sessions.signOut(this.signedOut)
+    this.dropSignIn()
+
+    return this.changed()
+  }
+
+  /**
+   * Test the connection with the saved settings. `input` may carry the dialog's password (`{ password }`): it is
+   * kept in main's memory and signed in with, once. Answers the first thing that is wrong (`sign_in_needed` when
+   * the dialog has to ask), or that nothing is. After a sign-in that worked the cluster stays signed in.
+   */
+  test(input?: unknown): Promise<HpcTestResult> {
+    this.testing ??= this.runTest(input).finally(() => {
+      this.testing = null
+    })
+
+    return this.testing
+  }
+
+  /** The app quits: let go of the session, and of the password unless someone else is still signed in with it. */
+  stop(): void {
+    this.leave()
+  }
+
+  private async runTest(input: unknown): Promise<HpcTestResult> {
+    const failure = await this.firstFailure(input)
+    this.log(`[athena] hpc cluster: connection test: ${failure ?? 'passed'}`)
+    const state = this.changed()
+
+    return failure ? { failure, ok: false, state } : { ok: true, state }
+  }
+
+  private async firstFailure(input: unknown): Promise<HpcTestFailure | null> {
+    const settings = readHpcSettingsFile(this.options.athenaDir)
+    const username = this.sessions.signIn.username
+
+    if (!settings || !username) {
+      return 'not_configured'
+    }
+
+    const password = bridgePassword((input as { password?: unknown } | null | undefined)?.password)
+    const connection = await this.connect(username, password)
+
+    return 'failure' in connection
+      ? connection.failure
+      : checkCluster(connection.client, settings, { commandTimeoutMs: this.timings.commandTimeoutMs })
+  }
+
+  /** The signed-in connection to the login host: the one that is up, else a new sign-in. */
+  private connect(username: string, password: null | string): Promise<Connection> {
+    const login = hpcClusterLogin(this.options.snapshot())
+
+    if (this.hold && (this.hold.host !== login.host || this.hold.port !== login.port)) {
+      // The config names another login host now.
+      this.hold.release()
+      this.hold = null
+    }
+
+    if (this.client) {
+      return Promise.resolve({ client: this.client })
+    }
+
+    if (password !== null) {
+      this.sessions.signIn.enter(username, password)
+    }
+
+    return new Promise(resolve => {
+      const timer = setTimeout(() => this.ended('unreachable'), this.timings.signInTimeoutMs)
+
+      timer.unref?.()
+
+      this.waiting = connection => {
+        clearTimeout(timer)
+        resolve(connection)
+      }
+
+      this.hold ??= this.sessions.hold(login.host, login.port, this.sessionUser)
+      void this.hold.open()
+    })
+  }
+
+  /** Let go of the session. The password is not kept for a sign-in that is over, unless someone else uses it. */
+  private leave(): void {
+    this.hold?.release()
+    this.hold = null
+    this.sessions.forgetPasswordUnlessHeld()
+  }
+
+  /** The session did not connect, or cannot stay connected. */
+  private ended(failure: HpcTestFailure): void {
+    const waiting = this.waiting
+    this.waiting = null
+    this.leave()
+
+    if (waiting) {
+      waiting({ failure })
+    } else {
+      this.changed()
+    }
+  }
+
+  /** What the cluster does when its session says the connection came, went, or cannot be made. */
+  private readonly sessionUser: HpcSessionUser = {
+    blocked: (state, reason) =>
+      this.ended(
+        state === 'host_key_unknown'
+          ? 'host_key_unknown'
+          : reason === 'key_unreadable'
+            ? 'key_unreadable'
+            : 'sign_in_needed'
+      ),
+    connected: client => {
+      const waiting = this.waiting
+      this.waiting = null
+
+      if (waiting) {
+        waiting({ client })
+      } else {
+        this.changed()
+      }
+    },
+    disconnected: (reason, auth) => {
+      const refused = reason === 'auth_failed' || reason === 'auth_unsupported'
+
+      // A test is told at once. With none, the session reconnects by itself, except after a refused sign-in.
+      if (this.waiting || refused) {
+        this.ended(connectFailure(reason, auth))
+      } else {
+        this.changed()
+      }
+    }
+  }
+
+  /** The user was signed out of the HPC in the local models (Disconnect, Forget). */
+  private readonly signedOut = (): void => {
+    this.dropSignIn()
+    this.changed()
+  }
+
+  /** The user is signed out of the HPC: the cluster lets go of its session. A connection on a configured key stays. */
+  private dropSignIn(): void {
+    if (this.sessions.signIn.credential() === 'key') {
+      return
+    }
+
+    const waiting = this.waiting
+    this.waiting = null
+    this.leave()
+    waiting?.({ failure: 'sign_in_needed' })
   }
 
   private changed(): HpcClusterState {
@@ -101,11 +330,16 @@ export class HpcCluster {
 
 export interface InstallHpcClusterOptions {
   allWindows: () => readonly Pick<BrowserWindow, 'isDestroyed' | 'webContents'>[]
+  /** `on('will-quit')`: the connection goes with the app. */
+  app: { on: (event: 'will-quit', listener: () => void) => unknown }
   athenaDir: string
   /** The running client-config source: its snapshot says whether row F19 is on, and names the login host. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   ipcMain: Pick<IpcMain, 'handle'>
-  user: HpcClusterUser
+  log: (line: string) => void
+  /** The app's HPC sessions (`installAthenaHpcSessions`), shared with the HPC bridge. */
+  sessions: HpcSessions
+  timings?: Partial<HpcClusterTimings>
 }
 
 export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcCluster {
@@ -113,6 +347,7 @@ export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcC
 
   const cluster = new HpcCluster({
     athenaDir: options.athenaDir,
+    log: options.log,
     onChange: state => {
       for (const win of options.allWindows()) {
         if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
@@ -120,8 +355,9 @@ export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcC
         }
       }
     },
+    sessions: options.sessions,
     snapshot,
-    user: options.user
+    timings: options.timings
   })
 
   // The channels are row F19's, so the IPC guard registers them only while the row lets it (policy-seams.ts).
@@ -150,6 +386,17 @@ export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcC
     HPC_CLUSTER_CHANNELS.delete,
     guarded(HPC_CLUSTER_CHANNELS.delete, () => cluster.delete())
   )
+  options.ipcMain.handle(
+    HPC_CLUSTER_CHANNELS.test,
+    // With a sign-in (the dialog's password, sent once): kept in main's memory, never echoed back.
+    guarded(HPC_CLUSTER_CHANNELS.test, payload => cluster.test(payload))
+  )
+  options.ipcMain.handle(
+    HPC_CLUSTER_CHANNELS.signOut,
+    guarded(HPC_CLUSTER_CHANNELS.signOut, () => cluster.signOut())
+  )
+
+  options.app.on('will-quit', () => cluster.stop())
 
   return cluster
 }

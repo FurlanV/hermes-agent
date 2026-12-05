@@ -73,6 +73,7 @@ import { installApplicationMenuAfterFirstWindow } from './application-menu-start
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
 import { installAthenaHpcCluster } from './athena/hpc-cluster'
+import { installAthenaHpcSessions } from './athena/hpc-sessions'
 import { onMainPoliciesChanged } from './athena/main-policy'
 import {
   ATHENA_POLICY_REFUSED,
@@ -14985,9 +14986,17 @@ const athenaUpstreamSetup = createUpstreamSetupGate({
 // Athena (F02 slice 28): the Capabilities page's tool switches run `athena config tool` (tool-prefs.json + apply).
 const athenaToolPrefs = installAthenaToolPrefs({ hermesHome: HERMES_HOME, ipcMain, log: rememberLog })
 
+// Athena (F19 slice 14): what the app signs in to the HPC with and over. The HPC bridge and the HPC cluster share it,
+// so one sign-in serves both, and one connection when they name the same login host.
+const athenaHpcSessions = installAthenaHpcSessions({
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  installStamp: INSTALL_STAMP,
+  log: rememberLog
+})
+
 // Athena (F05 slice 06): the HPC bridge to the local model server, open only while feature row F05 and the client
 // config's local models are on. Its channels (`athena:hpc-bridge:*`) are the row's.
-const athenaHpcBridge = installAthenaHpcBridge({
+installAthenaHpcBridge({
   allWindows: () => BrowserWindow.getAllWindows(),
   app,
   applyConfig: () => athenaToolPrefs.applyConfig(),
@@ -14997,21 +15006,20 @@ const athenaHpcBridge = installAthenaHpcBridge({
   ipcMain,
   isOnline: () => electronNet.isOnline(),
   log: rememberLog,
-  powerMonitor: () => powerMonitor
+  powerMonitor: () => powerMonitor,
+  sessions: athenaHpcSessions
 })
 
-// Athena (F19 slice 13): the HPC cluster settings. Its channels (`athena:hpc:*`) are feature row F19's. The user name
-// is the one the bridge's sign-in remembers.
+// Athena (F19 slices 13 and 14): the HPC cluster settings and the connection test. Its channels (`athena:hpc:*`) are
+// feature row F19's.
 installAthenaHpcCluster({
   allWindows: () => BrowserWindow.getAllWindows(),
+  app,
   athenaDir: path.join(HERMES_HOME, 'athena'),
   clientConfig: athenaClientConfig,
   ipcMain,
-  user: {
-    forget: () => athenaHpcBridge.forgetUser(),
-    remember: username => athenaHpcBridge.rememberUser(username),
-    username: () => athenaHpcBridge.status().username ?? null
-  }
+  log: rememberLog,
+  sessions: athenaHpcSessions
 })
 
 // Privileged channels (Hermes Cloud, updates) register through the Athena

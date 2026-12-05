@@ -1045,7 +1045,7 @@ override with `ATHENA_F02_BASE`).
 | `src/app/contrib/wiring.tsx` | Mounts `AthenaLocalModelsDialog`, the sign-in for local models (F05 slice 07) |
 | `src/components/model-picker.tsx` | A local model's row shows `AthenaLocalModelStatus`: connected, connecting, or why not (F05 slice 08) |
 | `src/app/settings/model-settings.tsx` | The main page shows `AthenaLocalModelsSettings`: the HPC bridge's status, Connect / Disconnect and the remembered user name (F05 slice 08) |
-| `electron/main.ts` | Installs the HPC cluster settings (`installAthenaHpcCluster`) after the HPC bridge, whose remembered user name they share (F19 slice 13) |
+| `electron/main.ts` | Makes the app's HPC sessions (`installAthenaHpcSessions`) and hands them to the HPC bridge and to the HPC cluster (`installAthenaHpcCluster`: the settings and the connection test), which share the sign-in (F19 slices 13 and 14) |
 | `src/app/settings/model-settings.tsx` | The main page shows `AthenaHpcSettings`, the user's HPC cluster settings, under the local models (F19 slice 13) |
 | `package.json` | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it |
 
@@ -1210,14 +1210,65 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     Keys this build does not know are kept on a rewrite.
   - The user name is not in that file. It is the one the HPC sign-in remembers
     (`hpc-bridge-user.json`): Save hands it to the sign-in
-    (`HpcBridge.rememberUser`), so the local-models dialog offers it; a sign-in
-    there under another name is what the form shows next. Saving another name
-    ends a password sign-in made under the old one.
+    (`HpcSessions.rememberUser`), so the local-models dialog offers it; a
+    sign-in there under another name is what the form shows next. Saving
+    another name ends a password sign-in made under the old one.
   - Delete removes `hpc.json` and forgets the user name (and so the sign-in).
   - IPC, all under row `F19` (`settings-control:hpc-cluster`,
-    `ipc:athena:hpc:*`): `athena:hpc:status|save|delete`, pushed on
-    `athena:hpc:changed`; preload `window.athenaDesktop.hpcCluster`. With the
+    `ipc:athena:hpc:*`): `athena:hpc:status|save|delete` (and slice 14's
+    `test|sign-out`), pushed on `athena:hpc:changed`; preload
+    `window.athenaDesktop.hpcCluster`. With the
     row off the channels are not registered and the section is hidden; in a
     stock build the section is hidden and every call is refused.
   - Tests: `electron/athena/hpc-cluster.test.ts`,
     `src/athena/managed/hpc-settings.test.tsx`.
+- The shared sessions (slice 14): `electron/athena/hpc-sessions.ts`. One
+  `HpcSessions`, made in main (`installAthenaHpcSessions`), owns the sign-in
+  (`HpcSignIn`: the user name, the password in memory) and one `HpcSession`
+  per login host and port. The bridge and the cluster each ask it for a hold
+  (`hold(host, port, user)` → `open()`, `release()`, `client`).
+  - The same host and port: one connection for both. Other hosts: two
+    sessions on the one sign-in; when a login host accepts it, a session that
+    waited for a sign-in is opened with it, so a wrong password reaches one
+    login host, once.
+  - A holder that comes while the connection is up is handed it (nothing is
+    dialed); one that leaves does not cut the other; the last one leaving
+    closes it. So the bridge restarting, or local models going off, leaves
+    the cluster's channels alone, and the password is kept while a holder
+    wants a session (`forgetPasswordUnlessHeld`). A bridge alone on its
+    session behaves as before; its tests are unchanged.
+  - Signing out is of the HPC as a whole (`signOut`, `forgetUser`,
+    `rememberUser` with another name): the password is forgotten, the
+    connections made with it close, and each holder is told (`onSignedOut`).
+    Local models' Disconnect and Forget, and the cluster's Sign out and Delete,
+    all go through it. A connection on a configured key is not touched.
+  - Not kept: after a wake the bridge no longer redials at once when the
+    cluster holds the same connection; the keepalives notice a dead link
+    within 10 s.
+- Test connection (slice 14): `HpcCluster.test` (`hpc-cluster.ts`), the
+  "Test connection" button of the section. In order, stopping at the first
+  failure (`HpcTestFailure`, said in words by `HPC_TEST_FAILURES`):
+  1. the login host has a pinned key (`host_key_unknown`: it is never
+     contacted) and answers with it (`host_key_mismatch`);
+  2. the sign-in: a configured key, else the password. With nothing held the
+     answer is `sign_in_needed`: the renderer opens the sign-in dialog
+     (`local-models-dialog.tsx`, `purpose: 'cluster'`) and calls the test again
+     with `{ password }`. `wrong_password` (sent once, forgotten),
+     `second_factor` ("not supported yet"), `unreachable`;
+  3. the project folder (`hpc-cluster-checks.ts`): `folder_missing`,
+     `folder_not_writable`. A file with a random name is made with `noclobber`
+     and removed before the script answers;
+  4. Slurm: `sinfo` answers (`slurm_unavailable`), the account is one
+     `sacctmgr` lists for the user (`accounts_unavailable`, `unknown_account`),
+     the partition one `sinfo` lists (`unknown_partition`).
+  - Commands run with `hpcExec` (`hpc-exec.ts`): one `exec` channel each, no
+    terminal, input ended at once, a time limit, output kept up to a limit.
+    Values go through `shellQuote`; a script is handed whole to `sh -c` (the
+    folder) or `bash -lc` (Slurm: a cluster's profile puts it on the path).
+  - After a test that signed in the cluster keeps its hold: `state.signedIn`,
+    `HpcCluster.client` for the command runner to come, and a bridge on the
+    same login host connects without a sign-in.
+  - Tests: `electron/athena/hpc-sessions.test.ts`,
+    `hpc-cluster-connection.test.ts` (with the leak sweep), on the stand-in
+    login node of `hpc-cluster.test-helper.ts`, which runs each command with
+    the machine's shell in a made-up home.

@@ -1,12 +1,15 @@
 /**
- * Settings › Model, "HPC cluster" (F19 slice 13): where a user says who they are on the cluster and where Athena
- * works there.
+ * Settings › Model, "HPC cluster" (F19 slices 13 and 14): where a user says who they are on the cluster and where
+ * Athena works there, and tests the connection.
  *
  * - Four fields: the HPC user name and the project folder (both needed), a default Slurm account and partition
  *   (optional). The project folder is proposed from the user name until the user edits it.
  * - Electron main saves them (`saveHpcCluster`) and is the authority on what may be saved; the form checks with the
  *   same rules (electron/athena/hpc-cluster-types.ts) so a mistake is named before Save. No password is asked here.
  * - The settings can be changed or deleted at any time.
+ * - "Test connection" (slice 14) tests what is saved: main signs in and says the first thing that is wrong, in
+ *   words (`HPC_TEST_FAILURES`). When main has nothing to sign in with, the sign-in dialog asks for the password
+ *   (local-models-dialog.tsx). While signed in, "Sign out" signs out of the HPC as a whole, local models too.
  * - The section says what Athena enforces on the cluster and what it does not.
  *
  * Nothing shows while feature row F19 is off, or in a stock build.
@@ -25,6 +28,8 @@ import {
   checkHpcSettings,
   defaultProjectFolder,
   HPC_CLUSTER_SETTINGS_ENTRY,
+  HPC_TEST_FAILURES,
+  HPC_TEST_PASSED,
   type HpcSettingsField,
   type HpcSettingsProblem,
   type HpcSettingsProblems
@@ -34,10 +39,13 @@ import { useFeatureEntry } from './features'
 import {
   $hpcCluster,
   $hpcClusterOn,
+  $hpcClusterTest,
   connectHpcCluster,
   deleteHpcCluster,
   type HpcClusterState,
-  saveHpcCluster
+  saveHpcCluster,
+  signOutHpcCluster,
+  testHpcCluster
 } from './hpc-cluster'
 
 export const HPC_SETTINGS = {
@@ -60,6 +68,12 @@ export const HPC_SETTINGS = {
   projectFolderHint: 'Where Athena works on the cluster: the full path of a folder of your own.',
   save: 'Save',
   saved: 'Saved.',
+  signOut: 'Sign out',
+  signOutHint: 'Signing out forgets your password and disconnects local models too.',
+  signedIn: 'Signed in to the cluster',
+  test: 'Test connection',
+  testFailed: 'Athena could not run the test. Try again.',
+  testing: 'Testing…',
   title: 'HPC cluster',
   username: 'HPC username',
   usernameHint: 'The name you sign in to the cluster with. Local models use the same one.'
@@ -119,6 +133,9 @@ function HpcSettingsForm({
   const [folderEdited, setFolderEdited] = useState(settings.projectFolder !== null)
   const [problems, setProblems] = useState<HpcSettingsProblems>({})
   const [busy, setBusy] = useState(false)
+  const testing = useStore($hpcClusterTest).running
+  // The test is of what is saved, so there is none to run while the form says something else.
+  const unsaved = FIELDS.some(({ field }) => values[field].trim() !== (settings[field] ?? ''))
 
   const change = (field: HpcSettingsField, value: string) => {
     onNote(null)
@@ -185,7 +202,7 @@ function HpcSettingsForm({
                   aria-label={title}
                   autoComplete="off"
                   disabled={busy}
-                  name={`athena-hpc-${field}`}
+                  name={`athena-hpc-setting-${field}`}
                   onChange={event => change(field, event.target.value)}
                   spellCheck={false}
                   value={values[field]}
@@ -214,6 +231,15 @@ function HpcSettingsForm({
             {HPC_SETTINGS.delete}
           </Button>
         ) : null}
+        <Button
+          disabled={busy || testing || !state.saved || unsaved}
+          onClick={() => void testHpcCluster()}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {testing ? HPC_SETTINGS.testing : HPC_SETTINGS.test}
+        </Button>
         {note ? (
           <span
             className={note.failed ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
@@ -233,6 +259,7 @@ export function AthenaHpcSettings() {
   const on = useStore($hpcClusterOn)
   const listed = useFeatureEntry(HPC_CLUSTER_SETTINGS_ENTRY)
   const state = useStore($hpcCluster)
+  const { outcome } = useStore($hpcClusterTest)
   // Kept here: the form starts again from what main holds after each save.
   const [note, setNote] = useState<Note | null>(null)
 
@@ -250,6 +277,31 @@ export function AthenaHpcSettings() {
       </p>
       {/* What main holds changed under the form (a save, a delete, a sign-in elsewhere): start from it again. */}
       <HpcSettingsForm key={JSON.stringify([state.saved, state.settings])} note={note} onNote={setNote} state={state} />
+      {outcome ? (
+        <p
+          className={outcome === 'passed' ? 'mt-2 text-xs text-muted-foreground' : 'mt-2 text-xs text-destructive'}
+          data-athena-hpc-test={outcome}
+          data-testid="athena-hpc-test-result"
+          role={outcome === 'passed' ? 'status' : 'alert'}
+        >
+          {outcome === 'passed'
+            ? HPC_TEST_PASSED
+            : outcome === 'error'
+              ? HPC_SETTINGS.testFailed
+              : HPC_TEST_FAILURES[outcome]}
+        </p>
+      ) : null}
+      {state.signedIn ? (
+        <ListRow
+          action={
+            <Button onClick={() => void signOutHpcCluster()} size="sm" variant="outline">
+              {HPC_SETTINGS.signOut}
+            </Button>
+          }
+          description={HPC_SETTINGS.signOutHint}
+          title={<span data-testid="athena-hpc-signed-in">{HPC_SETTINGS.signedIn}</span>}
+        />
+      ) : null}
       <div className="mt-4 text-xs text-muted-foreground" data-testid="athena-hpc-limits">
         <p className="font-medium text-foreground">{HPC_SETTINGS.limitsTitle}</p>
         <ul className="mt-1 list-disc pl-4">

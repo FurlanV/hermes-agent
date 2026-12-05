@@ -108,12 +108,22 @@ export interface LocalModelsDialogState {
   /** The label of the model the user picked, when the dialog opened from a pick. */
   label?: string
   open: boolean
+  /**
+   * `cluster`: the dialog signs in for the HPC cluster's connection test (F19 slice 14, hpc-cluster.ts) instead of
+   * connecting the local models. It is the same sign-in either way: one HPC account, asked for once.
+   */
+  purpose?: 'cluster'
 }
 
 export const $localModelsDialog = atom<LocalModelsDialogState>({ open: false })
 
 export function openLocalModelsDialog(label?: string): void {
   $localModelsDialog.set({ ...(label ? { label } : {}), open: true })
+}
+
+/** Open the dialog for the HPC cluster's connection test: it asks for the password of the saved user name. */
+export function openHpcClusterSignIn(): void {
+  $localModelsDialog.set({ open: true, purpose: 'cluster' })
 }
 
 /** Close the dialog. `cancelled` also drops the pick that was waiting for the connection. */

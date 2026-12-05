@@ -1,6 +1,7 @@
-// Athena HPC cluster (F19 slice 13): the user's cluster settings, as main and the renderer both see them, and the
-// rules a value must pass. No runtime imports, so the renderer and the sandboxed preload can use these. Main is the
-// authority: the form checks with the same rules only to say sooner what main would refuse.
+// Athena HPC cluster (F19 slices 13 and 14): the user's cluster settings and the connection test, as main and the
+// renderer both see them, and the rules a value must pass. No runtime imports, so the renderer and the sandboxed
+// preload can use these. Main is the authority: the form checks with the same rules only to say sooner what main
+// would refuse.
 
 import { hpcUsername } from './hpc-bridge-types'
 
@@ -15,7 +16,9 @@ export const HPC_CLUSTER_CHANNELS = Object.freeze({
   changed: 'athena:hpc:changed',
   delete: 'athena:hpc:delete',
   save: 'athena:hpc:save',
-  status: 'athena:hpc:status'
+  signOut: 'athena:hpc:sign-out',
+  status: 'athena:hpc:status',
+  test: 'athena:hpc:test'
 } as const)
 
 export type HpcSettingsField = 'account' | 'partition' | 'projectFolder' | 'username'
@@ -48,6 +51,74 @@ export interface HpcClusterState {
   saved: boolean
   /** What is saved; the user name is there as soon as either sign-in or the form remembered one. */
   settings: { [Field in HpcSettingsField]: null | string }
+  /** Whether main is signed in to the cluster's login host now (after a connection test that got that far). */
+  signedIn: boolean
+}
+
+/**
+ * The first thing a connection test found wrong, as a stable word, in the order the test looks:
+ * - `not_configured`: the settings are not saved;
+ * - `host_key_unknown` (the build pins no key for the login host: it is never contacted), `host_key_mismatch` (it
+ *   answered with another key: nothing was sent to it);
+ * - `sign_in_needed` (main holds nothing to sign in with: the dialog must ask), `wrong_password`, `second_factor`
+ *   (the login host asked for more than one password: not supported yet), `key_refused` and `key_unreadable` (a
+ *   configured SSH key), `unreachable`, `ssh_unavailable` (a broken build);
+ * - `folder_missing`, `folder_not_writable`;
+ * - `slurm_unavailable` (`sinfo` did not answer), `accounts_unavailable` (the cluster did not list the user's
+ *   accounts), `unknown_account`, `unknown_partition`;
+ * - `no_answer`: a command on the login host ran out of time.
+ */
+export type HpcTestFailure =
+  | 'accounts_unavailable'
+  | 'folder_missing'
+  | 'folder_not_writable'
+  | 'host_key_mismatch'
+  | 'host_key_unknown'
+  | 'key_refused'
+  | 'key_unreadable'
+  | 'no_answer'
+  | 'not_configured'
+  | 'second_factor'
+  | 'sign_in_needed'
+  | 'slurm_unavailable'
+  | 'ssh_unavailable'
+  | 'unknown_account'
+  | 'unknown_partition'
+  | 'unreachable'
+  | 'wrong_password'
+
+/** How a connection test ended. It never carries what was signed in with. */
+export interface HpcTestResult {
+  /** Absent when every check passed. */
+  failure?: HpcTestFailure
+  ok: boolean
+  state: HpcClusterState
+}
+
+/** What the user reads for each outcome of a connection test. */
+export const HPC_TEST_PASSED =
+  'The connection works: Athena signed in, can write to your project folder, and Slurm answers.'
+
+export const HPC_TEST_FAILURES: Readonly<Record<HpcTestFailure, string>> = {
+  accounts_unavailable: 'Athena could not check your default account: the cluster did not list your Slurm accounts.',
+  folder_missing: 'Your project folder does not exist on the cluster. Check the path, or create the folder first.',
+  folder_not_writable: 'Your project folder is on the cluster, but your account cannot write to it.',
+  host_key_mismatch:
+    'Athena could not confirm it was talking to the cluster (host key mismatch), so nothing was sent. Contact your administrator.',
+  host_key_unknown:
+    "This version of Athena does not know the cluster's login node (unknown host key), so it did not connect. Contact your administrator.",
+  key_refused: 'The cluster did not accept the SSH key on this computer.',
+  key_unreadable: 'The SSH key on this computer could not be read.',
+  no_answer: 'The cluster did not answer in time. Try again.',
+  not_configured: 'Save your HPC username and project folder first.',
+  second_factor: 'The cluster asked for a second sign-in step. Athena does not support that yet.',
+  sign_in_needed: 'Sign in to test the connection.',
+  slurm_unavailable: 'Athena signed in, but Slurm did not answer (sinfo). Try again later.',
+  ssh_unavailable: 'Athena could not open the connection on this computer.',
+  unknown_account: 'Your default account is not one of your Slurm accounts on the cluster.',
+  unknown_partition: 'Your default partition is not a partition on the cluster.',
+  unreachable: 'Athena could not reach the cluster. Check your network connection and try again.',
+  wrong_password: 'The cluster did not accept that username and password. Check them and try again.'
 }
 
 export type HpcClusterSaveResult = { ok: false; problems: HpcSettingsProblems } | { ok: true; state: HpcClusterState }
@@ -58,7 +129,14 @@ export interface AthenaHpcClusterApi {
   delete: () => Promise<HpcClusterState>
   onChanged: (callback: (state: HpcClusterState) => void) => () => void
   save: (settings: { [Field in HpcSettingsField]?: null | string }) => Promise<HpcClusterSaveResult>
+  /** Sign out of the HPC as a whole: the password is forgotten, for local models too. */
+  signOut: () => Promise<HpcClusterState>
   status: () => Promise<HpcClusterState>
+  /**
+   * Test the connection with the saved settings. With a sign-in (the dialog's password, sent once): main keeps it
+   * in memory and signs in with it. Answers once the test is over.
+   */
+  test: (signIn?: { password: string }) => Promise<HpcTestResult>
 }
 
 // ── The rules ───────────────────────────────────────────────────────────────

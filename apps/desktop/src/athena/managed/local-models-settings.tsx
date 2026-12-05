@@ -22,6 +22,7 @@ import { Network } from '@/lib/icons'
 import type { AthenaHpcBridgeApi, HpcBridgeStatus } from '../../../electron/athena/hpc-bridge-types'
 import { findModelEntry } from '../../../electron/athena/model-policy'
 
+import { $hpcClusterOn } from './hpc-cluster'
 import { $hpcBridge, offerConnect } from './local-models'
 import {
   bridgeStatus,
@@ -63,6 +64,8 @@ export const LOCAL_MODELS_SETTINGS = {
   forget: 'Forget',
   intro:
     'Local models run on the HPC. Athena connects to them from this computer while it is open. Disconnecting also forgets your password; Athena never saves it.',
+  /** Added while the HPC cluster settings are there (F19 slice 14): it is one sign-in for both. */
+  introCluster: 'It also signs you out of the HPC cluster.',
   title: 'Local models',
   username: 'Remembered HPC username',
   usernameHint: 'Filled in for you the next time you connect. Forgetting it also disconnects.'
@@ -75,6 +78,7 @@ const bridgeApi = (): AthenaHpcBridgeApi | undefined =>
 export function AthenaLocalModelsSettings() {
   const status = useStore($hpcBridge)
   const models = enforcedModels(useStore($managedModels))
+  const cluster = useStore($hpcClusterOn)
   const [busy, setBusy] = useState(false)
 
   if (!models || !models.localModels.on || models.localModels.configured.length === 0) {
@@ -103,7 +107,10 @@ export function AthenaLocalModelsSettings() {
   return (
     <section data-testid="athena-local-models-settings">
       <SectionHeading icon={Network} title={LOCAL_MODELS_SETTINGS.title} />
-      <p className="mb-3 text-xs text-muted-foreground">{LOCAL_MODELS_SETTINGS.intro}</p>
+      <p className="mb-3 text-xs text-muted-foreground">
+        {LOCAL_MODELS_SETTINGS.intro}
+        {cluster ? ` ${LOCAL_MODELS_SETTINGS.introCluster}` : null}
+      </p>
       <div className="grid gap-1">
         <ListRow
           action={

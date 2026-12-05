@@ -17,14 +17,19 @@
 // - The connection is an HPC session's (hpc-session.ts, F19 slice 02): the host-key check, the sign-in, the
 //   keepalives and the reconnect are there, and the bridge is the session's first user. What stays here is what the
 //   connection is for: the forwards, the record, and the status the Desktop shows.
+// - The session and the sign-in are the app's, not the bridge's (hpc-sessions.ts, F19 slice 14): the HPC cluster
+//   works over the same connection when it names the same login host, and signs in with the same password. The
+//   bridge holds the session while it runs and lets go of it when it restarts or stops; the connection closes, and
+//   the password is forgotten, only when no one else holds it. Disconnect and Forget sign the user out of the HPC
+//   as a whole.
 // - It runs only while feature row F05 is on, `local_models.enabled` is true, the config names the hosts, the build
 //   pins a host key for the login host and main holds something to sign in with: a configured key
 //   (hpc-bridge-keys.ts) or the password the user entered (hpc-bridge-user.ts). Otherwise nothing is contacted and
 //   the status says why.
 // - Signing in (F05 slice 07): with a configured key, or with the user's HPC user name and password, entered once
 //   in the Desktop's dialog (`signIn`). The password is held in main's memory for the app's run, in the sign-in the
-//   session reads (`HpcSignIn`). It is forgotten on quit, on Disconnect, when local models go off, and the moment
-//   the login host refuses it. The user name is remembered for the next launch (`hpc-bridge-user.json`); the
+//   session reads (`HpcSignIn`). It is forgotten on quit, on Disconnect, when local models go off (unless the HPC
+//   cluster is signed in with it), and the moment the login host refuses it. The user name is remembered for the next launch (`hpc-bridge-user.json`); the
 //   password never reaches a file, a log line, a status or the record.
 // - Every forward listens on 127.0.0.1 only. Each server's port is chosen once and kept in
 //   `$HERMES_HOME/athena/hpc-bridge-port.json`, so the address hermes is pinned to is the same after every launch;
@@ -45,10 +50,9 @@ import type { BrowserWindow, IpcMain } from 'electron'
 import type { Client } from 'ssh2'
 
 import type { AthenaClientConfig } from './client-config'
-import { devOverridesFromEnv } from './client-config'
 import type { ClientConfigSnapshot } from './client-config-types'
 import { featureStates } from './feature-registry'
-import { type BridgeKeyProvider, devBridgeKeyProvider, type HostKeyPins, hostKeyTable } from './hpc-bridge-keys'
+import { type BridgeKeyProvider, type HostKeyPins, NO_BRIDGE_KEY } from './hpc-bridge-keys'
 import { DEFAULT_MODEL_SERVER, MODEL_SERVER_ID, removeBridgeRecord, writeBridgeRecord } from './hpc-bridge-record'
 import {
   HPC_BRIDGE_CHANNELS,
@@ -59,7 +63,8 @@ import {
   type HpcBridgeStatus
 } from './hpc-bridge-types'
 import { bridgePassword, bridgeUsername } from './hpc-bridge-user'
-import { HpcSession, type HpcSessionTimings, type HpcSessionUser, HpcSignIn, loadSsh2 } from './hpc-session'
+import { type HpcSessionTimings, type HpcSessionUser, type HpcSignIn, loadSsh2 } from './hpc-session'
+import { HPC_SESSION_TIMINGS, type HpcSessionHold, HpcSessions, installAthenaHpcSessions } from './hpc-sessions'
 import { onMainPoliciesChanged } from './main-policy'
 import { LOCAL_MODELS_FEATURE } from './model-policy'
 import { policyRefusalMessage } from './policy-seams'
@@ -247,18 +252,14 @@ export interface BridgeTimings extends HpcSessionTimings {
 }
 
 /**
- * A dead link is noticed after `keepaliveIntervalMs` × `keepaliveCountMax` (10 s). After a failure the next attempt
- * is at most 15 s away and gives up after 10 s, so the bridge is back within 30 s of the login host being reachable.
- * A model server that is down is asked for again on the same backoff, so it is back within 15 s + 5 s of answering.
+ * The session's timings (hpc-sessions.ts `HPC_SESSION_TIMINGS`: the bridge is back within 30 s of the login host
+ * being reachable), and the bridge's own. A model server that is down is asked for again on the session's backoff,
+ * so it is back within 15 s + 5 s of answering.
  */
 export const BRIDGE_TIMINGS: BridgeTimings = Object.freeze({
+  ...HPC_SESSION_TIMINGS,
   applyDebounceMs: 250,
-  backoffMs: Object.freeze([500, 1000, 2000, 4000, 8000, 15_000]),
-  hostKeyRetryMs: 60_000,
-  keepaliveCountMax: 2,
-  keepaliveIntervalMs: 5000,
-  probeTimeoutMs: 5000,
-  readyTimeoutMs: 10_000
+  probeTimeoutMs: 5000
 })
 
 export interface HpcBridgeOptions {
@@ -266,15 +267,21 @@ export interface HpcBridgeOptions {
   applyConfig?: () => Promise<unknown> | void
   /** `$HERMES_HOME/athena`: the bridge record and the remembered ports live here. */
   athenaDir: string
-  /** The pinned host keys (hpc-bridge-keys.ts `hostKeyTable`). */
-  hostKeys: HostKeyPins
-  keyProvider: BridgeKeyProvider
+  /** The pinned host keys (hpc-bridge-keys.ts `hostKeyTable`), for a bridge that makes its own sessions. */
+  hostKeys?: HostKeyPins
+  /** The key source, for a bridge that makes its own sessions. */
+  keyProvider?: BridgeKeyProvider
   log?: (line: string) => void
   now?: () => number
   /** Called after the bridge record was written or removed (main re-reads it into the client-config snapshot). */
   onRecord?: () => void
   /** Called with each new status. */
   onStatus?: (status: HpcBridgeStatus) => void
+  /**
+   * The app's HPC sessions, shared with the HPC cluster (F19 slice 14). Without them the bridge makes its own from
+   * `hostKeys`, `keyProvider` and `timings`, and is their only holder.
+   */
+  sessions?: HpcSessions
   /** The current client-config snapshot (null before there is one). */
   snapshot: () => Pick<ClientConfigSnapshot, 'config' | 'variant'> | null
   timings?: Partial<BridgeTimings>
@@ -307,8 +314,8 @@ export class HpcBridge {
   private paused = false
   /** Bumped by every start and stop: listeners an older attempt was opening are then dropped where they land. */
   private generation = 0
-  /** The connection to the plan's login host. Kept across restarts while the login host stays the same. */
-  private session: HpcSession | null = null
+  /** The bridge's claim on the session of the plan's login host. Kept across restarts while the host stays the same. */
+  private hold: HpcSessionHold | null = null
   /** Whether `connected` was announced for the current connection (after the first server answered, or all failed). */
   private announced = false
   /** One forward per model server of the plan, by server id. A listener outlives the connection it served. */
@@ -323,6 +330,7 @@ export class HpcBridge {
   private reconciling = false
   private reconcileAgain = false
   private stopped = false
+  private readonly sessions: HpcSessions
   /** What main signs in with: the key, or the user name and the password (held there, in memory only). */
   private readonly login: HpcSignIn
   /** Called at each new status (a sign-in waits here for its attempt to settle). */
@@ -332,7 +340,17 @@ export class HpcBridge {
     this.log = options.log ?? (() => {})
     this.now = options.now ?? Date.now
     this.timings = { ...BRIDGE_TIMINGS, ...options.timings }
-    this.login = new HpcSignIn({ athenaDir: options.athenaDir, keyProvider: options.keyProvider, log: this.log })
+    this.sessions =
+      options.sessions ??
+      new HpcSessions({
+        athenaDir: options.athenaDir,
+        hostKeys: options.hostKeys ?? {},
+        keyProvider: options.keyProvider ?? NO_BRIDGE_KEY,
+        log: this.log,
+        timings: this.timings
+      })
+    this.login = this.sessions.signIn
+    this.sessions.onSignedOut(this.signedOut)
     this.current = {
       credential: 'none',
       reason: 'feature_off',
@@ -342,9 +360,9 @@ export class HpcBridge {
     }
   }
 
-  /** The session's live connection (null while it is not signed in). */
+  /** The session's live connection (null while it is not signed in, or the bridge does not hold the session). */
   private get client(): Client | null {
-    return this.session?.client ?? null
+    return this.hold?.client ?? null
   }
 
   status(): HpcBridgeStatus {
@@ -392,8 +410,9 @@ export class HpcBridge {
     const off = bridgeOffReason(snapshot) ?? (this.paused ? 'disconnected' : null)
 
     if (off) {
-      // Not wanted (the row or the switch went off, or the user disconnected): nothing is kept to sign in with.
-      this.login.forgetPassword()
+      // Not wanted (the row or the switch went off, or the user disconnected): nothing is kept to sign in with,
+      // unless the HPC cluster is signed in with it.
+      this.sessions.forgetPasswordUnlessHeld(this.sessionUser)
       this.teardown()
       this.setStatus('off', off)
 
@@ -480,10 +499,13 @@ export class HpcBridge {
     })
   }
 
-  /** The user disconnects: the forwards close and stay closed until `connect`, and the password is forgotten. */
+  /**
+   * The user disconnects: the forwards close and stay closed until `connect`, and the password is forgotten. That
+   * signs the user out of the HPC as a whole: the HPC cluster's connection closes too.
+   */
   disconnect(): HpcBridgeStatus {
     this.paused = true
-    this.login.forgetPassword()
+    this.sessions.signOut(this.signedOut)
     this.reconcile()
     this.announce()
 
@@ -491,36 +513,27 @@ export class HpcBridge {
   }
 
   /**
-   * Forget the remembered user name. The sign-in goes with it: the password is forgotten and a bridge that was
-   * opened with it closes. A bridge on a configured key is not touched.
+   * Forget the remembered user name. The sign-in goes with it, for the HPC as a whole: the password is forgotten
+   * and a bridge that was opened with it closes. A bridge on a configured key is not touched.
    */
   forgetUser(): HpcBridgeStatus {
-    this.login.forgetUser()
-
-    if (this.plan && this.login.credential() !== 'key') {
-      this.restart()
-    }
-
-    this.announce()
+    this.sessions.forgetUser(this.signedOut)
+    this.signedOut()
 
     return this.current
   }
 
   /**
-   * The user saved a name in the HPC cluster settings (F19 slice 13): the sign-in dialog offers it from now on. A
-   * bridge signed in under another name with a password closes, as after `forgetUser`.
+   * The user was signed out of the HPC (here by Forget; elsewhere by the HPC cluster settings: Sign out, Delete, or
+   * another user name saved). A bridge on a password has nothing to sign in with until the dialog is answered
+   * again; the status says the user name as it is now.
    */
-  rememberUser(username: string): HpcBridgeStatus {
-    const signedOut = this.login.username !== username && this.login.credential() === 'password'
-    this.login.remember(username)
-
-    if (signedOut && this.plan) {
+  private readonly signedOut = (): void => {
+    if (this.plan && this.login.credential() !== 'key') {
       this.restart()
     }
 
     this.announce()
-
-    return this.current
   }
 
   /** Tell the status again when what main holds, or the user name, changed under the same state. */
@@ -545,7 +558,7 @@ export class HpcBridge {
   /** The app quits: close everything and remove the record, synchronously. */
   stop(): void {
     this.stopped = true
-    this.login.forgetPassword()
+    this.sessions.forgetPasswordUnlessHeld(this.sessionUser)
     this.teardown()
     this.setStatus('off', bridgeOffReason(this.options.snapshot()) ?? 'disconnected')
 
@@ -636,11 +649,14 @@ export class HpcBridge {
 
   // ── Stopping ──────────────────────────────────────────────────────────────
 
-  /** Close the connection, the forwarded sockets and the listeners, and remove the record. Leaves the status alone. */
+  /**
+   * Let go of the session (it closes unless the HPC cluster holds it), close the forwarded sockets and the listeners,
+   * and remove the record. Leaves the status alone.
+   */
   private teardown(options: { keepListeners?: boolean } = {}): void {
     this.generation += 1
     this.plan = null
-    this.session?.close()
+    this.hold?.release()
     this.announced = false
     this.closeSockets()
     this.resetForwards()
@@ -759,19 +775,11 @@ export class HpcBridge {
   private begin(): void {
     const { loginHost, loginPort } = this.plan!
 
-    if (this.session?.host !== loginHost || this.session.port !== loginPort) {
-      this.session = new HpcSession({
-        host: loginHost,
-        hostKeys: this.options.hostKeys,
-        log: this.log,
-        port: loginPort,
-        signIn: this.login,
-        timings: this.timings
-      })
-      this.session.attach(this.sessionUser)
+    if (this.hold?.host !== loginHost || this.hold.port !== loginPort) {
+      this.hold = this.sessions.hold(loginHost, loginPort, this.sessionUser)
     }
 
-    this.starting = this.session.open()
+    this.starting = this.hold.open()
   }
 
   /** What the bridge does when its session says the connection came, went, or cannot be made. */
@@ -1112,6 +1120,8 @@ export interface InstallHpcBridgeOptions {
   /** Tests, and the key setup of a later slice (default: the development key source). */
   keyProvider?: BridgeKeyProvider
   log: (line: string) => void
+  /** The app's HPC sessions (`installAthenaHpcSessions`). With them, `hostKeys` and `keyProvider` are theirs. */
+  sessions?: HpcSessions
   onlinePollMs?: number
   powerMonitor?: () => PowerEvents
   timings?: Partial<BridgeTimings>
@@ -1125,15 +1135,11 @@ export function athenaHpcBridge(): HpcBridge | null {
 }
 
 export function installAthenaHpcBridge(options: InstallHpcBridgeOptions): HpcBridge {
-  const env = options.env ?? process.env
-  const devOverrides = devOverridesFromEnv(env, options.installStamp)
   const snapshot = () => options.clientConfig()?.snapshot() ?? null
 
   const bridge = new HpcBridge({
     applyConfig: options.applyConfig,
     athenaDir: options.athenaDir,
-    hostKeys: options.hostKeys ?? hostKeyTable(env, devOverrides, options.log),
-    keyProvider: options.keyProvider ?? devBridgeKeyProvider(env, devOverrides, options.log),
     log: options.log,
     onRecord: () => {
       options.clientConfig()?.refresh()
@@ -1145,6 +1151,7 @@ export function installAthenaHpcBridge(options: InstallHpcBridgeOptions): HpcBri
         }
       }
     },
+    sessions: options.sessions ?? installAthenaHpcSessions(options),
     snapshot,
     timings: options.timings
   })

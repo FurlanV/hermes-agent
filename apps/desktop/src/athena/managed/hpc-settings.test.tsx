@@ -1,22 +1,30 @@
-// F19 slice 13: the "HPC cluster" section of Settings › Model. A user enters, changes and deletes their cluster
-// settings; the project folder is proposed from the user name; a folder main would refuse is named before Save; the
-// user name follows the local-models sign-in; and nothing shows with row F19 off or in a stock build.
-// Main is a stand-in (`window.athenaDesktop.hpcCluster`); electron/athena/hpc-cluster.test.ts covers main.
+// F19 slices 13 and 14: the "HPC cluster" section of Settings › Model. A user enters, changes and deletes their
+// cluster settings; the project folder is proposed from the user name; a folder main would refuse is named before
+// Save; the user name follows the local-models sign-in; and nothing shows with row F19 off or in a stock build.
+// "Test connection" says in words how main's test ended, asks for the password in the sign-in dialog when main has
+// nothing to sign in with, and hands it to main once.
+// Main is a stand-in (`window.athenaDesktop.hpcCluster`); electron/athena/hpc-cluster.test.ts and
+// hpc-cluster-connection.test.ts cover main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
   type AthenaHpcClusterApi,
   checkHpcSettings,
-  type HpcClusterState
+  HPC_TEST_FAILURES,
+  HPC_TEST_PASSED,
+  type HpcClusterState,
+  type HpcTestFailure
 } from '../../../electron/athena/hpc-cluster-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { installFeaturePolicy } from './feature-policy'
-import { $hpcCluster } from './hpc-cluster'
+import { $hpcCluster, $hpcClusterTest } from './hpc-cluster'
 import { AthenaHpcSettings, HPC_SETTINGS, HPC_SETTINGS_PROBLEMS } from './hpc-settings'
-import { $hpcBridge } from './local-models'
-import { LUNA, managedSnapshot } from './managed-models-fixture'
+import { $hpcBridge, $localModelsDialog, resetLocalModels } from './local-models'
+import { AthenaLocalModelsDialog, HPC_CLUSTER_DIALOG, LOCAL_MODELS_DIALOG } from './local-models-dialog'
+import { AthenaLocalModelsSettings, LOCAL_MODELS_SETTINGS } from './local-models-settings'
+import { LUNA, managedSnapshot, QWEN } from './managed-models-fixture'
 
 const USER = 'researcher1'
 const FOLDER = `/hpf/largeprojects/tcagstor/users/${USER}`
@@ -24,9 +32,25 @@ const EMPTY = { account: null, partition: null, projectFolder: null, username: n
 
 interface FakeMain {
   api: { [Call in keyof AthenaHpcClusterApi]: ReturnType<typeof vi.fn<AthenaHpcClusterApi[Call]>> }
+  /** What main's next connection tests answer, in order (then: passed). `sign_in_needed` is said while no password came. */
+  outcomes: (HpcTestFailure | 'passed')[]
+  /** Every password the window handed over with a test. */
+  passwords: string[]
   settings: HpcClusterState['settings']
+  signedIn: boolean
   state: () => HpcClusterState
 }
+
+/** The outcomes of a test that end before, or at, the sign-in: main is not signed in after them. */
+const NOT_SIGNED_IN: readonly string[] = [
+  'host_key_mismatch',
+  'host_key_unknown',
+  'not_configured',
+  'second_factor',
+  'sign_in_needed',
+  'unreachable',
+  'wrong_password'
+]
 
 /** Main, stood in: it keeps the settings, checks them with main's own rules and tells the window of each change. */
 function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
@@ -36,6 +60,7 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
     api: {
       delete: vi.fn(async () => {
         main.settings = EMPTY
+        main.signedIn = false
         listener(main.state())
 
         return main.state()
@@ -59,13 +84,34 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
 
         return { ok: true as const, state: main.state() }
       }),
-      status: vi.fn(async () => main.state())
+      signOut: vi.fn(async () => {
+        main.signedIn = false
+
+        return main.state()
+      }),
+      status: vi.fn(async () => main.state()),
+      test: vi.fn(async (signIn?: { password: string }) => {
+        if (signIn) {
+          main.passwords.push(signIn.password)
+        }
+
+        const outcome = main.outcomes.shift() ?? 'passed'
+        main.signedIn = !NOT_SIGNED_IN.includes(outcome)
+
+        return outcome === 'passed'
+          ? { ok: true, state: main.state() }
+          : { failure: outcome, ok: false, state: main.state() }
+      })
     },
+    outcomes: [],
+    passwords: [],
     settings,
+    signedIn: false,
     state: () => ({
       host: 'slogin.ccm.sickkids.ca',
       saved: main.settings.projectFolder !== null,
-      settings: main.settings
+      settings: main.settings,
+      signedIn: main.signedIn
     })
   }
 
@@ -95,7 +141,9 @@ function open(main: FakeMain, config: ClientConfigSnapshot = snapshot()) {
   return render(<AthenaHpcSettings />)
 }
 
-const field = (name: string) => window.document.querySelector<HTMLInputElement>(`input[name="athena-hpc-${name}"]`)!
+const field = (name: string) =>
+  window.document.querySelector<HTMLInputElement>(`input[name="athena-hpc-setting-${name}"]`)!
+
 const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } })
 const save = () => fireEvent.submit(screen.getByTestId('athena-hpc-form'))
 const shown = () => screen.findByTestId('athena-hpc-settings')
@@ -109,7 +157,8 @@ afterEach(() => {
   offPolicy()
   $clientConfig.set(null)
   $hpcCluster.set(null)
-  $hpcBridge.set(null)
+  $hpcClusterTest.set({ running: false })
+  resetLocalModels()
   delete (window as { athenaDesktop?: unknown }).athenaDesktop
 })
 
@@ -307,5 +356,177 @@ describe('Settings › Model, "HPC cluster"', () => {
     await act(async () => {})
 
     expect(screen.queryByTestId('athena-hpc-settings')).toBeNull()
+  })
+})
+
+describe('Settings › Model, "HPC cluster": Test connection', () => {
+  const SAVED = { account: 'tcag', partition: 'gpu', projectFolder: FOLDER, username: USER }
+  const testButton = () => screen.getByText(HPC_SETTINGS.test).closest('button')!
+  const result = () => screen.findByTestId('athena-hpc-test-result')
+  const password = () => window.document.querySelector<HTMLInputElement>('input[name="athena-hpc-password"]')!
+  const dialog = () => screen.findByTestId('athena-local-models-dialog')
+
+  function openWithDialog(main: FakeMain) {
+    ;(window as { athenaDesktop?: unknown }).athenaDesktop = { hpcCluster: main.api }
+    setClientConfigSnapshot(snapshot())
+
+    return render(
+      <>
+        <AthenaHpcSettings />
+        <AthenaLocalModelsDialog />
+      </>
+    )
+  }
+
+  test('there is nothing to test until the settings are saved, or while the form says something else', async () => {
+    const main = fakeMain()
+    open(main)
+    await shown()
+
+    expect(testButton().disabled).toBe(true)
+
+    type('username', USER)
+    save()
+    await waitFor(() => expect(testButton().disabled).toBe(false))
+
+    type('partition', 'gpu')
+    expect(testButton().disabled).toBe(true)
+    expect(main.api.test).not.toHaveBeenCalled()
+  })
+
+  test('a test that passes says so, and the section shows the cluster is signed in', async () => {
+    const main = fakeMain(SAVED)
+    open(main)
+    await shown()
+    fireEvent.click(testButton())
+
+    expect((await result()).textContent).toBe(HPC_TEST_PASSED)
+    expect((await result()).getAttribute('role')).toBe('status')
+    expect(main.api.test).toHaveBeenCalledWith()
+    expect(screen.getByTestId('athena-hpc-signed-in').textContent).toBe(HPC_SETTINGS.signedIn)
+  })
+
+  test.each<HpcTestFailure>([
+    'host_key_unknown',
+    'host_key_mismatch',
+    'unreachable',
+    'folder_missing',
+    'folder_not_writable',
+    'slurm_unavailable',
+    'accounts_unavailable',
+    'unknown_account',
+    'unknown_partition',
+    'no_answer'
+  ])('a test that ends with %s says it in words', async failure => {
+    const main = fakeMain(SAVED)
+    main.outcomes = [failure]
+    open(main)
+    await shown()
+    fireEvent.click(testButton())
+
+    const line = await result()
+
+    expect(line.textContent).toBe(HPC_TEST_FAILURES[failure])
+    expect(line.getAttribute('role')).toBe('alert')
+    expect(Boolean(screen.queryByTestId('athena-hpc-signed-in'))).toBe(!NOT_SIGNED_IN.includes(failure))
+  })
+
+  test('a test main could not run says so', async () => {
+    const main = fakeMain(SAVED)
+    main.api.test.mockRejectedValueOnce(new Error('refused_by_policy: ipc athena:hpc:test'))
+    open(main)
+    await shown()
+    fireEvent.click(testButton())
+
+    expect((await result()).textContent).toBe(HPC_SETTINGS.testFailed)
+  })
+
+  test('with nothing to sign in with the dialog asks for the password of the saved user, and hands it to main once', async () => {
+    const SECRET = 'correct horse battery staple'
+    const main = fakeMain(SAVED)
+    main.outcomes = ['sign_in_needed', 'wrong_password', 'folder_missing']
+    openWithDialog(main)
+    await shown()
+    fireEvent.click(testButton())
+
+    const box = await dialog()
+
+    expect(box.textContent).toContain(HPC_CLUSTER_DIALOG.title)
+    expect(box.textContent).toContain(HPC_CLUSTER_DIALOG.intro)
+    expect(box.textContent).toContain(LOCAL_MODELS_DIALOG.passwordKept)
+    // Asking is not a failure: the section says nothing yet.
+    expect(screen.queryByTestId('athena-hpc-test-result')).toBeNull()
+
+    const name = window.document.querySelector<HTMLInputElement>('input[name="athena-hpc-username"]')!
+
+    expect([name.value, name.disabled]).toEqual([USER, true])
+
+    // A wrong password: the dialog says so and asks again; the field is empty.
+    fireEvent.change(password(), { target: { value: 'not it' } })
+    fireEvent.submit(screen.getByTestId('athena-local-models-form'))
+    expect((await screen.findByTestId('athena-local-models-error')).textContent).toBe(HPC_TEST_FAILURES.wrong_password)
+    expect(password().value).toBe('')
+
+    // The right one: signed in, so the dialog closes and the section says how the rest of the test went.
+    fireEvent.change(password(), { target: { value: SECRET } })
+    fireEvent.submit(screen.getByTestId('athena-local-models-form'))
+    await waitFor(() => expect(screen.queryByTestId('athena-local-models-dialog')).toBeNull())
+
+    expect((await result()).textContent).toBe(HPC_TEST_FAILURES.folder_missing)
+    expect(main.passwords).toEqual(['not it', SECRET])
+    expect(main.api.test.mock.calls).toEqual([[], [{ password: 'not it' }], [{ password: SECRET }]])
+
+    // Nothing the window keeps holds the password.
+    const kept = JSON.stringify([$hpcCluster.get(), $hpcClusterTest.get(), $localModelsDialog.get(), $hpcBridge.get()])
+
+    expect(kept).not.toContain(SECRET)
+    expect(window.document.body.innerHTML).not.toContain(SECRET)
+  })
+
+  test('a second factor is said to be not supported yet, not a wrong password', async () => {
+    const main = fakeMain(SAVED)
+    main.outcomes = ['sign_in_needed', 'second_factor']
+    openWithDialog(main)
+    await shown()
+    fireEvent.click(testButton())
+    await dialog()
+    fireEvent.change(password(), { target: { value: 'a password' } })
+    fireEvent.submit(screen.getByTestId('athena-local-models-form'))
+
+    const error = await screen.findByTestId('athena-local-models-error')
+
+    expect(error.textContent).toContain('does not support that yet')
+    expect(error.textContent).not.toBe(HPC_TEST_FAILURES.wrong_password)
+  })
+
+  test('Sign out asks main, and the signed-in row goes', async () => {
+    const main = fakeMain(SAVED)
+    main.signedIn = true
+    open(main)
+    await shown()
+
+    fireEvent.click(screen.getByText(HPC_SETTINGS.signOut))
+    await waitFor(() => expect(screen.queryByTestId('athena-hpc-signed-in')).toBeNull())
+
+    expect(main.api.signOut).toHaveBeenCalledTimes(1)
+  })
+
+  test('the local-models section says its Disconnect signs out of the cluster too, while the cluster is on', () => {
+    const local = (feature: 'off' | 'on') => {
+      const base = managedSnapshot([LUNA, QWEN], { localModelsFeature: 'on', localModelsSwitch: true })
+
+      return { ...base, config: { ...base.config, features: { ...(base.config.features as object), F19: feature } } }
+    }
+
+    setClientConfigSnapshot(local('on'))
+    render(<AthenaLocalModelsSettings />)
+
+    const text = () => screen.getByTestId('athena-local-models-settings').textContent ?? ''
+
+    expect(text()).toContain(`${LOCAL_MODELS_SETTINGS.intro} ${LOCAL_MODELS_SETTINGS.introCluster}`)
+
+    act(() => setClientConfigSnapshot(local('off')))
+    expect(text()).toContain(LOCAL_MODELS_SETTINGS.intro)
+    expect(text()).not.toContain(LOCAL_MODELS_SETTINGS.introCluster)
   })
 })

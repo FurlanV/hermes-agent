@@ -1,5 +1,5 @@
 /**
- * The HPC cluster settings in the renderer (F19 slice 13).
+ * The HPC cluster settings and the connection test in the renderer (F19 slices 13 and 14).
  *
  * - `$hpcCluster` is the renderer's copy of what main holds (`window.athenaDesktop.hpcCluster`,
  *   electron/athena/hpc-cluster-types.ts): the saved settings and the login host. Main is the authority; nothing
@@ -7,6 +7,9 @@
  *   Electron.
  * - The HPC user name is the one the local-models sign-in remembers. When that sign-in changes it (`$hpcBridge`),
  *   the settings are read again, so the form shows the same name.
+ * - "Test connection" asks main to run the test (`testHpcCluster`). When main holds nothing to sign in with, the
+ *   sign-in dialog opens (local-models-dialog.tsx) and the test runs again with the password typed there. The
+ *   password is handed to main once and kept nowhere in the renderer: no store here ever holds it.
  */
 
 import { atom, computed } from 'nanostores'
@@ -17,11 +20,13 @@ import {
   HPC_CLUSTER_FEATURE,
   type HpcClusterSaveResult,
   type HpcClusterState,
-  type HpcSettingsField
+  type HpcSettingsField,
+  type HpcTestFailure,
+  type HpcTestResult
 } from '../../../electron/athena/hpc-cluster-types'
 
 import { $clientConfig } from './client-config'
-import { $hpcBridge } from './local-models'
+import { $hpcBridge, openHpcClusterSignIn } from './local-models'
 
 export type { HpcClusterState }
 
@@ -32,6 +37,14 @@ export const $hpcCluster = atom<HpcClusterState | null>(null)
 export const $hpcClusterOn = computed($clientConfig, snapshot =>
   Boolean(snapshot && snapshot.variant !== 'stock' && featureStates(snapshot.config).flag(HPC_CLUSTER_FEATURE))
 )
+
+/** The connection test as the section shows it: running, or how the last one ended (`error`: main did not answer). */
+export interface HpcClusterTest {
+  outcome?: 'error' | 'passed' | HpcTestFailure
+  running: boolean
+}
+
+export const $hpcClusterTest = atom<HpcClusterTest>({ running: false })
 
 const clusterApi = (): AthenaHpcClusterApi | undefined =>
   typeof window === 'undefined'
@@ -59,6 +72,8 @@ export async function saveHpcCluster(settings: Record<HpcSettingsField, string>)
     const result = await clusterApi()?.save(settings)
 
     if (result?.ok) {
+      // What the last test said was about the settings as they were.
+      $hpcClusterTest.set({ running: false })
       setState(result.state)
     }
 
@@ -72,11 +87,55 @@ export async function saveHpcCluster(settings: Record<HpcSettingsField, string>)
 export async function deleteHpcCluster(): Promise<boolean> {
   try {
     const state = await clusterApi()?.delete()
+    $hpcClusterTest.set({ running: false })
     setState(state)
 
     return isState(state)
   } catch {
     return false
+  }
+}
+
+/**
+ * Test the connection with the saved settings. Without a password main signs in with what it holds; when it holds
+ * nothing the sign-in dialog opens, and its Connect runs the test again with the password. The password goes to
+ * main once and is not kept here. Answers what main said; null when main did not answer.
+ */
+export async function testHpcCluster(password?: string): Promise<HpcTestResult | null> {
+  const api = clusterApi()
+
+  if (!api) {
+    return null
+  }
+
+  $hpcClusterTest.set({ running: true })
+
+  try {
+    const result = await (password === undefined ? api.test() : api.test({ password }))
+    const askFirst = result.failure === 'sign_in_needed' && password === undefined
+
+    setState(result.state)
+    $hpcClusterTest.set(askFirst ? { running: false } : { outcome: result.failure ?? 'passed', running: false })
+
+    if (askFirst) {
+      openHpcClusterSignIn()
+    }
+
+    return result
+  } catch {
+    $hpcClusterTest.set({ outcome: 'error', running: false })
+
+    return null
+  }
+}
+
+/** Sign out of the HPC: main forgets the password, for the local models too. */
+export async function signOutHpcCluster(): Promise<void> {
+  try {
+    setState(await clusterApi()?.signOut())
+    $hpcClusterTest.set({ running: false })
+  } catch {
+    // main said nothing: the state is as it was
   }
 }
 
