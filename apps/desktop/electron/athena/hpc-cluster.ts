@@ -47,6 +47,7 @@ import {
   type HpcTestFailure,
   type HpcTestResult
 } from './hpc-cluster-types'
+import type { HpcScrubber } from './hpc-scrub'
 import type { HpcSessionUser } from './hpc-session'
 import { HPC_SESSION_TIMINGS, type HpcSessionHold, type HpcSessions } from './hpc-sessions'
 import { readHpcSettingsFile, removeHpcSettingsFile, writeHpcSettingsFile } from './hpc-settings'
@@ -125,6 +126,11 @@ export class HpcCluster {
   /** The live connection to the cluster's login host (null while not signed in): where commands are run. */
   get client(): Client | null {
     return this.hold?.client ?? null
+  }
+
+  /** A filter that takes the HPC password out of one command's output (`HpcSignIn.scrubber`). */
+  scrubber(): HpcScrubber {
+    return this.sessions.signIn.scrubber()
   }
 
   state(): HpcClusterState {

@@ -41,6 +41,7 @@ import {
 import type { HpcBridgeCredential, HpcPasswordSaving } from './hpc-bridge-types'
 import { BridgePassword, forgetBridgeUser, readBridgeUser, writeBridgeUser } from './hpc-bridge-user'
 import type { HpcCredentialStore } from './hpc-credential'
+import { HpcScrubber } from './hpc-scrub'
 
 // ── The SSH library ─────────────────────────────────────────────────────────
 
@@ -150,6 +151,18 @@ export class HpcSignIn {
     if (!save && this.saving()?.saved) {
       this.options.saved?.forget()
     }
+  }
+
+  /**
+   * A filter that takes the password out of what a command printed on the cluster (F19 slice 17, hpc-scrub.ts),
+   * for one command's output. The password itself is not handed out: the scrubber asks for it here, each time it
+   * is given output. With none in memory (a sign-in with a configured key) a password saved on this computer is
+   * looked for instead, read once, now.
+   */
+  scrubber(): HpcScrubber {
+    const saved = !this.password.held && this.name && this.saving()?.saved ? this.options.saved!.load(this.name) : null
+
+    return new HpcScrubber(() => this.password.use() ?? saved)
   }
 
   /** Forget the password in memory. A saved one stays: it is what the next sign-in uses. */

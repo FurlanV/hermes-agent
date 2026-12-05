@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.12.1",
+  "catalog_version": "2026.12.2",
   "entries": {
     "browser": {
       "category": "built-in",
@@ -996,14 +996,19 @@
       "kind": "plugin",
       "owner": "athena-team",
       "permissions": {
-        "data": [],
-        "executes_code": false,
+        "data": [
+          "commands, and what they write, to the HPC cluster as the signed-in user"
+        ],
+        "executes_code": true,
         "filesystem": "none",
-        "network": []
+        "network": [
+          "the HPC login host of the client config (hpc.login_host), through the Athena Desktop"
+        ]
       },
       "provides": {
         "tools": [
-          "hpc_status"
+          "hpc_status",
+          "hpc_run"
         ],
         "toolsets": [
           "hpc"
@@ -1011,9 +1016,9 @@
       },
       "requires_hermes": ">=5dd2a3a334",
       "review": {
-        "at": "2026-12-04",
+        "at": "2026-12-05",
         "by": "claude-code/implement-plan",
-        "notes": "F19 slice 12: one tool, hpc_status, with no arguments, which answers that the cluster is not configured and points to Settings \u203a HPC cluster. It reads and reaches nothing. On by default for every role, with a user switch; an admin can lock it on (tools.locked_on) or take it away from a role. Awaiting human review."
+        "notes": "F19 slice 17: adds hpc_run, which runs a command of the agent's on the HPC login node as the signed-in user, in a shell per chat whose state is kept in the user's home on the cluster. The connection and the credential stay in the Athena Desktop; the plugin holds neither and no tool takes one. Any command runs: the rules on commands come with later slices. A new major version, because the Package now sends data (commands) to the cluster. On by default for every role, with a user switch; an admin can lock it on (tools.locked_on) or take it away from a role. Awaiting human review."
       },
       "roles": [
         "researcher",
@@ -1021,21 +1026,21 @@
         "trainee",
         "admin"
       ],
-      "sha256": "7985b721f68fa9bf5cc1595b0d1fa31e8e34f265da361525ddaf69475119790f",
+      "sha256": "7db60231ab97254444fe487e1f06167c66c0c2706c02de316d4b143e0d6fe86a",
       "skill": {
         "name": "hpc",
         "path": "skills/hpc-cluster",
-        "sha256": "698ee37c7237b16dbdbe912ee8d1222ce3a1724a87bdbb52702d0cf5610bf3ce"
+        "sha256": "d6a31c994cc89b4adc07a638bb3b19b68ad4a9c5fe04618d61a5aa1d4b6dafcd"
       },
       "source": {
         "package": "athena_hpc",
-        "version": "0.1.0"
+        "version": "0.2.0"
       },
       "status": "stable",
       "summary": "Lets the agent work on the HPC cluster (HPF) for you, over a connection the Athena Desktop holds.",
       "title": "HPC cluster",
       "user_toggle": true,
-      "version": "0.1.0"
+      "version": "1.0.0"
     },
     "learned-skills": {
       "category": "built-in",

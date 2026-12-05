@@ -71,7 +71,8 @@ const DEADLINE_MS = 40_000
 /** A host name as a node reports its own: nothing else is passed on to the agent. */
 const NODE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/
 
-function statusOf(failure: HpcTestFailure): Exclude<HpcStatusWord, 'connected' | 'not_configured'> {
+/** Why the cluster is not signed in, in the words the agent's tools are answered with. */
+export function statusOf(failure: HpcTestFailure): Exclude<HpcStatusWord, 'connected' | 'not_configured'> {
   switch (failure) {
     case 'host_key_mismatch':
 

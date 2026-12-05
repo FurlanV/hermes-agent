@@ -430,14 +430,17 @@ describe.skipIf(!posix)('the socket in main', () => {
     ).not.toContain('hunter2')
   })
 
-  test('knows no other operation yet', async () => {
+  test('knows `run` beside it (hpc-run.test.ts), and no other operation yet', async () => {
     const app = install(saved())
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
-    for (const op of ['run', 'session', 'files']) {
+    for (const op of ['session', 'files']) {
       expect((await request(readPointer(athenaDir), op)).result).toMatchObject({ error: 'unknown_op', ok: false })
     }
+
+    // `run` is there: a request for it without a command is one it cannot use.
+    expect((await request(readPointer(athenaDir), 'run')).result).toMatchObject({ error: 'bad_request', ok: false })
   })
 
   test('the pointer file and the socket go when the app quits', async () => {

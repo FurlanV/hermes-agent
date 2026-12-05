@@ -25,6 +25,8 @@ import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
 import type { HpcCluster } from './hpc-cluster'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
+import { hpcRunOp } from './hpc-run'
+import { HPC_SHELL_TIMINGS, HpcShell } from './hpc-shell'
 import {
   chooseHpcSocketEndpoint,
   clearStaleSocket,
@@ -423,11 +425,17 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     return Boolean(snapshot && snapshot.variant !== 'stock' && featureStates(snapshot.config).flag(HPC_CLUSTER_FEATURE))
   }
 
+  // The agent's shell on the cluster (slice 17): its commands run on the cluster's connection.
+  const shell = new HpcShell({ scrubber: () => options.cluster.scrubber() })
+
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
     enabled,
     log: options.log,
-    ops: { status: hpcStatusOp(options.cluster) },
+    ops: {
+      run: hpcRunOp(options.cluster, shell, { athenaDir: options.athenaDir, limitMs: HPC_SHELL_TIMINGS.limitMs }),
+      status: hpcStatusOp(options.cluster)
+    },
     platform: options.platform,
     runtimeDir: options.runtimeDir,
     timings: options.timings
@@ -447,6 +455,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   const quit = () => {
     unsubscribe()
     server.stop()
+    // A command that is still running is hung up: nothing of the agent's outlives the app on the login node.
+    shell.stop()
   }
 
   reconcile()

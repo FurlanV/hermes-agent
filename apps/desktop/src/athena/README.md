@@ -1379,3 +1379,70 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     `hpc-status.test.ts` (each state on the stand-in login node, the row, a
     leak sweep over the socket's answers, and the real plugin from an athena
     checkout beside this one when there is one).
+- The agent's shell (slice 17): `electron/athena/hpc-shell.ts`, behind the
+  socket's `run` operation (`hpc-run.ts`), which is what the `hpc_run` tool
+  does. To the agent a chat has one shell on the login node whose directory,
+  variables, functions, aliases and loaded modules carry from one call to the
+  next. Underneath there is no kept-open shell (slice 04 found why not): each
+  command is its own `exec` channel, with no terminal, of a short bash driver
+  (`hpc-shell-driver.ts`), and what carries is in a state file on the cluster.
+  - The state: `$HOME/.athena-hpc/state/<key>/state` on the cluster, folder
+    0700, file 0600, replaced whole when a command ends. `<key>` is a hash of
+    the chat's id (`hpcShellKey`; the plugin sends hermes's `session_id` as
+    `chat`); the id itself never reaches the cluster. A request with no chat
+    id uses one shell for the Profile, and the answer says `shell: "profile"`.
+    The home, not the project folder: the state holds what the user exported,
+    and every login node sees it, so a reconnect or another node loses nothing.
+    Folders no command touched for 30 days are removed, once per connection.
+  - The driver: restores the state (each variable as bash lists it by name,
+    the functions, which are exported, the aliases; the directory is the
+    listed `PWD`), runs the command in a process group of its own with its
+    input closed and its errors in its output, and writes the state down when
+    the command ends, also after `exit`, `set -e` and a syntax error. Not
+    carried: shell options and the job table (`jobs`, `fg`, `wait`). A chat's
+    first command runs under a login bash, in the project folder of the
+    settings (`initialShellState` in `hpc-run.ts` is the one place that says
+    where a chat starts). The driver and the command travel as base64, and
+    `bash` is named, so the user's login shell does not matter.
+  - The driver's lines, each with a random token made for the run:
+    `__ATHENA_<token>__:begin` before the command (a profile's greeting comes
+    before it and is dropped) and `__ATHENA_<token>__:<exit code>` after it, so
+    a background child that holds the output open does not hold the call. In
+    place of the exit code, `nodir` (the start folder cannot be entered) and
+    `nostate` (the state folder cannot be made). On the channel's input the
+    lines `INT`, `TERM` and `KILL` signal the command's group; the end of the
+    input (the channel closed, the connection dropped, the app quit) hangs it
+    up.
+  - The output (`hpc-shell-output.ts`): standard output and standard error as
+    one stream, read as UTF-8 in bounded memory. The first and the last
+    32 KiB are passed on, with a line between them that says how many bytes
+    were left out; output with a NUL byte is binary and not passed on. Before
+    that, every copy of the HPC password is replaced by `[removed by Athena]`
+    (`hpc-scrub.ts`, made only by `HpcSignIn.scrubber`): on the bytes as they
+    arrive, holding back an end that could be the start of the password, so a
+    copy in two pieces or one a size limit would cut is found whole.
+  - `run` takes `{ command, chat? }` (a command of at most 64 KiB) and
+    answers `{ status, exit_code, output, truncated, dropped_bytes, binary,
+shell }` with `status` `done`, `cut_off` (the connection dropped while it
+    ran: it may or may not have finished) or `timed_out` (still running after
+    5 minutes: hung up; slice 18 changes this); or only a `status`: the words
+    of `status` for a cluster that is not set up, signed in or reachable
+    (main signs in by itself as there), `busy` (one command per chat at a
+    time), `too_many` (the login host refused one more channel; OpenSSH
+    allows 10 a connection), `connection_lost`, `start_folder_missing` (with
+    `project_folder`), `failed_to_start`, and `refused` with a `code` and a
+    `message`.
+  - Seams, none used yet: every command passes `HpcRunOptions.check` before
+    it runs (today every command is allowed: the rules of later slices go
+    there); `record` is told of each request and how it went, never its
+    output (the activity list and the audit log); `cpuSeconds` and `nice`
+    reach the driver (`ulimit -t` per process, lowest priority) and are
+    passed as "no limit" and "no" until slice 26.
+  - Tests: `electron/athena/hpc-shell-output.test.ts` (the reader, the
+    collector, the scrubber), `hpc-shell.test.ts` and `hpc-run.test.ts`, on a
+    login node that runs each command with a real bash in a throwaway home
+    (`hpc-shell.test-helper.ts`; skipped on Windows), with the leak sweep
+    over a command that prints the password and the real plugin's `hpc_run`.
+    **Never run on the cluster:** bash 4 or 5, a login shell that is not
+    bash, Lmod and conda state through the state file, sshd's `MaxSessions`
+    and what sshd does to a command when the connection drops.
