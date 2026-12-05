@@ -1,7 +1,7 @@
-// Athena HPC cluster (F19 slices 19 and 20): the session the user accepts before the agent acts on the cluster in a chat.
+// Athena HPC cluster (F19 slices 19, 20 and 22): the session the user accepts before the agent acts on the cluster in a chat.
 //
-// A session is the working directory, the default Slurm account and partition and the environment setup the agent
-// works with in one chat (hpc-agent-session-types.ts). The agent proposes one with the `hpc_session` tool, which is
+// A session is the working directory, the write and read folders, the default Slurm account and partition and the
+// environment setup the agent works with in one chat (hpc-agent-session-types.ts). The agent proposes one with the `hpc_session` tool, which is
 // the `session` operation of the local socket (hpc-socket.ts). Main fills what the proposal leaves out from the
 // saved settings, checks it, and asks the Athena window to show a dialog with the values in editable fields.
 //
@@ -39,6 +39,12 @@
 // - While the user has paused the agent's cluster access (slice 36) the open dialogs are closed (`closeDialogs`),
 //   no new one opens and no answer is taken. The accepted sessions are kept: turning the switch back goes on with
 //   them.
+// - The folders (slice 22). A proposal that names no write folders is shown with the user's `/scratch` folder and
+//   the extra write folders of the settings form; one that names no read folders, with the shared software paths
+//   and the form's extra read folders (hpc-cluster-types.ts). The session last accepted in the working directory
+//   comes first, as for every value. The user changes them in the dialog, and they take effect on Accept, like
+//   everything else: until then the chat's file tool (hpc-files.ts, which asks `folders`) works with the folders
+//   of the session it has, or with none. A change of folders is a changed session, so it gets the full dialog.
 // - The HPC password is in none of this. A value that holds it is refused, from the agent and from the dialog.
 // - The environment setup is commands, so it passes the check every command passes (slice 21, hpc-deny-list.ts):
 //   a setup that holds a refused command is not a valid value (`not_allowed`), from the agent (`invalid`, nothing
@@ -56,15 +62,25 @@ import {
   checkHpcSessionValues,
   HPC_SESSION_CHANNELS,
   HPC_SESSION_FIELDS,
+  hpcReadFolders,
   type HpcSessionAnswerResult,
   type HpcSessionField,
   type HpcSessionProblems,
   type HpcSessionRequest,
   type HpcSessionValues,
-  sameHpcSession
+  hpcWriteFolders,
+  sameHpcSession,
+  sameHpcSessionValue
 } from './hpc-agent-session-types'
 import type { HpcCluster } from './hpc-cluster'
-import { HPC_CLUSTER_FEATURE, projectFolder } from './hpc-cluster-types'
+import {
+  defaultScratchFolder,
+  HPC_CLUSTER_FEATURE,
+  HPC_MAX_FOLDERS,
+  HPC_SHARED_SOFTWARE_PATHS,
+  hpcFolderLines,
+  projectFolder
+} from './hpc-cluster-types'
 import { shellQuote } from './hpc-exec'
 import { hpcChatKey, type HpcRunSessions, type HpcShellReady } from './hpc-run'
 import { savedHpcSession, saveHpcSession } from './hpc-saved-sessions'
@@ -105,7 +121,31 @@ const WIRE: Readonly<Record<HpcSessionField, string>> = {
   account: 'account',
   environmentSetup: 'environment_setup',
   partition: 'partition',
-  workingDirectory: 'working_directory'
+  readFolders: 'read_folders',
+  workingDirectory: 'working_directory',
+  writeFolders: 'write_folders'
+}
+
+/** What a proposal may say of each value: text, and for the two lists of folders a list of paths. */
+interface Proposed {
+  account?: string
+  environmentSetup?: string
+  partition?: string
+  readFolders?: string[]
+  workingDirectory?: string
+  writeFolders?: string[]
+}
+
+const isFolderField = (field: HpcSessionField): field is 'readFolders' | 'writeFolders' =>
+  field === 'readFolders' || field === 'writeFolders'
+
+/** The folders the agent's file tool works inside in a chat (`HpcAgentSessions.folders`). */
+export interface HpcSessionFolders {
+  /** The folders it may read: the write folders, then the session's read folders. */
+  read: string[]
+  workingDirectory: string
+  /** The folders it may write to: the working directory, then the session's write folders. */
+  write: string[]
 }
 
 /** Everything a `session` request may carry: a proposal and the chat. Nothing here says "accepted". */
@@ -116,7 +156,11 @@ export interface HpcWireSession {
   account: null | string
   environment_setup: string
   partition: null | string
+  /** More folders the agent may read, beside the write folders. */
+  read_folders: string[]
   working_directory: string
+  /** More folders the agent may write to, beside the working directory. */
+  write_folders: string[]
 }
 
 /**
@@ -196,8 +240,11 @@ export interface HpcAgentSessionsOptions {
   onChange?: (requests: HpcSessionRequest[]) => void
   /** Whether the user has paused the agent's cluster access (default: never). */
   paused?: () => boolean
-  /** Whether main refuses to run these commands on the cluster (default: it refuses none). Asked of a setup. */
-  refuses?: (commands: string) => boolean
+  /**
+   * Whether main refuses to run these commands on the cluster (default: it refuses none). Asked of a setup, with
+   * the write folders of the session it is the setup of.
+   */
+  refuses?: (commands: string, writeFolders: readonly string[]) => boolean
   shell: Pick<HpcShell, 'interrupt' | 'reset' | 'run'>
   timings?: Partial<HpcAgentSessionTimings>
 }
@@ -206,7 +253,9 @@ const wire = (values: HpcSessionValues): HpcWireSession => ({
   account: values.account,
   environment_setup: values.environmentSetup,
   partition: values.partition,
-  working_directory: values.workingDirectory
+  read_folders: values.readFolders,
+  working_directory: values.workingDirectory,
+  write_folders: values.writeFolders
 })
 
 /**
@@ -341,9 +390,9 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     this.close(request, {
       accepted,
-      changed: HPC_SESSION_FIELDS.filter(field => checked.values[field] !== request.values[field]).map(
-        field => WIRE[field]
-      )
+      changed: HPC_SESSION_FIELDS.filter(
+        field => !sameHpcSessionValue(checked.values[field], request.values[field])
+      ).map(field => WIRE[field])
     })
 
     return { ok: true }
@@ -352,6 +401,22 @@ export class HpcAgentSessions implements HpcRunSessions {
   /** Whether the chat has an accepted session (`HpcRunSessions`). */
   accepted(key: string): boolean {
     return this.of(key) !== null
+  }
+
+  /**
+   * The folders of the chat's accepted session: what its file tool may write to and read. Null when the chat has
+   * no session. A proposal that waits in the dialog changes nothing here.
+   */
+  folders(key: string): HpcSessionFolders | null {
+    const session = this.of(key)
+
+    return session
+      ? {
+          read: hpcReadFolders(session.values),
+          workingDirectory: session.values.workingDirectory,
+          write: hpcWriteFolders(session.values)
+        }
+      : null
   }
 
   /** The chat's session; null when it has none, or had one under another HPC user name. */
@@ -460,15 +525,16 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     for (const field of HPC_SESSION_FIELDS) {
       const value = checked.values[field]
+      const text = Array.isArray(value) ? value.join('\n') : value
 
-      if (value !== null && scrubber.text(value) !== value) {
+      if (text !== null && scrubber.text(text) !== text) {
         problems[field] = 'invalid'
       }
     }
 
     const setup = checked.values.environmentSetup
 
-    if (!problems.environmentSetup && setup !== '' && this.options.refuses?.(setup)) {
+    if (!problems.environmentSetup && setup !== '' && this.options.refuses?.(setup, hpcWriteFolders(checked.values))) {
       problems.environmentSetup = 'not_allowed'
     }
 
@@ -574,12 +640,9 @@ export class HpcAgentSessions implements HpcRunSessions {
   }
 
   /** What a request proposes, or the refusal of arguments that are not a proposal. */
-  private readArgs(args: Record<string, unknown>): {
-    chat: null | string
-    proposed: { [Field in HpcSessionField]?: string }
-  } {
+  private readArgs(args: Record<string, unknown>): { chat: null | string; proposed: Proposed } {
     const chat = args.chat ?? null
-    const proposed: { [Field in HpcSessionField]?: string } = {}
+    const proposed: Proposed = {}
 
     let usable =
       Object.keys(args).every(name => ARGUMENTS.includes(name)) &&
@@ -588,7 +651,18 @@ export class HpcAgentSessions implements HpcRunSessions {
     for (const field of HPC_SESSION_FIELDS) {
       const value = args[WIRE[field]]
 
-      if (typeof value === 'string' && value.length <= MAX_VALUE_LENGTH) {
+      if (isFolderField(field)) {
+        // A list of paths; more than a list may hold is a proposal still, refused by name (`too_many`).
+        if (
+          Array.isArray(value) &&
+          value.length <= 4 * HPC_MAX_FOLDERS &&
+          value.every(entry => typeof entry === 'string' && entry.length <= MAX_VALUE_LENGTH)
+        ) {
+          proposed[field] = value as string[]
+        } else if (value !== undefined && value !== null) {
+          usable = false
+        }
+      } else if (typeof value === 'string' && value.length <= MAX_VALUE_LENGTH) {
         proposed[field] = value
       } else if (value !== undefined && value !== null) {
         usable = false
@@ -665,22 +739,28 @@ export class HpcAgentSessions implements HpcRunSessions {
    * Open a request for the user: the proposal, with what it leaves out taken from the session last accepted in its
    * working directory, else from the saved settings.
    */
-  private ask(
-    key: string,
-    chat: null | string,
-    proposed: { [Field in HpcSessionField]?: string }
-  ): HpcSessionResult | Open {
+  private ask(key: string, chat: null | string, proposed: Proposed): HpcSessionResult | Open {
     const { settings } = this.options.cluster.state()
     const workingDirectory = proposed.workingDirectory?.trim() || settings.projectFolder
     // Looked up by the folder as it would be kept (no doubled or trailing `/`).
     const folder = projectFolder(workingDirectory)
-    const last = 'folder' in folder ? savedHpcSession(this.options.athenaDir, folder.folder) : null
+    const saved = 'folder' in folder ? savedHpcSession(this.options.athenaDir, folder.folder) : null
+    const last = saved?.values ?? null
+    // The folders of a session saved before there were folders were never accepted: they are proposed fresh.
+    const lastFolders = saved?.foldersAccepted ? saved.values : null
 
     const checked = this.check({
       account: proposed.account ?? (last ? last.account : settings.account),
       environmentSetup: proposed.environmentSetup ?? last?.environmentSetup ?? '',
       partition: proposed.partition ?? (last ? last.partition : settings.partition),
-      workingDirectory
+      readFolders: proposed.readFolders ??
+        lastFolders?.readFolders ?? [...HPC_SHARED_SOFTWARE_PATHS, ...hpcFolderLines(settings.readFolders)],
+      workingDirectory,
+      writeFolders: proposed.writeFolders ??
+        lastFolders?.writeFolders ?? [
+          ...(settings.username ? [defaultScratchFolder(settings.username)] : []),
+          ...hpcFolderLines(settings.writeFolders)
+        ]
     })
 
     if ('problems' in checked) {
@@ -710,7 +790,7 @@ export class HpcAgentSessions implements HpcRunSessions {
       id: randomBytes(16).toString('hex'),
       key,
       // "Same as last time" is for a chat's first session, when nothing proposed differs from what was accepted.
-      sameAsLast: last !== null && this.of(key) === null && sameHpcSession(checked.values, last),
+      sameAsLast: lastFolders !== null && this.of(key) === null && sameHpcSession(checked.values, lastFolders),
       settle,
       settled,
       shell: chat ? 'chat' : 'profile',
@@ -741,7 +821,7 @@ export interface InstallHpcAgentSessionsOptions {
   ipcMain: Pick<IpcMain, 'handle'>
   log: (line: string) => void
   /** Whether main refuses to run these commands on the cluster: asked of a session's environment setup. */
-  refuses?: (commands: string) => boolean
+  refuses?: (commands: string, writeFolders: readonly string[]) => boolean
   /** The agent's shell: a session starts a chat's shell. */
   shell: HpcShell
   timings?: Partial<HpcAgentSessionTimings>

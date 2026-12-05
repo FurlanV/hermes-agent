@@ -1,4 +1,4 @@
-// F19 slice 21: the commands main refuses on the cluster, as a table of command lines. The rules read text: the
+// F19 slices 21 and 22: the commands main refuses on the cluster, as a table of command lines. The rules read text: the
 // cases say what they recognise, what they let run, and (at the end) what they are known to miss.
 import { describe, expect, test } from 'vitest'
 
@@ -346,6 +346,142 @@ describe('the admin`s list', () => {
   test('an entry that is not a program`s name is not read as one', () => {
     expect(check('rm -rf x', ['rm -rf', '/bin/rm', 'r*', 'rm;ls'])).toBeNull()
     expect(check('/bin/rm x', ['/bin/rm'])).toBeNull()
+  })
+})
+
+// ── Slice 22: `chmod`, `chown` and `setfacl` outside the session's write folders ──
+
+const WRITE = ['/hpf/projects/lab/run1', '/scratch/vfurlan']
+
+const inSession = (command: string, writeFolders: null | readonly string[] = WRITE) =>
+  checkHpcCommand(command, { username: USER, writeFolders })
+
+const PERMISSION_REFUSED: [command: string, program: string][] = [
+  ['chmod 777 /hpf/projects/lab/other/data.csv', 'chmod'],
+  ['chmod -R go+rwx /hpf/projects/lab', 'chmod'],
+  ['chmod 600 /', 'chmod'],
+  ['chmod u+x /hpf/projects/lab/run1/ok.sh /etc/hosts', 'chmod'],
+  ['chmod --reference=/hpf/projects/lab/run1/a /home/bob/b', 'chmod'],
+  ['chmod -x /usr/bin/thing', 'chmod'],
+  ['chmod 644 -- /home/bob/-odd', 'chmod'],
+  ['chown vfurlan /hpf/projects/lab/other', 'chown'],
+  ['chown -R vfurlan:lab /hpf/tools', 'chown'],
+  ['setfacl -m u:bob:rwx /hpf/projects/lab/shared', 'setfacl'],
+  ['setfacl -Rm g:lab:rX /hpf/projects', 'setfacl'],
+  ['setfacl --modify=u:bob:r /home/bob/x', 'setfacl'],
+  ['setfacl -b /hpf/projects/lab/other', 'setfacl'],
+  // `..` is worked out as text, and a doubled `/` is one
+  ['chmod 777 /hpf/projects/lab/run1/../other/x', 'chmod'],
+  ['chmod 777 /scratch/vfurlan/../../etc/passwd', 'chmod'],
+  ['chmod 777 /scratch//vfurlanx/a', 'chmod'],
+  // wherever a shell would start one
+  ['cd /tmp && chmod 777 /home/bob/x', 'chmod'],
+  ['/bin/chmod 777 /home/bob/x', 'chmod'],
+  ['nice chmod 777 /home/bob/x', 'chmod'],
+  ['bash -c "chmod 777 /home/bob/x"', 'chmod'],
+  ['find /home/bob -name "*.sh" -exec chmod +x /home/bob/run.sh \\;', 'chmod'],
+  // a pattern that starts outside every write folder
+  ['chmod 644 /home/bob/*.txt', 'chmod'],
+  ['chmod 644 /hpf/projects/lab/other/*/x', 'chmod']
+]
+
+const PERMISSION_RUNS = [
+  'chmod +x /hpf/projects/lab/run1/job.sh',
+  'chmod -R u+rwX /hpf/projects/lab/run1',
+  'chmod 700 /scratch/vfurlan /scratch/vfurlan/tmp/a',
+  'chown :lab /scratch/vfurlan/out',
+  'setfacl -m u:bob:rx /hpf/projects/lab/run1/results',
+  'setfacl -Rm g:lab:rX -- /scratch/vfurlan/shared',
+  'chmod 644 /hpf/projects/lab/run1/./a/../b',
+  // a relative path is taken to be where the shell is
+  'chmod +x job.sh',
+  'chmod -R g+r results/',
+  // a pattern that may stay inside a write folder
+  'chmod 644 /hpf/projects/lab/run1/*.txt',
+  'chmod 644 /hpf/projects/*/run1/x',
+  // reading permissions, and a mode or an owner that looks like a path
+  'ls -l /home/bob',
+  'getfacl /home/bob/x',
+  'stat -c %a /etc/passwd',
+  'echo chmod 777 /home/bob/x',
+  'man chmod'
+]
+
+// The rule reads text: it judges only a path the text says in full.
+const PERMISSION_MISSED = [
+  'cd /home/bob && chmod 777 x',
+  'chmod 777 ../other/x',
+  'chmod 777 ~/x',
+  'chmod 777 ~bob/x',
+  'chmod 777 $HOME/x',
+  'chmod 777 "$OTHER/x"',
+  'chmod 777 $(echo /home/bob/x)',
+  'T=/home/bob/x; chmod 777 "$T"',
+  // a link inside a write folder that points outside is followed by the program, not by the text
+  'chmod 777 /hpf/projects/lab/run1/link-to-other/x',
+  'find /home/bob -exec chmod 777 {} +',
+  'ls /home/bob/x | xargs chmod 777',
+  'python -c "import os; os.chmod(\'/home/bob/x\', 0o777)"',
+  // not on the plan's list
+  'chgrp lab /home/bob/x',
+  'install -m 777 a /home/bob/x'
+]
+
+describe('`chmod`, `chown` and `setfacl` outside the session`s write folders', () => {
+  test.each(PERMISSION_REFUSED)('refuses %j', (command, program) => {
+    expect(inSession(command)).toEqual({ code: 'outside_write_folders', program, subject: program })
+  })
+
+  test.each(PERMISSION_RUNS)('runs %j', command => {
+    expect(inSession(command)).toBeNull()
+  })
+
+  test.each(PERMISSION_MISSED)('does not see through %j: it reads text', command => {
+    expect(inSession(command)).toBeNull()
+  })
+
+  test('with no session there are no folders to judge by: the rule is off', () => {
+    expect(inSession('chmod 777 /home/bob/x', null)).toBeNull()
+    expect(check('chmod 777 /home/bob/x')).toBeNull()
+    // With a session whose only write folder is the working directory, everything else is outside.
+    expect(inSession('chmod 700 /scratch/vfurlan/a', ['/hpf/projects/lab/run1'])).toMatchObject({
+      code: 'outside_write_folders'
+    })
+  })
+
+  test('the other rules stand beside it, and the agent is told in one sentence', () => {
+    expect(inSession('sudo chmod 777 /home/bob/x')).toMatchObject({ code: 'denied_program' })
+    expect(inSession('chmod 600 /hpf/projects/lab/run1/.bashrc')).toBeNull()
+
+    const message = hpcRefusalMessage(inSession('chmod 777 /home/bob/x')!)
+
+    expect(message).toContain('"chmod"')
+    expect(message).toContain("outside this session's write folders")
+    expect(message).toContain('will not help')
+    expect(message).not.toContain('bob')
+  })
+
+  test('the check of `hpc_run` asks for the folders of the chat the command is for', () => {
+    const asked: (null | string)[] = []
+
+    const verdict = hpcCommandCheck({
+      denied: () => [],
+      username: () => USER,
+      writeFolders: chat => {
+        asked.push(chat)
+
+        return chat === 'with-session' ? WRITE : null
+      }
+    })
+
+    expect(verdict('chmod 777 /home/bob/x', 'with-session')).toMatchObject({
+      allow: false,
+      code: 'outside_write_folders',
+      program: 'chmod'
+    })
+    expect(verdict('chmod 777 /home/bob/x', 'no-session')).toEqual({ allow: true })
+    expect(verdict('chmod 777 /home/bob/x', null)).toEqual({ allow: true })
+    expect(asked).toEqual(['with-session', 'no-session', null])
   })
 })
 

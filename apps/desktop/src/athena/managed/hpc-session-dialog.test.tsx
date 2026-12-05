@@ -34,7 +34,9 @@ const VALUES: HpcSessionValues = {
   account: 'lab_a',
   environmentSetup: 'module load R/4.3',
   partition: 'short',
-  workingDirectory: FOLDER
+  readFolders: [],
+  workingDirectory: FOLDER,
+  writeFolders: []
 }
 
 const request = (id: string, values: Partial<HpcSessionValues> = {}, sameAsLast = false): HpcSessionRequest => ({
@@ -139,7 +141,7 @@ afterEach(() => {
 })
 
 describe('the HPC session dialog', () => {
-  test('nothing shows until main has a request; then the four values are in editable fields, with Accept and Cancel', async () => {
+  test('nothing shows until main has a request; then the values are in editable fields, with Accept and Cancel', async () => {
     const main = fakeMain()
 
     open(main)
@@ -193,7 +195,9 @@ describe('the HPC session dialog', () => {
           account: 'lab_a',
           environmentSetup: 'module load R/4.3',
           partition: 'short',
-          workingDirectory: FOLDER
+          readFolders: '',
+          workingDirectory: FOLDER,
+          writeFolders: ''
         }
       }
     ])
@@ -216,9 +220,69 @@ describe('the HPC session dialog', () => {
         account: 'lab_b',
         environmentSetup: 'module load R/4.4\nexport THREADS=4',
         partition: null,
-        workingDirectory: `${FOLDER}/run2`
+        readFolders: [],
+        workingDirectory: `${FOLDER}/run2`,
+        writeFolders: []
       }
     ])
+  })
+
+  test('the write and read folders are shown one per line, and a folder typed there is sent only on Accept', async () => {
+    const main = fakeMain([
+      request('r1', {
+        readFolders: ['/hpf/tools'],
+        writeFolders: ['/scratch/researcher1', '/hpf/projects/lab/results']
+      })
+    ])
+
+    open(main)
+
+    const dialog = await shown()
+
+    expect(field('writeFolders').tagName).toBe('TEXTAREA')
+    expect(field('writeFolders').value).toBe('/scratch/researcher1\n/hpf/projects/lab/results')
+    expect(field('readFolders').value).toBe('/hpf/tools')
+    // What a read folder means is said where it is typed.
+    expect(dialog.textContent).toContain('What the agent reads goes to the model and may be captured')
+    expect(dialog.textContent).toContain('The agent may always write files here')
+
+    // The user takes a write folder out and adds a lab data folder to read. Typing sends nothing.
+    type('writeFolders', '/scratch/researcher1\n')
+    type('readFolders', '/hpf/tools\n\n  /hpf/projects/lab/data/  \n')
+    expect(main.answers).toEqual([])
+    expect(main.accepted).toEqual([])
+
+    accept()
+    await gone()
+    expect(main.answers).toHaveLength(1)
+    expect(main.accepted).toEqual([
+      { ...VALUES, readFolders: ['/hpf/tools', '/hpf/projects/lab/data'], writeFolders: ['/scratch/researcher1'] }
+    ])
+  })
+
+  test('a folder main would refuse is named at its field before anything is sent', async () => {
+    const main = fakeMain([request('r1')])
+
+    open(main)
+    await shown()
+    type('writeFolders', '/scratch/researcher1\nresults')
+    type('readFolders', '/hpf')
+    accept()
+    expect((await screen.findByTestId('athena-hpc-session-problem-writeFolders')).textContent).toBe(
+      HPC_SESSION_PROBLEMS.writeFolders.not_absolute
+    )
+    expect(screen.getByTestId('athena-hpc-session-problem-readFolders').textContent).toBe(
+      HPC_SESSION_PROBLEMS.readFolders.shared_parent
+    )
+    expect(main.answers).toEqual([])
+
+    type('writeFolders', Array.from({ length: 17 }, (_, n) => `/scratch/researcher1/f${n}`).join('\n'))
+    type('readFolders', '')
+    accept()
+    expect((await screen.findByTestId('athena-hpc-session-problem-writeFolders')).textContent).toBe(
+      HPC_SESSION_PROBLEMS.writeFolders.too_many
+    )
+    expect(main.answers).toEqual([])
   })
 
   test('Cancel answers Cancel and nothing is accepted', async () => {
@@ -362,7 +426,7 @@ describe('the HPC session dialog', () => {
 })
 
 describe('the HPC session dialog, same as last time', () => {
-  const SAME = `${HPC_SESSION_DIALOG.sameAsLast}: ${FOLDER} · account lab_a · partition short · setup: module load R/4.3`
+  const SAME = `${HPC_SESSION_DIALOG.sameAsLast}: ${FOLDER} · no other folders · account lab_a · partition short · setup: module load R/4.3`
 
   test('a request that is the same as last time shows one line with a summary, and Use and Edit', async () => {
     const main = fakeMain([request('r1', {}, true)])
@@ -444,14 +508,23 @@ describe('the HPC session dialog, same as last time', () => {
   })
 
   test('the summary names what is not set, and shortens a long setup to its first line', () => {
-    expect(hpcSessionSummary({ account: null, environmentSetup: '', partition: null, workingDirectory: FOLDER })).toBe(
-      `${FOLDER} · no account · no partition · no setup`
+    expect(hpcSessionSummary({ ...VALUES, account: null, environmentSetup: '', partition: null })).toBe(
+      `${FOLDER} · no other folders · no account · no partition · no setup`
     )
     expect(
       hpcSessionSummary({ ...VALUES, environmentSetup: 'module load R/4.3\nconda activate rna\nexport THREADS=4' })
-    ).toBe(`${FOLDER} · account lab_a · partition short · setup: module load R/4.3…`)
+    ).toBe(`${FOLDER} · no other folders · account lab_a · partition short · setup: module load R/4.3…`)
     expect(hpcSessionSummary({ ...VALUES, environmentSetup: `export LONG=${'x'.repeat(80)}` })).toBe(
-      `${FOLDER} · account lab_a · partition short · setup: export LONG=${'x'.repeat(48)}…`
+      `${FOLDER} · no other folders · account lab_a · partition short · setup: export LONG=${'x'.repeat(48)}…`
+    )
+    // The folders the user accepts with one click are in the line.
+    expect(
+      hpcSessionSummary({ ...VALUES, readFolders: ['/hpf/tools'], writeFolders: ['/scratch/researcher1', '/hpf/x/y'] })
+    ).toBe(
+      `${FOLDER} · also writes in /scratch/researcher1, /hpf/x/y · also reads /hpf/tools · account lab_a · partition short · setup: module load R/4.3`
+    )
+    expect(hpcSessionSummary({ ...VALUES, readFolders: ['/hpf/tools'] })).toContain(
+      `${FOLDER} · also reads /hpf/tools · `
     )
   })
 })

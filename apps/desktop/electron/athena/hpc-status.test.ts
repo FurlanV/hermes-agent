@@ -443,12 +443,12 @@ describe.skipIf(!posix)('the socket in main', () => {
     ).not.toContain('hunter2')
   })
 
-  test('knows `run` and `session` beside it (hpc-run.test.ts, hpc-agent-session.test.ts), and no other operation yet', async () => {
+  test('knows `run`, `session` and `files` beside it (hpc-run.test.ts, hpc-agent-session.test.ts, hpc-files.test.ts), and no other operation yet', async () => {
     const app = install(saved())
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
-    for (const op of ['files', 'jobs']) {
+    for (const op of ['transfer', 'jobs']) {
       expect((await request(readPointer(athenaDir), op)).result).toMatchObject({ error: 'unknown_op', ok: false })
     }
 

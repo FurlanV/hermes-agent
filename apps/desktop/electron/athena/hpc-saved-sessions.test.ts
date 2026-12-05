@@ -1,5 +1,6 @@
-// F19 slice 20: the file of the sessions last accepted, one per working directory. Written whole, for the user
-// only, newest first and bounded; read with the rules an accepted session passes; removed as a whole.
+// F19 slices 20 and 22: the file of the sessions last accepted, one per working directory. Written whole, for the
+// user only, newest first and bounded; read with the rules an accepted session passes; removed as a whole. Since
+// slice 22 a session has folders and the file is version 2; a version 1 file is still read.
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -36,9 +37,14 @@ const session = (name: string, more: Partial<HpcSessionValues> = {}): HpcSession
   account: null,
   environmentSetup: '',
   partition: null,
+  readFolders: [],
   workingDirectory: `/hpf/projects/lab/${name}`,
+  writeFolders: [],
   ...more
 })
+
+/** A session as it is read back: saved by this build, so its folders were accepted. */
+const saved = (values: HpcSessionValues) => ({ foldersAccepted: true, values })
 
 describe('the saved sessions file', () => {
   test('nothing saved: no file, and nothing read', () => {
@@ -52,7 +58,14 @@ describe('the saved sessions file', () => {
 
   test('a session is saved for its working directory, in a versioned file only the user can read', () => {
     const dir = athenaDir()
-    const a = session('a', { account: 'lab_a', environmentSetup: 'module load R\nexport T=4', partition: 'short' })
+
+    const a = session('a', {
+      account: 'lab_a',
+      environmentSetup: 'module load R\nexport T=4',
+      partition: 'short',
+      readFolders: ['/hpf/tools'],
+      writeFolders: ['/scratch/researcher1']
+    })
 
     saveHpcSession(dir, a)
 
@@ -65,12 +78,14 @@ describe('the saved sessions file', () => {
           account: 'lab_a',
           environmentSetup: 'module load R\nexport T=4',
           partition: 'short',
-          workingDirectory: '/hpf/projects/lab/a'
+          readFolders: ['/hpf/tools'],
+          workingDirectory: '/hpf/projects/lab/a',
+          writeFolders: ['/scratch/researcher1']
         }
       ],
-      v: 1
+      v: 2
     })
-    expect(savedHpcSession(dir, '/hpf/projects/lab/a')).toEqual(a)
+    expect(savedHpcSession(dir, '/hpf/projects/lab/a')).toEqual(saved(a))
     expect(savedHpcSession(dir, '/hpf/projects/lab/b')).toBeNull()
   })
 
@@ -80,7 +95,7 @@ describe('the saved sessions file', () => {
     saveHpcSession(dir, session('a', { account: 'one' }))
     saveHpcSession(dir, session('b'))
     saveHpcSession(dir, session('a', { account: 'two' }))
-    expect(readHpcSavedSessions(dir)).toEqual([session('a', { account: 'two' }), session('b')])
+    expect(readHpcSavedSessions(dir)).toEqual([saved(session('a', { account: 'two' })), saved(session('b'))])
     // What is not set is left out of the file.
     expect(readFileSync(path.join(dir, HPC_SAVED_SESSIONS_FILE), 'utf8')).not.toMatch(/null|environmentSetup/)
   })
@@ -92,12 +107,12 @@ describe('the saved sessions file', () => {
       saveHpcSession(dir, session(`run${n}`))
     }
 
-    const saved = readHpcSavedSessions(dir)
+    const kept = readHpcSavedSessions(dir)
 
-    expect(saved).toHaveLength(HPC_SAVED_SESSIONS_MAX)
-    expect(saved[0]).toEqual(session(`run${HPC_SAVED_SESSIONS_MAX + 2}`))
+    expect(kept).toHaveLength(HPC_SAVED_SESSIONS_MAX)
+    expect(kept[0]).toEqual(saved(session(`run${HPC_SAVED_SESSIONS_MAX + 2}`)))
     expect(savedHpcSession(dir, '/hpf/projects/lab/run0')).toBeNull()
-    expect(savedHpcSession(dir, '/hpf/projects/lab/run3')).toEqual(session('run3'))
+    expect(savedHpcSession(dir, '/hpf/projects/lab/run3')).toEqual(saved(session('run3')))
   })
 
   test('a file edited by hand is read with the rules of an accepted session; another version reads as empty', () => {
@@ -113,23 +128,71 @@ describe('the saved sessions file', () => {
           { account: 'a; rm -rf ~', workingDirectory: '/hpf/projects/lab/bad-account' },
           { environmentSetup: 'x\u0000y', workingDirectory: '/hpf/projects/lab/bad-setup' },
           'not a session',
-          { account: 'kept', password: 'hunter2', username: 'someone', workingDirectory: '/hpf/projects/lab/a/' },
+          { readFolders: [], workingDirectory: '/hpf/projects/lab/bad-folder', writeFolders: ['/scratch'] },
+          {
+            account: 'kept',
+            password: 'hunter2',
+            readFolders: ['/hpf/tools/'],
+            username: 'someone',
+            workingDirectory: '/hpf/projects/lab/a/',
+            writeFolders: []
+          },
           { account: 'second', workingDirectory: '/hpf/projects/lab/a' }
         ],
-        v: 1
+        v: 2
       })
     )
     // The entries that pass, as they would be kept: only a session's own values, one per working directory.
-    expect(readHpcSavedSessions(dir)).toEqual([session('a', { account: 'kept' })])
+    expect(readHpcSavedSessions(dir)).toEqual([saved(session('a', { account: 'kept', readFolders: ['/hpf/tools'] }))])
 
-    for (const body of ['{"v": 2, "sessions": [{"workingDirectory": "/hpf/projects/lab/a"}]}', '[]', 'not json', '']) {
+    for (const body of ['{"v": 3, "sessions": [{"workingDirectory": "/hpf/projects/lab/a"}]}', '[]', 'not json', '']) {
       writeFileSync(file, body)
       expect(readHpcSavedSessions(dir)).toEqual([])
     }
 
     // A save over a file that could not be read starts again.
     saveHpcSession(dir, session('b'))
-    expect(readHpcSavedSessions(dir)).toEqual([session('b')])
+    expect(readHpcSavedSessions(dir)).toEqual([saved(session('b'))])
+  })
+
+  test('a version 1 file is read: its sessions have no accepted folders, until one is accepted again', () => {
+    const dir = athenaDir()
+    const file = path.join(dir, HPC_SAVED_SESSIONS_FILE)
+
+    saveHpcSession(dir, session('seed'))
+    writeFileSync(
+      file,
+      JSON.stringify({
+        sessions: [
+          { account: 'lab_a', workingDirectory: '/hpf/projects/lab/a' },
+          { environmentSetup: 'module load R', workingDirectory: '/hpf/projects/lab/b' }
+        ],
+        v: 1
+      })
+    )
+
+    // The account and the setup are still offered; the folders were never accepted.
+    expect(readHpcSavedSessions(dir)).toEqual([
+      { foldersAccepted: false, values: session('a', { account: 'lab_a' }) },
+      { foldersAccepted: false, values: session('b', { environmentSetup: 'module load R' }) }
+    ])
+
+    // Accepting a session writes version 2. The one that was not accepted again still says so.
+    saveHpcSession(dir, session('a', { account: 'lab_a', writeFolders: ['/scratch/researcher1'] }))
+
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      sessions: [
+        {
+          account: 'lab_a',
+          readFolders: [],
+          workingDirectory: '/hpf/projects/lab/a',
+          writeFolders: ['/scratch/researcher1']
+        },
+        { environmentSetup: 'module load R', workingDirectory: '/hpf/projects/lab/b' }
+      ],
+      v: 2
+    })
+    expect(readHpcSavedSessions(dir).map(entry => entry.foldersAccepted)).toEqual([true, false])
   })
 
   test('removing takes the whole file', () => {

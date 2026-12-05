@@ -1675,3 +1675,70 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     real commands, with the real plugin when an athena checkout is there),
     `src/athena/managed/hpc-settings.test.tsx`. **Not seen in a running
     Desktop:** the switch itself.
+- The session's folders and the file tool (slice 22): `hpc_files` lists,
+  reads and writes files on the cluster, only inside the folders of the
+  chat's accepted session.
+  - The folders are two more values of a session
+    (`hpc-agent-session-types.ts`): `writeFolders` and `readFolders`, each a
+    list of at most 16 folders under the rules of the working directory
+    (`folderList`, `hpc-cluster-types.ts`). The agent may write in the
+    working directory and the write folders (`hpcWriteFolders`), and read
+    there and in the read folders (`hpcReadFolders`). On the socket they are
+    `write_folders` and `read_folders`; `status` reports them.
+  - A proposal that names none is shown with the user's `/scratch` folder
+    and the form's "More write folders" to write to, and the shared software
+    paths and the form's "More read folders" to read
+    (`defaultScratchFolder`, `HPC_SHARED_SOFTWARE_PATHS`: **cluster facts the
+    plan still has open**, kept in one place). The settings form saves the
+    two extra lists in `hpc.json`; the state carries each as text, one folder
+    per line. The session dialog has a field for each, and the read folders
+    say in both places that what the agent reads goes to the model.
+  - Folders take effect on Accept, like every value: a proposal that waits
+    in the dialog changes nothing (`HpcAgentSessions.folders`). A change of
+    folders is a changed session, so it gets the full dialog.
+  - The remembered sessions file is version 2 and holds the folders. A
+    version 1 file is still read; its sessions have no accepted folders, so
+    each gets the full dialog once.
+  - The `files` operation (`hpc-files.ts`) is enforced in main. The login
+    node works out where the path and each folder really are, every link
+    followed, in one `exec` of a fixed `sh` script (`hpc-files-node.ts`,
+    script and arguments as base64); main compares, and refuses a write
+    outside the write folders and a read outside the read folders
+    (`refused`, with `outside_write_folders` or `outside_read_folders` and
+    one sentence). `..` in a path is refused, not worked out. Nothing is
+    written inside a write folder's `.athena` folder (`athena_folder`).
+  - A refusal is a line in `policy-decisions.jsonl` (`hpc-refusal-record.ts`):
+    `id` `hpc_files`, `target` the rule and the action, never the path. The
+    same decision is written once in ten minutes, as for a command.
+  - Bounds: a read answers at most 256 KiB from `offset` (64 KiB when not
+    said) and says the file's size; a file with a NUL byte or that is not
+    UTF-8 is `binary` and not returned; a write takes at most 1 MiB and
+    replaces a file only with `overwrite`; a listing is `ls -lA`, cut at
+    64 KiB. The HPC password is taken out of the content and the listing.
+  - **The race main cannot close.** Between main's check and the step that
+    acts, something on the cluster can swap a folder of the path for a link.
+    The step resolves the path again and does nothing when it changed
+    (`changed`), and a new file is made with `noclobber`. What is left is
+    the moment between the step's own check and its act.
+  - **The folders do not fence the shell.** `hpc_run` can read and write
+    whatever the user's account can. The one text check added here:
+    `chmod`, `chown` and `setfacl` on a path outside the write folders are
+    refused (`outside_write_folders`, `hpc-deny-list.ts`). It judges only a
+    path the text says in full, starting with `/`. Known to run: a relative
+    path after `cd`, `~/…`, `$HOME/…`, any variable, a link inside a write
+    folder that points outside, `find -exec chmod {}`, `xargs chmod`,
+    `chgrp`, and a program that changes permissions itself.
+  - Seams: `HpcFilesOptions.record` (what was asked and how it went, never
+    content: slices 37 and 44); `writeRefusal` and the two folder checks in
+    `hpc-files.ts` are where slice 25's denied paths go, and
+    `HpcDenyOptions` where its text check goes; slice 38's transfer checks
+    its cluster path with `resolve` in `hpc-files.ts` the same way; slice
+    24's ask-first cards are `before_call` in the plugin.
+  - Tests: `electron/athena/hpc-files.test.ts` (on the login node that runs
+    real commands, over the socket with a stand-in window, and with the real
+    plugin when an athena checkout is there), `hpc-deny-list.test.ts` (the
+    table for `chmod`, with what it misses),
+    `src/athena/managed/hpc-session-dialog.test.tsx`,
+    `hpc-settings.test.tsx`. **Not seen in a running Desktop:** the two
+    fields. **Not run on the cluster:** `sh`, `base64`, `readlink`, `stat`
+    and `tail -c` as the script uses them.

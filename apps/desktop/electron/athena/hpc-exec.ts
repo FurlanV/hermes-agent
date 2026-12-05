@@ -1,7 +1,7 @@
 // Athena HPC cluster: one command on the login host (F19 slice 14).
 //
-// A command is run as its own `exec` channel on a session's live ssh2 client: no terminal is asked for, nothing is
-// sent on its input, and it has a time limit. This is the piece the cluster's users run commands with: the
+// A command is run as its own `exec` channel on a session's live ssh2 client: no terminal is asked for, its input
+// is closed at once (or is the bytes it is given, `input`: a file's content, slice 22), and it has a time limit. This is the piece the cluster's users run commands with: the
 // connection test today, the command runner next.
 //
 // - The login host hands the command line to the user's login shell. Anything that is not a fixed word of ours goes
@@ -16,6 +16,8 @@ import type { Client, ClientChannel } from 'ssh2'
 export const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
 
 export interface HpcExecOptions {
+  /** What the command reads on its input, then the input ends (default: nothing). */
+  input?: Buffer
   /** How much of each of the two outputs is kept, in bytes (default 64 KiB). */
   maxBytes?: number
   /** How long the command may take. Past it the channel is closed and the answer says `timedOut`. */
@@ -105,8 +107,8 @@ export function hpcExec(client: Client, command: string, options: HpcExecOptions
           code = typeof status === 'number' ? status : null
         })
         opened.on('close', () => finish(code, false))
-        // Nothing is typed to the command: its input ends at once.
-        opened.end()
+        // Nothing is typed to the command: its input is what it was given, and then ends.
+        opened.end(options.input)
       })
     } catch (error) {
       fail(error)

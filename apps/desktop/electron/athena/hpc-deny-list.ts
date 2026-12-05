@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slice 21): the commands main refuses to run on the cluster for the agent.
+// Athena HPC cluster (F19 slices 21 and 22): the commands main refuses to run on the cluster for the agent.
 //
 // The agent's shell is free: a command the checker does not recognise runs. A short list is refused before
 // anything is sent to the login node, because it reaches other people or the cluster itself:
@@ -11,7 +11,13 @@
 // - a write to a shell startup file, `HPC_SHELL_CONFIG_FILES` (`shell_config_write`): a redirection to one, and
 //   the programs that change a file they are given (`tee`, `sed -i`, `perl -i`, `cp`, `mv`, `ln`, `install`,
 //   `rsync`, `scp` to one, `rm`, `unlink`, `truncate`, `shred`, `dd of=`, and the editors). Reading one (`cat`,
-//   `grep`, `source`, `cp` from one) runs.
+//   `grep`, `source`, `cp` from one) runs;
+// - `chmod`, `chown` or `setfacl` on a path outside the session's write folders (`outside_write_folders`, slice
+//   22). Only a path the text says in full is judged: one that starts with `/`, with its `.` and `..` worked out
+//   as text. A relative path is taken to be where the shell is, which main does not know: after `cd /elsewhere`,
+//   `chmod 600 file` runs. So do `~/…`, `$HOME/…` and any path with a variable, and a path inside a write folder
+//   that is a link to somewhere else. Before a session is accepted there are no folders to judge by (and nothing
+//   runs anyway).
 //
 // The list is here, in the Desktop's code, so changing it takes a build. An admin adds programs to it without one:
 // `hpc.denied_commands` of the signed client config (hpc-cluster-config.ts), program names only, refused wherever
@@ -91,9 +97,14 @@ export const HPC_MAX_DENIED_COMMANDS = 64
  * - `denied_program`: `sudo` or `su`;
  * - `denied_by_admin`: a program of `hpc.denied_commands`;
  * - `other_user`: `scancel`, `scontrol` or `squeue` naming another user;
- * - `shell_config_write`: a write to a shell startup file.
+ * - `shell_config_write`: a write to a shell startup file;
+ * - `outside_write_folders`: `chmod`, `chown` or `setfacl` on a path outside the session's write folders.
  */
-export type HpcRefusalCode = 'denied_by_admin' | 'denied_program' | 'other_user' | 'shell_config_write'
+export type HpcRefusalCode =
+  'denied_by_admin' | 'denied_program' | 'other_user' | 'outside_write_folders' | 'shell_config_write'
+
+/** Refused on a path outside the session's write folders: they change who may reach a file. */
+export const HPC_PERMISSION_PROGRAMS: readonly string[] = ['chmod', 'chown', 'setfacl']
 
 export interface HpcCommandRefusal {
   code: HpcRefusalCode
@@ -108,6 +119,11 @@ export interface HpcDenyOptions {
   denied?: readonly string[]
   /** The signed-in HPC user: the one `scancel`, `scontrol` and `squeue` may name. */
   username: null | string
+  /**
+   * The write folders of the chat's session (the working directory among them): `chmod`, `chown` and `setfacl`
+   * are refused on a path outside them. Null or left out: there is no session to judge by, and the rule is off.
+   */
+  writeFolders?: null | readonly string[]
 }
 
 // ── Reading the command's text ──────────────────────────────────────────────
@@ -583,6 +599,74 @@ interface Context {
   denied: ReadonlySet<string>
   depth: number
   username: null | string
+  writeFolders: null | readonly string[]
+}
+
+/** The options of `setfacl` that take the next word: an ACL, or a file of them. */
+const SETFACL_VALUED = /^(-[A-Za-z]*[mxMX]|--modify|--remove|--modify-file|--remove-file|--set|--set-file)$/
+
+/** The words of `chmod`, `chown` or `setfacl` that name what is changed. */
+function permissionTargets(name: string, args: readonly Word[]): readonly Word[] {
+  const targets: Word[] = []
+  let options = true
+  // `chmod` and `chown` say the mode or the owner first, unless they copy it from a file (`--reference`).
+  let first = name !== 'setfacl' && !args.some(arg => !arg.quoted && arg.text.startsWith('--reference'))
+
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at]!
+
+    if (options && !arg.quoted && arg.text.startsWith('-') && arg.text !== '-') {
+      if (name === 'chmod' && /^-[rwxXst]+(,.*)?$/.test(arg.text)) {
+        // `chmod -x file`: a mode that takes permissions away, not an option.
+        first = false
+      } else if (arg.text === '--') {
+        options = false
+      } else if (name === 'setfacl' && SETFACL_VALUED.test(arg.text)) {
+        at += 1
+      }
+
+      continue
+    }
+
+    if (first) {
+      first = false
+
+      continue
+    }
+
+    targets.push(arg)
+  }
+
+  return targets
+}
+
+/**
+ * Whether a path the text says in full is outside every write folder. A path the text does not say in full
+ * (relative, `~`, a variable, a command's output) is not known to be.
+ */
+function outsideWriteFolders(text: string, folders: readonly string[]): boolean {
+  if (!text.startsWith('/') || /[$`]/.test(text)) {
+    return false
+  }
+
+  // Up to the first pattern character the text is the path; from there on it is whatever the pattern finds.
+  const pattern = text.search(/[*?[{]/)
+  const literal = pattern < 0 ? text : text.slice(0, text.lastIndexOf('/', pattern) + 1)
+  const parts: string[] = []
+
+  for (const part of literal.split('/')) {
+    if (part === '..') {
+      parts.pop()
+    } else if (part !== '' && part !== '.') {
+      parts.push(part)
+    }
+  }
+
+  const path = `/${parts.join('/')}`
+  const within = (inner: string, outer: string) => outer === '/' || inner === outer || inner.startsWith(`${outer}/`)
+
+  // A pattern may also find something inside a write folder below where it starts: then it is not known to be out.
+  return !folders.some(folder => within(path, folder) || (pattern >= 0 && within(folder, path)))
 }
 
 /** What is wrong with one program and its arguments, by the rules; null when nothing is. */
@@ -611,6 +695,14 @@ function programRefusal(name: string, args: readonly Word[], context: Context): 
     if (users.some(user => otherUser(user, context.username))) {
       return { code: 'other_user', program: name, subject: name }
     }
+  }
+
+  if (
+    HPC_PERMISSION_PROGRAMS.includes(name) &&
+    context.writeFolders &&
+    permissionTargets(name, args).some(target => outsideWriteFolders(target.text, context.writeFolders!))
+  ) {
+    return { code: 'outside_write_folders', program: name, subject: name }
   }
 
   const files = args.filter(arg => arg.quoted || !arg.text.startsWith('-'))
@@ -780,7 +872,12 @@ export function checkHpcCommand(command: string, options: HpcDenyOptions): HpcCo
   )
 
   try {
-    return textRefusal(command, { denied, depth: 0, username: options.username })
+    return textRefusal(command, {
+      denied,
+      depth: 0,
+      username: options.username,
+      writeFolders: options.writeFolders ?? null
+    })
   } catch {
     return null
   }
@@ -800,6 +897,9 @@ export function hpcRefusalMessage(refusal: HpcCommandRefusal): string {
     case 'other_user':
       return `Athena did not run this: "${refusal.subject}" named another user, and Athena only acts on the signed-in user's own jobs on the HPC cluster. ${AGAIN}`
 
+    case 'outside_write_folders':
+      return `Athena did not run this: "${refusal.subject}" named a path outside this session's write folders, and Athena only changes permissions inside them on the HPC cluster. ${AGAIN} The user can make this change themselves, or add the folder to the session.`
+
     case 'shell_config_write':
       return `Athena did not run this: it would change the shell startup file "${refusal.subject}", and Athena never changes those on the HPC cluster. ${AGAIN} The user can make this change themselves.`
   }
@@ -812,12 +912,18 @@ export interface HpcCommandCheckOptions {
   onRefused?: (refusal: HpcCommandRefusal) => void
   /** The HPC user name main is signed in under, now. */
   username: () => null | string
+  /** The write folders of a chat's session, now; null when the chat has none (default: no chat has any). */
+  writeFolders?: (chat: null | string) => null | readonly string[]
 }
 
 /** The check every command of `hpc_run` passes before it runs (`HpcRunOptions.check`). */
 export function hpcCommandCheck(options: HpcCommandCheckOptions): HpcCommandCheck {
-  return command => {
-    const refusal = checkHpcCommand(command, { denied: options.denied(), username: options.username() })
+  return (command, chat) => {
+    const refusal = checkHpcCommand(command, {
+      denied: options.denied(),
+      username: options.username(),
+      writeFolders: options.writeFolders?.(chat) ?? null
+    })
 
     if (!refusal) {
       return { allow: true }

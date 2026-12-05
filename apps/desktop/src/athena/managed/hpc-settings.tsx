@@ -1,9 +1,11 @@
 /**
- * Settings › Model, "HPC cluster" (F19 slices 13, 14 and 15): where a user says who they are on the cluster and where
+ * Settings › Model, "HPC cluster" (F19 slices 13, 14, 15, 22 and 36): where a user says who they are on the cluster and where
  * Athena works there, and tests the connection.
  *
- * - Four fields: the HPC user name and the project folder (both needed), a default Slurm account and partition
- *   (optional). The project folder is proposed from the user name until the user edits it.
+ * - The fields: the HPC user name and the project folder (both needed), a default Slurm account and partition
+ *   (optional), and more write and read folders for the agent, one per line (optional, slice 22). The project
+ *   folder is proposed from the user name until the user edits it. The folders are proposed in each new session,
+ *   where the user accepts them; the read folders say that what the agent reads goes to the model.
  * - Electron main saves them (`saveHpcCluster`) and is the authority on what may be saved; the form checks with the
  *   same rules (electron/athena/hpc-cluster-types.ts) so a mistake is named before Save. No password is asked here.
  * - The settings can be changed or deleted at any time.
@@ -27,6 +29,7 @@ import { ListRow, SectionHeading } from '@/app/settings/primitives'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import { Terminal } from '@/lib/icons'
 
 import { hpcUsername } from '../../../electron/athena/hpc-bridge-types'
@@ -69,7 +72,8 @@ export const HPC_SETTINGS = {
   limits: [
     'Your password never reaches the model. Only Athena on this computer signs in to the cluster.',
     'On the cluster the agent is you. It can never do more than your own account can.',
-    'Athena checks commands before they run, to stop mistakes. The checks are not a sandbox: they do not catch everything.'
+    'The file tool reads and writes only inside the folders of the session you accept.',
+    'Commands the agent runs in the shell are not held to those folders. Athena checks commands before they run, to stop mistakes. The checks are not a sandbox: they do not catch everything.'
   ],
   limitsTitle: 'What Athena enforces on the cluster, and what it does not',
   partition: 'Default partition',
@@ -83,6 +87,9 @@ export const HPC_SETTINGS = {
   passwordSaved: 'Password saved on this computer',
   projectFolder: 'Project folder',
   projectFolderHint: 'Where Athena works on the cluster: the full path of a folder of your own.',
+  readFolders: 'More read folders',
+  readFoldersHint:
+    'Optional, one per line. Folders the agent may also read files in, such as lab data. What the agent reads goes to the model and may be captured, so add a folder with patient data only if that is allowed.',
   save: 'Save',
   saved: 'Saved.',
   signOut: 'Sign out',
@@ -93,8 +100,20 @@ export const HPC_SETTINGS = {
   testing: 'Testing…',
   title: 'HPC cluster',
   username: 'HPC username',
-  usernameHint: 'The name you sign in to the cluster with. Local models use the same one.'
+  usernameHint: 'The name you sign in to the cluster with. Local models use the same one.',
+  writeFolders: 'More write folders',
+  writeFoldersHint:
+    'Optional, one per line. Folders the agent may also write files in, beside the working directory and your /scratch folder.'
 } as const
+
+/** What the form says of a list of folders main would refuse. */
+const FOLDER_LIST_PROBLEMS: Partial<Record<HpcSettingsProblem, string>> = {
+  invalid: 'One of these is not a folder path Athena can use.',
+  not_absolute: 'Enter full paths, each starting with /.',
+  root: 'A folder cannot be /.',
+  shared_parent: 'One of these folders is shared with other people. Choose a folder inside it.',
+  too_many: 'That is too many folders. Enter at most 16.'
+}
 
 /** What the form says about a value main would refuse. */
 export const HPC_SETTINGS_PROBLEMS: Readonly<Record<HpcSettingsField, Partial<Record<HpcSettingsProblem, string>>>> = {
@@ -107,14 +126,18 @@ export const HPC_SETTINGS_PROBLEMS: Readonly<Record<HpcSettingsField, Partial<Re
     root: 'The project folder cannot be /.',
     shared_parent: 'That folder is shared with other people. Choose a folder of your own inside it.'
   },
+  readFolders: FOLDER_LIST_PROBLEMS,
+  writeFolders: FOLDER_LIST_PROBLEMS,
   username: { invalid: 'That is not an HPC username.', required: 'Enter your HPC username.' }
 }
 
-const FIELDS: readonly { field: HpcSettingsField; hint: string; title: string }[] = [
+const FIELDS: readonly { field: HpcSettingsField; hint: string; lines?: true; title: string }[] = [
   { field: 'username', hint: HPC_SETTINGS.usernameHint, title: HPC_SETTINGS.username },
   { field: 'projectFolder', hint: HPC_SETTINGS.projectFolderHint, title: HPC_SETTINGS.projectFolder },
   { field: 'account', hint: HPC_SETTINGS.accountHint, title: HPC_SETTINGS.account },
-  { field: 'partition', hint: HPC_SETTINGS.partitionHint, title: HPC_SETTINGS.partition }
+  { field: 'partition', hint: HPC_SETTINGS.partitionHint, title: HPC_SETTINGS.partition },
+  { field: 'writeFolders', hint: HPC_SETTINGS.writeFoldersHint, lines: true, title: HPC_SETTINGS.writeFolders },
+  { field: 'readFolders', hint: HPC_SETTINGS.readFoldersHint, lines: true, title: HPC_SETTINGS.readFolders }
 ]
 
 type Values = Record<HpcSettingsField, string>
@@ -142,7 +165,9 @@ function HpcSettingsForm({
       account: settings.account ?? '',
       partition: settings.partition ?? '',
       projectFolder: settings.projectFolder ?? (username ? defaultProjectFolder(username) : ''),
-      username
+      readFolders: settings.readFolders ?? '',
+      username,
+      writeFolders: settings.writeFolders ?? ''
     }
   })
 
@@ -208,13 +233,14 @@ function HpcSettingsForm({
   return (
     <form data-testid="athena-hpc-form" noValidate onSubmit={event => void submit(event)}>
       <div className="grid gap-1">
-        {FIELDS.map(({ field, hint, title }) => {
+        {FIELDS.map(({ field, hint, lines, title }) => {
           const problem = problems[field] && HPC_SETTINGS_PROBLEMS[field][problems[field]]
+          const Field = lines ? Textarea : Input
 
           return (
             <ListRow
               action={
-                <Input
+                <Field
                   aria-invalid={problem ? true : undefined}
                   aria-label={title}
                   autoComplete="off"

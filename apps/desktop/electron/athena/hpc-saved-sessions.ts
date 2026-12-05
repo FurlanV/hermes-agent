@@ -1,15 +1,22 @@
-// Athena HPC cluster (F19 slice 20): the session last accepted in each working directory.
+// Athena HPC cluster (F19 slices 20 and 22): the session last accepted in each working directory.
 //
 // `$HERMES_HOME/athena/hpc-saved-sessions.json`, beside `hpc.json`, readable by the user only, written whole and
 // renamed into place:
 //
-//   { "v": 1, "sessions": [ { "workingDirectory": "/hpf/…/project", "account": "<name>", "partition": "<name>",
+//   { "v": 2, "sessions": [ { "workingDirectory": "/hpf/…/project", "writeFolders": ["/scratch/<name>"],
+//                             "readFolders": ["/hpf/tools"], "account": "<name>", "partition": "<name>",
 //                             "environmentSetup": "module load R" }, … ] }
 //
 // - The newest first, one per working directory, at most `HPC_SAVED_SESSIONS_MAX`: the oldest goes.
 // - It holds what the user accepted in the session dialog and nothing else: no user name, no password, no chat.
 // - It is read with the rules an accepted session passes, so a file edited by hand cannot name what the dialog
-//   would refuse. An entry that does not pass is left out; a file of another version reads as empty.
+//   would refuse. An entry that does not pass is left out; a file of a version this build does not know reads as
+//   empty.
+// - Version 2 (slice 22) added the folders, always written, also when empty. A version 1 file is still read: its
+//   sessions were accepted before there were folders, so each is one whose folders the user never saw
+//   (`foldersAccepted: false`). Such a session still fills a proposal's account, partition and setup, but its
+//   folders are proposed fresh and it is never "the same as last time": the user sees the full dialog once, and
+//   the Accept writes the file as version 2.
 // - Deleting the HPC settings removes it (`HpcCluster.delete`).
 
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -21,10 +28,16 @@ export const HPC_SAVED_SESSIONS_FILE = 'hpc-saved-sessions.json'
 
 export const HPC_SAVED_SESSIONS_MAX = 32
 
-const VERSION = 1
+const VERSION = 2
+
+/** A saved session, and whether the user accepted its folders (false: saved before sessions had folders). */
+export interface HpcSavedSession {
+  foldersAccepted: boolean
+  values: HpcSessionValues
+}
 
 /** The saved sessions, newest first. Empty when there is no file, or none this build can read. */
-export function readHpcSavedSessions(athenaDir: string): HpcSessionValues[] {
+export function readHpcSavedSessions(athenaDir: string): HpcSavedSession[] {
   let data: unknown
 
   try {
@@ -35,17 +48,24 @@ export function readHpcSavedSessions(athenaDir: string): HpcSessionValues[] {
 
   const file = (data && typeof data === 'object' ? data : {}) as { sessions?: unknown; v?: unknown }
 
-  if (file.v !== VERSION || !Array.isArray(file.sessions)) {
+  if ((file.v !== VERSION && file.v !== 1) || !Array.isArray(file.sessions)) {
     return []
   }
 
-  const sessions: HpcSessionValues[] = []
+  const sessions: HpcSavedSession[] = []
 
   for (const entry of file.sessions.slice(0, HPC_SAVED_SESSIONS_MAX)) {
     const checked = checkHpcSessionValues(entry)
+    const given = (entry ?? {}) as { readFolders?: unknown; writeFolders?: unknown }
 
-    if ('values' in checked && !sessions.some(known => known.workingDirectory === checked.values.workingDirectory)) {
-      sessions.push(checked.values)
+    if (
+      'values' in checked &&
+      !sessions.some(known => known.values.workingDirectory === checked.values.workingDirectory)
+    ) {
+      sessions.push({
+        foldersAccepted: file.v === VERSION && Array.isArray(given.writeFolders) && Array.isArray(given.readFolders),
+        values: checked.values
+      })
     }
   }
 
@@ -53,27 +73,34 @@ export function readHpcSavedSessions(athenaDir: string): HpcSessionValues[] {
 }
 
 /** The session last accepted in a working directory, or null. */
-export const savedHpcSession = (athenaDir: string, workingDirectory: string): HpcSessionValues | null =>
-  readHpcSavedSessions(athenaDir).find(session => session.workingDirectory === workingDirectory) ?? null
+export const savedHpcSession = (athenaDir: string, workingDirectory: string): HpcSavedSession | null =>
+  readHpcSavedSessions(athenaDir).find(session => session.values.workingDirectory === workingDirectory) ?? null
 
 /** Keep an accepted session: it takes the place of the one saved for its working directory, and is the newest. */
 export function saveHpcSession(athenaDir: string, session: HpcSessionValues): void {
   const file = path.join(athenaDir, HPC_SAVED_SESSIONS_FILE)
   const tmp = `${file}.${process.pid}.tmp`
 
-  const sessions = [
-    session,
-    ...readHpcSavedSessions(athenaDir).filter(known => known.workingDirectory !== session.workingDirectory)
+  // A session of a version 1 file that is carried over keeps saying that its folders were never accepted: it is
+  // written without them.
+  const sessions: HpcSavedSession[] = [
+    { foldersAccepted: true, values: session },
+    ...readHpcSavedSessions(athenaDir).filter(known => known.values.workingDirectory !== session.workingDirectory)
   ].slice(0, HPC_SAVED_SESSIONS_MAX)
 
   const body = {
     v: VERSION,
-    sessions: sessions.map(({ account, environmentSetup, partition, workingDirectory }) => ({
-      workingDirectory,
-      ...(account === null ? {} : { account }),
-      ...(partition === null ? {} : { partition }),
-      ...(environmentSetup === '' ? {} : { environmentSetup })
-    }))
+    sessions: sessions.map(({ foldersAccepted, values }) => {
+      const { account, environmentSetup, partition, readFolders, workingDirectory, writeFolders } = values
+
+      return {
+        workingDirectory,
+        ...(foldersAccepted ? { writeFolders, readFolders } : {}),
+        ...(account === null ? {} : { account }),
+        ...(partition === null ? {} : { partition }),
+        ...(environmentSetup === '' ? {} : { environmentSetup })
+      }
+    })
   }
 
   mkdirSync(athenaDir, { recursive: true })

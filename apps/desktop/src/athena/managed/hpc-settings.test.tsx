@@ -94,7 +94,14 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
           return { ok: false as const, problems: checked.problems }
         }
 
-        main.settings = checked.settings
+        const { readFolders, writeFolders, ...rest } = checked.settings
+
+        // As main keeps them: each list as text, one folder per line, left out when empty.
+        main.settings = {
+          ...rest,
+          ...(writeFolders.length > 0 ? { writeFolders: writeFolders.join('\n') } : {}),
+          ...(readFolders.length > 0 ? { readFolders: readFolders.join('\n') } : {})
+        }
         listener(main.state())
 
         return { ok: true as const, state: main.state() }
@@ -185,7 +192,7 @@ afterEach(() => {
 })
 
 describe('Settings › Model, "HPC cluster"', () => {
-  test('the section shows the four fields, the login host, and what Athena enforces and what it does not', async () => {
+  test('the section shows the fields, the login host, and what Athena enforces and what it does not', async () => {
     open(fakeMain())
     const section = await shown()
 
@@ -223,7 +230,7 @@ describe('Settings › Model, "HPC cluster"', () => {
     expect(field('projectFolder').value).toBe('/scratch/mine')
   })
 
-  test('Save sends the four fields to main, and they are shown again when the section is opened later', async () => {
+  test('Save sends the fields to main, and they are shown again when the section is opened later', async () => {
     const main = fakeMain()
     const first = open(main)
     await shown()
@@ -238,7 +245,9 @@ describe('Settings › Model, "HPC cluster"', () => {
       account: 'tcag',
       partition: 'gpu',
       projectFolder: FOLDER,
-      username: USER
+      readFolders: '',
+      username: USER,
+      writeFolders: ''
     })
     expect(screen.getByText(HPC_SETTINGS.delete)).toBeTruthy()
 
@@ -734,6 +743,79 @@ describe('Settings › Model, "HPC cluster": saving the password on this compute
 
     act(() => $hpcBridge.set({ since: '2026-12-05T00:00:00Z', state: 'connected' }))
     expect(text()).toContain(LOCAL_MODELS_SETTINGS.intro)
+  })
+})
+
+describe('Settings › Model, "HPC cluster": more write and read folders', () => {
+  const lines = (name: string) =>
+    window.document.querySelector<HTMLTextAreaElement>(`textarea[name="athena-hpc-setting-${name}"]`)!
+
+  const typeLines = (name: string, value: string) => fireEvent.change(lines(name), { target: { value } })
+
+  test('each is a field with one folder per line, and the read folders say that what is read goes to the model', async () => {
+    open(fakeMain())
+
+    const section = await shown()
+
+    expect([lines('writeFolders').value, lines('readFolders').value]).toEqual(['', ''])
+    expect(section.textContent).toContain(HPC_SETTINGS.writeFoldersHint)
+    expect(section.textContent).toContain(HPC_SETTINGS.readFoldersHint)
+    expect(HPC_SETTINGS.readFoldersHint).toContain('What the agent reads goes to the model and may be captured')
+    expect(HPC_SETTINGS.readFoldersHint).toContain('patient data')
+    // What the folders hold, and do not hold, is in the list of what Athena enforces.
+    expect(screen.getByTestId('athena-hpc-limits').textContent).toContain(
+      'The file tool reads and writes only inside the folders of the session you accept'
+    )
+    expect(screen.getByTestId('athena-hpc-limits').textContent).toContain(
+      'Commands the agent runs in the shell are not held to those folders'
+    )
+  })
+
+  test('Save sends them to main, and they are shown again as main keeps them', async () => {
+    const main = fakeMain()
+    const first = open(main)
+
+    await shown()
+    type('username', USER)
+    typeLines('writeFolders', '/hpf/projects/lab/results/\n\n/hpf/projects/lab/figures')
+    typeLines('readFolders', '  /hpf/projects/lab/data  ')
+    save()
+
+    await waitFor(() => expect(screen.getByTestId('athena-hpc-note').textContent).toBe(HPC_SETTINGS.saved))
+    expect(main.settings).toMatchObject({
+      readFolders: '/hpf/projects/lab/data',
+      writeFolders: '/hpf/projects/lab/results\n/hpf/projects/lab/figures'
+    })
+
+    first.unmount()
+    $hpcCluster.set(null)
+    render(<AthenaHpcSettings />)
+    await shown()
+    expect(lines('writeFolders').value).toBe('/hpf/projects/lab/results\n/hpf/projects/lab/figures')
+    expect(lines('readFolders').value).toBe('/hpf/projects/lab/data')
+  })
+
+  test.each([
+    ['writeFolders', '/hpf/projects/lab/results\nfigures', HPC_SETTINGS_PROBLEMS.writeFolders.not_absolute],
+    ['writeFolders', '/', HPC_SETTINGS_PROBLEMS.writeFolders.root],
+    ['readFolders', '/hpf', HPC_SETTINGS_PROBLEMS.readFolders.shared_parent],
+    ['readFolders', '/hpf/projects/lab/../other', HPC_SETTINGS_PROBLEMS.readFolders.invalid],
+    [
+      'readFolders',
+      Array.from({ length: 17 }, (_, n) => `/hpf/projects/lab/d${n}`).join('\n'),
+      HPC_SETTINGS_PROBLEMS.readFolders.too_many
+    ]
+  ] as const)('%s %j is refused with the reason, and main is not asked', async (name, value, reason) => {
+    const main = fakeMain()
+
+    open(main)
+    await shown()
+    type('username', USER)
+    typeLines(name, value)
+    save()
+
+    expect((await screen.findByTestId(`athena-hpc-problem-${name}`)).textContent).toBe(reason)
+    expect(main.api.save).not.toHaveBeenCalled()
   })
 })
 

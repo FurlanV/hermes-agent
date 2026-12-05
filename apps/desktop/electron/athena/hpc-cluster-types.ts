@@ -1,5 +1,5 @@
-// Athena HPC cluster (F19 slices 13, 14 and 36): the user's cluster settings and the connection test, as main and the
-// renderer both see them, and the rules a value must pass. No runtime imports, so the renderer and the sandboxed
+// Athena HPC cluster (F19 slices 13, 14, 22 and 36): the user's cluster settings and the connection test, as main
+// and the renderer both see them, and the rules a value must pass. No runtime imports, so the renderer and the sandboxed
 // preload can use these. Main is the authority: the form checks with the same rules only to say sooner what main
 // would refuse.
 
@@ -23,7 +23,10 @@ export const HPC_CLUSTER_CHANNELS = Object.freeze({
   test: 'athena:hpc:test'
 } as const)
 
-export type HpcSettingsField = 'account' | 'partition' | 'projectFolder' | 'username'
+export type HpcSettingsField = 'account' | 'partition' | 'projectFolder' | 'readFolders' | 'username' | 'writeFolders'
+
+/** The two settings that are a list of folders. The form and the state carry each as text, one folder per line. */
+export type HpcFolderListField = 'readFolders' | 'writeFolders'
 
 /** What the user saves. None of it is a secret. */
 export interface HpcClusterSettings {
@@ -33,16 +36,27 @@ export interface HpcClusterSettings {
   partition: null | string
   /** The preferred project folder on the cluster: an absolute path, never `/` or a shared parent. */
   projectFolder: string
+  /**
+   * More folders the agent may read (slice 22), beside the write folders and the shared software paths: proposed
+   * in every new session. What the agent reads enters the model's context and the capture queue.
+   */
+  readFolders: string[]
   /** The HPC user name: the one the local-models sign-in remembers too. */
   username: string
+  /**
+   * More folders the agent may write to (slice 22), beside the working directory and the user's `/scratch` folder:
+   * proposed in every new session.
+   */
+  writeFolders: string[]
 }
 
 /**
  * Why a value is refused, as a stable word: `required` (empty), `invalid` (not a user name, a Slurm name or a path
- * Athena can use), and for the project folder `not_absolute`, `root` (`/`) and `shared_parent` (a folder other
- * people's folders are in).
+ * Athena can use), and for a folder `not_absolute`, `root` (`/`) and `shared_parent` (a folder other people's
+ * folders are in). A list of folders is refused with the word of its first folder that does not pass, or with
+ * `too_many`.
  */
-export type HpcSettingsProblem = 'invalid' | 'not_absolute' | 'required' | 'root' | 'shared_parent'
+export type HpcSettingsProblem = 'invalid' | 'not_absolute' | 'required' | 'root' | 'shared_parent' | 'too_many'
 
 export type HpcSettingsProblems = Partial<Record<HpcSettingsField, HpcSettingsProblem>>
 
@@ -58,8 +72,13 @@ export interface HpcClusterState {
   passwordSaving?: HpcPasswordSaving
   /** Whether the settings were saved (`hpc.json` exists and holds a project folder). */
   saved: boolean
-  /** What is saved; the user name is there as soon as either sign-in or the form remembered one. */
-  settings: { [Field in HpcSettingsField]: null | string }
+  /**
+   * What is saved; the user name is there as soon as either sign-in or the form remembered one. The two lists of
+   * folders are text, one folder per line, and left out when the user gave none.
+   */
+  settings: { [Field in Exclude<HpcSettingsField, HpcFolderListField>]: null | string } & {
+    [Field in HpcFolderListField]?: string
+  }
   /** Whether main is signed in to the cluster's login host now (after a connection test that got that far). */
   signedIn: boolean
 }
@@ -202,6 +221,64 @@ export function projectFolder(value: unknown): { folder: string } | { problem: H
   return { folder: `/${parts.join('/')}` }
 }
 
+/** The most folders one list holds: a few lab data folders, not a file system. */
+export const HPC_MAX_FOLDERS = 16
+
+/**
+ * Cluster facts the plan still has open (question 3), kept here in one place until the lab confirms them: where a
+ * user's `/scratch` folder is, and which shared software paths the agent may read. A folder that is not on the
+ * cluster gives the agent nothing.
+ */
+export const defaultScratchFolder = (username: string): string => `/scratch/${username}`
+
+export const HPC_SHARED_SOFTWARE_PATHS: readonly string[] = ['/hpf/tools']
+
+/** The lines of a list of folders kept as text. */
+export const hpcFolderLines = (text: null | string | undefined): string[] =>
+  (text ?? '')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+
+/**
+ * A list of folders as it is kept (each under the rules of the project folder, none twice), or why it is refused:
+ * the word of the first folder that does not pass, or `too_many`. Taken as an array of paths, or as text with one
+ * path per line, which is how a form holds it. Empty lines are left out.
+ */
+export function folderList(value: unknown): { folders: string[] } | { problem: HpcSettingsProblem } {
+  if (value !== undefined && value !== null && typeof value !== 'string' && !Array.isArray(value)) {
+    return { problem: 'invalid' }
+  }
+
+  const given: unknown[] = Array.isArray(value) ? value : hpcFolderLines(typeof value === 'string' ? value : '')
+  const folders: string[] = []
+
+  for (const entry of given) {
+    if (typeof entry !== 'string') {
+      return { problem: 'invalid' }
+    }
+
+    if (entry.trim() === '') {
+      continue
+    }
+
+    const checked = projectFolder(entry)
+
+    if ('problem' in checked) {
+      return checked
+    }
+
+    if (!folders.includes(checked.folder)) {
+      folders.push(checked.folder)
+    }
+  }
+
+  return folders.length > HPC_MAX_FOLDERS ? { problem: 'too_many' } : { folders }
+}
+
+/** Whether a path is a folder or inside it. Both as they are kept: absolute, no doubled or trailing `/`. */
+export const insideFolder = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`)
+
 /** A Slurm account or partition name: letters, digits and `_ . + @ -`, never starting with `-`. */
 const SLURM_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+@-]{0,63}$/
 
@@ -224,6 +301,16 @@ export function checkHpcSettings(input: unknown): { problems: HpcSettingsProblem
   const folder = projectFolder(given.projectFolder)
   const account = slurmName(given.account)
   const partition = slurmName(given.partition)
+  const writeFolders = folderList(given.writeFolders)
+  const readFolders = folderList(given.readFolders)
+
+  if ('problem' in writeFolders) {
+    problems.writeFolders = writeFolders.problem
+  }
+
+  if ('problem' in readFolders) {
+    problems.readFolders = readFolders.problem
+  }
 
   if (!username) {
     problems.username = typeof given.username === 'string' && given.username.trim() ? 'invalid' : 'required'
@@ -241,9 +328,25 @@ export function checkHpcSettings(input: unknown): { problems: HpcSettingsProblem
     problems.partition = 'invalid'
   }
 
-  if (!username || 'problem' in folder || account === undefined || partition === undefined) {
+  if (
+    !username ||
+    'problem' in folder ||
+    account === undefined ||
+    partition === undefined ||
+    'problem' in writeFolders ||
+    'problem' in readFolders
+  ) {
     return { problems }
   }
 
-  return { settings: { account, partition, projectFolder: folder.folder, username } }
+  return {
+    settings: {
+      account,
+      partition,
+      projectFolder: folder.folder,
+      readFolders: readFolders.folders,
+      username,
+      writeFolders: writeFolders.folders
+    }
+  }
 }

@@ -1,24 +1,26 @@
-// Athena HPC cluster (F19 slices 13 and 36): the saved settings file.
+// Athena HPC cluster (F19 slices 13, 22 and 36): the saved settings file.
 //
 // `$HERMES_HOME/athena/hpc.json`, readable by the user only, written whole and renamed into place:
 //
 //   { "v": 1, "projectFolder": "/hpf/largeprojects/tcagstor/users/<name>", "account": "<name>", "partition": "<name>",
-//     "paused": true }
+//     "writeFolders": ["/hpf/…/shared-results"], "readFolders": ["/hpf/…/lab-data"], "paused": true }
 //
 // - It holds no secret, and not the user name: that is the one the sign-in remembers (`hpc-bridge-user.json`,
 //   hpc-bridge-user.ts), so the settings form and the local-models dialog can never disagree about it.
-// - `account` and `partition` are left out when the user gave none.
+// - `account` and `partition` are left out when the user gave none, and so are `writeFolders` and `readFolders`
+//   (slice 22: the extra folders the agent may write to and read, proposed in every new session). They are read
+//   with the rules a save passes; a list that does not pass reads as empty.
 // - `paused` (slice 36) is there, and true, while the user has paused the agent's cluster access: so the pause is
 //   still on after the app is started again. It is not one of the settings: saving the form keeps it, and a file
 //   that holds it and no project folder is a cluster that is not set up, and paused.
-// - Keys this build does not know are kept when the file is written again: later slices add the extra write and
-//   read folders and the pinned login node. The session last accepted in each working directory is in a file of
+// - Keys this build does not know are kept when the file is written again: a later slice adds the pinned login
+//   node. The session last accepted in each working directory is in a file of
 //   its own beside this one (hpc-saved-sessions.ts).
 
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { type HpcClusterSettings, projectFolder, slurmName } from './hpc-cluster-types'
+import { folderList, type HpcClusterSettings, projectFolder, slurmName } from './hpc-cluster-types'
 
 export const HPC_SETTINGS_FILE = 'hpc.json'
 
@@ -48,22 +50,35 @@ export function readHpcSettingsFile(athenaDir: string): HpcSettingsFile | null {
     return null
   }
 
+  const writeFolders = folderList(data.writeFolders)
+  const readFolders = folderList(data.readFolders)
+
   return {
     account: slurmName(data.account) ?? null,
     partition: slurmName(data.partition) ?? null,
-    projectFolder: folder.folder
+    projectFolder: folder.folder,
+    readFolders: 'folders' in readFolders ? readFolders.folders : [],
+    writeFolders: 'folders' in writeFolders ? writeFolders.folders : []
   }
 }
 
 export function writeHpcSettingsFile(athenaDir: string, settings: HpcSettingsFile): void {
-  const { account: _account, partition: _partition, ...kept } = readRecord(athenaDir) ?? {}
+  const {
+    account: _account,
+    partition: _partition,
+    readFolders: _readFolders,
+    writeFolders: _writeFolders,
+    ...kept
+  } = readRecord(athenaDir) ?? {}
 
   const body = {
     ...kept,
     v: 1,
     projectFolder: settings.projectFolder,
     ...(settings.account === null ? {} : { account: settings.account }),
-    ...(settings.partition === null ? {} : { partition: settings.partition })
+    ...(settings.partition === null ? {} : { partition: settings.partition }),
+    ...(settings.writeFolders.length === 0 ? {} : { writeFolders: settings.writeFolders }),
+    ...(settings.readFolders.length === 0 ? {} : { readFolders: settings.readFolders })
   }
 
   writeRecord(athenaDir, body)

@@ -1,15 +1,23 @@
-// Athena HPC cluster (F19 slices 19 and 20): the agent's session on the cluster, as main and the renderer both see
+// Athena HPC cluster (F19 slices 19, 20 and 22): the agent's session on the cluster, as main and the renderer both see
 // it, and the rules its values must pass. No runtime imports beyond the settings' own rules, so the renderer and the
 // sandboxed preload can use these. Main is the authority: the dialog checks with the same rules only to say sooner
 // what main would refuse.
 //
-// "Session" here is what the user agrees the agent works with in one chat: a working directory, a default Slurm
-// account and partition, and an environment setup. It is not the SSH session of hpc-session.ts.
+// "Session" here is what the user agrees the agent works with in one chat: a working directory, the folders it may
+// write to and read (slice 22), a default Slurm account and partition, and an environment setup. It is not the SSH
+// session of hpc-session.ts.
 //
-// A session object is these values and nothing else. Later slices add to it (the folders, the budget, the trust
-// level): a new value is a new field here, a new rule in `checkHpcSessionValues`, and a new row in the dialog.
+// The folders. The agent's file tool (`hpc_files`, hpc-files.ts) writes only inside the write folders and reads
+// only inside the read folders:
+// - the write folders are the working directory, always, and `writeFolders`;
+// - the read folders are the write folders and `readFolders`.
+// The read limit is a data-privacy rule: what the agent reads enters the model's context and the capture queue.
+// The folders do not fence the shell (`hpc_run`): see hpc-files.ts for what they are worth.
+//
+// A session object is these values and nothing else. Later slices add to it (the budget, the trust level): a new
+// value is a new field here, a new rule in `checkHpcSessionValues`, and a new row in the dialog.
 
-import { type HpcSettingsProblem, projectFolder, slurmName } from './hpc-cluster-types'
+import { folderList, type HpcSettingsProblem, projectFolder, slurmName } from './hpc-cluster-types'
 
 export const HPC_SESSION_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can accept a session. */
@@ -20,10 +28,13 @@ export const HPC_SESSION_CHANNELS = Object.freeze({
   pending: 'athena:hpc:session:pending'
 } as const)
 
-export type HpcSessionField = 'account' | 'environmentSetup' | 'partition' | 'workingDirectory'
+export type HpcSessionField =
+  'account' | 'environmentSetup' | 'partition' | 'readFolders' | 'workingDirectory' | 'writeFolders'
 
 export const HPC_SESSION_FIELDS: readonly HpcSessionField[] = [
   'workingDirectory',
+  'writeFolders',
+  'readFolders',
   'account',
   'partition',
   'environmentSetup'
@@ -37,13 +48,30 @@ export interface HpcSessionValues {
   environmentSetup: string
   /** The default Slurm partition (null: none is set). */
   partition: null | string
+  /**
+   * More folders the agent may read, beside the write folders: each under the rules of the working directory, none
+   * of them a write folder.
+   */
+  readFolders: string[]
   /** Where the chat's shell starts: an absolute path on the cluster, under the rules of the project folder. */
   workingDirectory: string
+  /** More folders the agent may write to, beside the working directory: each under the working directory's rules. */
+  writeFolders: string[]
 }
 
+/** The folders the agent may write to in a session: the working directory first. */
+export const hpcWriteFolders = (values: HpcSessionValues): string[] => [values.workingDirectory, ...values.writeFolders]
+
+/** The folders the agent may read in a session: the write folders, then the read folders. */
+export const hpcReadFolders = (values: HpcSessionValues): string[] => [
+  ...hpcWriteFolders(values),
+  ...values.readFolders
+]
+
 /**
- * Why a value is refused: the words of the settings form, and for the environment setup `too_long` and
- * `not_allowed` (it holds a command main refuses to run on the cluster, hpc-deny-list.ts).
+ * Why a value is refused: the words of the settings form (a list of folders has the word of its first folder that
+ * does not pass, or `too_many`), and for the environment setup `too_long` and `not_allowed` (it holds a command
+ * main refuses to run on the cluster, hpc-deny-list.ts).
  */
 export type HpcSessionProblem = 'not_allowed' | 'too_long' | HpcSettingsProblem
 
@@ -64,9 +92,12 @@ export interface HpcSessionRequest {
   values: HpcSessionValues
 }
 
-/** What the window sends back. On `accept`, the values as the user left them. */
+/**
+ * What the window sends back. On `accept`, the values as the user left them: a list of folders as a list, or as
+ * the text of the dialog's field, one folder per line.
+ */
 export type HpcSessionAnswer =
-  | { action: 'accept'; id: string; values: { [Field in HpcSessionField]?: null | string } }
+  | { action: 'accept'; id: string; values: { [Field in HpcSessionField]?: null | string | string[] } }
   | { action: 'cancel'; id: string }
 
 /**
@@ -105,7 +136,9 @@ export function environmentSetup(value: unknown): { problem: HpcSessionProblem }
 /**
  * A session's values as they take effect, or what is wrong with each field. The working directory passes the rules
  * of the project folder (absolute, no control character, no `.` or `..`, never `/` or a folder other people's
- * folders are in), the account and the partition those of the settings form (a short Slurm name).
+ * folders are in), and so does every write and read folder; the account and the partition pass those of the
+ * settings form (a short Slurm name). A write folder that is the working directory, and a read folder that is a
+ * write folder, are left out: they say nothing new.
  */
 export function checkHpcSessionValues(input: unknown): { problems: HpcSessionProblems } | { values: HpcSessionValues } {
   const given = (input && typeof input === 'object' ? input : {}) as { [Field in HpcSessionField]?: unknown }
@@ -114,9 +147,19 @@ export function checkHpcSessionValues(input: unknown): { problems: HpcSessionPro
   const account = slurmName(given.account)
   const partition = slurmName(given.partition)
   const setup = environmentSetup(given.environmentSetup)
+  const writeFolders = folderList(given.writeFolders)
+  const readFolders = folderList(given.readFolders)
 
   if ('problem' in folder) {
     problems.workingDirectory = folder.problem
+  }
+
+  if ('problem' in writeFolders) {
+    problems.writeFolders = writeFolders.problem
+  }
+
+  if ('problem' in readFolders) {
+    problems.readFolders = readFolders.problem
   }
 
   if (account === undefined) {
@@ -131,13 +174,35 @@ export function checkHpcSessionValues(input: unknown): { problems: HpcSessionPro
     problems.environmentSetup = setup.problem
   }
 
-  if ('problem' in folder || account === undefined || partition === undefined || 'problem' in setup) {
+  if (
+    'problem' in folder ||
+    account === undefined ||
+    partition === undefined ||
+    'problem' in setup ||
+    'problem' in writeFolders ||
+    'problem' in readFolders
+  ) {
     return { problems }
   }
 
-  return { values: { account, environmentSetup: setup.setup, partition, workingDirectory: folder.folder } }
+  const write = writeFolders.folders.filter(entry => entry !== folder.folder)
+
+  return {
+    values: {
+      account,
+      environmentSetup: setup.setup,
+      partition,
+      readFolders: readFolders.folders.filter(entry => entry !== folder.folder && !write.includes(entry)),
+      workingDirectory: folder.folder,
+      writeFolders: write
+    }
+  }
 }
+
+/** Whether two values of a session are the same: a list of folders by its folders, in their order. */
+export const sameHpcSessionValue = (a: null | string | string[], b: null | string | string[]): boolean =>
+  Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((entry, at) => entry === b[at]) : a === b
 
 /** Whether two sessions are the same in every value. */
 export const sameHpcSession = (a: HpcSessionValues, b: HpcSessionValues): boolean =>
-  HPC_SESSION_FIELDS.every(field => a[field] === b[field])
+  HPC_SESSION_FIELDS.every(field => sameHpcSessionValue(a[field], b[field]))

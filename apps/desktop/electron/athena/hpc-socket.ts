@@ -37,8 +37,9 @@ import type { HpcCluster } from './hpc-cluster'
 import { hpcDeniedCommands } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
+import { hpcFilesOp } from './hpc-files'
 import { hpcRefusalRecorder } from './hpc-refusal-record'
-import { hpcRunOp } from './hpc-run'
+import { hpcChatKey, hpcRunOp } from './hpc-run'
 import { HpcShell } from './hpc-shell'
 import {
   chooseHpcSocketEndpoint,
@@ -487,8 +488,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     ipcMain: options.ipcMain,
     log: options.log,
     // A session's environment setup is commands: it passes the same check.
-    refuses: commands => {
-      const refusal = checkHpcCommand(commands, { denied: denied(), username: username() })
+    refuses: (commands, writeFolders) => {
+      const refusal = checkHpcCommand(commands, { denied: denied(), username: username(), writeFolders })
 
       if (refusal) {
         recordRefusal('hpc_session', refusal)
@@ -505,9 +506,21 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     enabled,
     log: options.log,
     ops: {
+      // The agent's file tool (slices 22 and 23): only inside the folders of the chat's accepted session.
+      files: hpcFilesOp(options.cluster, {
+        athenaDir: options.athenaDir,
+        onRefused: refusal => recordRefusal('hpc_files', refusal),
+        sessions
+      }),
       run: hpcRunOp(options.cluster, shell, {
         athenaDir: options.athenaDir,
-        check: hpcCommandCheck({ denied, onRefused: refusal => recordRefusal('hpc_run', refusal), username }),
+        check: hpcCommandCheck({
+          denied,
+          onRefused: refusal => recordRefusal('hpc_run', refusal),
+          username,
+          // `chmod`, `chown` and `setfacl` are refused outside the write folders of the chat's session (slice 22).
+          writeFolders: chat => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
+        }),
         sessions
       }),
       session: sessions.op(),

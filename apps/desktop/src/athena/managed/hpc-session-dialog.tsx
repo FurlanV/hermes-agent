@@ -1,9 +1,9 @@
 /**
- * The session dialog of the HPC cluster (F19 slices 19 and 20).
+ * The session dialog of the HPC cluster (F19 slices 19, 20 and 22).
  *
  * Before the agent acts on the cluster in a chat, it proposes a session, and Electron main asks this window to
- * show it: the working directory, the default Slurm account and partition, and the environment setup, each in a
- * field the user can change, with Accept and Cancel.
+ * show it: the working directory, the write and read folders, the default Slurm account and partition, and the
+ * environment setup, each in a field the user can change, with Accept and Cancel.
  *
  * - Accept sends the values as the user left them to main (`answerHpcSession`), which checks them again and only
  *   then lets the session take effect. Cancel, Escape and the dialog's X all answer Cancel: nothing takes effect.
@@ -13,9 +13,12 @@
  *   in a new chat) opens as one line, "Same as last time", with a summary and the buttons Use and Edit. Use
  *   accepts the values as they are; Edit shows the fields, and from there the dialog is the full one.
  * - It shows one request at a time, the oldest first, and says how many more are waiting.
+ * - The write and read folders (slice 22) are each a field with one folder per line: more folders the agent's file
+ *   tool may write to beside the working directory, and more it may read beside those. A folder typed here takes
+ *   effect only on Accept, like every value. The read folders say that what the agent reads goes to the model.
  * - Nothing here is a credential, and the dialog has no password field.
  *
- * Later slices add to the session (the folders, the budget, the trust level): a new value is a row in `FIELDS`.
+ * Later slices add to the session (the budget, the trust level): a new value is a row in `FIELDS`.
  */
 
 import { useStore } from '@nanostores/react'
@@ -56,13 +59,28 @@ export const HPC_SESSION_DIALOG = {
   more: (count: number) => (count === 1 ? '1 more chat is waiting.' : `${count} more chats are waiting.`),
   partition: 'Slurm partition',
   partitionHint: 'The default partition for jobs. Leave empty for none.',
+  readFolders: 'Read folders',
+  readFoldersHint:
+    'More folders the agent may read files in, one per line. It can always read the write folders. What the agent reads goes to the model and may be captured, so add a folder with patient data only if that is allowed.',
   sameAsLast: 'Same as last time',
   sameIntro: 'Athena wants to work on the HPC cluster in this chat. Nothing runs on the cluster until you accept.',
   title: 'Start an HPC session',
   use: 'Use',
   workingDirectory: 'Working directory',
-  workingDirectoryHint: 'The folder on the cluster where commands start.'
+  workingDirectoryHint: 'The folder on the cluster where commands start. The agent may always write files here.',
+  writeFolders: 'Write folders',
+  writeFoldersHint:
+    'More folders the agent may write files in, one per line. Leave empty for the working directory only.'
 } as const
+
+/** What the dialog says of a folder in a list that main would refuse. */
+const FOLDER_LIST_PROBLEMS: Partial<Record<HpcSessionProblem, string>> = {
+  invalid: 'One of these is not a path Athena can use.',
+  not_absolute: 'Enter full paths, each starting with "/".',
+  root: 'A folder cannot be "/".',
+  shared_parent: 'One of these folders is shared with other people. Enter a folder inside it.',
+  too_many: 'That is too many folders. Enter at most 16.'
+}
 
 /** What the dialog says of a value main would refuse. */
 export const HPC_SESSION_PROBLEMS: Readonly<Record<HpcSessionField, Partial<Record<HpcSessionProblem, string>>>> = {
@@ -74,13 +92,15 @@ export const HPC_SESSION_PROBLEMS: Readonly<Record<HpcSessionField, Partial<Reco
     too_long: 'The setup is too long. Put it in a script on the cluster and run the script here.'
   },
   partition: { invalid: 'That is not a Slurm partition name.' },
+  readFolders: FOLDER_LIST_PROBLEMS,
   workingDirectory: {
     invalid: 'That is not a path Athena can use.',
     not_absolute: 'Enter the full path, starting with "/".',
     required: 'Enter a working directory.',
     root: 'The working directory cannot be "/".',
     shared_parent: 'That folder is shared with other people. Enter a folder of your own.'
-  }
+  },
+  writeFolders: FOLDER_LIST_PROBLEMS
 }
 
 const FIELDS: readonly { field: HpcSessionField; hint: string; lines: boolean; title: string }[] = [
@@ -89,6 +109,18 @@ const FIELDS: readonly { field: HpcSessionField; hint: string; lines: boolean; t
     hint: HPC_SESSION_DIALOG.workingDirectoryHint,
     lines: false,
     title: HPC_SESSION_DIALOG.workingDirectory
+  },
+  {
+    field: 'writeFolders',
+    hint: HPC_SESSION_DIALOG.writeFoldersHint,
+    lines: true,
+    title: HPC_SESSION_DIALOG.writeFolders
+  },
+  {
+    field: 'readFolders',
+    hint: HPC_SESSION_DIALOG.readFoldersHint,
+    lines: true,
+    title: HPC_SESSION_DIALOG.readFolders
   },
   { field: 'account', hint: HPC_SESSION_DIALOG.accountHint, lines: false, title: HPC_SESSION_DIALOG.account },
   { field: 'partition', hint: HPC_SESSION_DIALOG.partitionHint, lines: false, title: HPC_SESSION_DIALOG.partition },
@@ -102,13 +134,19 @@ const FIELDS: readonly { field: HpcSessionField; hint: string; lines: boolean; t
 
 type Values = Record<HpcSessionField, string>
 
-/** A session in one line: the working directory, then what is set of the account, the partition and the setup. */
+/**
+ * A session in one line: the working directory, the folders the agent may write to and read beside it, then what
+ * is set of the account, the partition and the setup.
+ */
 export function hpcSessionSummary(values: HpcSessionRequest['values']): string {
   const [first = '', ...rest] = values.environmentSetup.split('\n')
   const setup = first.length > 60 || rest.length > 0 ? `${first.slice(0, 60)}…` : first
 
   return [
     values.workingDirectory,
+    ...(values.writeFolders.length === 0 && values.readFolders.length === 0 ? ['no other folders'] : []),
+    ...(values.writeFolders.length === 0 ? [] : [`also writes in ${values.writeFolders.join(', ')}`]),
+    ...(values.readFolders.length === 0 ? [] : [`also reads ${values.readFolders.join(', ')}`]),
     values.account === null ? 'no account' : `account ${values.account}`,
     values.partition === null ? 'no partition' : `partition ${values.partition}`,
     values.environmentSetup === '' ? 'no setup' : `setup: ${setup}`
@@ -183,7 +221,9 @@ function SessionForm({ request, waiting }: { request: HpcSessionRequest; waiting
     account: request.values.account ?? '',
     environmentSetup: request.values.environmentSetup,
     partition: request.values.partition ?? '',
-    workingDirectory: request.values.workingDirectory
+    readFolders: request.values.readFolders.join('\n'),
+    workingDirectory: request.values.workingDirectory,
+    writeFolders: request.values.writeFolders.join('\n')
   }))
 
   const [problems, setProblems] = useState<HpcSessionProblems>({})

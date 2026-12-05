@@ -129,11 +129,27 @@ describe('what may be saved', () => {
 
   test('every field is checked, and each problem is named', () => {
     expect(checkHpcSettings({ projectFolder: FOLDER, username: USER })).toEqual({
-      settings: { account: null, partition: null, projectFolder: FOLDER, username: USER }
+      settings: {
+        account: null,
+        partition: null,
+        projectFolder: FOLDER,
+        readFolders: [],
+        username: USER,
+        writeFolders: []
+      }
     })
     expect(
       checkHpcSettings({ account: ' tcag ', partition: 'gpu-a100', projectFolder: FOLDER, username: ` ${USER} ` })
-    ).toEqual({ settings: { account: 'tcag', partition: 'gpu-a100', projectFolder: FOLDER, username: USER } })
+    ).toEqual({
+      settings: {
+        account: 'tcag',
+        partition: 'gpu-a100',
+        projectFolder: FOLDER,
+        readFolders: [],
+        username: USER,
+        writeFolders: []
+      }
+    })
     expect(checkHpcSettings(null)).toEqual({ problems: { projectFolder: 'required', username: 'required' } })
     expect(
       checkHpcSettings({ account: 'a b', partition: '-p; id', projectFolder: '/hpf', username: 'no such user' })
@@ -208,7 +224,7 @@ describe('saving the settings', () => {
     const later = {
       ...JSON.parse(readFileSync(settingsFile(), 'utf8')),
       loginNode: 'login5',
-      writeFolders: ['/scratch/x']
+      trustLevel: 'ask'
     }
 
     writeFileSync(settingsFile(), JSON.stringify(later))
@@ -218,8 +234,8 @@ describe('saving the settings', () => {
       loginNode: 'login5',
       partition: 'cpu',
       projectFolder: '/scratch/researcher1/run',
-      v: 1,
-      writeFolders: ['/scratch/x']
+      trustLevel: 'ask',
+      v: 1
     })
   })
 
@@ -231,7 +247,13 @@ describe('saving the settings', () => {
     expect(cluster().cluster.state()).toMatchObject({ saved: false, settings: { projectFolder: null } })
 
     writeFileSync(settingsFile(), JSON.stringify({ account: 'a b', projectFolder: FOLDER, v: 1 }))
-    expect(readHpcSettingsFile(athenaDir)).toEqual({ account: null, partition: null, projectFolder: FOLDER })
+    expect(readHpcSettingsFile(athenaDir)).toEqual({
+      account: null,
+      partition: null,
+      projectFolder: FOLDER,
+      readFolders: [],
+      writeFolders: []
+    })
   })
 
   test('Delete removes the settings and forgets the user name', () => {

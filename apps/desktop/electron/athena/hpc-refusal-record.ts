@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slice 21): where a command main refused on the cluster is recorded.
+// Athena HPC cluster (F19 slices 21 and 22): where what main refused on the cluster is recorded.
 //
 // A refusal of the deny list (hpc-deny-list.ts) is a policy decision, so it goes where the Guard plugin's refusals
 // go: one line in `$HERMES_HOME/athena/policy-decisions.jsonl` (policy-decisions.ts), which the Shipper turns into
@@ -10,19 +10,28 @@
 // - `id` is the agent's tool, as in the Guard's lines. `target` is the rule's word and what the rule is about, both
 //   from the lists in the Desktop's code or the admin's list. It is never the command or an argument: those are
 //   content.
+// - A refusal of the file tool (slice 22, hpc-files.ts: a path outside the session's folders) is written the same
+//   way, with `id` `hpc_files` and `target` the rule and the action (`outside_write_folders:write`). Never the path.
 // - As in the Guard's lines (athena_guard/record.py), the same decision (tool, rule, subject) is written once in
 //   ten minutes: an agent that tries `sudo` five times leaves one line, not five.
 // - The deny list cannot be turned off, so `mode` is always `enforce`.
 
 import path from 'node:path'
 
-import type { HpcCommandRefusal } from './hpc-deny-list'
 import { POLICY_DECISIONS_FILE, PolicyDecisionLog } from './policy-decisions'
 
-/** The agent's tools a refusal is recorded for: a command, and a session's environment setup. */
-export type HpcRefusedTool = 'hpc_run' | 'hpc_session'
+/** What is recorded of a refusal: the rule's word and what the rule is about. Never an argument or a path. */
+export interface HpcRecordedRefusal {
+  code: string
+  /** The program a command's refusal names. Not recorded: the subject says what the rule is about. */
+  program?: null | string
+  subject: string
+}
 
-export type HpcRefusalRecorder = (tool: HpcRefusedTool, refusal: HpcCommandRefusal) => void
+/** The agent's tools a refusal is recorded for: a command, a session's environment setup, and a file. */
+export type HpcRefusedTool = 'hpc_files' | 'hpc_run' | 'hpc_session'
+
+export type HpcRefusalRecorder = (tool: HpcRefusedTool, refusal: HpcRecordedRefusal) => void
 
 export interface HpcRefusalRecorderOptions {
   /** `$HERMES_HOME/athena`: the policy-decisions file lives here. */

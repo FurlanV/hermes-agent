@@ -33,6 +33,9 @@
 //   connection are kept, "Test connection" works, the user's jobs are not touched, and neither are the local
 //   models. Sessions the user accepted are kept too, so turning the switch back goes on where it was. Delete
 //   removes the settings and keeps the pause: only the switch turns it off.
+// - The extra write and read folders (slice 22) are saved with the form: they are proposed in every new session
+//   of the agent's (hpc-agent-session.ts), where the user accepts them. Saving them changes no session that is
+//   accepted already.
 // - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out|pause`, pushed on `athena:hpc:changed`). The channels
 //   are feature row F19's: they are not registered while the row is off, and each call asks the row again.
 
@@ -172,7 +175,9 @@ export class HpcCluster {
         account: saved?.account ?? null,
         partition: saved?.partition ?? null,
         projectFolder: saved?.projectFolder ?? null,
-        username: this.sessions.signIn.username
+        username: this.sessions.signIn.username,
+        ...(saved?.writeFolders.length ? { writeFolders: saved.writeFolders.join('\n') } : {}),
+        ...(saved?.readFolders.length ? { readFolders: saved.readFolders.join('\n') } : {})
       },
       signedIn: this.client !== null
     }

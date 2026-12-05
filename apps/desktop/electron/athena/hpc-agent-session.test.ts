@@ -171,6 +171,14 @@ async function accept(
   return asked
 }
 
+// What a proposal that names no folders is shown with (slice 22): the user's `/scratch` folder to write to, the
+// shared software paths to read. Neither is on the test's node.
+const FOLDERS = { readFolders: ['/hpf/tools'], writeFolders: [`/scratch/${SHELL_USER}`] }
+const WIRE_FOLDERS = { read_folders: FOLDERS.readFolders, write_folders: FOLDERS.writeFolders }
+
+/** A session as it is read back from the saved file: accepted with the folders the dialog showed. */
+const saved = (values: object) => ({ foldersAccepted: true, values: { ...FOLDERS, ...values } })
+
 const done = (output: string) => expect.objectContaining({ exit_code: 0, output, status: 'done' })
 
 describe('the rules of a session`s values', () => {
@@ -187,11 +195,20 @@ describe('the rules of a session`s values', () => {
         account: 'lab_a',
         environmentSetup: 'module load R/4.3\nexport X=1',
         partition: null,
-        workingDirectory: '/hpf/projects/lab/run1'
+        readFolders: [],
+        workingDirectory: '/hpf/projects/lab/run1',
+        writeFolders: []
       }
     })
     expect(checkHpcSessionValues({ workingDirectory: '/hpf/projects/lab' })).toEqual({
-      values: { account: null, environmentSetup: '', partition: null, workingDirectory: '/hpf/projects/lab' }
+      values: {
+        account: null,
+        environmentSetup: '',
+        partition: null,
+        readFolders: [],
+        workingDirectory: '/hpf/projects/lab',
+        writeFolders: []
+      }
     })
   })
 
@@ -228,7 +245,14 @@ describe('the rules of a session`s values', () => {
   })
 
   test('the command a shell is started with sets the account and the partition for sbatch, salloc and srun', () => {
-    const values = { account: null, environmentSetup: '', partition: null, workingDirectory: '/hpf/x/y' }
+    const values = {
+      account: null,
+      environmentSetup: '',
+      partition: null,
+      readFolders: [],
+      workingDirectory: '/hpf/x/y',
+      writeFolders: []
+    }
 
     expect(hpcSessionStartCommand(values)).toBe(':')
     expect(
@@ -313,7 +337,7 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
     expect(app.shown()).toEqual([])
   })
 
-  test('the window is shown the four values, filled from the saved settings; Cancel changes nothing', async () => {
+  test('the window is shown the values, filled from the saved settings; Cancel changes nothing', async () => {
     const app = await launch()
 
     app.h.cluster.save({ account: 'lab_a', partition: 'short', projectFolder: app.h.project, username: SHELL_USER })
@@ -324,7 +348,13 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
     expect(shown).toEqual({
       id: expect.stringMatching(/^[0-9a-f]{32}$/),
       sameAsLast: false,
-      values: { account: 'lab_a', environmentSetup: '', partition: 'short', workingDirectory: app.h.project }
+      values: {
+        account: 'lab_a',
+        environmentSetup: '',
+        partition: 'short',
+        workingDirectory: app.h.project,
+        ...FOLDERS
+      }
     })
     expect(app.attention()).toBe(1)
     expect(await app.status()).toMatchObject({ session: null, session_dialog_open: true })
@@ -362,7 +392,8 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
       account: 'lab_b',
       environmentSetup: 'export FROM_SETUP=yes',
       partition: null,
-      workingDirectory: work
+      workingDirectory: work,
+      ...FOLDERS
     })
     app.sessions.answer({ action: 'accept', id: shown.id, values: shown.values })
     expect(await asked).toEqual({
@@ -372,7 +403,8 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
         account: 'lab_b',
         environment_setup: 'export FROM_SETUP=yes',
         partition: null,
-        working_directory: work
+        working_directory: work,
+        ...WIRE_FOLDERS
       },
       shell: 'chat',
       status: 'accepted'
@@ -392,7 +424,8 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
       account: 'lab_a',
       environment_setup: 'module load R/4.3\nexport FROM_SETUP="set up"',
       partition: 'short',
-      working_directory: work
+      working_directory: work,
+      ...WIRE_FOLDERS
     }
 
     expect(await accept(app, { chat: 'chat-1', ...session })).toEqual({
@@ -440,7 +473,8 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
       account: 'lab_b',
       environment_setup: 'export WHO=user',
       partition: null,
-      working_directory: work
+      working_directory: work,
+      ...WIRE_FOLDERS
     }
 
     expect(result).toEqual({
@@ -876,7 +910,12 @@ describe.skipIf(!posix)('the session of a working directory, remembered', () => 
 
     expect(first).toMatchObject({ status: 'accepted' })
     expect(readHpcSavedSessions(app.h.athenaDir)).toEqual([
-      { account: 'lab_a', environmentSetup: 'export FROM=saved', partition: 'short', workingDirectory: app.h.project }
+      saved({
+        account: 'lab_a',
+        environmentSetup: 'export FROM=saved',
+        partition: 'short',
+        workingDirectory: app.h.project
+      })
     ])
 
     // A new chat proposes nothing of its own (the settings hold no account): what was accepted last time is shown.
@@ -890,7 +929,8 @@ describe.skipIf(!posix)('the session of a working directory, remembered', () => 
         account: 'lab_a',
         environmentSetup: 'export FROM=saved',
         partition: 'short',
-        workingDirectory: app.h.project
+        workingDirectory: app.h.project,
+        ...FOLDERS
       }
     })
     // Use: the window sends the values back as they are.
@@ -922,7 +962,7 @@ describe.skipIf(!posix)('the session of a working directory, remembered', () => 
 
     expect(result).toMatchObject({ changed: ['account'], session: { account: 'lab_b' }, status: 'accepted' })
     expect(readHpcSavedSessions(app.h.athenaDir)).toEqual([
-      { account: 'lab_b', environmentSetup: 'export V=1', partition: null, workingDirectory: app.h.project }
+      saved({ account: 'lab_b', environmentSetup: 'export V=1', partition: null, workingDirectory: app.h.project })
     ])
 
     // The next chat is offered the replaced one.
@@ -947,7 +987,11 @@ describe.skipIf(!posix)('the session of a working directory, remembered', () => 
       { account: '' },
       { partition: 'long' },
       { environment_setup: 'export V=2' },
-      { environment_setup: '' }
+      { environment_setup: '' },
+      // A change of folders is a changed session (slice 22).
+      { write_folders: [] },
+      { write_folders: [...FOLDERS.writeFolders, '/hpf/projects/lab/results'] },
+      { read_folders: ['/hpf/projects/lab/data'] }
     ]) {
       const asked = app.propose({ chat: `chat-${(chat += 1)}`, ...differing })
       const shown = await app.untilShown()
@@ -982,8 +1026,8 @@ describe.skipIf(!posix)('the session of a working directory, remembered', () => 
 
     // The newest first, one per working directory.
     expect(readHpcSavedSessions(app.h.athenaDir)).toEqual([
-      { account: 'from_form', environmentSetup: '', partition: 'long', workingDirectory: other },
-      { account: 'lab_a', environmentSetup: 'export V=1', partition: null, workingDirectory: app.h.project }
+      saved({ account: 'from_form', environmentSetup: '', partition: 'long', workingDirectory: other }),
+      saved({ account: 'lab_a', environmentSetup: 'export V=1', partition: null, workingDirectory: app.h.project })
     ])
 
     const there = app.propose({ chat: 'chat-3', working_directory: other })
@@ -1015,8 +1059,8 @@ describe.skipIf(!posix)('the session of a working directory, remembered', () => 
 
     expect(statSync(savedFile(app)).mode & 0o777).toBe(0o600)
     expect(JSON.parse(text)).toEqual({
-      sessions: [{ account: 'lab_a', environmentSetup: 'module load R', workingDirectory: app.h.project }],
-      v: 1
+      sessions: [{ account: 'lab_a', environmentSetup: 'module load R', workingDirectory: app.h.project, ...FOLDERS }],
+      v: 2
     })
 
     // Only a session's own values, as the whole of the file above shows: no key for a user name, and nothing of
@@ -1152,7 +1196,8 @@ describe.skipIf(!posix)('`session` on the socket in main, and the window`s answe
           account: 'lab_z',
           environment_setup: 'export VIA=socket',
           partition: null,
-          working_directory: h.project
+          working_directory: h.project,
+          ...WIRE_FOLDERS
         },
         shell: 'chat',
         status: 'accepted'
@@ -1383,7 +1428,8 @@ describe.skipIf(!posix)('`session` on the socket in main, and the window`s answe
         account: null,
         environmentSetup: 'export VIA=plugin',
         partition: 'short',
-        workingDirectory: h.project
+        workingDirectory: h.project,
+        ...FOLDERS
       })
       expect(await plugin(h, 'hpc_status', {})).toMatchObject({
         message: expect.stringContaining('waiting for the user in the Athena window'),
@@ -1396,7 +1442,8 @@ describe.skipIf(!posix)('`session` on the socket in main, and the window`s answe
         account: 'lab_z',
         environment_setup: 'export VIA=plugin',
         partition: 'short',
-        working_directory: h.project
+        working_directory: h.project,
+        ...WIRE_FOLDERS
       }
 
       expect(await asked).toEqual({
@@ -1404,7 +1451,8 @@ describe.skipIf(!posix)('`session` on the socket in main, and the window`s answe
         environment: 'applied',
         message:
           `The user accepted the session in the Athena window. Working directory: ${h.project}. Slurm account: ` +
-          'lab_z. Slurm partition: short. Environment setup: applied. The user changed account in the dialog: the ' +
+          'lab_z. Slurm partition: short. Environment setup: applied. hpc_files may write in the working directory ' +
+          `and in /scratch/${SHELL_USER}, and read there and in /hpf/tools. The user changed account in the dialog: the ` +
           'values above are the ones in effect, not the ones proposed. Tell the user these settings once, in one ' +
           'short sentence, then go on with hpc_run.',
         session,
