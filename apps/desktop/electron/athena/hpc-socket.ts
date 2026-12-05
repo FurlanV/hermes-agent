@@ -11,7 +11,8 @@
 //   that they read the launch's token from the pointer file, before either acts.
 // - A connection that has not sent a request that proves itself within `handshakeMs` is dropped. A request has a
 //   deadline (its operation's, at most `HPC_SOCKET_MAX_DEADLINE_MS`); main pings while it works, so the plugin can
-//   tell a long request from a frozen main. The plugin closing the connection aborts the operation.
+//   tell a long request from a frozen main. The plugin closing the connection tells the operation that nobody
+//   waits for its answer any more (its signal aborts).
 // - Every request passes `admit` before its operation runs: the one place for the checks every operation gets.
 // - The socket is feature row F19's: main listens only while the row is on in an Athena build
 //   (`installAthenaHpcSocket`), and stops, removing the pointer file, when the row goes off and when the app quits.
@@ -26,7 +27,7 @@ import { featureStates } from './feature-registry'
 import type { HpcCluster } from './hpc-cluster'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { hpcRunOp } from './hpc-run'
-import { HPC_SHELL_TIMINGS, HpcShell } from './hpc-shell'
+import { HpcShell } from './hpc-shell'
 import {
   chooseHpcSocketEndpoint,
   clearStaleSocket,
@@ -354,7 +355,7 @@ export class HpcSocketServer {
     }
 
     const calling = new AbortController()
-    // The plugin left (its tool call was cancelled), or main stops: whatever is being done for it stops.
+    // The plugin left (its tool call was cancelled), or main stops: nobody waits for the answer any more.
     const left = () => calling.abort()
     const ping = setInterval(() => socket.write('{"type":"ping"}\n'), this.timings.pingMs)
     let deadline: ReturnType<typeof setTimeout> | undefined
@@ -433,7 +434,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     enabled,
     log: options.log,
     ops: {
-      run: hpcRunOp(options.cluster, shell, { athenaDir: options.athenaDir, limitMs: HPC_SHELL_TIMINGS.limitMs }),
+      run: hpcRunOp(options.cluster, shell, { athenaDir: options.athenaDir }),
       status: hpcStatusOp(options.cluster)
     },
     platform: options.platform,
@@ -446,6 +447,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       void server.start()
     } else {
       server.stop()
+      // With the row off nobody can ask about a command any more, or stop it.
+      shell.stop()
     }
   }
 

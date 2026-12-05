@@ -1379,7 +1379,7 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     `hpc-status.test.ts` (each state on the stand-in login node, the row, a
     leak sweep over the socket's answers, and the real plugin from an athena
     checkout beside this one when there is one).
-- The agent's shell (slice 17): `electron/athena/hpc-shell.ts`, behind the
+- The agent's shell (slices 17 and 18): `electron/athena/hpc-shell.ts`, behind the
   socket's `run` operation (`hpc-run.ts`), which is what the `hpc_run` tool
   does. To the agent a chat has one shell on the login node whose directory,
   variables, functions, aliases and loaded modules carry from one call to the
@@ -1421,17 +1421,38 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     (`hpc-scrub.ts`, made only by `HpcSignIn.scrubber`): on the bytes as they
     arrive, holding back an end that could be the start of the password, so a
     copy in two pieces or one a size limit would cut is found whole.
-  - `run` takes `{ command, chat? }` (a command of at most 64 KiB) and
-    answers `{ status, exit_code, output, truncated, dropped_bytes, binary,
-shell }` with `status` `done`, `cut_off` (the connection dropped while it
-    ran: it may or may not have finished) or `timed_out` (still running after
-    5 minutes: hung up; slice 18 changes this); or only a `status`: the words
-    of `status` for a cluster that is not set up, signed in or reachable
-    (main signs in by itself as there), `busy` (one command per chat at a
-    time), `too_many` (the login host refused one more channel; OpenSSH
-    allows 10 a connection), `connection_lost`, `start_folder_missing` (with
-    `project_folder`), `failed_to_start`, and `refused` with a `code` and a
-    `message`.
+  - `run` takes `{ action?, command?, chat?, wait_seconds? }` and answers
+    `{ status, exit_code, output, truncated, dropped_bytes, binary, shell }`
+    with `status` `done`, `running` (with `elapsed_seconds`), `interrupted`
+    or `cut_off` (the connection dropped while it ran: it may or may not have
+    finished); or only a `status`: the words of `status` for a cluster that
+    is not set up, signed in or reachable (main signs in by itself as there),
+    `busy` (one command per chat at a time), `no_command`, `too_many` (the
+    login host refused one more channel; OpenSSH allows 10 a connection),
+    `connection_lost`, `start_folder_missing` (with `project_folder`),
+    `failed_to_start`, and `refused` with a `code` and a `message`.
+  - Long commands (slice 18): a request cannot wait for ever (hermes ends a
+    tool call at 420 s, the socket a request at 360 s). `action: "run"` (the
+    default; a command of at most 64 KiB) waits `wait_seconds` (default 120,
+    at most 300) and then answers `running` with the output so far. The
+    command goes on, on its open channel, and its output is still collected,
+    to the same limit. `action: "wait"` waits again and answers with what came
+    since the last answer, or with how the command ended; how it ended is told
+    once, and kept 15 minutes for a `wait` that never comes (the chat's next
+    `run` drops it). `action: "interrupt"` writes `INT` to the driver, `TERM`
+    2 s later if the command is still there, `KILL` 3 s after that, closes the
+    channel 5 s after that, and answers `interrupted` with the exit code (130
+    after INT; null if not even KILL brought an end). Like Ctrl-C, it leaves
+    alone what the command had put in the background. The state is as before
+    the command, with what the command had changed when it was stopped.
+  - What ends a command, and what does not: the plugin closing its connection
+    (hermes cancelled the tool call) and the socket's deadline end the waiting
+    only (`HpcSocketCall.signal` means "nobody waits for the answer"). A
+    command is ended by `interrupt`, by the SSH connection dropping, and by
+    `HpcShell.stop`: on `will-quit` and when row `F19` goes off, every channel
+    is closed and the driver hangs its command up. A command that must
+    outlive Athena belongs in a Slurm job, `nohup` or `tmux`; the tool's
+    description says so.
   - Seams, none used yet: every command passes `HpcRunOptions.check` before
     it runs (today every command is allowed: the rules of later slices go
     there); `record` is told of each request and how it went, never its

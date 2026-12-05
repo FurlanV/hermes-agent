@@ -10,9 +10,15 @@
 //   10 sessions a connection by default) is answered `too_many`.
 // - The output is read as it comes, with the driver's two lines found in it and the HPC password taken out
 //   (hpc-shell-output.ts, hpc-scrub.ts), and kept up to a limit.
-// - The command's input stays open as the control line: closing the channel is what hangs the command up. That is
-//   what happens to a command that is still running at the time limit, when whoever asked for it left, when the
-//   connection drops (`cut_off`: it may or may not have finished) and when the app quits (`stop`).
+// - A request does not wait for ever (slice 18): hermes ends a tool call after 420 s. `run` waits for the time it
+//   is given and then answers `running` with the output so far. The command goes on, on its open channel, and its
+//   output is still collected (up to the limit). `wait` waits again and answers with what came since, or with how
+//   the command ended; `interrupt` signals the command's process group (INT, then TERM, then KILL, each after a
+//   pause) and answers how it ended. How a command ended is kept until it is read once, for a bounded time.
+// - Whoever asked leaving (the plugin closed its connection: hermes cancelled the tool call) stops the waiting and
+//   nothing else. What ends a command from here: `interrupt`, and the channel closing, which the driver takes as a
+//   hang-up. The channel closes when the connection drops (`cut_off`: the command may or may not have finished)
+//   and when the app quits or the cluster's tools are turned off (`stop`).
 // - State folders no command touched for 30 days are removed, once per connection, beside the first command on it.
 //   A failure there is nobody's problem.
 //
@@ -30,16 +36,25 @@ import { HpcOutputCollector, type HpcOutputLimits, type HpcOutputSlice, HpcShell
 export interface HpcShellTimings {
   /** How long a channel that was closed here is given to say so. */
   closeMs: number
-  /** How long a command may run. Past it the command is hung up and the answer is `timed_out`. */
-  limitMs: number
+  /** How long a command has to end after INT, before it is sent TERM. */
+  interruptMs: number
+  /** How long how a command ended is kept for a `wait` that never comes. */
+  keepMs: number
+  /** How long a command has to end after KILL, before its channel is closed. */
+  killMs: number
   /** How long the removal of old state folders may take. */
   pruneTimeoutMs: number
+  /** How long a command has to end after TERM, before it is sent KILL. */
+  terminateMs: number
 }
 
 export const HPC_SHELL_TIMINGS: HpcShellTimings = Object.freeze({
   closeMs: 2000,
-  limitMs: 300_000,
-  pruneTimeoutMs: 30_000
+  interruptMs: 2000,
+  keepMs: 15 * 60_000,
+  killMs: 5000,
+  pruneTimeoutMs: 30_000,
+  terminateMs: 3000
 })
 
 /** The start and the end of a command's output that are passed on. Together well under the socket's line limit. */
@@ -74,42 +89,63 @@ export interface HpcShellRun {
   key: string
   /** Whether the command runs at the lowest priority. */
   nice: boolean
-  /** Aborts when whoever asked for the command left. */
+  /** Aborts when whoever asked for the command left: the waiting stops, the command goes on. */
   signal: AbortSignal
   start: HpcShellStart
+  /** How long to wait for the command to end before answering `running`. */
+  waitMs: number
 }
 
 /**
- * How a command went:
+ * How a command went, or goes:
  * - `done`: it ended, with this exit code;
- * - `timed_out`: it was still running at the time limit and was hung up;
- * - `abandoned`: whoever asked for it left while it ran, and it was hung up;
+ * - `running`: it has not ended yet. The output is what came since the last answer;
+ * - `interrupted`: it was interrupted, and ended with this exit code (null: it did not end when killed, and its
+ *   channel was closed);
  * - `cut_off`: the connection went while it ran. It may or may not have finished;
  * - `busy`: a command of this chat is still running, so this one was not started;
+ * - `no_command`: this chat has no command running and no ended one to tell of;
  * - `too_many`: the login host refused one more channel;
  * - `connection_lost`: the connection went before the command could be started;
  * - `start_folder_missing`: the folder a chat's first command starts in cannot be entered. Nothing ran;
  * - `failed_to_start`: the driver did not start (no `bash` or `base64` on the login node, a home that cannot be
- *   written). Nothing ran.
+ *   written). Nothing ran;
+ * - `left`: whoever asked left before there was an answer. The command, if one runs, goes on.
  */
 export type HpcShellOutcome =
+  | ({ elapsedMs: number; status: 'running' } & HpcOutputSlice)
+  | ({ exitCode: null | number; status: 'interrupted' } & HpcOutputSlice)
   | ({ exitCode: number; status: 'done' } & HpcOutputSlice)
-  | ({ status: 'cut_off' | 'timed_out' } & HpcOutputSlice)
-  | { status: 'abandoned' | 'busy' | 'connection_lost' | 'failed_to_start' | 'start_folder_missing' | 'too_many' }
+  | ({ status: 'cut_off' } & HpcOutputSlice)
+  | {
+      status:
+        'busy' | 'connection_lost' | 'failed_to_start' | 'left' | 'no_command' | 'start_folder_missing' | 'too_many'
+    }
 
 /** How the channel of a command ended: the driver's end line, or the channel closing without one. */
 type End = { closed: 'cut' | 'not_started' } | { word: string }
 
+type Pauses = Pick<HpcShellTimings, 'interruptMs' | 'killMs' | 'terminateMs'>
+
 /** One command on its channel. */
 class ShellCommand {
   readonly collector: HpcOutputCollector
+  /** Resolves when the command is over, with how. */
   readonly ended: Promise<End>
+  readonly startedAt = Date.now()
+  /** How the command ended; null while it runs. */
+  end: End | null = null
+  /** An interrupt was asked for. */
+  interrupted = false
+  /** Forgets how the command ended, when nobody came to read it. */
+  forgetting: ReturnType<typeof setTimeout> | undefined
   private channel: ClientChannel | null = null
   private readonly reader: HpcShellReader
   private settle!: (end: End) => void
-  private over = false
   /** The driver's own process ended: with no end line, it never got as far as the command. */
   private exited = false
+  /** The next step of an interrupt that is under way. */
+  private escalation: ReturnType<typeof setTimeout> | undefined
 
   constructor(
     token: string,
@@ -141,17 +177,52 @@ class ShellCommand {
     })
   }
 
+  /**
+   * Stop the command: INT to its process group, as Ctrl-C does; TERM if it is still there after a pause; then
+   * KILL, which nothing can ignore; and the channel closed if even that brought no end line. Asked twice, the
+   * steps go on as they were.
+   */
+  interrupt(pauses: Pauses): void {
+    if (this.interrupted || this.end) {
+      return
+    }
+
+    this.interrupted = true
+
+    const steps: [string, number][] = [
+      ['INT', pauses.interruptMs],
+      ['TERM', pauses.terminateMs],
+      ['KILL', pauses.killMs]
+    ]
+
+    const next = () => {
+      const step = steps.shift()
+
+      if (!step) {
+        this.hangUp()
+
+        return
+      }
+
+      this.channel?.write(`${step[0]}\n`)
+      this.escalation = setTimeout(next, step[1])
+    }
+
+    next()
+  }
+
   /** Close the channel. On the login host that ends the control line, and the driver hangs the command up. */
   hangUp(): void {
     this.channel?.close()
   }
 
   private finish(end: End): void {
-    if (this.over) {
+    if (this.end) {
       return
     }
 
-    this.over = true
+    this.end = end
+    clearTimeout(this.escalation)
     this.collector.add(this.scrubber.end())
     // After the end line nothing is the command's: a background child may hold the output open for hours.
     this.hangUp()
@@ -167,8 +238,8 @@ const DRIVER_WORDS: Readonly<Record<string, 'failed_to_start' | 'start_folder_mi
 export class HpcShell {
   private readonly limits: HpcOutputLimits
   private readonly timings: HpcShellTimings
-  /** The command each chat is running, by the chat's key. */
-  private readonly running = new Map<string, ShellCommand>()
+  /** Each chat's command, by the chat's key: the one that runs, or the one that ended and was not read yet. */
+  private readonly commands = new Map<string, ShellCommand>()
   /** The connections old state folders were already removed on. */
   private readonly pruned = new WeakSet<Client>()
 
@@ -177,61 +248,86 @@ export class HpcShell {
     this.timings = { ...HPC_SHELL_TIMINGS, ...options.timings }
   }
 
-  /** Run one command of a chat's shell and answer how it went. Never rejects. */
+  /**
+   * Start one command of a chat's shell and wait for it, for `waitMs`: answers how it went, or `running`. Never
+   * rejects.
+   */
   async run(run: HpcShellRun): Promise<HpcShellOutcome> {
-    if (this.running.has(run.key)) {
+    const before = this.commands.get(run.key)
+
+    if (before && !before.end) {
       return { status: 'busy' }
     }
+
+    // How the command before ended was never read: starting the next one is saying it is not wanted.
+    clearTimeout(before?.forgetting)
 
     const token = randomBytes(16).toString('hex')
     const command = new ShellCommand(token, this.limits, this.options.scrubber())
 
-    this.running.set(run.key, command)
+    this.commands.set(run.key, command)
 
-    try {
-      const line = hpcShellCommandLine({
-        command: run.command,
-        cpuSeconds: run.cpuSeconds,
-        folder: run.start.folder,
-        key: run.key,
-        nice: run.nice,
-        token
-      })
+    const line = hpcShellCommandLine({
+      command: run.command,
+      cpuSeconds: run.cpuSeconds,
+      folder: run.start.folder,
+      key: run.key,
+      nice: run.nice,
+      token
+    })
 
-      const refused = await this.open(run.client, line, command)
+    const refused = await this.open(run.client, line, command)
 
-      if (refused) {
-        return { status: refused }
-      }
+    if (refused) {
+      this.forget(run.key, command)
 
-      this.prune(run.client, run.key)
+      return { status: refused }
+    }
 
-      const end = await this.wait(command, run.signal)
+    void command.ended.then(() => {
+      command.forgetting = setTimeout(() => this.forget(run.key, command), this.timings.keepMs)
+      command.forgetting.unref?.()
+    })
+    this.prune(run.client, run.key)
 
-      if (end === 'left') {
-        command.hangUp()
+    return this.follow(run.key, command, run.waitMs, run.signal)
+  }
 
-        return { status: 'abandoned' }
-      }
+  /** Wait again for a chat's command: what it printed since the last answer and `running`, or how it ended. */
+  wait(key: string, waitMs: number, signal: AbortSignal): Promise<HpcShellOutcome> {
+    const command = this.commands.get(key)
 
-      if (end === 'limit') {
-        command.hangUp()
-        // The channel closes at once on a live connection: what the command printed last is then in the answer.
-        await Promise.race([command.ended, new Promise(resolve => setTimeout(resolve, this.timings.closeMs))])
+    return command ? this.follow(key, command, waitMs, signal) : Promise.resolve({ status: 'no_command' })
+  }
 
-        return { ...command.collector.take(true), status: 'timed_out' }
-      }
+  /** Interrupt a chat's command and answer how it ended. One that had ended already is answered as it ended. */
+  interrupt(key: string, signal: AbortSignal): Promise<HpcShellOutcome> {
+    const command = this.commands.get(key)
 
-      return this.outcome(end, command)
-    } finally {
-      this.running.delete(run.key)
+    if (!command) {
+      return Promise.resolve({ status: 'no_command' })
+    }
+
+    command.interrupt(this.timings)
+
+    const { closeMs, interruptMs, killMs, terminateMs } = this.timings
+
+    return this.follow(key, command, interruptMs + terminateMs + killMs + closeMs, signal)
+  }
+
+  /** The app quits, or the cluster's tools are turned off: every command that is running is hung up. */
+  stop(): void {
+    for (const [key, command] of this.commands) {
+      command.hangUp()
+      this.forget(key, command)
     }
   }
 
-  /** The app quits: every command that is running is hung up. */
-  stop(): void {
-    for (const command of this.running.values()) {
-      command.hangUp()
+  private forget(key: string, command: ShellCommand): void {
+    clearTimeout(command.forgetting)
+
+    if (this.commands.get(key) === command) {
+      this.commands.delete(key)
     }
   }
 
@@ -256,17 +352,22 @@ export class HpcShell {
     })
   }
 
-  /** The command's end, or what came first: the time limit, or whoever asked leaving. */
-  private wait(command: ShellCommand, signal: AbortSignal): Promise<'left' | 'limit' | End> {
-    return new Promise(resolve => {
-      const settle = (how: 'left' | 'limit' | End) => {
+  /** Wait for a command, for `waitMs` at most, and answer where it stands. How it ended is told once. */
+  private async follow(
+    key: string,
+    command: ShellCommand,
+    waitMs: number,
+    signal: AbortSignal
+  ): Promise<HpcShellOutcome> {
+    const end = await new Promise<'left' | 'running' | End>(resolve => {
+      const settle = (how: 'left' | 'running' | End) => {
         clearTimeout(timer)
         signal.removeEventListener('abort', left)
         resolve(how)
       }
 
       const left = () => settle('left')
-      const timer = setTimeout(() => settle('limit'), this.timings.limitMs)
+      const timer = setTimeout(() => settle('running'), waitMs)
 
       signal.addEventListener('abort', left)
       void command.ended.then(settle)
@@ -275,20 +376,35 @@ export class HpcShell {
         left()
       }
     })
-  }
 
-  private outcome(end: End, command: ShellCommand): HpcShellOutcome {
-    if ('closed' in end) {
-      return end.closed === 'cut'
-        ? { ...command.collector.take(true), status: 'cut_off' }
-        : { status: 'failed_to_start' }
+    if (end === 'left') {
+      // Nothing is taken of the output: nobody is there to read it.
+      return { status: 'left' }
     }
 
-    if (/^\d{1,3}$/.test(end.word)) {
-      return { ...command.collector.take(true), exitCode: Number(end.word), status: 'done' }
+    if (end === 'running') {
+      return { ...command.collector.take(false), elapsedMs: Date.now() - command.startedAt, status: 'running' }
     }
 
-    return { status: DRIVER_WORDS[end.word] ?? 'failed_to_start' }
+    this.forget(key, command)
+
+    if ('closed' in end && end.closed === 'not_started') {
+      return { status: 'failed_to_start' }
+    }
+
+    const code = 'word' in end && /^\d{1,3}$/.test(end.word) ? Number(end.word) : null
+
+    if ('word' in end && code === null) {
+      return { status: DRIVER_WORDS[end.word] ?? 'failed_to_start' }
+    }
+
+    const output = command.collector.take(true)
+
+    if (command.interrupted) {
+      return { ...output, exitCode: code, status: 'interrupted' }
+    }
+
+    return code === null ? { ...output, status: 'cut_off' } : { ...output, exitCode: code, status: 'done' }
   }
 
   /** Remove the state folders no command touched for a long time: once per connection, never this chat's. */

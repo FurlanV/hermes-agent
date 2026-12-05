@@ -1,4 +1,4 @@
-// F19 slice 17: `hpc_run` from end to end. The `run` operation behind the local socket in main (feature row F19),
+// F19 slices 17 and 18: `hpc_run` from end to end. The `run` operation behind the local socket in main (feature row F19),
 // a sweep for a marker password over everything the socket answers, the log and the files when a command prints
 // it, and the real `athena_hpc` plugin's `hpc_run` against this build. The login node is the one that runs real
 // commands in a throwaway home (hpc-shell.test-helper.ts).
@@ -13,9 +13,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
 import { HPC_SCRUBBED } from './hpc-scrub'
-import { realHomeTouched, SHELL_USER, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
+import { alive, realHomeTouched, SHELL_USER, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { HpcSocketServer, installAthenaHpcSocket } from './hpc-socket'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { ask, readPointer, request } from './hpc-socket.test-helper'
 import { hpcStatusOp } from './hpc-status'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
@@ -95,13 +95,13 @@ describe.skipIf(!posix)('`run` on the socket in main', () => {
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
-    const ask = async (args: unknown) => (await request(readPointer(h.athenaDir), 'run', args)).result
+    const run = async (args: unknown) => (await request(readPointer(h.athenaDir), 'run', args)).result
 
-    expect(await ask({ chat: 'chat-1', command: 'cd /tmp; export SAMPLE=NA12878' })).toMatchObject({
+    expect(await run({ chat: 'chat-1', command: 'cd /tmp; export SAMPLE=NA12878' })).toMatchObject({
       ok: true,
       result: { exit_code: 0, output: '', shell: 'chat', status: 'done' }
     })
-    expect(await ask({ chat: 'chat-1', command: 'pwd; echo $SAMPLE; exit 7' })).toEqual({
+    expect(await run({ chat: 'chat-1', command: 'pwd; echo $SAMPLE; exit 7' })).toEqual({
       id: expect.any(String),
       ok: true,
       result: {
@@ -115,12 +115,12 @@ describe.skipIf(!posix)('`run` on the socket in main', () => {
       },
       type: 'result'
     })
-    expect(await ask({ chat: 'chat-1' })).toMatchObject({ error: 'bad_request', ok: false })
+    expect(await run({ chat: 'chat-1' })).toMatchObject({ error: 'bad_request', ok: false })
     // The log names no command and no output.
     expect(app.log.join('\n')).not.toMatch(/SAMPLE|NA12878/)
   })
 
-  test('a command that is still running when the app quits is hung up', async () => {
+  test('the plugin closing its connection does not end the command; the app quitting does', async () => {
     const h = await startShellHarness()
 
     open.push(h)
@@ -130,17 +130,65 @@ describe.skipIf(!posix)('`run` on the socket in main', () => {
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
-    const running = request(readPointer(h.athenaDir), 'run', { chat: 'c', command: 'echo $$ > ~/q.pid; sleep 47.4242' })
+    const pointer = readPointer(h.athenaDir)
+    const command = 'echo $$ > ~/q.pid; echo begun; sleep 47.4242'
+    const asked = await ask(pointer, 'run', { chat: 'c', command })
 
     await vi.waitFor(() => expect(existsSync(path.join(h.clusterHome, 'q.pid'))).toBe(true))
 
     const pid = Number(readFileSync(path.join(h.clusterHome, 'q.pid'), 'utf8'))
 
+    // hermes cancelled the tool call: the plugin closes its connection.
+    asked.close()
+    await asked.closed
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(alive(pid)).toBe(true)
+    // The command is still the chat's: it can be asked about, and nothing it printed was lost.
+    expect((await request(pointer, 'run', { action: 'wait', chat: 'c', wait_seconds: 0 })).result).toMatchObject({
+      result: { exit_code: null, output: 'begun', status: 'running' }
+    })
+    expect((await request(pointer, 'run', { chat: 'c', command: 'echo no' })).result).toMatchObject({
+      result: { status: 'busy' }
+    })
+
     app.quit()
-    // The socket went with the app: the request got no answer.
-    expect((await running).result).toBeNull()
-    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow())
+    await vi.waitFor(() => expect(alive(pid)).toBe(false))
     expect(h.node.running()).toBe(0)
+  })
+
+  test('a long command over the socket: running, then the rest; and one that is interrupted', async () => {
+    const h = await startShellHarness()
+
+    open.push(h)
+    h.setUp()
+
+    const app = install(h)
+
+    await vi.waitFor(() => expect(app.server.listening).toBe(true))
+
+    const run = async (args: Record<string, unknown>) =>
+      ((await request(readPointer(h.athenaDir), 'run', { chat: 'c', ...args })).result as { result: unknown }).result
+
+    expect(await run({ command: 'echo one; sleep 0.8; echo two; exit 5', wait_seconds: 0.3 })).toMatchObject({
+      elapsed_seconds: 0,
+      exit_code: null,
+      output: 'one',
+      status: 'running'
+    })
+    expect(await run({ action: 'wait', wait_seconds: 10 })).toMatchObject({
+      exit_code: 5,
+      output: '\ntwo\n',
+      status: 'done'
+    })
+    expect(await run({ action: 'wait' })).toEqual({ status: 'no_command' })
+
+    expect(await run({ command: 'export KEPT=1; sleep 47.4242', wait_seconds: 0.3 })).toMatchObject({
+      status: 'running'
+    })
+    // With the pauses main really uses: a command that listens to INT ends at once.
+    expect(await run({ action: 'interrupt' })).toMatchObject({ exit_code: 130, status: 'interrupted' })
+    expect(await run({ command: 'echo $KEPT' })).toMatchObject({ output: '1\n', status: 'done' })
+    await vi.waitFor(() => expect(h.node.running()).toBe(0))
   })
 
   test('with row F19 off there is no socket to ask', async () => {
@@ -195,27 +243,36 @@ describe.skipIf(!posix)('`run` on the socket in main', () => {
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
-    const ask = async (command: string) => {
-      const answer = (await request(readPointer(h.athenaDir), 'run', { chat: 'chat-1', command })).result
+    const run = async (command: string, more: Record<string, unknown> = {}) => {
+      const answer = (await request(readPointer(h.athenaDir), 'run', { chat: 'chat-1', command, ...more })).result
 
       answers.push(answer)
 
       return answer
     }
 
-    expect(await ask('cat ~/my-login.txt')).toMatchObject({
+    expect(await run('cat ~/my-login.txt')).toMatchObject({
       result: { output: `user ${SHELL_USER}\npass ${HPC_SCRUBBED}\n`, status: 'done' }
     })
-    expect(await ask('cat ~/first-half; sleep 0.2; cat ~/second-half; echo; cat ~/my-login.txt >&2')).toMatchObject({
+    expect(await run('cat ~/first-half; sleep 0.2; cat ~/second-half; echo; cat ~/my-login.txt >&2')).toMatchObject({
       result: { output: `${HPC_SCRUBBED}\nuser ${SHELL_USER}\npass ${HPC_SCRUBBED}\n`, status: 'done' }
     })
     // Long output around it: the copy is taken out before the output is cut to size.
     expect(
-      await ask('head -c 200000 /dev/zero | tr "\\0" x; cat ~/my-login.txt; head -c 200000 /dev/zero | tr "\\0" y')
+      await run('head -c 200000 /dev/zero | tr "\\0" x; cat ~/my-login.txt; head -c 200000 /dev/zero | tr "\\0" y')
     ).toMatchObject({
       result: { status: 'done', truncated: true }
     })
-    expect(await ask('LOGIN_FILE=~/my-login.txt; exit 3')).toMatchObject({ result: { exit_code: 3 } })
+    expect(await run('LOGIN_FILE=~/my-login.txt; exit 3')).toMatchObject({ result: { exit_code: 3 } })
+
+    // A copy that comes in two answers of a long command: the first holds no start of it.
+    expect(
+      await run('printf "x "; cat ~/first-half; sleep 0.8; cat ~/second-half', { wait_seconds: 0.3 })
+    ).toMatchObject({
+      result: { output: 'x ', status: 'running' }
+    })
+    answers.push((await request(readPointer(h.athenaDir), 'run', { action: 'wait', chat: 'chat-1' })).result)
+    expect(answers.at(-1)).toMatchObject({ result: { output: HPC_SCRUBBED, status: 'done' } })
 
     clean('an answer of the socket', JSON.stringify(answers))
     clean('the log', [...app.log, ...h.log].join('\n'))
@@ -318,6 +375,35 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_hpc plugin', () => 
     expect(await hpcRun(h, { command: 'echo "[$SAMPLE]"' }, 'chat-2')).toMatchObject({ output: '[]\n', shell: 'chat' })
     expect(await hpcRun(h, { command: 'echo "[$SAMPLE]"' }, null)).toMatchObject({ output: '[]\n', shell: 'profile' })
     expect(await hpcRun(h, {}, 'chat-1')).toMatchObject({ status: 'bad_arguments' })
+
+    // A command that takes longer than the tool waits: still running, then the rest and the exit code.
+    expect(
+      await hpcRun(h, { command: 'echo one; sleep 1.6; echo two; exit 5', wait_seconds: 1 }, 'chat-1')
+    ).toMatchObject({
+      elapsed_seconds: 1,
+      exit_code: null,
+      message: expect.stringContaining('action "wait"'),
+      output: 'one',
+      status: 'running'
+    })
+    expect(await hpcRun(h, { command: 'echo no' }, 'chat-1')).toMatchObject({ status: 'busy' })
+    expect(await hpcRun(h, { action: 'wait', wait_seconds: 10 }, 'chat-1')).toMatchObject({
+      exit_code: 5,
+      message: 'The command ended with exit code 5.',
+      output: '\ntwo\n',
+      status: 'done'
+    })
+    expect(await hpcRun(h, { action: 'wait' }, 'chat-1')).toMatchObject({ status: 'no_command' })
+    // The Python process of each call ended, and its connection with it: the command went on all the same.
+    expect(await hpcRun(h, { command: 'sleep 47.4242', wait_seconds: 0 }, 'chat-1')).toMatchObject({
+      status: 'running'
+    })
+    expect(await hpcRun(h, { action: 'interrupt' }, 'chat-1')).toMatchObject({
+      exit_code: 130,
+      message: expect.stringContaining('The shell is still usable'),
+      status: 'interrupted'
+    })
+    expect(await hpcRun(h, { command: 'pwd' }, 'chat-1')).toMatchObject({ output: '/tmp\n', status: 'done' })
 
     h.cluster.signOut()
     expect(await hpcRun(h, { command: 'hostname' }, 'chat-1')).toMatchObject({

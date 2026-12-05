@@ -14,7 +14,7 @@
 // `hmac(label, nonce)` is HMAC-SHA256, keyed with the launch's token as written in the pointer file, over
 // `<label>:<nonce>`, in hex. Each side proves it read the pointer file before the other acts: the plugin sends its
 // request only to a listener that proved itself, and main runs only a request that did. Main closes after the
-// result. The plugin closing first means "cancel": the operation's signal aborts.
+// result. The plugin closing first means that nobody waits for the result: the operation's signal aborts.
 //
 // Nothing on this socket is a credential of the cluster, in either direction: no operation takes or answers one.
 
@@ -88,8 +88,9 @@ export interface HpcSocketRequest {
 /** What an operation is given beside its arguments. */
 export interface HpcSocketCall {
   /**
-   * Aborts when the plugin closed the connection (the tool call was cancelled) and when the deadline passed. An
-   * operation that started something on the cluster stops it then.
+   * Aborts when the plugin closed the connection (the tool call was cancelled) and when the deadline passed:
+   * nobody waits for the answer any more. It means "stop waiting", not "undo": a command the operation started on
+   * the cluster goes on (hpc-shell.ts), and only a request to interrupt it stops it.
    */
   signal: AbortSignal
 }

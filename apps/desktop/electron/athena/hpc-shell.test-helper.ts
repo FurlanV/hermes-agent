@@ -227,7 +227,10 @@ export async function startShellNode(options: ShellNodeOptions): Promise<ShellNo
 
 export const SHELL_USER = 'researcher1'
 export const SHELL_PASSWORD = 'correct horse battery staple'
-const FAST = { backoffMs: [20, 40, 80], hostKeyRetryMs: 60_000, keepaliveCountMax: 2, keepaliveIntervalMs: 80 }
+// Quick to dial again after a drop. The keepalives are slow on purpose: with fast ones, a busy test run that
+// stalls for a moment looks like a dead link, and a command is answered `connection_lost`. A test drops the
+// connection itself (`node.drop`), which is noticed at once.
+const TIMINGS = { backoffMs: [20, 40, 80], hostKeyRetryMs: 60_000, keepaliveCountMax: 3, keepaliveIntervalMs: 5000 }
 
 export interface ShellHarnessOptions {
   check?: HpcCommandCheck
@@ -257,8 +260,12 @@ export interface ShellHarness {
   project: string
   /** Every request the `run` operation answered. */
   records: HpcRunRecord[]
-  /** One `run` request, as the socket's operation answers it. */
-  run: (command: string, chat?: null | string, signal?: AbortSignal) => Promise<HpcRunResult>
+  /** A request to interrupt the chat's command. */
+  interrupt: (chat?: null | string) => Promise<HpcRunResult>
+  /** One `run` request, as the socket's operation answers it. It waits `wait` seconds (default: 20). */
+  run: (command: string, chat?: null | string, wait?: number, signal?: AbortSignal) => Promise<HpcRunResult>
+  /** A request to wait again for the chat's command, for `wait` seconds (default: 20). */
+  wait: (chat?: null | string, wait?: number, signal?: AbortSignal) => Promise<HpcRunResult>
   /** Save the settings form and hand main the password, as a sign-in from the form does. */
   setUp: () => void
   sessions: HpcSessions
@@ -301,7 +308,7 @@ export async function startShellHarness(options: ShellHarnessOptions = {}): Prom
     hostKeys: { [`127.0.0.1:${node.port}`]: [keyLine(node.hostKey.public)] },
     keyProvider: () => null,
     log: line => log.push(line),
-    timings: FAST
+    timings: TIMINGS
   })
 
   const cluster = new HpcCluster({
@@ -323,10 +330,11 @@ export async function startShellHarness(options: ShellHarnessOptions = {}): Prom
     athenaDir,
     check: options.check,
     cpuSeconds: options.cpuSeconds,
-    limitMs: options.timings?.limitMs ?? 20_000,
     nice: options.nice,
     record: entry => records.push(entry)
   })
+
+  const of = (chat: null | string) => (chat === null ? {} : { chat })
 
   return {
     athenaDir,
@@ -339,13 +347,15 @@ export async function startShellHarness(options: ShellHarnessOptions = {}): Prom
     cluster,
     clusterHome,
     home,
+    interrupt: (chat = 'chat-1') =>
+      op.run({ action: 'interrupt', ...of(chat) }, { signal: new AbortController().signal }) as Promise<HpcRunResult>,
     log,
     node,
     op,
     project,
     records,
-    run: (command, chat = 'chat-1', signal = new AbortController().signal) =>
-      op.run({ command, ...(chat === null ? {} : { chat }) }, { signal }) as Promise<HpcRunResult>,
+    run: (command, chat = 'chat-1', wait = 20, signal = new AbortController().signal) =>
+      op.run({ command, wait_seconds: wait, ...of(chat) }, { signal }) as Promise<HpcRunResult>,
     setUp: () => {
       if (!cluster.save({ projectFolder: project, username: SHELL_USER }).ok) {
         throw new Error('the settings were not saved')
@@ -355,7 +365,9 @@ export async function startShellHarness(options: ShellHarnessOptions = {}): Prom
     },
     sessions,
     shell,
-    stateDir: chat => path.join(clusterHome, HPC_SHELL_STATE_ROOT, hpcShellKey('chat', chat))
+    stateDir: chat => path.join(clusterHome, HPC_SHELL_STATE_ROOT, hpcShellKey('chat', chat)),
+    wait: (chat = 'chat-1', wait = 20, signal = new AbortController().signal) =>
+      op.run({ action: 'wait', wait_seconds: wait, ...of(chat) }, { signal }) as Promise<HpcRunResult>
   }
 }
 

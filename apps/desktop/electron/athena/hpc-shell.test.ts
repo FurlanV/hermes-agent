@@ -1,7 +1,8 @@
-// F19 slice 17: the agent's shell on the cluster. The `run` operation of the local socket and the shell under it,
+// F19 slices 17 and 18: the agent's shell on the cluster. The `run` operation of the local socket and the shell under it,
 // on a stand-in login node on loopback that runs each command with a real bash in a throwaway home
 // (hpc-shell.test-helper.ts): what carries from one command to the next, what a command cannot break, how each
-// way of not running is answered, and what never comes back (the HPC password).
+// way of not running is answered, what never comes back (the HPC password), and a command that takes long: told
+// as still running, waited for again, or interrupted.
 import {
   chmodSync,
   existsSync,
@@ -475,7 +476,16 @@ describe.skipIf(!posix)('when a command does not run, or not to its end', () => 
       { chat: 'c' },
       { command: 'x'.repeat(70_000) },
       { chat: 5, command: 'true' },
-      { chat: 'c'.repeat(300), command: 'true' }
+      { chat: 'c'.repeat(300), command: 'true' },
+      { action: 'stop', command: 'true' },
+      { action: 7, command: 'true' },
+      // `wait` and `interrupt` are about the command that is there: they name none.
+      { action: 'wait', command: 'true' },
+      { action: 'interrupt', command: '' },
+      { command: 'true', wait_seconds: -1 },
+      { command: 'true', wait_seconds: 301 },
+      { command: 'true', wait_seconds: '5' },
+      { action: 'wait', wait_seconds: Number.NaN }
     ]) {
       await expect(h.op.run(args, { signal })).rejects.toEqual(new HpcSocketError('bad_request'))
     }
@@ -510,8 +520,8 @@ describe.skipIf(!posix)('when a command does not run, or not to its end', () => 
     ])
     // What is told of each request: what was asked and how it went, never the output.
     expect(h.records).toEqual([
-      { chat: 'chat-1', command: 'sudo rm -rf /', exitCode: null, outcome: 'refused:sudo' },
-      { chat: null, command: 'echo fine', exitCode: 0, outcome: 'done' }
+      { action: 'run', chat: 'chat-1', command: 'sudo rm -rf /', exitCode: null, outcome: 'refused:sudo' },
+      { action: 'run', chat: null, command: 'echo fine', exitCode: 0, outcome: 'done' }
     ])
   })
 
@@ -556,34 +566,247 @@ describe.skipIf(!posix)('when a command does not run, or not to its end', () => 
     expect(h.node.connections).toBe(2)
   })
 
-  test('a command still running at the time limit is hung up, and the shell stays usable', async () => {
-    const h = await ready({ timings: { limitMs: 500 } })
-
-    expect(await h.run('export KEPT=1')).toEqual(done(''))
-
-    const result = await h.run(`echo $$ > ~/slow.pid; echo begun; ${LONG}`)
-
-    expect(result).toEqual({ ...done('begun\n'), exit_code: null, status: 'timed_out' })
-    await vi.waitFor(() => expect(alive(pidIn(path.join(h.clusterHome, 'slow.pid')))).toBe(false))
-    expect(await h.run('echo $KEPT')).toEqual(done('1\n'))
-  })
-
-  test('whoever asked leaving, and the app quitting, hang the command up', async () => {
+  test('the app quitting hangs up every command that is running', async () => {
     const h = await ready()
-    const leaving = new AbortController()
-    const left = h.run(`echo $$ > ~/left.pid; ${LONG}`, 'chat-a', leaving.signal)
-    const quit = h.run(`echo $$ > ~/quit.pid; ${LONG}`, 'chat-b')
+    const one = h.run(`echo $$ > ~/one.pid; ${LONG}`, 'chat-a')
+    const two = h.run(`echo $$ > ~/two.pid; ${LONG}`, 'chat-b', 0.3)
 
+    expect(await two).toMatchObject({ status: 'running' })
     await vi.waitFor(() => expect(readdirSync(h.clusterHome).filter(name => name.endsWith('.pid'))).toHaveLength(2))
-    leaving.abort()
-    expect(await left).toEqual({ status: 'abandoned' })
     h.shell.stop()
-    expect(await quit).toMatchObject({ status: 'cut_off' })
+    expect(await one).toMatchObject({ exit_code: null, status: 'cut_off' })
     await vi.waitFor(() => {
-      expect(alive(pidIn(path.join(h.clusterHome, 'left.pid')))).toBe(false)
-      expect(alive(pidIn(path.join(h.clusterHome, 'quit.pid')))).toBe(false)
+      expect(alive(pidIn(path.join(h.clusterHome, 'one.pid')))).toBe(false)
+      expect(alive(pidIn(path.join(h.clusterHome, 'two.pid')))).toBe(false)
     })
     expect(h.node.running()).toBe(0)
+    // Nothing of them is left to ask about.
+    expect(await h.wait('chat-b')).toEqual({ status: 'no_command' })
+  })
+})
+
+describe.skipIf(!posix)('a command that takes long', () => {
+  /** Short pauses between the steps of an interrupt. */
+  const QUICK = { closeMs: 500, interruptMs: 300, killMs: 500, terminateMs: 300 }
+
+  test('is told as still running with the output so far, and `wait` gives the rest and the exit code', async () => {
+    const h = await ready()
+
+    expect(await h.run('export BEFORE=1')).toEqual(done(''))
+
+    const started = await h.run(
+      'echo one; sleep 0.8; echo two; export DURING=1; sleep 0.8; echo three; exit 5',
+      'chat-1',
+      0.4
+    )
+
+    expect(started).toEqual({ ...done('one'), elapsed_seconds: expect.any(Number), exit_code: null, status: 'running' })
+    // The shell is taken until the command ends.
+    expect(await h.run('echo no')).toEqual({ status: 'busy' })
+    // Only what came since the last answer; the line's end came with the next line.
+    expect(await h.wait('chat-1', 0.8)).toEqual({
+      ...done('\ntwo'),
+      elapsed_seconds: expect.any(Number),
+      exit_code: null,
+      status: 'running'
+    })
+    expect(await h.wait('chat-1', 5)).toEqual(done('\nthree\n', 5))
+    // How it ended is told once.
+    expect(await h.wait('chat-1', 0)).toEqual({ status: 'no_command' })
+    // The shell was not lost: it has what was there before, and what the long command set.
+    expect(await h.run('echo "$BEFORE $DURING"')).toEqual(done('1 1\n'))
+  })
+
+  test('how a command ended is kept until it is asked for, and a wait of no time just looks', async () => {
+    const h = await ready()
+
+    expect(await h.run('sleep 0.5; echo finished; exit 9', 'chat-1', 0.1)).toMatchObject({
+      output: '',
+      status: 'running'
+    })
+    expect(await h.wait('chat-1', 0)).toMatchObject({ output: '', status: 'running' })
+    await new Promise(resolve => setTimeout(resolve, 700))
+    // An interrupt that comes after the end changes nothing of it.
+    expect(await h.interrupt()).toEqual(done('finished\n', 9))
+    expect(await h.interrupt()).toEqual({ status: 'no_command' })
+  })
+
+  test('a result nobody asks for is dropped after a time, and by the chat`s next command', async () => {
+    const h = await ready({ timings: { keepMs: 300 } })
+
+    expect(await h.run('sleep 0.3; echo unread', 'chat-1', 0.1)).toMatchObject({ status: 'running' })
+    await new Promise(resolve => setTimeout(resolve, 900))
+    expect(await h.wait()).toEqual({ status: 'no_command' })
+
+    expect(await h.run('sleep 0.2; echo unread-too', 'chat-1', 0.1)).toMatchObject({ status: 'running' })
+    await vi.waitFor(async () => expect(await h.run('echo next')).toEqual(done('next\n')))
+    expect(await h.wait()).toEqual({ status: 'no_command' })
+  })
+
+  test('with nothing running, `wait` and `interrupt` say so, signed in or not', async () => {
+    const h = await startShellHarness()
+
+    open.push(h)
+    expect(await h.wait()).toEqual({ status: 'no_command' })
+    expect(await h.interrupt()).toEqual({ status: 'no_command' })
+    expect(await h.interrupt(null)).toEqual({ status: 'no_command' })
+    expect(h.node.connections).toBe(0)
+  })
+
+  test('an interrupt stops a waiting command and leaves the shell usable, with its state', async () => {
+    const h = await ready({ timings: QUICK })
+
+    expect(await h.run('cd /tmp; export BEFORE=1')).toEqual(done(''))
+    expect(
+      await h.run(`echo $$ > ~/int.pid; export DURING=1; echo begun; ${LONG}; echo not reached`, 'chat-1', 0.3)
+    ).toMatchObject({
+      output: 'begun',
+      status: 'running'
+    })
+
+    const stopped = await h.interrupt()
+
+    // 130: ended by INT, as Ctrl-C ends it.
+    expect(stopped).toMatchObject({ exit_code: 130, status: 'interrupted' })
+    expect((stopped as { output: string }).output).not.toContain('not reached')
+    await vi.waitFor(() => expect(alive(pidIn(path.join(h.clusterHome, 'int.pid')))).toBe(false))
+    // The state from before, and what the command had set when it was stopped.
+    expect(await h.run('pwd; echo "$BEFORE $DURING"')).toEqual(done('/tmp\n1 1\n'))
+  })
+
+  test('an interrupt stops a loop of the shell`s own, and every part of a pipeline', async () => {
+    const h = await ready({ timings: QUICK })
+    const part = (name: string) => `sh -c 'echo $$ > ~/${name}.pid; exec ${LONG}'`
+
+    expect(await h.run('export BEFORE=1; while :; do :; done', 'chat-1', 0.3)).toMatchObject({ status: 'running' })
+    expect(await h.interrupt()).toMatchObject({ exit_code: 130, status: 'interrupted' })
+
+    expect(await h.run(`${part('p1')} | ${part('p2')} | (${part('p3')}) | cat`, 'chat-1', 0.3)).toMatchObject({
+      status: 'running'
+    })
+    expect(await h.interrupt()).toMatchObject({ status: 'interrupted' })
+    await vi.waitFor(() => {
+      for (const name of ['p1', 'p2', 'p3']) {
+        expect(alive(pidIn(path.join(h.clusterHome, `${name}.pid`))), name).toBe(false)
+      }
+    })
+    await vi.waitFor(() => expect(h.node.running()).toBe(0))
+    expect(await h.run('echo "$BEFORE"')).toEqual(done('1\n'))
+  })
+
+  test('like Ctrl-C, an interrupt leaves alone what the command had put in the background', async () => {
+    const h = await ready({ timings: QUICK })
+
+    expect(await h.run(`${LONG} & echo $! > ~/bg.pid; ${LONG}`, 'chat-1', 0.3)).toMatchObject({ status: 'running' })
+    expect(await h.interrupt()).toMatchObject({ exit_code: 130, status: 'interrupted' })
+
+    const pid = pidIn(path.join(h.clusterHome, 'bg.pid'))
+
+    expect(alive(pid)).toBe(true)
+    // The agent stops it as anyone would: by its process id.
+    expect(await h.run(`kill ${pid}; echo killed`)).toEqual(done('killed\n'))
+    await vi.waitFor(() => expect(alive(pid)).toBe(false))
+  })
+
+  test('a command that ignores INT is ended by TERM, and one that ignores both by KILL', async () => {
+    const h = await ready({ timings: QUICK })
+
+    expect(await h.run(`trap "" INT; echo deaf; ${LONG}`, 'chat-1', 0.3)).toMatchObject({ status: 'running' })
+    // 143: ended by TERM.
+    expect(await h.interrupt()).toMatchObject({ exit_code: 143, status: 'interrupted' })
+
+    expect(await h.run(`trap "" INT TERM; echo deafer; ${LONG}`, 'chat-1', 0.3)).toMatchObject({ status: 'running' })
+    // 137: ended by KILL. It saved nothing as it went, and the state from before is there.
+    expect(await h.interrupt()).toMatchObject({ exit_code: 137, status: 'interrupted' })
+    expect(await h.run('echo usable')).toEqual(done('usable\n'))
+  })
+
+  test('whoever asked leaving does not end the command: its output and its exit code are there for the next `wait`', async () => {
+    const h = await ready()
+    const leaving = new AbortController()
+
+    const left = h.run(
+      `echo $$ > ~/left.pid; echo begun; sleep 0.8; echo finished; exit 4`,
+      'chat-1',
+      20,
+      leaving.signal
+    )
+
+    await vi.waitFor(() => expect(existsSync(path.join(h.clusterHome, 'left.pid'))).toBe(true))
+    leaving.abort()
+    // The request has no answer: there is nobody to hear one.
+    await expect(left).rejects.toEqual(new HpcSocketError('timeout'))
+    expect(alive(pidIn(path.join(h.clusterHome, 'left.pid')))).toBe(true)
+    // Nothing of the output was used up by the request that left.
+    expect(await h.wait('chat-1', 5)).toEqual(done('begun\nfinished\n', 4))
+    expect(h.records.map(entry => [entry.action, entry.command === null, entry.outcome, entry.exitCode])).toEqual([
+      ['run', false, 'left', null],
+      ['wait', true, 'done', 4]
+    ])
+  })
+
+  test('output that comes while nobody waits is kept to the same size, and never mixed into the next command`s', async () => {
+    const h = await ready({ limits: { headBytes: 100, tailBytes: 50 }, timings: QUICK })
+
+    expect(
+      await h.run('sleep 0.3; head -c 2000000 /dev/zero | tr "\\0" z; echo; echo END; sleep 0.4; exit 6', 'chat-1', 0.1)
+    ).toMatchObject({
+      output: '',
+      status: 'running'
+    })
+
+    const rest = (await h.wait('chat-1', 5)) as { output: string }
+
+    expect(rest).toMatchObject({
+      binary: false,
+      dropped_bytes: 2_000_000 + 5 - 150,
+      exit_code: 6,
+      status: 'done',
+      truncated: true
+    })
+    expect(rest.output.startsWith('zzzz')).toBe(true)
+    expect(rest.output.endsWith('zzzz\nEND\n')).toBe(true)
+    expect(rest.output.length).toBeLessThan(250)
+    expect(await h.run('echo mine')).toEqual(done('mine\n'))
+
+    // Binary output of a command that is then interrupted: said, not shown, and gone with the command.
+    expect(await h.run(`head -c 4000 /dev/urandom; printf "\\0"; ${LONG}`, 'chat-1', 0.3)).toMatchObject({
+      binary: true,
+      output: '',
+      status: 'running',
+      truncated: true
+    })
+    expect(await h.interrupt()).toMatchObject({ binary: false, exit_code: 130, status: 'interrupted' })
+    expect(await h.run('echo mine again')).toEqual(done('mine again\n'))
+  })
+
+  test('a connection that drops while nobody waits: the next `wait` says cut off, and the shell works again', async () => {
+    const h = await ready()
+
+    expect(await h.run('export BEFORE=1')).toEqual(done(''))
+    expect(await h.run(`echo begun; ${LONG}`, 'chat-1', 0.3)).toMatchObject({ output: 'begun', status: 'running' })
+    h.node.drop()
+    await vi.waitFor(async () =>
+      expect(await h.wait('chat-1', 0)).toMatchObject({ exit_code: null, status: 'cut_off' })
+    )
+    expect(await h.run('echo $BEFORE')).toEqual(done('1\n'))
+  })
+
+  test('the HPC password is taken out of output that is split over two answers', async () => {
+    const h = await ready()
+
+    writeFileSync(path.join(h.clusterHome, 'half-1'), SHELL_PASSWORD.slice(0, 11))
+    writeFileSync(path.join(h.clusterHome, 'half-2'), `${SHELL_PASSWORD.slice(11)}!\n`)
+
+    const first = (await h.run('printf "x "; cat ~/half-1; sleep 0.8; cat ~/half-2', 'chat-1', 0.3)) as {
+      output: string
+    }
+
+    const second = (await h.wait('chat-1', 5)) as { output: string }
+
+    // The start of it waits for what comes next, and is not told on its own.
+    expect(first).toMatchObject({ output: 'x ', status: 'running' })
+    expect(second).toMatchObject({ output: `${HPC_SCRUBBED}!\n`, status: 'done' })
   })
 })
 
