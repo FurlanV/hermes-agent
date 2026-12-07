@@ -69,7 +69,7 @@ HOOKS: tuple[tuple[str, str, str], ...] = (
     ("hermes_cli/profiles_initialization.py", "athena_brand.upgrade_default_soul(", "the SOUL.md of a new Profile"),
     ("hermes_cli/doctor_state.py", "athena_brand.brand(", "the SOUL.md that doctor --fix writes"),
     ("hermes_cli/main.py", "athena_brand.install_cli()", "argparse help, usage and errors"),
-    ("tui_gateway/server.py", "athena_brand.brand_event(", "error, status and notice events"),
+    ("tui_gateway/server.py", "athena_brand.brand_event(", "error, status and notice events; a failed turn's error"),
     ("tui_gateway/server.py", "athena_brand.brand(msg)", "JSON-RPC error messages"),
     ("tui_gateway/server.py", "athena_brand.brand_rpc_result(", "the error text of a failed JSON-RPC result"),
     ("agent/status_output.py", "athena_brand.brand_status_args(", "the agent's status, wait and notice lines, to every driver"),
@@ -335,8 +335,13 @@ _EVENT_TEXT_KEYS = {
 
 def brand_event(event: str, payload: Any) -> Any:
     """An outgoing gateway event's payload with its message renamed. Only events that carry
-    engine-written status or error text; model output, tool output and user text never."""
-    keys = _EVENT_TEXT_KEYS.get(event)
+    engine-written status or error text; model output, tool output and user text never. A failed
+    turn's ``message.complete`` gets its ``error`` renamed; its ``text`` was made by the failed-turn
+    copy (already renamed) and is what the persisted-turn receipt was computed over, so it stays."""
+    if event == "message.complete" and isinstance(payload, dict) and payload.get("status") == "error":
+        keys = ("error",)
+    else:
+        keys = _EVENT_TEXT_KEYS.get(event)
     if not keys or not isinstance(payload, dict) or not enabled():
         return payload
     changed = {key: rename(payload[key]) for key in keys if isinstance(payload.get(key), str) and "Hermes" in payload[key]}

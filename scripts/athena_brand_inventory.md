@@ -31,11 +31,12 @@ python scripts/athena_brand_inventory.py --check   # fail on a lost hook or a ne
 | model-facing turn note | open | 15 | 12 | text the engine adds to the conversation for the model: a worker or curator brief, a plan-mode or Mixture-of-Agents note, a compression or recovery marker |
 | agent text on another path | open | 43 | 29 | agent, session-store or TUI-gateway text that leaves through none of the hooked places (a turn result built in place, slash-command output, a stored label) |
 | tool result text | covered | 53 | 33 | tools/registry.py dispatch (brand_tool_result): the top-level prose fields of a built-in tool's JSON result (error, message, note, hint, warning, *_note, *_hint) |
-| tool result that may carry outside words | open | 17 | 12 | a tool whose error or status text can quote a page, a script's output, a file, the screen or another model (browser, computer use, MCP, execute_code; athena_brand.RELAYING_TOOLS): left as the tool wrote it |
+| tool result that may carry outside words | open | 19 | 13 | a tool whose error or status text can quote a page, a script's output, a file, the screen or another model (browser, computer use, MCP, execute_code; athena_brand.RELAYING_TOOLS): left as the tool wrote it |
 | tool text outside a result | open | 21 | 9 | text in tools/ that the model does not get in a result field: an approval card's description, a page the browser shows after sign-in, a toolset's description, a nested record, a value the model must type back, a voice-backend hint |
-| command-line output | open | 602 | 223 | print() in the hermes command (setup, doctor, status, banners) |
+| error message | covered | 95 | 51 | an exception's text, where it is shown: tui_gateway/server.py (_err, failed _ok results, error events, a failed turn's message.complete), the failed-turn text (tui_gateway/user_messages.py), a tool's result or exception (tools/registry.py) |
+| error in an HTTP route | open | 5 | 5 | an exception or HTTPException detail of the web server's routes (hermes_cli/web_server.py, web_routers/, the dashboard's sign-in plugin) |
+| command-line output | open | 619 | 228 | print() in the hermes command (setup, doctor, status, banners) |
 | messaging gateway text | open | 95 | 55 | hard-coded messages of gateway/ and platform adapters |
-| error message | open | 119 | 67 | an exception's text; reaches a user only where an error is shown raw |
 | bundled plugin text | open | 31 | 3 | text of plugins/ (dashboards, providers, platforms' own UI) |
 | ACP adapter text | open | 10 | 5 | text of acp_adapter/ (editors that drive the agent) |
 | bare name passed as a value | open | 58 | 43 | "Hermes" or "Hermes Agent" alone: an attribution header, a keychain label, a default title |
@@ -71,7 +72,7 @@ Where upstream code calls the pass (`athena_brand.HOOKS`).
 | hermes_cli/profiles_initialization.py | `athena_brand.upgrade_default_soul(` | the SOUL.md of a new Profile |
 | hermes_cli/doctor_state.py | `athena_brand.brand(` | the SOUL.md that doctor --fix writes |
 | hermes_cli/main.py | `athena_brand.install_cli()` | argparse help, usage and errors |
-| tui_gateway/server.py | `athena_brand.brand_event(` | error, status and notice events |
+| tui_gateway/server.py | `athena_brand.brand_event(` | error, status and notice events; a failed turn's error |
 | tui_gateway/server.py | `athena_brand.brand(msg)` | JSON-RPC error messages |
 | tui_gateway/server.py | `athena_brand.brand_rpc_result(` | the error text of a failed JSON-RPC result |
 | agent/status_output.py | `athena_brand.brand_status_args(` | the agent's status, wait and notice lines, to every driver |
@@ -158,7 +159,7 @@ Read each one: find where it leaves (a slash command's output, a turn result bui
 | sqlite_support.py | Hermes-managed installs can repair the embedded runtime with `{}` |
 | sqlite_support.py | install a Python build bundled with SQLite 3.51.3+ (or backports 3.50.7 / 3.44.6) and restart Hermes |
 
-### tool result that may carry outside words (17)
+### tool result that may carry outside words (19)
 
 Leave: a rename could change words the model must quote back exactly. To cover a tool's own refusals, rename them where they are made (one decorator on the helper), not at dispatch.
 
@@ -177,10 +178,12 @@ Leave: a rename could change words the model must quote back exactly. To cover a
 | tools/mcp_liveness.py | Reconnect {} in Hermes, then try again. |
 | tools/mcp_oauth.py | '{}' is Figma's remote MCP — DCR is allowlisted by exact client_name ("{}" and "Codex" work; most other names… |
 | tools/mcp_oauth.py | If the browser showed an invalid-client error instead of an approval prompt, the authorization server rejecte… |
+| tools/mcp_tool_config.py | Hermes-managed {} is not installed; run `hermes pm install {}` |
 | tools/mcp_tool_handlers.py | MCP server '{s}' lost its stdio subprocess after the tool call began. The operation may have completed, so He… |
 | tools/mcp_tool_node_abi.py | Hermes's Node |
 | tools/mcp_tool_node_abi.py | native addon built for a different Node.js ({}): {}. Hermes runs MCP servers on its own Node; rebuild the ser… |
 | tools/mcp_tool_node_abi.py | {} (Hermes reinstalls it on the next start), or {} |
+| tools/mcp_tool_node_abi.py | {}: install Hermes's Node with `hermes pm install npm`, then run `hermes mcp test {}` |
 
 ### tool text outside a result (21)
 
@@ -206,7 +209,19 @@ Approval card: rename the description in tui_gateway/server.py _approval_request
 | toolsets.py | Email bot toolset - interact with Hermes via email (IMAP/SMTP) |
 | toolsets.py | SMS bot toolset - interact with Hermes via SMS (Twilio) |
 
-### command-line output (602)
+### error in an HTTP route (5)
+
+These reach the browser dashboard (not an Athena surface) and the few Desktop calls to those routes, which the Desktop brands where it shows them. Hook a route's error handler if a raw one is reported.
+
+| File | Text |
+|---|---|
+| hermes_cli/web_routers/dashboard_ui.py | Not a Hermes profile home. |
+| hermes_cli/web_routers/local_models.py | Another Hermes process owns this server, or its ownership could not be verified |
+| hermes_cli/web_routers/webapp_access.py | Web Access can only be changed from the Hermes app on this computer. |
+| hermes_cli/web_server.py | Web UI requires fastapi and uvicorn. Run hermes pm repair, then restart Hermes. |
+| plugins/dashboard_auth/nous/__init__.py | HERMES_DASHBOARD_OAUTH_CLIENT_ID is not set (and dashboard.oauth.client_id in config.yaml is empty). The Nous… |
+
+### command-line output (619)
 
 Leave while Athena's surface is the Desktop. If the terminal becomes a supported surface, route the CLI's print helpers through athena_brand.brand, one helper at a time; do not wrap stdout (it would rewrite model output).
 
@@ -221,6 +236,9 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | agent/turn_recovery.py | • Hermes login (OAuth): run 'hermes auth add anthropic' to sign in again, then retry |
 | agent/turn_recovery.py | • Inspect what Hermes holds: hermes auth list anthropic |
 | agent/turn_recovery.py | 💡 Hermes couldn't verify the provider's security certificate. This fails the same |
+| hermes_cli/_early_recovery.py | Cannot safely repair the interrupted update: checkout custody is unavailable ({}: {}). The recovery marker wa… |
+| hermes_cli/_early_recovery.py | Cannot safely repair the interrupted update: child custody is unavailable ({}: {}). The recovery marker was k… |
+| hermes_cli/_early_recovery.py | hermes: another Hermes launch is finishing an interrupted `hermes update`; launch again in a moment. |
 | hermes_cli/_old_updater.py | You're updating from an older version of Hermes Agent. To complete this update, run `hermes update` again. |
 | hermes_cli/_parser.py | Examples: hermes Start interactive chat hermes chat -q "Hello" Single query mode hermes --tui Launch the mode… |
 | hermes_cli/_parser.py | Hermes Agent - AI assistant with tool-calling capabilities |
@@ -263,6 +281,7 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/backup.py | Done. Your Hermes configuration has been restored. |
 | hermes_cli/backup.py | Error: Hermes home directory not found at {} |
 | hermes_cli/backup.py | Warning: Target directory already has Hermes configuration. |
+| hermes_cli/backup.py | another Hermes backup is already running |
 | hermes_cli/backup_restore.py | zip does not appear to be a Hermes backup (no config.yaml, .env, or state databases found) |
 | hermes_cli/banner.py | Hermes Agent v{} |
 | hermes_cli/banner.py | Hermes Agent v{} ({}) |
@@ -413,6 +432,7 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/gateway_migrate_backends_apply.py | A legacy Hermes gateway unit (hermes.service) is installed: installing the gateway would stop, disable and de… |
 | hermes_cli/gateway_migrate_backends_apply.py | the Hermes home |
 | hermes_cli/gateway_migrate_backends_apply.py | {} belongs to another Hermes home (it runs HERMES_HOME={}): the move would restart, stop or remove that home'… |
+| hermes_cli/gateway_migrate_backends_host.py | refusing to {} the gateway service: it belongs to another Hermes home ({}) |
 | hermes_cli/gateway_migrate_backends_plan.py | # in the mounted Hermes home's config.yaml set {} |
 | hermes_cli/gateway_migrate_backends_plan.py | # in your Nix configuration: disable the hermes backend service and set {} in the Hermes settings |
 | hermes_cli/gateway_migrate_backends_plan.py | Cannot tell which Hermes home {} serves: it sets HOME to something other than a plain absolute path. Identify… |
@@ -453,6 +473,7 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/hooks.py | parsed (Hermes wire shape): {} |
 | hermes_cli/init_command.py | AGENTS.md is the instruction file coding agents (Hermes included) load as project context every session. It s… |
 | hermes_cli/journey.py | [grey62]No learning yet — use Hermes a while and your learned skills and memories will start mapping out here… |
+| hermes_cli/kanban_db_dispatch.py | `hermes` executable not found on PATH. Install Hermes Agent or activate its venv before running the kanban di… |
 | hermes_cli/kanban_decompose.py | You are the Kanban decomposer for the Hermes Agent board. A user dropped a rough idea into the Triage column.… |
 | hermes_cli/kanban_specify.py | You are the Kanban triage specifier for the Hermes Agent board. A user dropped a rough idea into the Triage c… |
 | hermes_cli/left_core_migration.py | Hermes as an MCP server |
@@ -544,6 +565,7 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/personality.py | Arrr! Ye be talkin' to Captain Hermes, the most tech-savvy pirate to sail the digital seas! Speak like a prop… |
 | hermes_cli/personality.py | The rain hammered against the terminal like regrets on a guilty conscience. They call me Hermes - I solve pro… |
 | hermes_cli/plugin_catalog.py | Requires Hermes {}. |
+| hermes_cli/plugin_dev.py | Hermes discovery found no valid plugin manifest under {} |
 | hermes_cli/plugin_dev.py | manifest_version {} is newer than this Hermes supports ({}); unknown fields are ignored |
 | hermes_cli/plugin_dev.py | — install and enable the plugin with hermes plugins. For an enabled plugin, run hermes pm repair, then restar… |
 | hermes_cli/plugin_host.py | the plugin host for this profile exited (code {}); Hermes restarts it and reloads its plugins automatically |
@@ -655,6 +677,7 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/slack_cli.py | Chat with Hermes in threads and DMs. |
 | hermes_cli/slack_cli.py | Next steps: 1. Open https://api.slack.com/apps and pick your Hermes app (or create a new one: Create New App … |
 | hermes_cli/slack_cli.py | Your Hermes agent on Slack |
+| hermes_cli/source_completion.py | an update is still running ({}); wait for it to exit, then relaunch Hermes |
 | hermes_cli/source_completion.py | → Waiting for another Hermes update to finish ({})... |
 | hermes_cli/source_completion.py | ✗ {} is not a Hermes source checkout |
 | hermes_cli/status.py | missing (run hermes setup terminal and select Vercel Sandbox, then restart Hermes) |
@@ -737,12 +760,14 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/update_cmd_stash.py | ⚠ Local changes were restored, but Hermes couldn't drop the saved stash entry. |
 | hermes_cli/update_cmd_stash.py | ⚠ Local changes were restored, but Hermes couldn't find the stash entry to drop. |
 | hermes_cli/update_cmd_stash.py | ✗ Restored local changes made the Hermes agent unexecutable. |
+| hermes_cli/update_cmd_windows.py | Could not prove the Hermes home of unmapped gateway PID(s) |
 | hermes_cli/update_cmd_windows.py | → Stopping Windows gateway process(es) before updating Hermes... |
 | hermes_cli/update_fleet_scope.py | ↷ {}: {} of another Hermes checkout ({}) — left alone (not restarted) |
 | hermes_cli/update_fleet_scope.py | ↷ {}: {} of another Hermes home ({}) — left alone (not restarted) |
 | hermes_cli/update_fleet_scope.py | ↷ {}: {} whose Hermes home could not be read — left alone (not restarted) |
 | hermes_cli/update_inventory.py | Running Hermes services: none detected — code swap only. |
 | hermes_cli/update_lock.py | ✗ Another Hermes update is already running (started {} ago{}). Running two at once would corrupt the install.… |
+| hermes_cli/venv_sync.py | an update is still running; wait for it to exit, then relaunch Hermes |
 | hermes_cli/web_routers/_common.py | another Hermes process still holds an old copy of the session database's write-ahead log — quit every Hermes … |
 | hermes_cli/web_routers/_common.py | state.db was replaced while Hermes was running — stop Hermes, run `hermes doctor`, then start it again. Do no… |
 | hermes_cli/web_routers/actions.py | Hermes is managed by Termux APT; run `pkg upgrade hermes-agent`. |
@@ -792,6 +817,10 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/welcome_trial.py | Hermes was used on this machine |
 | hermes_cli/windows_appinstaller_update.py | No App Installer update source is registered. Install Hermes through its .appinstaller file to enable updates. |
 | hermes_cli/worktree_archive.py | Hermes worktree archive |
+| plugins/config_backends/remote/backend.py | Remote Config: a config read for {} re-entered the load of that profile's config on the same thread (code on … |
+| plugins/config_backends/remote/backend.py | Remote Config: cannot load the config for profile {} from {}: {}. Hermes does not start without its remote co… |
+| plugins/config_backends/remote/backend.py | Remote Config: {} is not a Hermes profile home, so it has no remote config (HERMES_CONFIG_BACKEND=remote serv… |
+| plugins/config_backends/remote/backend.py | Remote Config: {} is not set, so Hermes cannot identify this agent to the config plane. Hermes does not start… |
 | setup.py | Building wheels or sdists for hermes-agent is not supported. Hermes is distributed via the shell installer, D… |
 | tools/bot_mode_dm.py | the delivery runner could not activate Hermes dependencies (see stderr) |
 | tools/computer_use/doctor.py | cua-driver could not be started from {}: {} The Hermes runtime interpreter cannot execute this binary; the to… |
@@ -897,127 +926,6 @@ Every messaging platform is off in Athena (managed-base.yaml). Move a message in
 | plugins/platforms/whatsapp_cloud/setup_wizard.py | 3. Start the Hermes gateway in another terminal: |
 | plugins/platforms/whatsapp_cloud/setup_wizard.py | Hermes needs a public HTTPS URL to receive WhatsApp messages. |
 | plugins/platforms/whatsapp_cloud/setup_wizard.py | This wizard configures Hermes to talk to WhatsApp via Meta's |
-
-### error message (119)
-
-The Desktop brands errors where it shows them (toasts). Nothing to do unless a raw error screen is reported.
-
-| File | Text |
-|---|---|
-| agent/agent_init.py | Model {} has a context window of {} tokens, which is below the minimum {} required by Hermes Agent. {} |
-| agent/context_references.py | path is a sensitive credential or internal Hermes path and cannot be attached |
-| agent/conversation_compression.py | Auxiliary compression model {} has a context window of {} tokens, which is below the minimum {} required by H… |
-| agent/relay_runtime.py | Hermes Relay conversation lease is released |
-| agent/relay_runtime.py | Hermes Relay operation lease is released |
-| agent/relay_runtime.py | Hermes Relay plugin configuration could not be loaded from {}; continuing without Relay plugins |
-| agent/relay_runtime.py | Hermes Relay runtime is shutting down |
-| agent/relay_runtime.py | Hermes Relay session context is unavailable |
-| agent/relay_runtime.py | Hermes Relay session is closing |
-| agent/relay_runtime.py | Hermes [[dynamic_plugins]] records are unsupported; use Relay [[plugins.dynamic]] records |
-| agent/subagent_lifecycle.py | Hermes failed to assign a child identity. |
-| agent/subagent_lifecycle.py | No active Hermes parent session is available. |
-| agent/terminal_approval_batch.py | Hermes tool execution callback invoked more than once |
-| agent/tool_executor.py | Hermes tool execution callback invoked more than once |
-| agent/vault_backend_registry.py | plugin login backends cannot use the Hermes master-password prompt (needs_unlock) |
-| agent/vault_backends/browser.py | The browser did not autofill a saved password for this login. It may have been removed, need a chooser (sever… |
-| gateway/local_desktop_ui.py | no Hermes desktop window is attached to this turn |
-| gateway/local_desktop_ui.py | no Hermes desktop window owns this process |
-| hermes_cli/_early_recovery.py | Cannot safely repair the interrupted update: checkout custody is unavailable ({}: {}). The recovery marker wa… |
-| hermes_cli/_early_recovery.py | Cannot safely repair the interrupted update: child custody is unavailable ({}: {}). The recovery marker was k… |
-| hermes_cli/_early_recovery.py | hermes: another Hermes launch is finishing an interrupted `hermes update`; launch again in a moment. |
-| hermes_cli/anon_auth.py | Hermes is not logged into Nous Portal. |
-| hermes_cli/auth.py | Hermes is not connected to any AI provider yet. Run `hermes model` to pick one, type `/login` in chat, or add… |
-| hermes_cli/auth.py | Hermes is not logged into Nous Portal. |
-| hermes_cli/auth_nous.py | Hermes is not logged into Nous Portal. |
-| hermes_cli/backup.py | another Hermes backup is already running |
-| hermes_cli/config.py | Environment variable {} is on the writer denylist. Names that influence subprocess execution (LD_PRELOAD, PYT… |
-| hermes_cli/config_home.py | Cannot initialize Hermes directory {}: {}. |
-| hermes_cli/config_home.py | Cannot initialize Hermes home {}: {}. Check storage availability and access permissions. |
-| hermes_cli/config_home.py | Check the directory/link target, mount availability and access permissions; restore the mount or repair the l… |
-| hermes_cli/console_engine.py | Hermes Console does not run shell syntax. Use one supported Hermes command at a time. |
-| hermes_cli/console_engine.py | Unsupported Hermes Console command: {}.{} |
-| hermes_cli/console_engine.py | `logs -f` is not available in Hermes Console. |
-| hermes_cli/console_engine.py | auth add --type api-key requires --api-key in Hermes Console. |
-| hermes_cli/data_cleanup.py | desktop data directory must not contain the Hermes or user home: {} |
-| hermes_cli/desktop_plugin_install.py | '{}' is not in the Hermes plugin catalog. |
-| hermes_cli/gateway_connections_oauth.py | That address is not a Hermes gateway sign-in redirect. |
-| hermes_cli/gateway_connections_oauth.py | {} does not offer native sign-in (no interactive sign-in provider, or an older Hermes). Update that gateway o… |
-| hermes_cli/gateway_connections_ssh_remote.py | Could not prove that the remote Hermes install is clear for SSH startup. |
-| hermes_cli/gateway_connections_ssh_remote.py | Could not resolve the remote Hermes home. |
-| hermes_cli/gateway_connections_ssh_remote.py | Failed to launch the remote Hermes serve (no pid returned). |
-| hermes_cli/gateway_connections_ssh_remote.py | Hermes is not installed on the remote host (no `hermes` executable found). Install it there, or set the Herme… |
-| hermes_cli/gateway_connections_ssh_remote.py | Remote Hermes serve exited before announcing its port. |
-| hermes_cli/gateway_connections_ssh_remote.py | The Hermes path set for this connection is not an executable on the remote host: "{}". It must be the full pa… |
-| hermes_cli/gateway_connections_ssh_remote.py | The remote Hermes install does not support --ssh-session-token-file and --ssh-owner-nonce. Update Hermes on t… |
-| hermes_cli/gateway_connections_ssh_remote.py | The reused remote Hermes serve exited while it was being verified. |
-| hermes_cli/gateway_connections_ssh_remote.py | Timed out waiting for the remote Hermes serve to announce its port ({}s). |
-| hermes_cli/gateway_connections_ssh_remote.py | Unsafe remote Hermes home. |
-| hermes_cli/gateway_migrate_backends_host.py | refusing to {} the gateway service: it belongs to another Hermes home ({}) |
-| hermes_cli/kanban_db_dispatch.py | `hermes` executable not found on PATH. Install Hermes Agent or activate its venv before running the kanban di… |
-| hermes_cli/kanban_transfer.py | archive format version {} is newer than this Hermes understands (max {}) — update Hermes and retry |
-| hermes_cli/kanban_transfer.py | archive is not a Hermes kanban board export (format={}) |
-| hermes_cli/kanban_transfer.py | archive is not a Hermes kanban board export (no manifest.json) |
-| hermes_cli/mcp_catalog.py | {}: manifest_version {} unsupported (this Hermes understands version {}) |
-| hermes_cli/observability/relay_shared_metrics.py | Hermes core Relay runtime is unavailable |
-| hermes_cli/plugin_dev.py | Hermes discovery found no valid plugin manifest under {} |
-| hermes_cli/plugin_host_profiles.py | plugins.isolation is no longer 'host'; restart Hermes |
-| hermes_cli/plugin_host_wire.py | {} is a live object in the Hermes process and is not available inside the plugin host (attribute {}) |
-| hermes_cli/plugin_oauth.py | Not signed in to {} for plugin '{}' in this Hermes profile. Run `hermes auth add {}`. |
-| hermes_cli/plugin_provider_requests.py | Not signed in to Codex in Hermes. Run `{}` or sign in to OpenAI Codex under Providers in the Hermes desktop a… |
-| hermes_cli/plugins_auto_update.py | Plugin '{}' is already being updated by another Hermes process; nothing was changed. Try again when that upda… |
-| hermes_cli/plugins_auto_update.py | This Hermes install's configuration is managed by a package manager; set plugins.auto_apply there. |
-| hermes_cli/plugins_cmd_catalog.py | Plugin '{}' was removed from the Hermes plugin catalog and is blocked from installation: {} |
-| hermes_cli/plugins_cmd_catalog.py | Plugin '{}' was removed from the Hermes plugin catalog: {}. Remove it with `hermes plugins remove {}`, or rei… |
-| hermes_cli/plugins_cmd_catalog.py | Update of {} to {} not applied: {} {} stays at {}; the update is available after you update Hermes (`{}`). |
-| hermes_cli/plugins_cmd_catalog.py | {} Update Hermes (`{}`) and install again. |
-| hermes_cli/plugins_cmd_install.py | Invalid plugin name '{}': {} is the folder Hermes reserves for provider plugins and cannot be used as a plugi… |
-| hermes_cli/plugins_cmd_install.py | {} Run {} to update Hermes. |
-| hermes_cli/plugins_loader.py | not loaded: {} abandoned plugin loader thread(s) are still running (plugins.load_timeout_seconds); restart He… |
-| hermes_cli/profile_distribution.py | No {} found at the distribution root — this source is not a Hermes distribution. |
-| hermes_cli/profile_distribution.py | This distribution requires Hermes {}{}, but you have {}. |
-| hermes_cli/profiles.py | Profile name {} is reserved — it collides with either the Hermes installation itself or a common system binar… |
-| hermes_cli/pty_bridge.py | Pseudo-terminals are unavailable on this platform. Hermes Agent supports Windows only via WSL. |
-| hermes_cli/pty_bridge.py | The `ptyprocess` package is missing. Run hermes pm repair, then restart Hermes. |
-| hermes_cli/runtime_provider_backends.py | Could not load the Azure Foundry Entra ID adapter. Run hermes pm repair, then restart Hermes. (import failed:… |
-| hermes_cli/runtime_provider_custom.py | The local model server is turned off. Start it from the Hermes desktop app or `hermes model` → Local models, … |
-| hermes_cli/runtime_state.py | config path is outside Hermes state |
-| hermes_cli/shared_session_attach.py | This chat is open in another Hermes window/terminal, and attaching this terminal to it is not available in th… |
-| hermes_cli/shared_session_attach.py | This chat is open in another Hermes window/terminal, and attaching this terminal to it just failed. Use the c… |
-| hermes_cli/source_completion.py | an update is still running ({}); wait for it to exit, then relaunch Hermes |
-| hermes_cli/staged_uploads.py | Staged attachment belongs to another Hermes backend; select the file again |
-| hermes_cli/update_cmd_windows.py | Could not prove the Hermes home of unmapped gateway PID(s) |
-| hermes_cli/venv_sync.py | an update is still running; wait for it to exit, then relaunch Hermes |
-| hermes_cli/web_routers/dashboard_ui.py | Not a Hermes profile home. |
-| hermes_cli/web_routers/local_models.py | Another Hermes process owns this server, or its ownership could not be verified |
-| hermes_cli/web_routers/webapp_access.py | Web Access can only be changed from the Hermes app on this computer. |
-| hermes_cli/web_server.py | Web UI requires fastapi and uvicorn. Run hermes pm repair, then restart Hermes. |
-| hermes_cli/win_pty_bridge.py | pywinpty is not installed. Run hermes pm repair, then restart Hermes. |
-| hermes_cli/windows_ssh_runtime.py | Hermes launcher did not report a runtime command |
-| hermes_cli/windows_ssh_runtime.py | Hermes launcher reported an invalid runtime command |
-| hermes_cli/windows_ssh_runtime.py | Hermes path is not an executable file |
-| hermes_cli/windows_ssh_runtime.py | Hermes path must be absolute |
-| hermes_cli/windows_ssh_runtime.py | could not resolve Hermes runtime; refresh this installation's launcher |
-| persistence/sqlite/_holder.py | database is locked (another Hermes process held the state.db write lock for over {}s — likely a long maintena… |
-| persistence/sqlite/_holder.py | live-system guard: test attempted to open production state.db at {} (under real Hermes root {}). Tests must r… |
-| persistence/sqlite/_state/repair.py | {} is not writable: {} {} is read-only for this user. Hermes needs read-write access to open the database. Fi… |
-| persistence/sqlite/admin/_reconcile.py | Session store for profile '{}' is behind this Hermes version and could not be caught up ({}). Run `hermes ses… |
-| persistence/sqlite/admin/_reconcile.py | Session store for profile '{}' is behind this Hermes version and could not be caught up ({}); nothing was cha… |
-| persistence/sqlite/admin/_reconcile.py | Session store for profile '{}' is being brought up to date by another Hermes process ({}). Retry in a moment;… |
-| persistence/sqlite/admin/_reconcile.py | Session store is behind this Hermes version, but its gateway.lock cannot be used ({}); nothing was changed. |
-| persistence/sqlite/admin/_recovery.py | The source database bundle changed while it was being copied. Stop every Hermes process using this profile an… |
-| plugins/config_backends/remote/backend.py | Remote Config: a config read for {} re-entered the load of that profile's config on the same thread (code on … |
-| plugins/config_backends/remote/backend.py | Remote Config: cannot load the config for profile {} from {}: {}. Hermes does not start without its remote co… |
-| plugins/config_backends/remote/backend.py | Remote Config: {} is not a Hermes profile home, so it has no remote config (HERMES_CONFIG_BACKEND=remote serv… |
-| plugins/config_backends/remote/backend.py | Remote Config: {} is not set, so Hermes cannot identify this agent to the config plane. Hermes does not start… |
-| plugins/dashboard_auth/nous/__init__.py | HERMES_DASHBOARD_OAUTH_CLIENT_ID is not set (and dashboard.oauth.client_id in config.yaml is empty). The Nous… |
-| sqlite_support.py | {} is not writable: {} {} is read-only for this user. Hermes needs read-write access to open the database. Fi… |
-| tools/connectors/catalog.py | '{}' is not in the Hermes plugin catalog |
-| tools/connectors/gateway/files.py | Files under the Hermes downloads and cache folders, or a folder listed in gateway.media_delivery_allow_dirs, … |
-| tools/environments/local.py | No shell found. Hermes needs bash (Git for Windows on Windows). Run `hermes pm install` or reinstall the bund… |
-| tools/lazy_deps.py | Dependencies are unknown to this old updater. Please relaunch Hermes. |
-| tools/mcp_tool_config.py | Hermes-managed {} is not installed; run `hermes pm install {}` |
-| tools/mcp_tool_node_abi.py | {}: install Hermes's Node with `hermes pm install npm`, then run `hermes mcp test {}` |
-| tools/terminal_tool_backends.py | terminal.backend is {}, a plugin that runs in the plugin host (plugins.isolation: host), and the host cannot … |
 
 ### bundled plugin text (31)
 

@@ -488,3 +488,47 @@ def test_a_tools_exception_is_renamed_on_its_way_to_the_model(on):
     reg.is_builtin = lambda entry: True  # registered from a test module, not the tools package
     out = json.loads(reg.dispatch("athena_brand_probe", {}))
     assert out["error"].endswith("Tool execution failed: RuntimeError: Athena could not reach the vault")
+
+
+# ── error messages ───────────────────────────────────────────────────────────
+
+_ERRORS = [
+    # (an exception's text, as the engine raises it; what the Desktop or the model reads)
+    ("Hermes is not logged into Nous Portal.", "Athena is not logged into Nous Portal."),
+    ("Cannot initialize Hermes home /Users/r/.hermes: [Errno 13] Permission denied. Check storage availability.",
+     "Cannot initialize Athena home /Users/r/.hermes: [Errno 13] Permission denied. Check storage availability."),
+    ("Hermes is not installed on the remote host (no `hermes` executable found).",
+     "Athena is not installed on the remote host (no `hermes` executable found)."),
+    ("archive format version 3 is newer than this Hermes understands (max 2) — update Hermes and retry",
+     "archive format version 3 is newer than this Athena understands (max 2) — update Athena and retry"),
+    ("Model x has a context window of 4096 tokens, which is below the minimum 16000 required by Hermes Agent.",
+     "Model x has a context window of 4096 tokens, which is below the minimum 16000 required by Athena."),
+]
+
+
+@pytest.mark.parametrize("raised, shown", _ERRORS)
+def test_an_exception_is_renamed_where_the_desktop_shows_it(on, raised, shown):
+    from tui_gateway import server
+
+    exc = RuntimeError(raised)
+    assert server._err(1, 5000, str(exc))["error"]["message"] == shown
+    assert server._ok(1, {"ok": False, "error": "error", "message": str(exc)})["result"]["message"] == shown
+    assert athena_brand.brand_event("error", {"message": str(exc)})["message"] == shown
+
+
+def test_a_failed_turns_error_is_renamed_and_its_text_is_not_touched(on):
+    text = "The request failed. Your message was not answered.\nDetails: Hermes vault locked"
+    payload = {"text": text, "status": "error", "error": "Hermes vault locked", "recoverable": True}
+    out = athena_brand.brand_event("message.complete", payload)
+    assert out["error"] == "Athena vault locked"
+    assert out["text"] is text  # made by the failed-turn copy; the persisted-turn receipt covers it
+    reply = {"text": "Hermes was the messenger of the gods.", "status": "complete"}
+    assert athena_brand.brand_event("message.complete", reply) is reply  # the model's answer
+
+
+def test_errors_in_a_stock_run(off):
+    from tui_gateway import server
+
+    assert server._err(1, 5000, _ERRORS[0][0])["error"]["message"] == _ERRORS[0][0]
+    payload = {"text": "x", "status": "error", "error": "Hermes vault locked"}
+    assert athena_brand.brand_event("message.complete", payload) is payload

@@ -76,7 +76,11 @@ R_TOOL_ELSEWHERE = Route("tool text outside a result", OPEN, "text in tools/ tha
                          "description, a nested record, a value the model must type back, a voice-backend hint")
 R_GENERATED = Route("generated code", QUIET, "a script or stub the engine writes and runs; nobody reads it as prose")
 R_GATEWAY = Route("messaging gateway text", OPEN, "hard-coded messages of gateway/ and platform adapters")
-R_ERROR = Route("error message", OPEN, "an exception's text; reaches a user only where an error is shown raw")
+R_ERROR = Route("error message", COVERED, "an exception's text, where it is shown: tui_gateway/server.py (_err, failed "
+                "_ok results, error events, a failed turn's message.complete), the failed-turn text "
+                "(tui_gateway/user_messages.py), a tool's result or exception (tools/registry.py)")
+R_ERROR_HTTP = Route("error in an HTTP route", OPEN, "an exception or HTTPException detail of the web server's routes "
+                     "(hermes_cli/web_server.py, web_routers/, the dashboard's sign-in plugin)")
 R_AGENT = Route("agent status and failure text", COVERED, "agent/status_output.py (status, wait and notice lines), "
                 "agent/turn_failure_copy.py, tui_gateway/user_messages.py, storage_user_copy.py, "
                 "agent/onboarding_text.py; tui_gateway/server.py events, _err and failed _ok results")
@@ -106,8 +110,9 @@ RECOMMEND = {
                            "keep. MCP sign-in pages and toolset descriptions are not Athena surfaces today.",
     R_GATEWAY.name: "Every messaging platform is off in Athena (managed-base.yaml). Move a message into the "
                     "catalog (locales/en.yaml) upstream if a platform is ever turned on.",
-    R_ERROR.name: "The Desktop brands errors where it shows them (toasts). Nothing to do unless a raw error "
-                  "screen is reported.",
+    R_ERROR_HTTP.name: "These reach the browser dashboard (not an Athena surface) and the few Desktop calls to "
+                       "those routes, which the Desktop brands where it shows them. Hook a route's error handler if a "
+                       "raw one is reported.",
     R_AGENT_NOTE.name: "The system prompt already tells the model it is Athena. Hook a note's producer (one "
                        "decorator) if the model is seen repeating its Hermes to a user. Notes stored in history must "
                        "be renamed where they are made, never afterwards (prompt caching).",
@@ -219,7 +224,7 @@ def _route(file: str, text: str, stack: list[ast.AST]) -> Route:
     if file.startswith("tui_gateway/") and any(c.split(".")[-1] in ("_err", "_emit") for c in calls):
         return R_RPC
     if raised or nearest.endswith(("Error", "Exception", "Exit")):
-        return R_ERROR
+        return _error_route(file)
     if file.startswith("tools/") or file in ("model_tools.py", "toolsets.py"):
         return _tool_route(file, text, calls)
     if file.startswith(("gateway/", "plugins/platforms/", "cron/")):
@@ -268,6 +273,24 @@ _TOOL_RELAY = re.compile(r"^tools/(browser_\w+|computer_use/\w+|mcp_\w+)\.py$")
 _TOOL_ELSEWHERE = re.compile(
     r"^(toolsets|tools/(approval_detection|skill_linter|delegation_live_log|wake_word|voice_mode|file_operations_lint|"
     r"bot_mode_dm|tool_search))\.py$")
+
+
+_ERROR_HTTP = re.compile(r"^(hermes_cli/(web_server|web_routers/\w+)\.py|plugins/dashboard_auth/)")
+#: Raised only where the hermes command (or a process start) prints it: an update, a launch, a
+#: backup, a plugin scaffold, a config backend that stops the process.
+_ERROR_CLI = re.compile(
+    r"^(hermes_cli/(_early_recovery|update_cmd_windows|venv_sync|source_completion|kanban_db_dispatch|plugin_dev|"
+    r"gateway_migrate_backends_host|backup)\.py|plugins/config_backends/)")
+
+
+def _error_route(file: str) -> Route:
+    if _ERROR_HTTP.search(file):
+        return R_ERROR_HTTP
+    if _ERROR_CLI.search(file):
+        return R_CLI
+    if _TOOL_RELAY.search(file):
+        return R_TOOL_RELAY
+    return R_ERROR
 
 
 def _tool_route(file: str, text: str, calls: list[str]) -> Route:
@@ -414,13 +437,13 @@ def hook_problems() -> list[str]:
 # ── the document ─────────────────────────────────────────────────────────────
 
 ROUTES = [R_PROMPT, R_SOUL, R_VOICE, R_TOOL, R_COMMAND, R_CATALOG, R_SKILL, R_RPC, R_ARGPARSE,
-          R_AGENT, R_AGENT_NOTE, R_AGENT_OTHER, R_TOOL_TEXT, R_TOOL_RELAY, R_TOOL_ELSEWHERE, R_CLI, R_GATEWAY,
-          R_ERROR, R_PLUGIN, R_ACP, R_NAME, R_SKILL_FILE, R_TUI, R_WEB,
+          R_AGENT, R_AGENT_NOTE, R_AGENT_OTHER, R_TOOL_TEXT, R_TOOL_RELAY, R_TOOL_ELSEWHERE, R_ERROR, R_ERROR_HTTP,
+          R_CLI, R_GATEWAY, R_PLUGIN, R_ACP, R_NAME, R_SKILL_FILE, R_TUI, R_WEB,
           R_OTHER, R_LOG, R_INTERNAL, R_SCRIPT, R_GENERATED]
 
 #: Open routes listed row by row (new rows fail the check); the others are counted per file.
 ROW_ROUTES = (R_AGENT_NOTE.name, R_AGENT_OTHER.name, R_TOOL_RELAY.name, R_TOOL_ELSEWHERE.name, R_CLI.name,
-              R_GATEWAY.name, R_ERROR.name, R_PLUGIN.name, R_ACP.name,
+              R_ERROR_HTTP.name, R_GATEWAY.name, R_PLUGIN.name, R_ACP.name,
               R_NAME.name, R_OTHER.name)
 COUNT_ROUTES = (R_SKILL_FILE.name, R_TUI.name, R_WEB.name)
 
