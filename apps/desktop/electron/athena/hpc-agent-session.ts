@@ -1,6 +1,6 @@
-// Athena HPC cluster (F19 slices 19, 20, 22 and 25): the session the user accepts before the agent acts on the cluster in a chat.
+// Athena HPC cluster (F19 slices 19, 20, 22, 25 and 48): the session the user accepts before the agent acts on the cluster in a chat.
 //
-// A session is the working directory, the write and read folders, the default Slurm account and partition and the
+// A session is the working directory, the write folders, the default Slurm account and partition and the
 // environment setup the agent works with in one chat (hpc-agent-session-types.ts). The agent proposes one with the `hpc_session` tool, which is
 // the `session` operation of the local socket (hpc-socket.ts). Main fills what the proposal leaves out from the
 // saved settings, checks it, and asks the Athena window to show a dialog with the values in editable fields.
@@ -8,7 +8,8 @@
 // - **Only the Athena window accepts a session.** A session takes effect on an answer that comes over Electron IPC
 //   (`athena:hpc:session:answer`) from the main frame of one of the app's own windows, and names the id main made
 //   for the open request. The socket has no operation and no argument that accepts one: `session` takes a proposal
-//   and nothing else (any other argument is a `bad_request`), and its answer only reports what the window said.
+//   and nothing else (any other argument is a `bad_request`; `read_folders`, which a plugin from before slice 48 may
+//   still send, is taken and ignored), and its answer only reports what the window said.
 //   So neither the model nor any program that speaks the socket can accept a session. What comes back from the
 //   window is checked again with the same rules.
 // - Main holds the accepted sessions in memory, one per chat (the key of the chat's shell, hpc-run.ts; a request
@@ -40,9 +41,9 @@
 //   no new one opens and no answer is taken. The accepted sessions are kept: turning the switch back goes on with
 //   them.
 // - The folders (slice 22). A proposal that names no write folders is shown with the user's `/scratch` folder and
-//   the extra write folders of the settings form; one that names no read folders, with the shared software paths
-//   and the form's extra read folders (hpc-cluster-types.ts). The session last accepted in the working directory
-//   comes first, as for every value. The user changes them in the dialog, and they take effect on Accept, like
+//   the extra write folders of the settings form (hpc-cluster-types.ts). The session last accepted in the working
+//   directory comes first, as for every value. A session has no read folders (slice 48): the file tool reads
+//   anywhere the user's account on the cluster may, outside the denied folders. The user changes them in the dialog, and they take effect on Accept, like
 //   everything else: until then the chat's file tool (hpc-files.ts, which asks `folders`) works with the folders
 //   of the session it has, or with none. A change of folders is a changed session, so it gets the full dialog.
 // - The HPC password is in none of this. A value that holds it is refused, from the agent and from the dialog.
@@ -50,7 +51,7 @@
 //   a setup that holds a refused command is not a valid value (`not_allowed`), from the agent (`invalid`, nothing
 //   is shown) and from the dialog (the request stays open and says so). So no accepted session holds one.
 // - The folders the signed client config keeps the agent out of (slice 25, `hpc.denied_paths`): a working
-//   directory, a write folder or a read folder that is one, or is inside one, is not a valid value
+//   directory or a write folder that is one, or is inside one, is not a valid value
 //   (`denied_path`), from the agent (`invalid`, nothing is shown) and from the dialog (the request stays open and
 //   says so). The list is read when a value is checked, so a config sync takes effect at the next proposal or
 //   answer. A session accepted before a folder was denied keeps its values; the file tool refuses the folder
@@ -68,7 +69,6 @@ import {
   checkHpcSessionValues,
   HPC_SESSION_CHANNELS,
   HPC_SESSION_FIELDS,
-  hpcReadFolders,
   type HpcSessionAnswerResult,
   type HpcSessionField,
   type HpcSessionProblems,
@@ -84,7 +84,6 @@ import {
   deniedFolderOf,
   HPC_CLUSTER_FEATURE,
   HPC_MAX_FOLDERS,
-  HPC_SHARED_SOFTWARE_PATHS,
   hpcFolderLines,
   projectFolder
 } from './hpc-cluster-types'
@@ -128,43 +127,45 @@ const WIRE: Readonly<Record<HpcSessionField, string>> = {
   account: 'account',
   environmentSetup: 'environment_setup',
   partition: 'partition',
-  readFolders: 'read_folders',
   workingDirectory: 'working_directory',
   writeFolders: 'write_folders'
 }
 
-/** What a proposal may say of each value: text, and for the two lists of folders a list of paths. */
+/** What a proposal may say of each value: text, and for the write folders a list of paths. */
 interface Proposed {
   account?: string
   environmentSetup?: string
   partition?: string
-  readFolders?: string[]
   workingDirectory?: string
   writeFolders?: string[]
 }
 
-const isFolderField = (field: HpcSessionField): field is 'readFolders' | 'writeFolders' =>
-  field === 'readFolders' || field === 'writeFolders'
+const isFolderField = (field: HpcSessionField): field is 'writeFolders' => field === 'writeFolders'
 
-/** The folders the agent's file tool works inside in a chat (`HpcAgentSessions.folders`). */
+/**
+ * The folders the agent's file tool changes things inside in a chat (`HpcAgentSessions.folders`). It reads anywhere
+ * the user's account may (slice 48): there is no list of folders for that.
+ */
 export interface HpcSessionFolders {
-  /** The folders it may read: the write folders, then the session's read folders. */
-  read: string[]
   workingDirectory: string
   /** The folders it may write to: the working directory, then the session's write folders. */
   write: string[]
 }
 
+/**
+ * Arguments a plugin from before slice 48 may still send, taken and ignored: `read_folders`, the read folders a
+ * session no longer has. Refusing them would break that plugin's every proposal.
+ */
+const RETIRED_ARGUMENTS: readonly string[] = ['read_folders']
+
 /** Everything a `session` request may carry: a proposal and the chat. Nothing here says "accepted". */
-const ARGUMENTS: readonly string[] = ['chat', ...Object.values(WIRE)]
+const ARGUMENTS: readonly string[] = ['chat', ...Object.values(WIRE), ...RETIRED_ARGUMENTS]
 
 /** A session on the socket. */
 export interface HpcWireSession {
   account: null | string
   environment_setup: string
   partition: null | string
-  /** More folders the agent may read, beside the write folders. */
-  read_folders: string[]
   working_directory: string
   /** More folders the agent may write to, beside the working directory. */
   write_folders: string[]
@@ -262,7 +263,6 @@ const wire = (values: HpcSessionValues): HpcWireSession => ({
   account: values.account,
   environment_setup: values.environmentSetup,
   partition: values.partition,
-  read_folders: values.readFolders,
   working_directory: values.workingDirectory,
   write_folders: values.writeFolders
 })
@@ -413,15 +413,14 @@ export class HpcAgentSessions implements HpcRunSessions {
   }
 
   /**
-   * The folders of the chat's accepted session: what its file tool may write to and read. Null when the chat has
-   * no session. A proposal that waits in the dialog changes nothing here.
+   * The folders of the chat's accepted session: what its file tool may write to. Null when the chat has no session.
+   * A proposal that waits in the dialog changes nothing here.
    */
   folders(key: string): HpcSessionFolders | null {
     const session = this.of(key)
 
     return session
       ? {
-          read: hpcReadFolders(session.values),
           workingDirectory: session.values.workingDirectory,
           write: hpcWriteFolders(session.values)
         }
@@ -543,7 +542,7 @@ export class HpcAgentSessions implements HpcRunSessions {
     }
 
     const denied = this.options.deniedPaths?.() ?? []
-    const { readFolders, workingDirectory, writeFolders } = checked.values
+    const { workingDirectory, writeFolders } = checked.values
 
     if (!problems.workingDirectory && deniedFolderOf(workingDirectory, denied)) {
       problems.workingDirectory = 'denied_path'
@@ -551,10 +550,6 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     if (!problems.writeFolders && writeFolders.some(folder => deniedFolderOf(folder, denied))) {
       problems.writeFolders = 'denied_path'
-    }
-
-    if (!problems.readFolders && readFolders.some(folder => deniedFolderOf(folder, denied))) {
-      problems.readFolders = 'denied_path'
     }
 
     const setup = checked.values.environmentSetup
@@ -778,8 +773,6 @@ export class HpcAgentSessions implements HpcRunSessions {
       account: proposed.account ?? (last ? last.account : settings.account),
       environmentSetup: proposed.environmentSetup ?? last?.environmentSetup ?? '',
       partition: proposed.partition ?? (last ? last.partition : settings.partition),
-      readFolders: proposed.readFolders ??
-        lastFolders?.readFolders ?? [...HPC_SHARED_SOFTWARE_PATHS, ...hpcFolderLines(settings.readFolders)],
       workingDirectory,
       writeFolders: proposed.writeFolders ??
         lastFolders?.writeFolders ?? [

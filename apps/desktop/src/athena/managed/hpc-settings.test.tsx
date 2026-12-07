@@ -108,13 +108,12 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
           return { ok: false as const, problems: checked.problems }
         }
 
-        const { readFolders, writeFolders, ...rest } = checked.settings
+        const { writeFolders, ...rest } = checked.settings
 
-        // As main keeps them: each list as text, one folder per line, left out when empty.
+        // As main keeps them: the list as text, one folder per line, left out when empty.
         main.settings = {
           ...rest,
-          ...(writeFolders.length > 0 ? { writeFolders: writeFolders.join('\n') } : {}),
-          ...(readFolders.length > 0 ? { readFolders: readFolders.join('\n') } : {})
+          ...(writeFolders.length > 0 ? { writeFolders: writeFolders.join('\n') } : {})
         }
         listener(main.state())
 
@@ -271,7 +270,6 @@ describe('Settings › HPC cluster', () => {
       account: 'tcag',
       partition: 'gpu',
       projectFolder: FOLDER,
-      readFolders: '',
       username: USER,
       writeFolders: ''
     })
@@ -332,7 +330,7 @@ describe('Settings › HPC cluster', () => {
     const main = fakeMain()
     main.api.save.mockResolvedValueOnce({
       ok: false,
-      problems: { projectFolder: 'denied_path', readFolders: 'denied_path' }
+      problems: { projectFolder: 'denied_path', writeFolders: 'denied_path' }
     })
     open(main)
     await shown()
@@ -343,8 +341,8 @@ describe('Settings › HPC cluster', () => {
     expect((await screen.findByTestId('athena-hpc-problem-projectFolder')).textContent).toBe(
       HPC_SETTINGS_PROBLEMS.projectFolder.denied_path
     )
-    expect(screen.getByTestId('athena-hpc-problem-readFolders').textContent).toBe(
-      HPC_SETTINGS_PROBLEMS.readFolders.denied_path
+    expect(screen.getByTestId('athena-hpc-problem-writeFolders').textContent).toBe(
+      HPC_SETTINGS_PROBLEMS.writeFolders.denied_path
     )
     expect(HPC_SETTINGS_PROBLEMS.writeFolders.denied_path).toMatch(/administrator does not allow Athena/)
     expect(screen.queryByTestId('athena-hpc-note')).toBeNull()
@@ -794,27 +792,28 @@ describe('Settings › HPC cluster: saving the password on this computer', () =>
   })
 })
 
-describe('Settings › HPC cluster: more write and read folders', () => {
+describe('Settings › HPC cluster: more write folders, and no read folders (slice 48)', () => {
   const lines = (name: string) =>
     window.document.querySelector<HTMLTextAreaElement>(`textarea[name="athena-hpc-setting-${name}"]`)!
 
   const typeLines = (name: string, value: string) => fireEvent.change(lines(name), { target: { value } })
 
-  test('each is a field with one folder per line, and the read folders say that what is read goes to the model', async () => {
-    open(fakeMain())
+  test('the write folders are a field with one folder per line; there is no field of read folders', async () => {
+    // A state from an older main that still says read folders.
+    const older = { account: null, partition: null, projectFolder: FOLDER, readFolders: '/hpf/tools', username: USER }
+
+    open(fakeMain(older as HpcClusterState['settings']))
 
     const section = await shown()
 
-    expect([lines('writeFolders').value, lines('readFolders').value]).toEqual(['', ''])
+    expect(lines('writeFolders').value).toBe('')
     expect(section.textContent).toContain(HPC_SETTINGS.writeFoldersHint)
-    expect(section.textContent).toContain(HPC_SETTINGS.readFoldersHint)
-    expect(section.textContent).toContain(HPC_SETTINGS.readFoldersWarning)
-    expect(HPC_SETTINGS.readFoldersWarning).toBe(
-      'What the agent reads goes to the model. Ensure you are using a local model.'
-    )
+    // Read folders main still had from an older Desktop are not shown: nothing limits what the agent reads.
+    expect(window.document.querySelector('[name="athena-hpc-setting-readFolders"]')).toBeNull()
+    expect(section.textContent).not.toMatch(/read folders/i)
     // What the folders hold, and do not hold, is in the list of what Athena enforces.
     expect(screen.getByTestId('athena-hpc-limits').textContent).toContain(
-      'The file tool reads and writes only inside the folders of the session you accept'
+      'The file tool reads anywhere your own account can. It writes and deletes only inside the folders of the session you accept'
     )
     expect(screen.getByTestId('athena-hpc-limits').textContent).toContain(
       'Commands the agent runs in the shell are not held to those folders'
@@ -828,32 +827,30 @@ describe('Settings › HPC cluster: more write and read folders', () => {
     await shown()
     type('username', USER)
     typeLines('writeFolders', '/hpf/projects/lab/results/\n\n/hpf/projects/lab/figures')
-    typeLines('readFolders', '  /hpf/projects/lab/data  ')
     save()
 
     await waitFor(() => expect(screen.getByTestId('athena-hpc-note').textContent).toBe(HPC_SETTINGS.saved))
     expect(main.settings).toMatchObject({
-      readFolders: '/hpf/projects/lab/data',
       writeFolders: '/hpf/projects/lab/results\n/hpf/projects/lab/figures'
     })
+    expect(main.api.save.mock.calls[0]![0]).not.toHaveProperty('readFolders')
 
     first.unmount()
     $hpcCluster.set(null)
     render(<AthenaHpcSettings />)
     await shown()
     expect(lines('writeFolders').value).toBe('/hpf/projects/lab/results\n/hpf/projects/lab/figures')
-    expect(lines('readFolders').value).toBe('/hpf/projects/lab/data')
   })
 
   test.each([
     ['writeFolders', '/hpf/projects/lab/results\nfigures', HPC_SETTINGS_PROBLEMS.writeFolders.not_absolute],
     ['writeFolders', '/', HPC_SETTINGS_PROBLEMS.writeFolders.root],
-    ['readFolders', '/hpf', HPC_SETTINGS_PROBLEMS.readFolders.shared_parent],
-    ['readFolders', '/hpf/projects/lab/../other', HPC_SETTINGS_PROBLEMS.readFolders.invalid],
+    ['writeFolders', '/hpf', HPC_SETTINGS_PROBLEMS.writeFolders.shared_parent],
+    ['writeFolders', '/hpf/projects/lab/../other', HPC_SETTINGS_PROBLEMS.writeFolders.invalid],
     [
-      'readFolders',
+      'writeFolders',
       Array.from({ length: 17 }, (_, n) => `/hpf/projects/lab/d${n}`).join('\n'),
-      HPC_SETTINGS_PROBLEMS.readFolders.too_many
+      HPC_SETTINGS_PROBLEMS.writeFolders.too_many
     ]
   ] as const)('%s %j is refused with the reason, and main is not asked', async (name, value, reason) => {
     const main = fakeMain()
@@ -1068,8 +1065,7 @@ describe('Settings › HPC cluster: how the form reads', () => {
       ['account', HPC_SETTINGS.account, HPC_SETTINGS.accountHint],
       ['partition', HPC_SETTINGS.partition, HPC_SETTINGS.partitionHint],
       ['projectFolder', HPC_SETTINGS.projectFolder, HPC_SETTINGS.projectFolderHint],
-      ['writeFolders', HPC_SETTINGS.writeFolders, HPC_SETTINGS.writeFoldersHint],
-      ['readFolders', HPC_SETTINGS.readFolders, HPC_SETTINGS.readFoldersHint]
+      ['writeFolders', HPC_SETTINGS.writeFolders, HPC_SETTINGS.writeFoldersHint]
     ]
 
     for (const [name, label, hint] of labels) {
@@ -1083,14 +1079,13 @@ describe('Settings › HPC cluster: how the form reads', () => {
     expect(control('username').getAttribute('placeholder')).toBe('jdoe')
     expect(control('projectFolder').getAttribute('placeholder')).toBe('/hpf/largeprojects/tcagstor/users/jdoe')
     expect(control('writeFolders').getAttribute('placeholder')).toBe(HPC_SETTINGS.folderList)
-    expect(control('readFolders').getAttribute('placeholder')).toBe(HPC_SETTINGS.folderList)
     // A placeholder is not a value: nothing is filled in.
-    expect(labels.map(([name]) => control(name).value)).toEqual(['', '', '', '', '', ''])
+    expect(labels.map(([name]) => control(name).value)).toEqual(['', '', '', '', ''])
   })
 
   test('the examples are values the form itself takes', () => {
-    expect(checkHpcSettings({ ...HPC_SETTINGS_EXAMPLES, readFolders: '', writeFolders: '' })).toEqual({
-      settings: { ...HPC_SETTINGS_EXAMPLES, readFolders: [], writeFolders: [] }
+    expect(checkHpcSettings({ ...HPC_SETTINGS_EXAMPLES, writeFolders: '' })).toEqual({
+      settings: { ...HPC_SETTINGS_EXAMPLES, writeFolders: [] }
     })
   })
 
@@ -1101,10 +1096,9 @@ describe('Settings › HPC cluster: how the form reads', () => {
     const tagged = (name: string) =>
       control(name).closest('[data-athena-hpc-field]')!.textContent!.includes(HPC_FIELD.optional)
 
-    expect(['username', 'projectFolder', 'account', 'partition', 'writeFolders', 'readFolders'].map(tagged)).toEqual([
+    expect(['username', 'projectFolder', 'account', 'partition', 'writeFolders'].map(tagged)).toEqual([
       false,
       false,
-      true,
       true,
       true,
       true
@@ -1115,12 +1109,7 @@ describe('Settings › HPC cluster: how the form reads', () => {
       null
     ])
 
-    for (const hint of [
-      HPC_SETTINGS.accountHint,
-      HPC_SETTINGS.partitionHint,
-      HPC_SETTINGS.writeFoldersHint,
-      HPC_SETTINGS.readFoldersHint
-    ]) {
+    for (const hint of [HPC_SETTINGS.accountHint, HPC_SETTINGS.partitionHint, HPC_SETTINGS.writeFoldersHint]) {
       expect(hint).not.toMatch(/^Optional/)
     }
   })
@@ -1134,9 +1123,7 @@ describe('Settings › HPC cluster: how the form reads', () => {
     expect(group('access').querySelector('h3')!.textContent).toBe('Access')
 
     expect(['username', 'account', 'partition'].every(name => group('account').contains(control(name)))).toBe(true)
-    expect(
-      ['projectFolder', 'writeFolders', 'readFolders'].every(name => group('folders').contains(control(name)))
-    ).toBe(true)
+    expect(['projectFolder', 'writeFolders'].every(name => group('folders').contains(control(name)))).toBe(true)
     expect(group('access').contains(screen.getByTestId('athena-hpc-pause'))).toBe(true)
     expect(group('access').contains(screen.getByTestId('athena-hpc-trash-empty'))).toBe(true)
 
@@ -1157,9 +1144,9 @@ describe('Settings › HPC cluster: how the form reads', () => {
     const mono = (name: string) => control(name).className.includes('font-mono')
 
     expect(['username', 'account', 'partition'].map(short)).toEqual([true, true, true])
-    expect(['projectFolder', 'writeFolders', 'readFolders'].map(short)).toEqual([false, false, false])
-    expect(['projectFolder', 'writeFolders', 'readFolders'].map(mono)).toEqual([true, true, true])
-    expect(['writeFolders', 'readFolders'].map(name => control(name).getAttribute('rows'))).toEqual(['3', '3'])
+    expect(['projectFolder', 'writeFolders'].map(short)).toEqual([false, false])
+    expect(['projectFolder', 'writeFolders'].map(mono)).toEqual([true, true])
+    expect(control('writeFolders').getAttribute('rows')).toBe('3')
   })
 
   test('a problem is said directly under its field, and is the field`s description', async () => {
@@ -1183,18 +1170,24 @@ describe('Settings › HPC cluster: how the form reads', () => {
     expect(control('username').getAttribute('aria-invalid')).toBeNull()
   })
 
-  test('the note under the read folders stands out from the hints', async () => {
+  test('the note that what the agent reads goes to the model is at the top of the page, and stands out (slice 48)', async () => {
     open(fakeMain())
-    await shown()
 
+    const section = await shown()
     const note = screen.getByTestId('athena-hpc-read-warning')
 
     expect(note.getAttribute('role')).toBe('note')
-    expect(note.textContent).toBe(HPC_SETTINGS.readFoldersWarning)
-    expect(group('folders').contains(note)).toBe(true)
-    expect(control('readFolders').closest('[data-athena-hpc-field]')!.contains(note)).toBe(true)
-    expect(described('readFolders')).toEqual([HPC_SETTINGS.readFoldersHint, HPC_SETTINGS.readFoldersWarning])
-    // No other field has one.
+    expect(note.textContent).toBe('What the agent reads goes to the model. Ensure you are using a local model.')
+    expect(HPC_SETTINGS.readWarning).toBe(note.textContent)
+    // At the top: under the title and the sentence that says what the page is, before the strip and the fields.
+    expect(section.contains(note)).toBe(true)
+    expect(section.children[1]).toBe(note)
+    expect(
+      note.compareDocumentPosition(screen.getByTestId('athena-hpc-status')) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(group('folders').contains(note)).toBe(false)
+    // No field describes itself with it, and it is the page's only note.
+    expect(described('writeFolders')).toEqual([HPC_SETTINGS.writeFoldersHint])
     expect(screen.getAllByRole('note')).toEqual([note])
   })
 

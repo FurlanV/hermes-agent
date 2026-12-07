@@ -1,7 +1,7 @@
-// F19 slice 25: the folders the signed client config keeps the agent out of (`hpc.denied_paths`), from end to end.
-// The list as main reads it; the settings form and the session dialog, which take no such folder and no folder
-// inside one, and say why; `hpc_files`, which refuses a path under one whatever the session says, also through a
-// link; `hpc_run`, which refuses a command whose text names one, and records it; an empty list, which changes
+// F19 slices 25 and 48: the folders the signed client config keeps the agent out of (`hpc.denied_paths`), from end
+// to end. The list as main reads it; the settings form and the session dialog, which take no such folder and no
+// folder inside one, and say why; `hpc_files`, which refuses a path under one whatever the session says, also
+// through a link, and to a read or a listing too now that those go anywhere else the account may (slice 48); `hpc_run`, which refuses a command whose text names one, and records it; an empty list, which changes
 // nothing; and a list that changes under a running app, which takes effect at the next request. The requests are
 // written straight to the socket: the checks are main's. The login node runs real commands in a throwaway home
 // (hpc-shell.test-helper.ts). What the text check of `hpc_run` misses is in hpc-deny-list.test.ts.
@@ -126,7 +126,7 @@ describe('the settings form', () => {
   const form = { projectFolder: '/hpf/projects/me', username: 'vfurlan' }
   const denied = ['/hpf/patients']
 
-  test('a denied folder, and a folder inside one, is refused in each of the three fields, with the reason', () => {
+  test('a denied folder, and a folder inside one, is refused in each of the two fields, with the reason', () => {
     expect(checkHpcSettings({ ...form, projectFolder: '/hpf/patients' }, denied)).toEqual({
       problems: { projectFolder: 'denied_path' }
     })
@@ -136,24 +136,31 @@ describe('the settings form', () => {
     expect(checkHpcSettings({ ...form, writeFolders: '/scratch/me\n/hpf/patients/2026' }, denied)).toEqual({
       problems: { writeFolders: 'denied_path' }
     })
+    // Read folders an older Desktop saved are no setting any more (slice 48): ignored, not refused.
     expect(checkHpcSettings({ ...form, readFolders: ['/hpf/patients'] }, denied)).toEqual({
-      problems: { readFolders: 'denied_path' }
+      settings: {
+        account: null,
+        partition: null,
+        projectFolder: form.projectFolder,
+        username: 'vfurlan',
+        writeFolders: []
+      }
     })
   })
 
   test('a folder above a denied one, and one beside it, is taken; with the list empty nothing changes', () => {
-    const lists = { readFolders: ['/hpf/patients2', '/hpf/lab'], writeFolders: ['/scratch/me'] }
+    const lists = { writeFolders: ['/hpf/patients2', '/hpf/lab', '/scratch/me'] }
 
     expect(checkHpcSettings({ ...form, ...lists }, denied)).toMatchObject({ settings: lists })
-    expect(checkHpcSettings({ ...form, readFolders: ['/hpf/patients'] }, [])).toMatchObject({
-      settings: { readFolders: ['/hpf/patients'] }
+    expect(checkHpcSettings({ ...form, writeFolders: ['/hpf/patients'] }, [])).toMatchObject({
+      settings: { writeFolders: ['/hpf/patients'] }
     })
-    expect(checkHpcSettings({ ...form, readFolders: ['/hpf/patients'] })).toMatchObject({
-      settings: { readFolders: ['/hpf/patients'] }
+    expect(checkHpcSettings({ ...form, writeFolders: ['/hpf/patients'] })).toMatchObject({
+      settings: { writeFolders: ['/hpf/patients'] }
     })
     // The other rules come first: a folder that is no folder is said to be that.
-    expect(checkHpcSettings({ ...form, readFolders: ['hpf/patients'] }, denied)).toEqual({
-      problems: { readFolders: 'not_absolute' }
+    expect(checkHpcSettings({ ...form, writeFolders: ['hpf/patients'] }, denied)).toEqual({
+      problems: { writeFolders: 'not_absolute' }
     })
   })
 
@@ -172,23 +179,23 @@ describe('the settings form', () => {
 
     closers.push(() => cluster.stop())
 
-    const settings = { projectFolder: h.project, readFolders: '/hpf/patients/2026', username: SHELL_USER }
+    const settings = { projectFolder: h.project, username: SHELL_USER, writeFolders: '/hpf/patients/2026' }
 
-    expect(cluster.save(settings)).toEqual({ ok: false, problems: { readFolders: 'denied_path' } })
+    expect(cluster.save(settings)).toEqual({ ok: false, problems: { writeFolders: 'denied_path' } })
     expect(cluster.state().saved).toBe(false)
 
     // After a config sync that no longer names it, the same form is saved.
     list = []
     expect(cluster.save(settings)).toMatchObject({
       ok: true,
-      state: { settings: { readFolders: '/hpf/patients/2026' } }
+      state: { settings: { writeFolders: '/hpf/patients/2026' } }
     })
 
     // And one that names it again refuses the next save; what was saved before stays as it is.
     list = ['/hpf/patients']
     expect(cluster.save({ ...settings, account: 'lab' })).toEqual({
       ok: false,
-      problems: { readFolders: 'denied_path' }
+      problems: { writeFolders: 'denied_path' }
     })
     expect(cluster.state().settings.account).toBeNull()
   })
@@ -287,7 +294,7 @@ describe.skipIf(!posix)('denied folders on the socket in main', () => {
     for (const [field, value] of [
       ['working_directory', path.join(patients, 'mine')],
       ['write_folders', [patients]],
-      ['read_folders', [path.join(patients, '2026')]]
+      ['write_folders', [path.join(patients, '2026')]]
     ] as const) {
       expect((await request(pointer(), 'session', { chat: 'chat-1', [field]: value })).result).toMatchObject({
         ok: true,
@@ -298,10 +305,10 @@ describe.skipIf(!posix)('denied folders on the socket in main', () => {
     expect(window.requests()).toEqual([])
 
     // From the user: the folder above is fine, the denied one typed into the dialog is refused and the dialog stays.
-    const asked = request(pointer(), 'session', { chat: 'chat-1', read_folders: [lab], write_folders: [] })
+    const asked = request(pointer(), 'session', { chat: 'chat-1', write_folders: [lab] })
     const shown = await waitForRequest(window)
 
-    expect(shown.values.readFolders).toEqual([lab])
+    expect(shown.values.writeFolders).toEqual([lab])
     expect(
       window.answer({ action: 'accept', id: shown.id, values: { ...shown.values, writeFolders: `${patients}/out` } })
     ).toEqual({ ok: false, problems: { writeFolders: 'denied_path' } })
@@ -365,7 +372,8 @@ describe.skipIf(!posix)('denied folders on the socket in main', () => {
   test('a denied folder that is named through a link is denied where it really is', async () => {
     const { files, h, hpc, lab, patients, pointer, window } = await install()
 
-    await acceptSession(pointer(), window, { chat: 'chat-1', read_folders: [lab] })
+    // A session with no folder but the working directory: the agent reads anywhere the account may (slice 48).
+    await acceptSession(pointer(), window, { chat: 'chat-1', write_folders: [] })
 
     // The config names the folder by another way in: a link beside the cluster's folders.
     const alias = path.join(h.home, 'cluster', 'alias')
@@ -374,6 +382,9 @@ describe.skipIf(!posix)('denied folders on the socket in main', () => {
     hpc.denied_paths = [alias]
 
     expect(await files({ action: 'read', path: path.join(patients, 'cases.csv') })).toEqual(fileRefusal)
+    expect(await files({ action: 'list', path: patients })).toEqual(fileRefusal)
+    expect(await files({ action: 'list', path: alias })).toEqual(fileRefusal)
+    // Beside it, outside every folder of the session, a read is done.
     expect(await files({ action: 'read', path: path.join(lab, 'readme.txt') })).toMatchObject({ status: 'read' })
   })
 
@@ -429,7 +440,7 @@ describe.skipIf(!posix)('denied folders on the socket in main', () => {
     const file = path.join(patients, 'cases.csv')
 
     // No list: the folder is like any other. It can be a session's folder, be read, and be named in a command.
-    await acceptSession(pointer(), window, { chat: 'chat-1', read_folders: [lab], write_folders: [patients] })
+    await acceptSession(pointer(), window, { chat: 'chat-1', write_folders: [patients] })
     expect(await files({ action: 'read', path: file })).toMatchObject({ status: 'read' })
     expect(await files({ action: 'read', path: 'shortcut/cases.csv' })).toMatchObject({ status: 'read' })
     expect(await files({ action: 'write', content: 'x', path: path.join(patients, 'new.txt') })).toMatchObject({

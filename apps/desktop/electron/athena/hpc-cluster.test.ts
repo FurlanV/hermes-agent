@@ -133,7 +133,6 @@ describe('what may be saved', () => {
         account: null,
         partition: null,
         projectFolder: FOLDER,
-        readFolders: [],
         username: USER,
         writeFolders: []
       }
@@ -145,7 +144,6 @@ describe('what may be saved', () => {
         account: 'tcag',
         partition: 'gpu-a100',
         projectFolder: FOLDER,
-        readFolders: [],
         username: USER,
         writeFolders: []
       }
@@ -251,8 +249,47 @@ describe('saving the settings', () => {
       account: null,
       partition: null,
       projectFolder: FOLDER,
-      readFolders: [],
       writeFolders: []
+    })
+  })
+
+  test('a file saved with read folders (before slice 48) still reads; they are ignored, and the next save drops them', () => {
+    const { cluster: made } = cluster()
+
+    writeFileSync(
+      settingsFile(),
+      JSON.stringify({
+        projectFolder: FOLDER,
+        readFolders: ['/hpf/tools', 'not a path'],
+        v: 1,
+        writeFolders: ['/scratch/me']
+      })
+    )
+    expect(readHpcSettingsFile(athenaDir)).toEqual({
+      account: null,
+      partition: null,
+      projectFolder: FOLDER,
+      writeFolders: ['/scratch/me']
+    })
+    expect(made.state()).toMatchObject({
+      saved: true,
+      settings: { projectFolder: FOLDER, writeFolders: '/scratch/me' }
+    })
+    expect(made.state().settings).not.toHaveProperty('readFolders')
+
+    // A save from a window that still sends read folders: taken, and they are not kept.
+    const fromAnOlderWindow = {
+      projectFolder: FOLDER,
+      readFolders: '/hpf/tools',
+      username: USER,
+      writeFolders: '/scratch/me'
+    }
+
+    expect(made.save(fromAnOlderWindow)).toMatchObject({ ok: true })
+    expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))).toEqual({
+      projectFolder: FOLDER,
+      v: 1,
+      writeFolders: ['/scratch/me']
     })
   })
 

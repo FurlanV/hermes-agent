@@ -1,15 +1,18 @@
-// Athena HPC cluster (F19 slices 13, 22 and 36): the saved settings file.
+// Athena HPC cluster (F19 slices 13, 22, 36 and 48): the saved settings file.
 //
 // `$HERMES_HOME/athena/hpc.json`, readable by the user only, written whole and renamed into place:
 //
 //   { "v": 1, "projectFolder": "/hpf/largeprojects/tcagstor/users/<name>", "account": "<name>", "partition": "<name>",
-//     "writeFolders": ["/hpf/…/shared-results"], "readFolders": ["/hpf/…/lab-data"], "paused": true }
+//     "writeFolders": ["/hpf/…/shared-results"], "paused": true }
 //
 // - It holds no secret, and not the user name: that is the one the sign-in remembers (`hpc-bridge-user.json`,
 //   hpc-bridge-user.ts), so the settings form and the local-models dialog can never disagree about it.
-// - `account` and `partition` are left out when the user gave none, and so are `writeFolders` and `readFolders`
-//   (slice 22: the extra folders the agent may write to and read, proposed in every new session). They are read
-//   with the rules a save passes; a list that does not pass reads as empty.
+// - `account` and `partition` are left out when the user gave none, and so is `writeFolders` (slice 22: the extra
+//   folders the agent may write to, proposed in every new session). They are read with the rules a save passes; a
+//   list that does not pass reads as empty.
+// - `readFolders`, which a Desktop before slice 48 saved (the extra folders the agent might read), is not a setting
+//   any more: the agent reads anywhere the user's account on the cluster may. A file that holds it still reads, the
+//   value is ignored, and the next save leaves it out.
 // - `paused` (slice 36) is there, and true, while the user has paused the agent's cluster access: so the pause is
 //   still on after the app is started again. It is not one of the settings: saving the form keeps it, and a file
 //   that holds it and no project folder is a cluster that is not set up, and paused.
@@ -51,13 +54,11 @@ export function readHpcSettingsFile(athenaDir: string): HpcSettingsFile | null {
   }
 
   const writeFolders = folderList(data.writeFolders)
-  const readFolders = folderList(data.readFolders)
 
   return {
     account: slurmName(data.account) ?? null,
     partition: slurmName(data.partition) ?? null,
     projectFolder: folder.folder,
-    readFolders: 'folders' in readFolders ? readFolders.folders : [],
     writeFolders: 'folders' in writeFolders ? writeFolders.folders : []
   }
 }
@@ -66,6 +67,7 @@ export function writeHpcSettingsFile(athenaDir: string, settings: HpcSettingsFil
   const {
     account: _account,
     partition: _partition,
+    // Slice 48: an old file's read folders are dropped, not kept as a key this build does not know.
     readFolders: _readFolders,
     writeFolders: _writeFolders,
     ...kept
@@ -77,8 +79,7 @@ export function writeHpcSettingsFile(athenaDir: string, settings: HpcSettingsFil
     projectFolder: settings.projectFolder,
     ...(settings.account === null ? {} : { account: settings.account }),
     ...(settings.partition === null ? {} : { partition: settings.partition }),
-    ...(settings.writeFolders.length === 0 ? {} : { writeFolders: settings.writeFolders }),
-    ...(settings.readFolders.length === 0 ? {} : { readFolders: settings.readFolders })
+    ...(settings.writeFolders.length === 0 ? {} : { writeFolders: settings.writeFolders })
   }
 
   writeRecord(athenaDir, body)

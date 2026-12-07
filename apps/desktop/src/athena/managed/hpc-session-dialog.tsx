@@ -1,9 +1,9 @@
 /**
- * The session dialog of the HPC cluster (F19 slices 19, 20 and 22).
+ * The session dialog of the HPC cluster (F19 slices 19, 20, 22, 47 and 48).
  *
  * Before the agent acts on the cluster in a chat, it proposes a session, and Electron main asks this window to
- * show it: the working directory, the write and read folders, the default Slurm account and partition, and the
- * environment setup, each in a field the user can change, with Accept and Cancel.
+ * show it: the working directory, the write folders, the default Slurm account and partition, and the environment
+ * setup, each in a field the user can change, with Accept and Cancel.
  *
  * - Accept sends the values as the user left them to main (`answerHpcSession`), which checks them again and only
  *   then lets the session take effect. Cancel, Escape and the dialog's X all answer Cancel: nothing takes effect.
@@ -13,15 +13,15 @@
  *   in a new chat) opens as one line, "Same as last time", with a summary and the buttons Use and Edit. Use
  *   accepts the values as they are; Edit shows the fields, and from there the dialog is the full one.
  * - It shows one request at a time, the oldest first, and says how many more are waiting.
- * - The write and read folders (slice 22) are each a field with one folder per line: more folders the agent's file
- *   tool may write to beside the working directory, and more it may read beside those. A folder typed here takes
- *   effect only on Accept, like every value. The read folders say that what the agent reads goes to the model.
+ * - The write folders (slice 22) are a field with one folder per line: more folders the agent's file tool may write
+ *   to beside the working directory. A folder typed here takes effect only on Accept, like every value. There are no
+ *   read folders (slice 48): the agent reads anywhere the user's account on the cluster may, so the dialog says at
+ *   its top, in both its forms, that what the agent reads goes to the model and the user should use a local model.
  * - Nothing here is a credential, and the dialog has no password field.
  * - How it reads (slice 47): one sentence at the top says what Athena asks for. The fields have the layout of the
  *   HPC cluster settings (hpc-field.tsx: the label above, a problem directly under the field, the hint below, an
  *   example while it is empty, "Optional" as a tag), in the groups "Where it works", "Slurm defaults", "Environment"
- *   and "Folders"; the note that what the agent reads goes to the model is a callout under the read folders. The
- *   fields scroll inside the dialog, and the buttons stay in view under them: the main one (Accept, Use) filled, the
+ *   and "Folders"; the note that what the agent reads goes to the model is a callout above them. The fields scroll inside the dialog, and the buttons stay in view under them: the main one (Accept, Use) filled, the
  *   other (Cancel, Edit) outlined. "Same as last time" shows the saved session as a short list, one value a line.
  *
  * Later slices add to the session (the budget, the trust level): a new value is a row in `FIELDS`.
@@ -70,9 +70,7 @@ export const HPC_SESSION_DIALOG = {
   more: (count: number) => (count === 1 ? '1 more chat is waiting.' : `${count} more chats are waiting.`),
   partition: 'Slurm partition',
   partitionHint: 'The default partition for jobs.',
-  readFolders: 'Read folders',
-  readFoldersHint: 'More folders the agent may read files in. It can always read the write folders.',
-  readFoldersWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
+  readWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
   sameAsLast: 'Same as last time',
   sameIntro: 'Athena wants to work on the HPC cluster in this chat. Nothing runs on the cluster until you accept.',
   summaryNone: 'None',
@@ -115,7 +113,6 @@ export const HPC_SESSION_PROBLEMS: Readonly<Record<HpcSessionField, Partial<Reco
     too_long: 'The setup is too long. Put it in a script on the cluster and run the script here.'
   },
   partition: { invalid: 'That is not a Slurm partition name.' },
-  readFolders: FOLDER_LIST_PROBLEMS,
   workingDirectory: {
     denied_path: 'Your administrator does not allow Athena in that folder. Enter another one.',
     invalid: 'That is not a path Athena can use.',
@@ -130,8 +127,8 @@ export const HPC_SESSION_PROBLEMS: Readonly<Record<HpcSessionField, Partial<Reco
 type Values = Record<HpcSessionField, string>
 
 /**
- * A session in one line: the working directory, the folders the agent may write to and read beside it, then what
- * is set of the account, the partition and the setup.
+ * A session in one line: the working directory, the folders the agent may write to beside it, then what is set of
+ * the account, the partition and the setup.
  */
 export function hpcSessionSummary(values: HpcSessionRequest['values']): string {
   const [first = '', ...rest] = values.environmentSetup.split('\n')
@@ -139,9 +136,7 @@ export function hpcSessionSummary(values: HpcSessionRequest['values']): string {
 
   return [
     values.workingDirectory,
-    ...(values.writeFolders.length === 0 && values.readFolders.length === 0 ? ['no other folders'] : []),
-    ...(values.writeFolders.length === 0 ? [] : [`also writes in ${values.writeFolders.join(', ')}`]),
-    ...(values.readFolders.length === 0 ? [] : [`also reads ${values.readFolders.join(', ')}`]),
+    values.writeFolders.length === 0 ? 'no other folders' : `also writes in ${values.writeFolders.join(', ')}`,
     values.account === null ? 'no account' : `account ${values.account}`,
     values.partition === null ? 'no partition' : `partition ${values.partition}`,
     values.environmentSetup === '' ? 'no setup' : `setup: ${setup}`
@@ -149,8 +144,8 @@ export function hpcSessionSummary(values: HpcSessionRequest['values']): string {
 }
 
 /**
- * The same session as a short list, one value a line, for the eye: the working directory, the write and read folders,
- * the account, the partition, and the first line of the setup.
+ * The same session as a short list, one value a line, for the eye: the working directory, the write folders, the
+ * account, the partition, and the first line of the setup.
  */
 export function hpcSessionSummaryRows(
   values: HpcSessionRequest['values']
@@ -168,14 +163,16 @@ export function hpcSessionSummaryRows(
   return [
     row(HPC_SESSION_DIALOG.workingDirectory, values.workingDirectory),
     row(HPC_SESSION_DIALOG.writeFolders, values.writeFolders.join('\n'), HPC_SESSION_DIALOG.summaryWriteNone),
-    row(HPC_SESSION_DIALOG.readFolders, values.readFolders.join('\n')),
     row(HPC_SESSION_DIALOG.account, values.account ?? ''),
     row(HPC_SESSION_DIALOG.partition, values.partition ?? ''),
     row(HPC_SESSION_DIALOG.environmentSetup, setup)
   ]
 }
 
-/** What both dialogs share: the title and the sentence at the top, the body, and the buttons, which stay in view. */
+/**
+ * What both dialogs share: the title and the sentence at the top, the note that what the agent reads goes to the
+ * model, the body, and the buttons, which stay in view.
+ */
 function SessionFrame({
   body,
   buttons,
@@ -204,6 +201,7 @@ function SessionFrame({
         className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 pb-4"
         data-testid="athena-hpc-session-body"
       >
+        <HpcCallout data-testid="athena-hpc-session-read-warning">{HPC_SESSION_DIALOG.readWarning}</HpcCallout>
         {body}
       </div>
       <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
@@ -313,7 +311,6 @@ function SessionForm({ request, waiting }: { request: HpcSessionRequest; waiting
     account: request.values.account ?? '',
     environmentSetup: request.values.environmentSetup,
     partition: request.values.partition ?? '',
-    readFolders: request.values.readFolders.join('\n'),
     workingDirectory: request.values.workingDirectory,
     writeFolders: request.values.writeFolders.join('\n')
   }))
@@ -446,20 +443,6 @@ function SessionForm({ request, waiting }: { request: HpcSessionRequest; waiting
                 {...field('writeFolders')}
                 hint={HPC_SESSION_DIALOG.writeFoldersHint}
                 label={HPC_SESSION_DIALOG.writeFolders}
-                lines
-                mono
-                optional
-                placeholder={HPC_SESSION_DIALOG.folderList}
-              />
-              <HpcField
-                {...field('readFolders')}
-                callout={
-                  <HpcCallout data-testid="athena-hpc-session-read-warning">
-                    {HPC_SESSION_DIALOG.readFoldersWarning}
-                  </HpcCallout>
-                }
-                hint={HPC_SESSION_DIALOG.readFoldersHint}
-                label={HPC_SESSION_DIALOG.readFolders}
                 lines
                 mono
                 optional

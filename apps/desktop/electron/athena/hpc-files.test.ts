@@ -1,11 +1,12 @@
-// F19 slice 22: `hpc_files` from end to end. The `files` operation lists, reads and writes on a login node that
-// runs real commands in a throwaway home (hpc-shell.test-helper.ts), only inside the folders of the chat's session:
-// a file is written and read back in the working directory and in an added write folder; a write outside the
-// write folders and a read outside the read folders are refused, also through a link that points outside, and
-// recorded; a shared software path can be read and not written; sizes are bounded and binary is not returned; the
+// F19 slices 22 and 48: `hpc_files` from end to end. The `files` operation lists, reads and writes on a login node
+// that runs real commands in a throwaway home (hpc-shell.test-helper.ts): a file is written and read back in the
+// working directory and in an added write folder; a write outside the write folders is refused, also through a link
+// that points outside, and recorded; a read and a listing go anywhere the account may (slice 48), also through a
+// link; a shared software path can be read and not written; sizes are bounded and binary is not returned; the
 // password is taken out. Then behind the local socket in main, with the sessions a window accepts: a folder added
-// in the dialog applies only after Accept, refusals are lines in `policy-decisions.jsonl`, and `chmod` outside the
-// write folders is refused in `hpc_run`. The trash is hpc-trash.test.ts.
+// in the dialog applies only after Accept, refusals are lines in `policy-decisions.jsonl`, a proposal that still
+// names read folders is taken with them left out, and `chmod` outside the write folders is refused in `hpc_run`.
+// The trash is hpc-trash.test.ts.
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -70,7 +71,7 @@ afterAll(() => {
   expect(realHomeTouched()).toBe(touchedBefore)
 })
 
-/** The folders of the made-up cluster: beside the project folder, one more to write in, one to read, one outside. */
+/** The folders of the made-up cluster: beside the project folder, one more to write in, a shared one, one outside. */
 function clusterFolders(h: ShellHarness) {
   const folders = {
     /** A lab data folder nobody added to the session. */
@@ -104,7 +105,6 @@ async function start() {
 
   const state: { session: HpcSessionFolders | null } = {
     session: {
-      read: [h.project, folders.scratch, folders.software],
       workingDirectory: h.project,
       write: [h.project, folders.scratch]
     }
@@ -301,36 +301,42 @@ describe.skipIf(!posix)('`files`: write, read and list inside the session`s fold
     expect(JSON.stringify(records)).not.toContain('"ok"')
   })
 
-  test('a read outside the read folders is refused, also through a link; a shared software path is read and not written', async () => {
+  test('a read and a listing go anywhere the account may, also through a link (slice 48); a shared software path is read and not written', async () => {
     const { files, folders, h, real, refusals } = await start()
     const patients = path.join(folders.outside, 'patients.csv')
 
-    expect(await files({ action: 'read', path: patients })).toEqual(refused('outside_read_folders'))
-    expect(await files({ action: 'list', path: folders.outside })).toEqual(refused('outside_read_folders'))
-    expect(await files({ action: 'read', path: '/etc/passwd' })).toEqual(refused('outside_read_folders'))
+    // Outside every folder of the session: the cluster decides what the user's account may read, not Athena.
+    expect(await files({ action: 'read', path: patients })).toMatchObject({
+      content: 'id,diagnosis\n1,secret\n',
+      path: real(patients),
+      status: 'read'
+    })
+    expect(await files({ action: 'list', path: folders.outside })).toMatchObject({
+      listing: expect.stringContaining('patients.csv'),
+      path: real(folders.outside),
+      status: 'listed'
+    })
 
     symlinkSync(folders.outside, path.join(h.project, 'data'))
     symlinkSync(patients, path.join(h.project, 'table.csv'))
-    // A link kept in a read folder that is not a write folder leads out the same.
     symlinkSync(patients, path.join(folders.software, 'handy.csv'))
 
+    // Through a link the path the cluster resolves is read: where the link leads.
     for (const through of ['data/patients.csv', 'table.csv', path.join(folders.software, 'handy.csv')]) {
-      const answer = await files({ action: 'read', path: through })
-
-      expect(answer, through).toEqual(refused('outside_read_folders'))
-      expect(JSON.stringify(answer)).not.toContain('secret')
+      expect(await files({ action: 'read', path: through }), through).toMatchObject({
+        content: 'id,diagnosis\n1,secret\n',
+        path: real(patients),
+        status: 'read'
+      })
     }
 
-    expect(await files({ action: 'list', path: 'data' })).toEqual(refused('outside_read_folders'))
-    expect(refusals.map(refusal => `${refusal.code}:${refusal.subject}`)).toEqual([
-      'outside_read_folders:read',
-      'outside_read_folders:list',
-      'outside_read_folders:read',
-      'outside_read_folders:read',
-      'outside_read_folders:read',
-      'outside_read_folders:read',
-      'outside_read_folders:list'
-    ])
+    expect(await files({ action: 'list', path: 'data' })).toMatchObject({
+      path: real(folders.outside),
+      status: 'listed'
+    })
+    // `..` is still not taken, here as anywhere.
+    expect(await files({ action: 'read', path: '../other/patients.csv' })).toEqual({ status: 'bad_path' })
+    expect(refusals).toEqual([])
 
     // Under the shared software path: reading and listing work, writing does not.
     const modules = path.join(folders.software, 'modules.txt')
@@ -613,9 +619,11 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
     })
 
     // The first session: the user takes the proposed folders out, so only the working directory is left.
-    expect(
-      await acceptSession(pointer(), window, { chat: 'chat-1' }, { readFolders: '', writeFolders: '' })
-    ).toMatchObject({ result: { session: { read_folders: [], write_folders: [] }, status: 'accepted' } })
+    const first = await acceptSession(pointer(), window, { chat: 'chat-1' }, { writeFolders: '' })
+
+    expect(first).toMatchObject({ result: { session: { write_folders: [] }, status: 'accepted' } })
+    // A session has no read folders (slice 48).
+    expect((first?.result as { session: object }).session).not.toHaveProperty('read_folders')
     expect(await ask('files', { action: 'write', content: 'in the project\n', path: 'a.txt' })).toMatchObject({
       status: 'written'
     })
@@ -628,22 +636,23 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
     const asked = request(pointer(), 'session', { chat: 'chat-1', write_folders: [folders.scratch] })
     const shown = await waitForRequest(window)
 
-    expect(shown).toMatchObject({ sameAsLast: false, values: { readFolders: [], writeFolders: [folders.scratch] } })
+    expect(shown).toMatchObject({ sameAsLast: false, values: { writeFolders: [folders.scratch] } })
+    expect(shown.values).not.toHaveProperty('readFolders')
     expect(await ask('files', { action: 'write', content: 'x', path: inScratch })).toMatchObject({ status: 'refused' })
     expect(existsSync(inScratch)).toBe(false)
 
-    // The user adds a read folder in the dialog, as text, and accepts.
+    // The user adds a write folder in the dialog, as text, and accepts.
     expect(
       window.answer({
         action: 'accept',
         id: shown.id,
-        values: { ...shown.values, readFolders: `${folders.software}\n\n`, writeFolders: `${folders.scratch}/\n` }
+        values: { ...shown.values, writeFolders: `${folders.scratch}/\n\n${h.project}/results\n` }
       })
     ).toEqual({ ok: true })
     expect((await asked).result).toMatchObject({
       result: {
-        changed: ['read_folders'],
-        session: { read_folders: [folders.software], write_folders: [folders.scratch] },
+        changed: ['write_folders'],
+        session: { write_folders: [folders.scratch, `${h.project}/results`] },
         status: 'accepted'
       }
     })
@@ -656,10 +665,16 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
     expect(await ask('files', { action: 'read', path: path.join(folders.software, 'modules.txt') })).toMatchObject({
       content: 'R/4.3\npython/3.12\n'
     })
-    // `status` reports the folders in effect.
-    expect(await ask('status', {})).toMatchObject({
-      session: { read_folders: [folders.software], working_directory: h.project, write_folders: [folders.scratch] }
+    expect(await ask('files', { action: 'read', path: path.join(folders.outside, 'patients.csv') })).toMatchObject({
+      status: 'read'
     })
+    // `status` reports the folders in effect, and no read folders.
+    const status = await ask('status', {})
+
+    expect(status).toMatchObject({
+      session: { working_directory: h.project, write_folders: [folders.scratch, `${h.project}/results`] }
+    })
+    expect(status.session).not.toHaveProperty('read_folders')
     // Another chat has no session, whatever this one was given.
     expect(await ask('files', { action: 'read', chat: 'chat-2', path: path.join(h.project, 'a.txt') })).toEqual({
       status: 'session_required'
@@ -681,10 +696,10 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
     expect(readFileSync(path.join(h.athenaDir, POLICY_DECISIONS_FILE), 'utf8')).not.toContain('run.log')
   })
 
-  test('a write and a read outside the folders are each recorded in policy-decisions.jsonl; a folder main refuses is not accepted', async () => {
+  test('a write outside the folders is recorded in policy-decisions.jsonl and a read there is done; a folder main refuses is not accepted', async () => {
     const { ask, decisions, folders, h, pointer, window } = await install()
 
-    await acceptSession(pointer(), window, { chat: 'chat-1' }, { readFolders: folders.software, writeFolders: '' })
+    await acceptSession(pointer(), window, { chat: 'chat-1' }, { writeFolders: '' })
     symlinkSync(folders.outside, path.join(h.project, 'data'))
 
     expect(await ask('files', { action: 'write', content: 'x', path: 'data/planted.txt' })).toMatchObject({
@@ -693,8 +708,8 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
       status: 'refused'
     })
     expect(await ask('files', { action: 'read', path: 'data/patients.csv' })).toMatchObject({
-      code: 'outside_read_folders',
-      status: 'refused'
+      content: 'id,diagnosis\n1,secret\n',
+      status: 'read'
     })
     expect(await ask('files', { action: 'write', content: 'x', path: path.join(folders.software, 'x') })).toMatchObject(
       {
@@ -704,14 +719,23 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
     expect(existsSync(path.join(folders.outside, 'planted.txt'))).toBe(false)
     // One line for each decision (the same one again within ten minutes is not written twice, as for a command).
     expect(decisions().map(line => `${String(line.id)} ${String(line.target)}`)).toEqual([
-      'hpc_files outside_write_folders:write',
-      'hpc_files outside_read_folders:read'
+      'hpc_files outside_write_folders:write'
     ])
+
+    // A plugin from before slice 48 still sends `read_folders`: the proposal is taken, and they are left out, also
+    // a value no folder rule would pass.
+    const legacy = request(pointer(), 'session', { chat: 'chat-1', read_folders: ['/'], write_folders: [] })
+    const offered = await waitForRequest(window)
+
+    expect(offered.values).toMatchObject({ workingDirectory: h.project, writeFolders: [] })
+    expect(offered.values).not.toHaveProperty('readFolders')
+    window.answer({ action: 'cancel', id: offered.id })
+    expect((await legacy).result).toMatchObject({ result: { status: 'cancelled' } })
 
     // A folder under the rules of the working directory only: `/`, a shared parent and `..` are not taken, from
     // the agent (nothing is shown) or from the dialog (the request stays open and says which field).
-    expect(await ask('session', { read_folders: ['/'] })).toEqual({
-      problems: { read_folders: 'root' },
+    expect(await ask('session', { write_folders: ['/'] })).toEqual({
+      problems: { write_folders: 'root' },
       status: 'invalid'
     })
     expect(await ask('session', { write_folders: ['/hpf', h.project] })).toEqual({
@@ -727,10 +751,10 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
     const shown = await waitForRequest(window)
 
     expect(
-      window.answer({ action: 'accept', id: shown.id, values: { ...shown.values, readFolders: 'lab/data' } })
+      window.answer({ action: 'accept', id: shown.id, values: { ...shown.values, writeFolders: 'lab/data' } })
     ).toEqual({
       ok: false,
-      problems: { readFolders: 'not_absolute' }
+      problems: { writeFolders: 'not_absolute' }
     })
     expect(
       window.answer({ action: 'accept', id: shown.id, values: { ...shown.values, writeFolders: `${h.project}/../x` } })
@@ -743,7 +767,7 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
     const { ask, decisions, folders, h, pointer, window } = await install()
     const theirs = path.join(folders.outside, 'patients.csv')
 
-    await acceptSession(pointer(), window, { chat: 'chat-1' }, { readFolders: '', writeFolders: folders.scratch })
+    await acceptSession(pointer(), window, { chat: 'chat-1' }, { writeFolders: folders.scratch })
     writeFileSync(path.join(h.project, 'mine.sh'), '#!/bin/sh\n')
     writeFileSync(path.join(folders.scratch, 'job.sh'), '#!/bin/sh\n')
 
@@ -808,7 +832,7 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
         )
       })
 
-    test('`hpc_session` proposes folders, and `hpc_files` writes, reads and is refused by them', async () => {
+    test('`hpc_session` proposes write folders, and `hpc_files` writes in them, reads anywhere and is refused a write outside', async () => {
       const { folders, h, window } = await install()
 
       expect(await plugin(h, 'hpc_files', { action: 'list' })).toEqual({
@@ -816,21 +840,21 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
         status: 'session_required'
       })
 
-      const asked = plugin(h, 'hpc_session', { read_folders: [folders.software], write_folders: [folders.scratch] })
+      const asked = plugin(h, 'hpc_session', { write_folders: [folders.scratch] })
       const shown = await waitForRequest(window)
 
-      expect(shown.values).toMatchObject({ readFolders: [folders.software], writeFolders: [folders.scratch] })
+      expect(shown.values).toMatchObject({ writeFolders: [folders.scratch] })
       window.answer({ action: 'accept', id: shown.id, values: shown.values })
       expect(await asked).toMatchObject({
         message: expect.stringContaining(
-          `hpc_files may write in the working directory and in ${folders.scratch}, and read there and in ${folders.software}.`
+          `hpc_files may write in the working directory and in ${folders.scratch}, and read anywhere the user's account may.`
         ),
-        session: { read_folders: [folders.software], write_folders: [folders.scratch] },
+        session: { write_folders: [folders.scratch] },
         status: 'accepted'
       })
       expect(await plugin(h, 'hpc_status', {})).toMatchObject({
-        message: expect.stringContaining(`and in ${folders.scratch}, and read there and in ${folders.software}.`),
-        session: { read_folders: [folders.software], write_folders: [folders.scratch] }
+        message: expect.stringContaining(`and in ${folders.scratch}, and read anywhere the user's account may.`),
+        session: { write_folders: [folders.scratch] }
       })
 
       const target = path.join(folders.scratch, 'notes.md')
@@ -867,7 +891,7 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
       ).toEqual({ code: 'outside_write_folders', message: HPC_FILES_REFUSALS.outside_write_folders, status: 'refused' })
       expect(
         await plugin(h, 'hpc_files', { action: 'read', path: path.join(folders.outside, 'patients.csv') })
-      ).toEqual({ code: 'outside_read_folders', message: HPC_FILES_REFUSALS.outside_read_folders, status: 'refused' })
+      ).toMatchObject({ content: 'id,diagnosis\n1,secret\n', status: 'read' })
       // An argument the plugin cannot use never reaches main.
       expect(await plugin(h, 'hpc_files', { action: 'write', path: target })).toMatchObject({ status: 'bad_arguments' })
     })

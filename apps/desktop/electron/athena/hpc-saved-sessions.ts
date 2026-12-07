@@ -1,11 +1,11 @@
-// Athena HPC cluster (F19 slices 20 and 22): the session last accepted in each working directory.
+// Athena HPC cluster (F19 slices 20, 22 and 48): the session last accepted in each working directory.
 //
 // `$HERMES_HOME/athena/hpc-saved-sessions.json`, beside `hpc.json`, readable by the user only, written whole and
 // renamed into place:
 //
 //   { "v": 2, "sessions": [ { "workingDirectory": "/hpf/…/project", "writeFolders": ["/scratch/<name>"],
-//                             "readFolders": ["/hpf/tools"], "account": "<name>", "partition": "<name>",
-//                             "environmentSetup": "module load R" }, … ] }
+//                             "account": "<name>", "partition": "<name>", "environmentSetup": "module load R" },
+//                           … ] }
 //
 // - The newest first, one per working directory, at most `HPC_SAVED_SESSIONS_MAX`: the oldest goes.
 // - It holds what the user accepted in the session dialog and nothing else: no user name, no password, no chat.
@@ -17,6 +17,9 @@
 //   (`foldersAccepted: false`). Such a session still fills a proposal's account, partition and setup, but its
 //   folders are proposed fresh and it is never "the same as last time": the user sees the full dialog once, and
 //   the Accept writes the file as version 2.
+// - Slice 48 took the read folders out of a session. A version 2 file written before it also holds `readFolders`
+//   in each entry: the entry still reads, its read folders are ignored, and the next Accept writes the file without
+//   them. The version stays 2: nothing a session is made of now reads differently.
 // - Deleting the HPC settings removes it (`HpcCluster.delete`).
 
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -56,14 +59,14 @@ export function readHpcSavedSessions(athenaDir: string): HpcSavedSession[] {
 
   for (const entry of file.sessions.slice(0, HPC_SAVED_SESSIONS_MAX)) {
     const checked = checkHpcSessionValues(entry)
-    const given = (entry ?? {}) as { readFolders?: unknown; writeFolders?: unknown }
+    const given = (entry ?? {}) as { writeFolders?: unknown }
 
     if (
       'values' in checked &&
       !sessions.some(known => known.values.workingDirectory === checked.values.workingDirectory)
     ) {
       sessions.push({
-        foldersAccepted: file.v === VERSION && Array.isArray(given.writeFolders) && Array.isArray(given.readFolders),
+        foldersAccepted: file.v === VERSION && Array.isArray(given.writeFolders),
         values: checked.values
       })
     }
@@ -91,11 +94,11 @@ export function saveHpcSession(athenaDir: string, session: HpcSessionValues): vo
   const body = {
     v: VERSION,
     sessions: sessions.map(({ foldersAccepted, values }) => {
-      const { account, environmentSetup, partition, readFolders, workingDirectory, writeFolders } = values
+      const { account, environmentSetup, partition, workingDirectory, writeFolders } = values
 
       return {
         workingDirectory,
-        ...(foldersAccepted ? { writeFolders, readFolders } : {}),
+        ...(foldersAccepted ? { writeFolders } : {}),
         ...(account === null ? {} : { account }),
         ...(partition === null ? {} : { partition }),
         ...(environmentSetup === '' ? {} : { environmentSetup })

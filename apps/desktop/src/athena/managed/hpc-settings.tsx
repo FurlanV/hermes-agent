@@ -1,16 +1,19 @@
 /**
- * Settings › HPC cluster (F19 slices 13, 14, 15, 22, 23, 36, 45 and 46): where a user says who they are on the cluster
- * and where Athena works there, and tests the connection. It is a Settings page of its own (hpc-settings-page.tsx).
+ * Settings › HPC cluster (F19 slices 13, 14, 15, 22, 23, 36, 45, 46 and 48): where a user says who they are on the
+ * cluster and where Athena works there, and tests the connection. It is a Settings page of its own
+ * (hpc-settings-page.tsx).
  *
- * - How it reads (slice 46): at the top, a strip with the state of the connection (not set up, not signed in, signed
- *   in as a user, paused: only what main's state says), the login host, and "Test connection". Then the fields in
- *   two panels, "Account" and "Folders", each field with its label above it, a problem directly under it, the hint
- *   below, an example while it is empty, and "Optional" as a tag (hpc-field.tsx). "Save" and "Delete settings" are
- *   under the fields they are about. Then "Access": the pause and the trash, which take effect at once.
+ * - How it reads (slice 46): at the top, under the title, the note that what the agent reads goes to the model, so
+ *   the user should use a local model (slice 48: the agent reads anywhere the user's account may). Then a strip with
+ *   the state of the connection (not set up, not signed in, signed in as a user, paused: only what main's state
+ *   says), the login host, and "Test connection". Then the fields in two panels, "Account" and "Folders", each field
+ *   with its label above it, a problem directly under it, the hint below, an example while it is empty, and
+ *   "Optional" as a tag (hpc-field.tsx). "Save" and "Delete settings" are under the fields they are about. Then
+ *   "Access": the pause and the trash, which take effect at once.
  * - The fields: the HPC user name and the project folder (both needed), a default Slurm account and partition
- *   (optional), and more write and read folders for the agent, one per line (optional, slice 22). The project
- *   folder is proposed from the user name until the user edits it. The folders are proposed in each new session,
- *   where the user accepts them; a note under the read folders says that what the agent reads goes to the model.
+ *   (optional), and more write folders for the agent, one per line (optional, slice 22). The project folder is
+ *   proposed from the user name until the user edits it. The write folders are proposed in each new session, where
+ *   the user accepts them. There are no read folders (slice 48): the cluster controls what the account may read.
  * - "Trash" (slice 23): the size of the trash of the agent's deletes on the cluster, and "Empty trash", which asks
  *   once more before main removes it for good.
  * - Electron main saves them (`saveHpcCluster`) and is the authority on what may be saved; the form checks with the
@@ -87,7 +90,7 @@ export const HPC_SETTINGS = {
   limits: [
     'Your password never reaches the model. Only Athena on this computer signs in to the cluster.',
     'On the cluster the agent is you. It can never do more than your own account can.',
-    'The file tool reads and writes only inside the folders of the session you accept, and what it deletes goes to the trash.',
+    'The file tool reads anywhere your own account can. It writes and deletes only inside the folders of the session you accept, and what it deletes goes to the trash.',
     'Commands the agent runs in the shell are not held to those folders. Athena checks commands before they run, to stop mistakes. The checks are not a sandbox: they do not catch everything.'
   ],
   limitsTitle: 'What Athena enforces on the cluster, and what it does not',
@@ -102,9 +105,7 @@ export const HPC_SETTINGS = {
   passwordSaved: 'Password saved on this computer',
   projectFolder: 'Project folder',
   projectFolderHint: 'Where Athena works on the cluster: the full path of a folder of your own.',
-  readFolders: 'More read folders',
-  readFoldersHint: 'Folders the agent may also read files in, such as lab data.',
-  readFoldersWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
+  readWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
   save: 'Save',
   saved: 'Saved.',
   signOut: 'Sign out',
@@ -178,21 +179,13 @@ export const HPC_SETTINGS_PROBLEMS: Readonly<Record<HpcSettingsField, Partial<Re
     root: 'The project folder cannot be /.',
     shared_parent: 'That folder is shared with other people. Choose a folder of your own inside it.'
   },
-  readFolders: FOLDER_LIST_PROBLEMS,
   writeFolders: FOLDER_LIST_PROBLEMS,
   username: { invalid: 'That is not an HPC username.', required: 'Enter your HPC username.' }
 }
 
 type Values = Record<HpcSettingsField, string>
 
-const FIELDS: readonly HpcSettingsField[] = [
-  'username',
-  'projectFolder',
-  'account',
-  'partition',
-  'writeFolders',
-  'readFolders'
-]
+const FIELDS: readonly HpcSettingsField[] = ['username', 'projectFolder', 'account', 'partition', 'writeFolders']
 
 interface Note {
   failed: boolean
@@ -323,7 +316,6 @@ function HpcSettingsForm({
       account: settings.account ?? '',
       partition: settings.partition ?? '',
       projectFolder: settings.projectFolder ?? (username ? defaultProjectFolder(username) : ''),
-      readFolders: settings.readFolders ?? '',
       username,
       writeFolders: settings.writeFolders ?? ''
     }
@@ -461,16 +453,6 @@ function HpcSettingsForm({
           {...field('writeFolders')}
           hint={HPC_SETTINGS.writeFoldersHint}
           label={HPC_SETTINGS.writeFolders}
-          lines
-          mono
-          optional
-          placeholder={HPC_SETTINGS.folderList}
-        />
-        <HpcField
-          {...field('readFolders')}
-          callout={<HpcCallout data-testid="athena-hpc-read-warning">{HPC_SETTINGS.readFoldersWarning}</HpcCallout>}
-          hint={HPC_SETTINGS.readFoldersHint}
-          label={HPC_SETTINGS.readFolders}
           lines
           mono
           optional
@@ -616,6 +598,7 @@ export function AthenaHpcSettings() {
         <SectionHeading icon={Terminal} page title={HPC_SETTINGS.title} />
         <p className="max-w-prose text-xs text-muted-foreground">{HPC_SETTINGS.intro}</p>
       </div>
+      <HpcCallout data-testid="athena-hpc-read-warning">{HPC_SETTINGS.readWarning}</HpcCallout>
       {/* What main holds changed under the form (a save, a delete, a sign-in elsewhere): start from it again. */}
       <HpcSettingsForm
         key={JSON.stringify([state.saved, state.settings])}

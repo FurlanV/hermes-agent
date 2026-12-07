@@ -1,14 +1,15 @@
-// Athena HPC cluster (F19 slice 38): the `transfer` operation of the local socket (hpc-socket.ts), which is what the
+// Athena HPC cluster (F19 slices 38 and 48): the `transfer` operation of the local socket (hpc-socket.ts), which is what the
 // agent's `hpc_transfer` tool does: copy one file from this computer to the cluster (`upload`) or from the cluster
 // to this computer (`download`), over the connection main already holds.
 //
 // - **One file, within a size limit.** `HPC_TRANSFER_MAX_BYTES` (100 MB, the plan's open question 9). An upload
 //   over the limit is refused when the file on this computer is measured, a download when the login node says
 //   its size: before any byte of the file is sent either way. Folders are not copied.
-// - **The cluster side is inside the session's folders**, checked as the file tool checks (hpc-files.ts
-//   `hpcResolve`): on the path the login node resolves, every link followed. An upload must end inside a write
-//   folder and outside its `.athena` folder; a download must come from a read folder; neither may be under a
-//   folder of `hpc.denied_paths`. The check is here in main, and needs an accepted session.
+// - **The cluster side**, checked as the file tool checks (hpc-files.ts `hpcResolve`): on the path the login node
+//   resolves, every link followed. An upload must end inside a write folder of the session and outside its
+//   `.athena` folder; a download may come from anywhere the user's account may read (slice 48: the cluster controls
+//   that, not Athena); neither may be under a folder of `hpc.denied_paths`. The check is here in main, and needs an
+//   accepted session.
 // - **The side on this computer is inside the chat's working folder.** The request names that folder
 //   (`local_folder`) and the file in it (`local_path`, from the folder, or a full path inside it). Main works out
 //   where both really are (`realpath`, every link followed) and refuses a file that is not inside the folder
@@ -88,7 +89,6 @@ export type HpcTransferDirection = 'download' | 'upload'
  * The rule a transfer was refused under:
  * - `outside_write_folders`, `athena_folder`: an upload that ends outside the session's write folders, or inside a
  *   write folder's `.athena` folder;
- * - `outside_read_folders`: a download from outside its read folders;
  * - `denied_path`: the cluster path is under a folder of `hpc.denied_paths`;
  * - `outside_local_folder`: the file on this computer is not inside the chat's working folder;
  * - `protected_local_path`: it is in a place main never reads or writes for the agent (a dot folder, the
@@ -101,7 +101,6 @@ export type HpcTransferRefusalCode =
   | 'denied_path'
   | 'local_folder_too_wide'
   | 'outside_local_folder'
-  | 'outside_read_folders'
   | 'outside_write_folders'
   | 'protected_local_path'
 
@@ -112,7 +111,6 @@ export const HPC_TRANSFER_REFUSALS: Readonly<Record<HpcTransferRefusalCode, stri
   denied_path: `Athena did not copy this: the cluster path is in a folder that your lab's administrator keeps Athena out of, also when a link leads there. ${AGAIN} Tell the user.`,
   local_folder_too_wide: `Athena did not copy this: this chat's working folder on this computer is the home folder, a folder above it, or a folder Athena keeps to itself, and Athena only copies files in and out of a project folder. ${AGAIN} Tell the user to open the chat in a project folder.`,
   outside_local_folder: `Athena did not copy this: the file on this computer is outside this chat's working folder, also when a link leads there. Athena only copies files in and out of that folder. ${AGAIN} Tell the user; they can move the file into the working folder themselves.`,
-  outside_read_folders: `Athena did not copy this: the cluster path is outside this session's read folders, also when a link leads there. ${AGAIN} If the user wants files copied from this folder, propose a session that names it as a read folder.`,
   outside_write_folders: `Athena did not copy this: the cluster path is outside this session's write folders, also when a link leads there. ${AGAIN} If the user wants files copied to this folder, propose a session that names it as a write folder.`,
   protected_local_path: `Athena did not copy this: the file on this computer is in a place Athena never reads or writes for the agent (a folder or file whose name starts with a dot, Athena's own folders, the system's app data). ${AGAIN} Tell the user.`
 }
@@ -791,12 +789,9 @@ export function hpcTransferOp(
 
     const source = resolved.path
 
+    // From anywhere the user's account may read (slice 48), but never from under a denied folder.
     if (deniedFolderOf(source, resolved.denied)) {
       return refused('denied_path', 'download')
-    }
-
-    if (!resolved.read.some(root => insideFolder(source, root))) {
-      return refused('outside_read_folders', 'download')
     }
 
     // Beside its place, under a name that is the file's own with an end made for this transfer.

@@ -1,8 +1,8 @@
-// F19 slice 38: `hpc_transfer` from end to end. The `transfer` operation copies one file between a throwaway
-// "laptop" folder and a login node that runs real commands in a throwaway home (hpc-shell.test-helper.ts): a file
-// goes up and comes back byte for byte; one over the limit is refused before any byte of it is sent; an upload
-// outside the write folders and a download from outside the read folders are refused, also through a link and
-// under a denied folder, and recorded; the side on this computer stays inside the chat's working folder and out
+// F19 slices 38 and 48: `hpc_transfer` from end to end. The `transfer` operation copies one file between a
+// throwaway "laptop" folder and a login node that runs real commands in a throwaway home (hpc-shell.test-helper.ts):
+// a file goes up and comes back byte for byte; one over the limit is refused before any byte of it is sent; an
+// upload outside the write folders is refused, also through a link, and recorded; a download comes from anywhere the
+// account may read (slice 48); either way is refused under a denied folder; the side on this computer stays inside the chat's working folder and out
 // of dot names, the Profile and the home folder; nothing is replaced unless asked; and nothing half is left
 // behind. Then behind the local socket in main, with the real `athena_hpc` plugin when an athena checkout is
 // there: the tool, and the card its hook shows before a download. Every file here is under the harness's own
@@ -148,7 +148,6 @@ async function start(options: { maxBytes?: number; protectedFolders?: string[] }
 
   const state: { session: HpcSessionFolders | null } = {
     session: {
-      read: [h.project, cluster.scratch, cluster.software],
       workingDirectory: h.project,
       write: [h.project, cluster.scratch]
     }
@@ -283,7 +282,7 @@ describe.skipIf(!posix)('a file between this computer and the cluster', () => {
     expect(HPC_TRANSFER_MAX_BYTES).toBe(100 * 1024 * 1024)
   })
 
-  test('an upload outside the write folders and a download from outside the read folders are refused and recorded', async () => {
+  test('an upload outside the write folders is refused and recorded; a download comes from anywhere the account may read; neither under a denied folder', async () => {
     const { cluster, denied, down, h, local, records, refusals, up } = await start()
 
     writeFileSync(path.join(local.project, 'a.txt'), 'from the laptop\n')
@@ -298,21 +297,22 @@ describe.skipIf(!posix)('a file between this computer and the cluster', () => {
     expect(await up('a.txt', '.athena/trash/a.txt')).toEqual(refused('athena_folder'))
     expect(await up('a.txt', '../a.txt')).toEqual({ status: 'bad_path' })
 
-    // Down: outside every read folder, and through a link.
-    expect(await down(path.join(cluster.outside, 'patients.csv'), 'p.csv')).toEqual(refused('outside_read_folders'))
-    expect(await down('shortcut/patients.csv', 'p.csv')).toEqual(refused('outside_read_folders'))
-    expect(await down('/etc/hosts', 'hosts')).toEqual(refused('outside_read_folders'))
+    // Down: outside every folder of the session, and through a link (slice 48: the cluster decides what the account
+    // may read).
+    expect(await down(path.join(cluster.outside, 'patients.csv'), 'p.csv')).toMatchObject({ status: 'downloaded' })
+    expect(await down('shortcut/patients.csv', 'p2.csv')).toMatchObject({ status: 'downloaded' })
+    expect(readFileSync(path.join(local.project, 'p2.csv'), 'utf8')).toBe('id,diagnosis\n1,secret\n')
 
     // A folder the lab denies, inside the session's folders: neither way, whatever the session says.
     denied.push(path.join(h.project, 'private'))
     expect(await down('private/cases.csv', 'cases.csv')).toEqual(refused('denied_path'))
     expect(await up('a.txt', 'private/a.txt')).toEqual(refused('denied_path'))
 
-    // Nothing was copied, on either side.
+    // Nothing refused was copied, on either side.
     expect(readdirSync(cluster.outside)).toEqual(['patients.csv'])
     expect(readdirSync(cluster.software)).toEqual(['modules.txt'])
     expect(readdirSync(path.join(h.project, 'private'))).toEqual(['cases.csv'])
-    expect(readdirSync(local.project)).toEqual(['a.txt'])
+    expect(readdirSync(local.project).sort()).toEqual(['a.txt', 'p.csv', 'p2.csv'])
 
     // Each refusal is told with its rule and the direction, never a path.
     expect(refusals).toEqual([
@@ -320,9 +320,6 @@ describe.skipIf(!posix)('a file between this computer and the cluster', () => {
       { code: 'outside_write_folders', subject: 'upload' },
       { code: 'outside_write_folders', subject: 'upload' },
       { code: 'athena_folder', subject: 'upload' },
-      { code: 'outside_read_folders', subject: 'download' },
-      { code: 'outside_read_folders', subject: 'download' },
-      { code: 'outside_read_folders', subject: 'download' },
       { code: 'denied_path', subject: 'download' },
       { code: 'denied_path', subject: 'upload' }
     ])
@@ -644,7 +641,10 @@ describe.skipIf(!posix)('`transfer` on the socket in main', () => {
 
     expect(await transfer(up)).toEqual({ status: 'session_required' })
 
-    await acceptSession(pointer(), window, { chat: 'chat-1', read_folders: [cluster.software], write_folders: [] })
+    // A plugin from before slice 48 still sends `read_folders`: taken, and left out of the session.
+    expect(
+      await acceptSession(pointer(), window, { chat: 'chat-1', read_folders: [cluster.software], write_folders: [] })
+    ).toMatchObject({ result: { session: { write_folders: [] }, status: 'accepted' } })
 
     expect(await transfer(up)).toMatchObject({ bytes: 6, status: 'uploaded' })
     expect(readFileSync(path.join(h.project, 'a.txt'), 'utf8')).toBe('hello\n')
@@ -659,7 +659,7 @@ describe.skipIf(!posix)('`transfer` on the socket in main', () => {
         direction: 'download',
         local_path: 'p.csv'
       })
-    ).toMatchObject({ code: 'outside_read_folders', status: 'refused' })
+    ).toMatchObject({ status: 'downloaded' })
     expect(await transfer({ ...up, local_path: path.join(h.athenaDir, 'hpc-socket.json') })).toMatchObject({
       code: 'outside_local_folder',
       status: 'refused'
@@ -673,13 +673,12 @@ describe.skipIf(!posix)('`transfer` on the socket in main', () => {
 
     expect(decisions().map(line => [line.id, line.target])).toEqual([
       ['hpc_transfer', 'outside_write_folders:upload'],
-      ['hpc_transfer', 'outside_read_folders:download'],
       ['hpc_transfer', 'outside_local_folder:upload'],
       ['hpc_transfer', 'local_folder_too_wide:upload']
     ])
     expect(decisions()[0]).toMatchObject({ action: 'refused', kind: 'tool', mode: 'enforce', surface: 'hpc' })
     expect(JSON.stringify(decisions())).not.toMatch(/patients|a\.txt|hpc-socket/)
-    expect(readdirSync(project)).toEqual(['a.txt'])
+    expect(readdirSync(project).sort()).toEqual(['a.txt', 'p.csv'])
   })
 
   describe.skipIf(!realPlugin)('with the real athena_hpc plugin', () => {

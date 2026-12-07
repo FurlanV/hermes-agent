@@ -94,7 +94,6 @@ async function start() {
   let clock = Date.UTC(2026, 11, 5, 21, 15, 2)
 
   const session: HpcSessionFolders = {
-    read: [h.project, scratch],
     workingDirectory: h.project,
     write: [h.project, scratch]
   }
@@ -492,7 +491,6 @@ describe.skipIf(!posix)('the trash in the settings page', () => {
       account: null,
       environmentSetup: '',
       partition: null,
-      readFolders: [],
       workingDirectory: elsewhere,
       writeFolders: [sideScratch]
     })

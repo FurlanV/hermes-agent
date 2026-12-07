@@ -33,7 +33,7 @@
 //   connection are kept, "Test connection" works, the user's jobs are not touched, and neither are the local
 //   models. Sessions the user accepted are kept too, so turning the switch back goes on where it was. Delete
 //   removes the settings and keeps the pause: only the switch turns it off.
-// - The extra write and read folders (slice 22) are saved with the form: they are proposed in every new session
+// - The extra write folders (slice 22) are saved with the form: they are proposed in every new session
 //   of the agent's (hpc-agent-session.ts), where the user accepts them. Saving them changes no session that is
 //   accepted already.
 // - The trash of the agent's deletes (slice 23): its size, and "Empty trash", are hpc-trash.ts, over
@@ -179,8 +179,7 @@ export class HpcCluster {
         partition: saved?.partition ?? null,
         projectFolder: saved?.projectFolder ?? null,
         username: this.sessions.signIn.username,
-        ...(saved?.writeFolders.length ? { writeFolders: saved.writeFolders.join('\n') } : {}),
-        ...(saved?.readFolders.length ? { readFolders: saved.readFolders.join('\n') } : {})
+        ...(saved?.writeFolders.length ? { writeFolders: saved.writeFolders.join('\n') } : {})
       },
       signedIn: this.client !== null
     }

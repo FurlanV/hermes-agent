@@ -5,9 +5,11 @@
 // with row F19 off or in a stock build.
 // Slice 20: a request main marks as the same as last time opens as one line with a summary, Use and Edit; Use
 // accepts the saved values, and Edit shows the fields.
-// Slice 47: how the dialog reads. The fields have the layout of the HPC cluster settings, in four groups; the note
-// under the read folders stands out; the main button is filled and the other outlined; an Accept that is refused puts
+// Slice 47: how the dialog reads. The fields have the layout of the HPC cluster settings, in four groups; the main
+// button is filled and the other outlined; an Accept that is refused puts
 // the cursor in the first field with a problem; "Same as last time" shows the saved session as a short list.
+// Slice 48: there are no read folders; the note that what the agent reads goes to the model is at the top of the
+// dialog, in both its forms, and stands out.
 // Main is a stand-in (`window.athenaDesktop.hpcSession`) that checks with main's own rules;
 // electron/athena/hpc-agent-session.test.ts covers main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -40,7 +42,6 @@ const VALUES: HpcSessionValues = {
   account: 'lab_a',
   environmentSetup: 'module load R/4.3',
   partition: 'short',
-  readFolders: [],
   workingDirectory: FOLDER,
   writeFolders: []
 }
@@ -201,7 +202,6 @@ describe('the HPC session dialog', () => {
           account: 'lab_a',
           environmentSetup: 'module load R/4.3',
           partition: 'short',
-          readFolders: '',
           workingDirectory: FOLDER,
           writeFolders: ''
         }
@@ -226,20 +226,14 @@ describe('the HPC session dialog', () => {
         account: 'lab_b',
         environmentSetup: 'module load R/4.4\nexport THREADS=4',
         partition: null,
-        readFolders: [],
         workingDirectory: `${FOLDER}/run2`,
         writeFolders: []
       }
     ])
   })
 
-  test('the write and read folders are shown one per line, and a folder typed there is sent only on Accept', async () => {
-    const main = fakeMain([
-      request('r1', {
-        readFolders: ['/hpf/tools'],
-        writeFolders: ['/scratch/researcher1', '/hpf/projects/lab/results']
-      })
-    ])
+  test('the write folders are shown one per line, and a folder typed there is sent only on Accept; there are no read folders', async () => {
+    const main = fakeMain([request('r1', { writeFolders: ['/scratch/researcher1', '/hpf/projects/lab/results'] })])
 
     open(main)
 
@@ -247,23 +241,22 @@ describe('the HPC session dialog', () => {
 
     expect(field('writeFolders').tagName).toBe('TEXTAREA')
     expect(field('writeFolders').value).toBe('/scratch/researcher1\n/hpf/projects/lab/results')
-    expect(field('readFolders').value).toBe('/hpf/tools')
-    // What a read folder means is said where it is typed.
-    expect(dialog.textContent).toContain('What the agent reads goes to the model. Ensure you are using a local model.')
+    // Slice 48: the agent reads anywhere the user's account may, so there is no field of read folders.
+    expect(window.document.querySelector('[name="athena-hpc-session-readFolders"]')).toBeNull()
+    expect(dialog.textContent).not.toMatch(/read folders/i)
     expect(dialog.textContent).toContain('The agent may always write files here')
 
-    // The user takes a write folder out and adds a lab data folder to read. Typing sends nothing.
-    type('writeFolders', '/scratch/researcher1\n')
-    type('readFolders', '/hpf/tools\n\n  /hpf/projects/lab/data/  \n')
+    // The user takes a write folder out and adds one. Typing sends nothing.
+    type('writeFolders', '/scratch/researcher1\n\n  /hpf/projects/lab/figures/  \n')
     expect(main.answers).toEqual([])
     expect(main.accepted).toEqual([])
 
     accept()
     await gone()
     expect(main.answers).toHaveLength(1)
-    expect(main.accepted).toEqual([
-      { ...VALUES, readFolders: ['/hpf/tools', '/hpf/projects/lab/data'], writeFolders: ['/scratch/researcher1'] }
-    ])
+    expect(main.answers[0]).toMatchObject({ action: 'accept' })
+    expect((main.answers[0] as { values: object }).values).not.toHaveProperty('readFolders')
+    expect(main.accepted).toEqual([{ ...VALUES, writeFolders: ['/scratch/researcher1', '/hpf/projects/lab/figures'] }])
   })
 
   test('a folder main would refuse is named at its field before anything is sent', async () => {
@@ -272,18 +265,20 @@ describe('the HPC session dialog', () => {
     open(main)
     await shown()
     type('writeFolders', '/scratch/researcher1\nresults')
-    type('readFolders', '/hpf')
     accept()
     expect((await screen.findByTestId('athena-hpc-session-problem-writeFolders')).textContent).toBe(
       HPC_SESSION_PROBLEMS.writeFolders.not_absolute
     )
-    expect(screen.getByTestId('athena-hpc-session-problem-readFolders').textContent).toBe(
-      HPC_SESSION_PROBLEMS.readFolders.shared_parent
+    expect(main.answers).toEqual([])
+
+    type('writeFolders', '/hpf')
+    accept()
+    expect((await screen.findByTestId('athena-hpc-session-problem-writeFolders')).textContent).toBe(
+      HPC_SESSION_PROBLEMS.writeFolders.shared_parent
     )
     expect(main.answers).toEqual([])
 
     type('writeFolders', Array.from({ length: 17 }, (_, n) => `/scratch/researcher1/f${n}`).join('\n'))
-    type('readFolders', '')
     accept()
     expect((await screen.findByTestId('athena-hpc-session-problem-writeFolders')).textContent).toBe(
       HPC_SESSION_PROBLEMS.writeFolders.too_many
@@ -376,7 +371,7 @@ describe('the HPC session dialog', () => {
 
     main.api.answer.mockResolvedValueOnce({
       ok: false,
-      problems: { readFolders: 'denied_path', workingDirectory: 'denied_path' }
+      problems: { workingDirectory: 'denied_path', writeFolders: 'denied_path' }
     })
     open(main)
     await shown()
@@ -384,8 +379,8 @@ describe('the HPC session dialog', () => {
     expect((await screen.findByTestId('athena-hpc-session-problem-workingDirectory')).textContent).toBe(
       HPC_SESSION_PROBLEMS.workingDirectory.denied_path
     )
-    expect(screen.getByTestId('athena-hpc-session-problem-readFolders').textContent).toBe(
-      HPC_SESSION_PROBLEMS.readFolders.denied_path
+    expect(screen.getByTestId('athena-hpc-session-problem-writeFolders').textContent).toBe(
+      HPC_SESSION_PROBLEMS.writeFolders.denied_path
     )
     expect(HPC_SESSION_PROBLEMS.writeFolders.denied_path).toMatch(/administrator does not allow Athena/)
     expect(screen.getByTestId('athena-hpc-session-dialog')).toBeTruthy()
@@ -545,19 +540,14 @@ describe('the HPC session dialog, same as last time', () => {
       `${FOLDER} · no other folders · account lab_a · partition short · setup: export LONG=${'x'.repeat(48)}…`
     )
     // The folders the user accepts with one click are in the line.
-    expect(
-      hpcSessionSummary({ ...VALUES, readFolders: ['/hpf/tools'], writeFolders: ['/scratch/researcher1', '/hpf/x/y'] })
-    ).toBe(
-      `${FOLDER} · also writes in /scratch/researcher1, /hpf/x/y · also reads /hpf/tools · account lab_a · partition short · setup: module load R/4.3`
-    )
-    expect(hpcSessionSummary({ ...VALUES, readFolders: ['/hpf/tools'] })).toContain(
-      `${FOLDER} · also reads /hpf/tools · `
+    expect(hpcSessionSummary({ ...VALUES, writeFolders: ['/scratch/researcher1', '/hpf/x/y'] })).toBe(
+      `${FOLDER} · also writes in /scratch/researcher1, /hpf/x/y · account lab_a · partition short · setup: module load R/4.3`
     )
   })
 })
 
 describe('the HPC session dialog: how it reads', () => {
-  const NAMES = ['workingDirectory', 'account', 'partition', 'environmentSetup', 'writeFolders', 'readFolders']
+  const NAMES = ['workingDirectory', 'account', 'partition', 'environmentSetup', 'writeFolders']
 
   const described = (name: string) =>
     (field(name).getAttribute('aria-describedby') ?? '')
@@ -588,8 +578,7 @@ describe('the HPC session dialog: how it reads', () => {
       ['account', HPC_SESSION_DIALOG.account, HPC_SESSION_DIALOG.accountHint],
       ['partition', HPC_SESSION_DIALOG.partition, HPC_SESSION_DIALOG.partitionHint],
       ['environmentSetup', HPC_SESSION_DIALOG.environmentSetup, HPC_SESSION_DIALOG.environmentSetupHint],
-      ['writeFolders', HPC_SESSION_DIALOG.writeFolders, HPC_SESSION_DIALOG.writeFoldersHint],
-      ['readFolders', HPC_SESSION_DIALOG.readFolders, HPC_SESSION_DIALOG.readFoldersHint]
+      ['writeFolders', HPC_SESSION_DIALOG.writeFolders, HPC_SESSION_DIALOG.writeFoldersHint]
     ]
 
     for (const [name, label, hint] of labels) {
@@ -602,50 +591,56 @@ describe('the HPC session dialog: how it reads', () => {
     expect(
       [...window.document.querySelectorAll('[name^="athena-hpc-session-"]')].map(node => node.getAttribute('name'))
     ).toEqual(NAMES.map(name => `athena-hpc-session-${name}`))
-    expect(NAMES.map(groupOf)).toEqual([
-      'Where it works',
-      'Slurm defaults',
-      'Slurm defaults',
-      'Environment',
-      'Folders',
-      'Folders'
-    ])
+    expect(NAMES.map(groupOf)).toEqual(['Where it works', 'Slurm defaults', 'Slurm defaults', 'Environment', 'Folders'])
 
     // "Optional" is a tag; the working directory is the one field that is needed.
     const tagged = (name: string) =>
       field(name).closest('[data-athena-hpc-field]')!.textContent!.includes(HPC_FIELD.optional)
 
-    expect(NAMES.map(tagged)).toEqual([false, true, true, true, true, true])
-    expect(NAMES.map(name => field(name).getAttribute('aria-required'))).toEqual(['true', null, null, null, null, null])
+    expect(NAMES.map(tagged)).toEqual([false, true, true, true, true])
+    expect(NAMES.map(name => field(name).getAttribute('aria-required'))).toEqual(['true', null, null, null, null])
 
     // Names are short fields; paths, lists and the setup take the width, in the monospace font.
     const short = (name: string) => field(name).className.includes('max-w-[18rem]')
     const mono = (name: string) => field(name).className.includes('font-mono')
 
-    expect(NAMES.map(short)).toEqual([false, true, true, false, false, false])
-    expect(NAMES.map(mono)).toEqual([true, false, false, true, true, true])
+    expect(NAMES.map(short)).toEqual([false, true, true, false, false])
+    expect(NAMES.map(mono)).toEqual([true, false, false, true, true])
   })
 
   test('the examples are values the dialog itself takes', () => {
-    expect(checkHpcSessionValues({ ...HPC_SESSION_EXAMPLES, readFolders: '', writeFolders: '' })).toEqual({
-      values: { ...HPC_SESSION_EXAMPLES, readFolders: [], writeFolders: [] }
+    expect(checkHpcSessionValues({ ...HPC_SESSION_EXAMPLES, writeFolders: '' })).toEqual({
+      values: { ...HPC_SESSION_EXAMPLES, writeFolders: [] }
     })
   })
 
-  test('the note under the read folders stands out from the hints', async () => {
+  test('the note that what the agent reads goes to the model is at the top of the dialog, and stands out (slice 48)', async () => {
     open(fakeMain([request('r1')]))
     await shown()
 
     const note = screen.getByTestId('athena-hpc-session-read-warning')
+    const body = screen.getByTestId('athena-hpc-session-body')
 
     expect(note.getAttribute('role')).toBe('note')
-    expect(note.textContent).toBe(HPC_SESSION_DIALOG.readFoldersWarning)
-    expect(field('readFolders').closest('[data-athena-hpc-field]')!.contains(note)).toBe(true)
-    expect(described('readFolders')).toEqual([
-      HPC_SESSION_DIALOG.readFoldersHint,
-      HPC_SESSION_DIALOG.readFoldersWarning
-    ])
+    expect(note.textContent).toBe('What the agent reads goes to the model. Ensure you are using a local model.')
+    expect(HPC_SESSION_DIALOG.readWarning).toBe(note.textContent)
+    // At the top: the first thing under the title and the sentence, above every field.
+    expect(body.firstElementChild).toBe(note)
+    expect(note.compareDocumentPosition(field('workingDirectory')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // No field describes itself with it, and it is the dialog's only note.
+    expect(described('writeFolders')).toEqual([HPC_SESSION_DIALOG.writeFoldersHint])
     expect(screen.getAllByRole('note')).toEqual([note])
+  })
+
+  test('"Same as last time" has the note at its top too', async () => {
+    open(fakeMain([request('r1', {}, true)]))
+    await shown()
+
+    const note = screen.getByTestId('athena-hpc-session-read-warning')
+
+    expect(screen.getByTestId('athena-hpc-session-same').contains(note)).toBe(true)
+    expect(screen.getByTestId('athena-hpc-session-body').firstElementChild).toBe(note)
+    expect(note.textContent).toBe('What the agent reads goes to the model. Ensure you are using a local model.')
   })
 
   test('the fields scroll inside the dialog, and the buttons are outside what scrolls', async () => {
@@ -669,7 +664,7 @@ describe('the HPC session dialog: how it reads', () => {
     open(fakeMain([request('r1')]))
     await shown()
     type('account', 'not an account')
-    type('readFolders', 'relative/path')
+    type('writeFolders', 'relative/path')
     accept()
 
     const problem = await screen.findByTestId('athena-hpc-session-problem-account')
@@ -684,13 +679,13 @@ describe('the HPC session dialog: how it reads', () => {
     // Putting one right does not move the user to the next.
     type('account', 'lab_b')
     expect(screen.queryByTestId('athena-hpc-session-problem-account')).toBeNull()
-    expect(screen.getByTestId('athena-hpc-session-problem-readFolders')).toBeTruthy()
+    expect(screen.getByTestId('athena-hpc-session-problem-writeFolders')).toBeTruthy()
     await act(async () => {})
     expect(window.document.activeElement).toBe(field('account'))
   })
 
   test('"Same as last time" shows the saved session as a short list, with Use as the main button', async () => {
-    const values = { readFolders: ['/hpf/tools'], writeFolders: ['/scratch/researcher1', '/hpf/x/y'] }
+    const values = { writeFolders: ['/scratch/researcher1', '/hpf/x/y'] }
 
     open(fakeMain([request('r1', values, true)]))
 
@@ -702,7 +697,6 @@ describe('the HPC session dialog: how it reads', () => {
     expect(rows).toEqual([
       ['Working directory', FOLDER],
       ['Write folders', '/scratch/researcher1\n/hpf/x/y'],
-      ['Read folders', '/hpf/tools'],
       ['Slurm account', 'lab_a'],
       ['Slurm partition', 'short'],
       ['Environment setup', 'module load R/4.3']
@@ -724,9 +718,8 @@ describe('the HPC session dialog: how it reads', () => {
       ['The working directory only', false],
       ['None', false],
       ['None', false],
-      ['None', false],
       ['None', false]
     ])
-    expect(said({ environmentSetup: 'module load R/4.3\nconda activate rna' })[5]).toEqual(['module load R/4.3…', true])
+    expect(said({ environmentSetup: 'module load R/4.3\nconda activate rna' })[4]).toEqual(['module load R/4.3…', true])
   })
 })

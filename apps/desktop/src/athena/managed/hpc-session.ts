@@ -35,8 +35,7 @@ const isRequest = (value: unknown): value is HpcSessionRequest =>
   typeof value === 'object' &&
   typeof (value as HpcSessionRequest).id === 'string' &&
   typeof (value as HpcSessionRequest).values?.workingDirectory === 'string' &&
-  Array.isArray((value as HpcSessionRequest).values.writeFolders) &&
-  Array.isArray((value as HpcSessionRequest).values.readFolders)
+  Array.isArray((value as HpcSessionRequest).values.writeFolders)
 
 function setRequests(value: unknown): void {
   $hpcSessionRequests.set(Array.isArray(value) ? value.filter(isRequest) : [])

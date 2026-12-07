@@ -1,15 +1,18 @@
-// Athena HPC cluster (F19 slices 22, 23 and 25): the `files` operation of the local socket (hpc-socket.ts), which is
-// what the agent's `hpc_files` tool does: list, read, write and delete files on the cluster, inside the folders of
-// the chat's session, and restore what it deleted.
+// Athena HPC cluster (F19 slices 22, 23, 25 and 48): the `files` operation of the local socket (hpc-socket.ts), which
+// is what the agent's `hpc_files` tool does: list and read files on the cluster, write and delete them inside the
+// folders of the chat's session, and restore what it deleted.
 //
-// - **Only inside the session's folders.** A write, a delete and a restore must end inside a write folder of the
-//   session the user accepted for the chat (the working directory and its write folders), a read and a listing
-//   inside a read folder (the write folders and its read folders); hpc-agent-session-types.ts. The read limit is a
-//   data-privacy rule: what is read goes to the model and the capture queue. The check is here in main, so a
-//   request written straight to the socket is held to it too, and it needs an accepted session, as `run` does.
+// - **Changes only inside the session's folders.** A write, a delete and a restore must end inside a write folder of
+//   the session the user accepted for the chat (the working directory and its write folders);
+//   hpc-agent-session-types.ts. The check is here in main, so a request written straight to the socket is held to
+//   it too, and every action needs an accepted session, as `run` does.
+// - **Reads anywhere the account may** (slice 48). A read and a listing are not held to the session's folders: the
+//   cluster controls what the user's account may read, so it is not Athena's job to limit it. What is read goes to
+//   the model, which is why the settings page and the session dialog tell the user to use a local model. Only the
+//   denied folders below, and `..` in a path, still refuse a read or a listing.
 // - **On the path the cluster resolves.** The login node works out where the path really is, every link followed
-//   (hpc-files-node.ts `phys`), and where each folder of the session really is, in one step; main compares the
-//   two. So a link inside a write folder that points outside is outside. `..` in a path is refused, not worked
+//   (hpc-files-node.ts `phys`), and where each write folder of the session and each denied folder really is, in one
+//   step; main compares them. So a link inside a write folder that points outside is outside. `..` in a path is refused, not worked
 //   out. A delete does not follow the last name: it moves a link, not what the link points at.
 // - **Never under a denied folder** (slice 25). The signed client config names folders the agent is kept out of
 //   (`hpc.denied_paths`, hpc-cluster-config.ts). Whatever the chat's session says, a path that ends in one, or
@@ -24,7 +27,7 @@
 //   is made so that a link put in its place is not written through; that narrows the gap to the moment between
 //   the step's own check and its act. Closing it needs a file opened relative to a held folder, which a shell
 //   script cannot do.
-// - **What the folders are worth.** They fence this tool, and slice 38's file transfer. They do not fence the
+// - **What the folders are worth.** They fence this tool's changes, and slice 38's uploads. They do not fence the
 //   shell: `hpc_run` can read and write whatever the user's own account can, and only a few of its commands are
 //   checked by their text (hpc-deny-list.ts). The plan says so in "What the limits are worth".
 // - Sizes are bounded. A read answers at most `HPC_FILES_MAX_READ_BYTES` from `offset` and says the file's size, so
@@ -95,22 +98,20 @@ export type HpcFilesAction = 'delete' | 'empty_trash' | 'list' | 'read' | 'resto
 const ACTIONS: readonly string[] = ['delete', 'empty_trash', 'list', 'read', 'restore', 'trash', 'write']
 
 /**
- * The rule a request was refused under:
+ * The rule a request was refused under (slice 48 took away `outside_read_folders`: a read or a listing has no
+ * folders to be outside of):
  * - `outside_write_folders`: a write, a delete or a restore that ends outside the session's write folders;
- * - `outside_read_folders`: a read or a listing outside its read folders;
  * - `athena_folder`: a write or a delete inside a write folder's `.athena` folder;
  * - `session_folder`: a delete of one of the session's folders itself;
  * - `denied_path`: the path is a folder the signed client config keeps the agent out of, or is under one.
  */
-export type HpcFilesRefusalCode =
-  'athena_folder' | 'denied_path' | 'outside_read_folders' | 'outside_write_folders' | 'session_folder'
+export type HpcFilesRefusalCode = 'athena_folder' | 'denied_path' | 'outside_write_folders' | 'session_folder'
 
 const AGAIN = 'Asking again, or giving the path another way, will not help.'
 
 export const HPC_FILES_REFUSALS: Readonly<Record<HpcFilesRefusalCode, string>> = {
   denied_path: `Athena did not do this: the path is in a folder that your lab's administrator keeps Athena out of on the HPC cluster, also when a link leads there. ${AGAIN} Tell the user; naming the folder in a session will not help either.`,
   athena_folder: `Athena did not do this: the path is inside ".athena", the folder Athena keeps its own things in (the trash is there). The file tool only changes it with "delete", "restore" and "empty_trash". ${AGAIN}`,
-  outside_read_folders: `Athena did not do this: the path is outside this session's read folders, also when a link leads there. Athena reads files only inside them, because what is read goes to the model. ${AGAIN} If the user wants this folder read, propose a session that names it as a read folder.`,
   outside_write_folders: `Athena did not do this: the path is outside this session's write folders, also when a link leads there. Athena writes and deletes files only inside them. ${AGAIN} If the user wants this folder changed, propose a session that names it as a write folder.`,
   session_folder: `Athena did not do this: the path is one of this session's own folders, which the file tool does not delete. ${AGAIN}`
 }
@@ -302,7 +303,7 @@ const trashStamp = (now: Date): string =>
 const athenaFolder = (root: string): string => `${root}/${HPC_ATHENA_FOLDER}`
 const trashFolder = (root: string): string => `${athenaFolder(root)}/${HPC_TRASH_FOLDER}`
 
-/** Where a path and the session's folders really are, as the node resolved them in one step. */
+/** Where a path, the session's write folders and the denied folders really are, as the node resolved them. */
 export interface HpcResolved {
   /**
    * The folders the agent is kept out of: each as the config names it, and where the node says it really is when
@@ -313,14 +314,13 @@ export interface HpcResolved {
   kind: string
   /** Null: the node could not work it out. */
   path: null | string
-  /** The session's read folders that could be resolved: the write folders among them. */
-  read: string[]
+  /** The session's write folders that could be resolved. */
   write: string[]
 }
 
 /**
- * Ask the node where `path`, the session's folders and the denied folders really are, every link followed (with
- * `nofollow`, all but the path's last name). One step, so the answers are of one moment.
+ * Ask the node where `path`, the session's write folders and the denied folders really are, every link followed
+ * (with `nofollow`, all but the path's last name). One step, so the answers are of one moment.
  */
 export async function hpcResolve(
   client: Client,
@@ -330,7 +330,7 @@ export async function hpcResolve(
   timeoutMs: number,
   denied: readonly string[] = []
 ): Promise<{ failure: HpcFilesFailure } | HpcResolved> {
-  const answer = await hpcFilesStep(client, 'resolve', [mode, path, ...folders.read, ...denied], { timeoutMs })
+  const answer = await hpcFilesStep(client, 'resolve', [mode, path, ...folders.write, ...denied], { timeoutMs })
 
   if ('failure' in answer) {
     return answer
@@ -345,21 +345,18 @@ export async function hpcResolve(
     .filter(line => line.startsWith('folder:'))
     .map(line => physical(line.slice('folder:'.length)))
 
-  if (resolved.length !== folders.read.length + denied.length) {
+  if (resolved.length !== folders.write.length + denied.length) {
     return { failure: 'connection_lost' }
   }
 
   const known = (folder: null | string): folder is string => folder !== null
-  const session = resolved.slice(0, folders.read.length)
 
   return {
     // A denied folder the node could not resolve is still denied as the config names it.
-    denied: [...new Set([...denied, ...resolved.slice(folders.read.length).filter(known)])],
+    denied: [...new Set([...denied, ...resolved.slice(folders.write.length).filter(known)])],
     kind: lineValue(answer, 'kind') ?? 'missing',
     path: answer.lines.includes('unresolvable') ? null : physical(lineValue(answer, 'path')),
-    read: session.filter(known),
-    // The read folders start with the write folders, in their order (`hpcReadFolders`).
-    write: session.slice(0, folders.write.length).filter(known)
+    write: resolved.slice(0, folders.write.length).filter(known)
   }
 }
 
@@ -443,12 +440,9 @@ export function hpcFilesOp(
       return { status: 'unresolvable' }
     }
 
+    // Anywhere the user's account may list (slice 48), but never under a denied folder.
     if (deniedFolderOf(resolved.path, resolved.denied)) {
       return refused('denied_path', 'list')
-    }
-
-    if (!resolved.read.some(root => insideFolder(resolved.path!, root))) {
-      return refused('outside_read_folders', 'list')
     }
 
     const limit = HPC_FILES_MAX_LIST_BYTES
@@ -490,12 +484,9 @@ export function hpcFilesOp(
       return { status: 'unresolvable' }
     }
 
+    // Anywhere the user's account may read (slice 48), but never under a denied folder.
     if (deniedFolderOf(resolved.path, resolved.denied)) {
       return refused('denied_path', 'read')
-    }
-
-    if (!resolved.read.some(root => insideFolder(resolved.path!, root))) {
-      return refused('outside_read_folders', 'read')
     }
 
     const answer = await hpcFilesStep(
@@ -602,7 +593,7 @@ export function hpcFilesOp(
       return refused(refusal, 'delete')
     }
 
-    if (resolved.read.includes(resolved.path)) {
+    if (resolved.write.includes(resolved.path)) {
       return refused('session_folder', 'delete')
     }
 

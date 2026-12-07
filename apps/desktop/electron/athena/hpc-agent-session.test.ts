@@ -171,10 +171,10 @@ async function accept(
   return asked
 }
 
-// What a proposal that names no folders is shown with (slice 22): the user's `/scratch` folder to write to, the
-// shared software paths to read. Neither is on the test's node.
-const FOLDERS = { readFolders: ['/hpf/tools'], writeFolders: [`/scratch/${SHELL_USER}`] }
-const WIRE_FOLDERS = { read_folders: FOLDERS.readFolders, write_folders: FOLDERS.writeFolders }
+// What a proposal that names no folders is shown with (slice 22): the user's `/scratch` folder to write to. It is not
+// on the test's node. A session has no read folders (slice 48).
+const FOLDERS = { writeFolders: [`/scratch/${SHELL_USER}`] }
+const WIRE_FOLDERS = { write_folders: FOLDERS.writeFolders }
 
 /** A session as it is read back from the saved file: accepted with the folders the dialog showed. */
 const saved = (values: object) => ({ foldersAccepted: true, values: { ...FOLDERS, ...values } })
@@ -195,7 +195,6 @@ describe('the rules of a session`s values', () => {
         account: 'lab_a',
         environmentSetup: 'module load R/4.3\nexport X=1',
         partition: null,
-        readFolders: [],
         workingDirectory: '/hpf/projects/lab/run1',
         writeFolders: []
       }
@@ -205,7 +204,6 @@ describe('the rules of a session`s values', () => {
         account: null,
         environmentSetup: '',
         partition: null,
-        readFolders: [],
         workingDirectory: '/hpf/projects/lab',
         writeFolders: []
       }
@@ -249,7 +247,6 @@ describe('the rules of a session`s values', () => {
       account: null,
       environmentSetup: '',
       partition: null,
-      readFolders: [],
       workingDirectory: '/hpf/x/y',
       writeFolders: []
     }
@@ -990,8 +987,7 @@ describe.skipIf(!posix)('the session of a working directory, remembered', () => 
       { environment_setup: '' },
       // A change of folders is a changed session (slice 22).
       { write_folders: [] },
-      { write_folders: [...FOLDERS.writeFolders, '/hpf/projects/lab/results'] },
-      { read_folders: ['/hpf/projects/lab/data'] }
+      { write_folders: [...FOLDERS.writeFolders, '/hpf/projects/lab/results'] }
     ]) {
       const asked = app.propose({ chat: `chat-${(chat += 1)}`, ...differing })
       const shown = await app.untilShown()
@@ -1003,6 +999,16 @@ describe.skipIf(!posix)('the session of a working directory, remembered', () => 
       app.sessions.answer({ action: 'cancel', id: shown.id })
       await asked
     }
+
+    // A plugin from before slice 48 still sends read folders: they are no value of a session, so a proposal that
+    // names only them is the same as last time, and they are not shown.
+    const legacy = app.propose({ chat: `chat-${(chat += 1)}`, read_folders: ['/hpf/projects/lab/data'] })
+    const shown = await app.untilShown()
+
+    expect(shown.sameAsLast).toBe(true)
+    expect(shown.values).not.toHaveProperty('readFolders')
+    app.sessions.answer({ action: 'cancel', id: shown.id })
+    await legacy
   })
 
   test('a different working directory gets the full dialog, and has a saved session of its own', async () => {
@@ -1452,9 +1458,9 @@ describe.skipIf(!posix)('`session` on the socket in main, and the window`s answe
         message:
           `The user accepted the session in the Athena window. Working directory: ${h.project}. Slurm account: ` +
           'lab_z. Slurm partition: short. Environment setup: applied. hpc_files may write in the working directory ' +
-          `and in /scratch/${SHELL_USER}, and read there and in /hpf/tools. The user changed account in the dialog: the ` +
-          'values above are the ones in effect, not the ones proposed. Tell the user these settings once, in one ' +
-          'short sentence, then go on with hpc_run.',
+          `and in /scratch/${SHELL_USER}, and read anywhere the user's account may. The user changed account in the ` +
+          'dialog: the values above are the ones in effect, not the ones proposed. Tell the user these settings once, ' +
+          'in one short sentence, then go on with hpc_run.',
         session,
         shell: 'chat',
         status: 'accepted'

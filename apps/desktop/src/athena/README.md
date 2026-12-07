@@ -1277,12 +1277,14 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   partition (optional). The folder is proposed from the user name
   (`/hpf/largeprojects/tcagstor/users/<name>`) until the user edits it. The
   section also says what Athena enforces on the cluster and what it does not.
-  - How it reads (slice 46): a strip at the top with the state of the
-    connection (not set up, not signed in, signed in as a user, paused: only
-    what main's state says), the login host, "Test connection" and the
-    sign-out. Then two panels of fields, "Account" (user name; account and
-    partition side by side) and "Folders" (project folder, more write folders,
-    more read folders), with "Save" and "Delete settings" under them, and
+  - How it reads (slice 46): under the title, the note that what the agent
+    reads goes to the model ("What the agent reads goes to the model. Ensure
+    you are using a local model.", an `HpcCallout`, slice 48). Then a strip
+    with the state of the connection (not set up, not signed in, signed in
+    as a user, paused: only what main's state says), the login host, "Test
+    connection" and the sign-out. Then two panels of fields, "Account" (user
+    name; account and partition side by side) and "Folders" (project folder,
+    more write folders), with "Save" and "Delete settings" under them, and
     "Access" (the pause, the trash), whose controls take effect at once. A
     field is `HpcField` (`src/athena/managed/hpc-field.tsx`, shared with the
     session dialog): the label above it, a problem directly under it, the hint
@@ -1293,8 +1295,8 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     and surface tokens (`--ui-stroke-secondary`,
     `--ui-chat-surface-background`) over the shared input style, whose border
     could not be told from the page in the Athena dark skin; no colour token
-    changed. The note that what the agent reads goes to the model is an
-    `HpcCallout` under the read folders.
+    changed. Until slice 48 the note was under a field "More read folders",
+    which is gone.
   - The rules (`electron/athena/hpc-cluster-types.ts` `checkHpcSettings`, pure,
     shared by main and the form; main is the authority): the folder is an
     absolute path with no `.` or `..` part, never `/`, never a folder at the
@@ -1672,8 +1674,10 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     Athena asks for. The fields are `HpcField`s (`hpc-field.tsx`, the layout
     of the settings form) in the groups "Where it works" (working directory),
     "Slurm defaults" (account and partition side by side), "Environment"
-    (the setup) and "Folders" (write and read folders, with the callout that
-    what the agent reads goes to the model). The dialog is 42rem wide at
+    (the setup) and "Folders" (write folders). Above the groups, the first
+    thing in the dialog's body in both its forms, is the callout that what
+    the agent reads goes to the model (slice 48; until then it was under the
+    read folders). The dialog is 42rem wide at
     most; the fields scroll inside it and the buttons stay in view under
     them, the main one (Accept, Use) filled and the other (Cancel, Edit)
     outlined. An Accept that is refused puts the cursor in the first field
@@ -1792,24 +1796,40 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     real commands, with the real plugin when an athena checkout is there),
     `src/athena/managed/hpc-settings.test.tsx`. **Not seen in a running
     Desktop:** the switch itself.
-- The session's folders and the file tool (slice 22): `hpc_files` lists,
-  reads and writes files on the cluster, only inside the folders of the
-  chat's accepted session.
-  - The folders are two more values of a session
-    (`hpc-agent-session-types.ts`): `writeFolders` and `readFolders`, each a
-    list of at most 16 folders under the rules of the working directory
-    (`folderList`, `hpc-cluster-types.ts`). The agent may write in the
-    working directory and the write folders (`hpcWriteFolders`), and read
-    there and in the read folders (`hpcReadFolders`). On the socket they are
-    `write_folders` and `read_folders`; `status` reports them.
+- The session's folders and the file tool (slice 22, and slice 48): `hpc_files`
+  lists and reads files on the cluster anywhere the user's account may, and
+  writes and deletes them only inside the folders of the chat's accepted
+  session.
+  - **Reads go anywhere the account may (slice 48, the owner's decision of
+    2026-12-07).** The cluster already controls access, so it is not the
+    agent's job to limit what it reads: the read folders of slice 22 are
+    gone, from the settings form ("More read folders"), the session dialog,
+    the session (`readFolders`, `hpcReadFolders`, `read_folders` on the
+    socket and in `status`) and the file tool and the transfer
+    (`outside_read_folders`). What stays: the write folders and every rule
+    about them, the refusal of `..`, and the administrator's denied folders
+    (`hpc.denied_paths`), which refuse every operation, a read, a listing
+    and a download too, on the path the login node resolves. What the agent
+    reads goes to the model, so the settings page and the session dialog say
+    at their top: "What the agent reads goes to the model. Ensure you are
+    using a local model."
+  - Older files and plugins: an `hpc.json` or a remembered-sessions file
+    saved with read folders still loads, the old value is ignored, and the
+    next save leaves it out (the sessions file stays version 2). The
+    `session` operation takes a `read_folders` argument from an older
+    plugin and ignores it (`RETIRED_ARGUMENTS` in `hpc-agent-session.ts`)
+    instead of answering `bad_request`.
+  - The folders are one more value of a session
+    (`hpc-agent-session-types.ts`): `writeFolders`, a list of at most 16
+    folders under the rules of the working directory (`folderList`,
+    `hpc-cluster-types.ts`). The agent may write in the working directory
+    and the write folders (`hpcWriteFolders`). On the socket they are
+    `write_folders`; `status` reports them.
   - A proposal that names none is shown with the user's `/scratch` folder
-    and the form's "More write folders" to write to, and the shared software
-    paths and the form's "More read folders" to read
-    (`defaultScratchFolder`, `HPC_SHARED_SOFTWARE_PATHS`: **cluster facts the
-    plan still has open**, kept in one place). The settings form saves the
-    two extra lists in `hpc.json`; the state carries each as text, one folder
-    per line. The session dialog has a field for each, and the read folders
-    say in both places that what the agent reads goes to the model.
+    and the form's "More write folders" to write to (`defaultScratchFolder`:
+    **a cluster fact the plan still has open**, kept in one place). The
+    settings form saves the extra list in `hpc.json`; the state carries it
+    as text, one folder per line. The session dialog has a field for it.
   - Folders take effect on Accept, like every value: a proposal that waits
     in the dialog changes nothing (`HpcAgentSessions.folders`). A change of
     folders is a changed session, so it gets the full dialog.
@@ -1817,12 +1837,12 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     version 1 file is still read; its sessions have no accepted folders, so
     each gets the full dialog once.
   - The `files` operation (`hpc-files.ts`) is enforced in main. The login
-    node works out where the path and each folder really are, every link
-    followed, in one `exec` of a fixed `sh` script (`hpc-files-node.ts`,
-    script and arguments as base64); main compares, and refuses a write
-    outside the write folders and a read outside the read folders
-    (`refused`, with `outside_write_folders` or `outside_read_folders` and
-    one sentence). `..` in a path is refused, not worked out. Nothing is
+    node works out where the path, each write folder and each denied folder
+    really are, every link followed, in one `exec` of a fixed `sh` script
+    (`hpc-files-node.ts`, script and arguments as base64); main compares, and
+    refuses a write outside the write folders (`refused`, with
+    `outside_write_folders` and one sentence) and anything under a denied
+    folder (`denied_path`). `..` in a path is refused, not worked out. Nothing is
     written inside a write folder's `.athena` folder (`athena_folder`).
   - A refusal is a line in `policy-decisions.jsonl` (`hpc-refusal-record.ts`):
     `id` `hpc_files`, `target` the rule and the action, never the path. The
@@ -1911,12 +1931,12 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     one is not: it can be a session's folder, and what is under the denied
     one is still refused by the file tool.
   - The settings form: `HpcCluster.save` passes the list to
-    `checkHpcSettings`, which refuses the project folder and each write and
-    read folder that is denied, with the problem `denied_path`. The form
+    `checkHpcSettings`, which refuses the project folder and each write
+    folder that is denied, with the problem `denied_path`. The form
     shows the reason on the field. Only main holds the list; the form
     learns of it from main's answer.
   - The session dialog: `HpcAgentSessions.check` refuses a working
-    directory, a write folder and a read folder the same way. From the
+    directory and a write folder the same way. From the
     agent the proposal is answered `invalid` and nothing is shown; from the
     dialog the request stays open and the field says why. A session
     accepted, or remembered, before a folder was denied keeps its values:
@@ -2050,9 +2070,9 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - The cluster side is checked as the file tool checks, with `hpcResolve`
     on the path the login node resolves: an upload must end inside a write
     folder and outside its `.athena` folder (`outside_write_folders`,
-    `athena_folder`), a download must come from a read folder
-    (`outside_read_folders`), and neither may be under a folder of
-    `hpc.denied_paths` (`denied_path`). It needs an accepted session.
+    `athena_folder`), a download may come from anywhere the user's account
+    may read (slice 48; until then from a read folder), and neither may be
+    under a folder of `hpc.denied_paths` (`denied_path`). It needs an accepted session.
   - **The side on this computer** (`hpcLocalFile`). The file must be inside
     `local_folder`, the chat's working folder, where both really are
     (`realpath`, every link followed): `outside_local_folder`. Whatever the

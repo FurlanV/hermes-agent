@@ -1,6 +1,7 @@
-// F19 slices 20 and 22: the file of the sessions last accepted, one per working directory. Written whole, for the
-// user only, newest first and bounded; read with the rules an accepted session passes; removed as a whole. Since
-// slice 22 a session has folders and the file is version 2; a version 1 file is still read.
+// F19 slices 20, 22 and 48: the file of the sessions last accepted, one per working directory. Written whole, for
+// the user only, newest first and bounded; read with the rules an accepted session passes; removed as a whole. Since
+// slice 22 a session has folders and the file is version 2; a version 1 file is still read. Since slice 48 a session
+// has no read folders: a file that still holds them is read, and they are ignored.
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -37,7 +38,6 @@ const session = (name: string, more: Partial<HpcSessionValues> = {}): HpcSession
   account: null,
   environmentSetup: '',
   partition: null,
-  readFolders: [],
   workingDirectory: `/hpf/projects/lab/${name}`,
   writeFolders: [],
   ...more
@@ -63,7 +63,6 @@ describe('the saved sessions file', () => {
       account: 'lab_a',
       environmentSetup: 'module load R\nexport T=4',
       partition: 'short',
-      readFolders: ['/hpf/tools'],
       writeFolders: ['/scratch/researcher1']
     })
 
@@ -78,7 +77,6 @@ describe('the saved sessions file', () => {
           account: 'lab_a',
           environmentSetup: 'module load R\nexport T=4',
           partition: 'short',
-          readFolders: ['/hpf/tools'],
           workingDirectory: '/hpf/projects/lab/a',
           writeFolders: ['/scratch/researcher1']
         }
@@ -128,7 +126,7 @@ describe('the saved sessions file', () => {
           { account: 'a; rm -rf ~', workingDirectory: '/hpf/projects/lab/bad-account' },
           { environmentSetup: 'x\u0000y', workingDirectory: '/hpf/projects/lab/bad-setup' },
           'not a session',
-          { readFolders: [], workingDirectory: '/hpf/projects/lab/bad-folder', writeFolders: ['/scratch'] },
+          { workingDirectory: '/hpf/projects/lab/bad-folder', writeFolders: ['/scratch'] },
           {
             account: 'kept',
             password: 'hunter2',
@@ -143,7 +141,7 @@ describe('the saved sessions file', () => {
       })
     )
     // The entries that pass, as they would be kept: only a session's own values, one per working directory.
-    expect(readHpcSavedSessions(dir)).toEqual([saved(session('a', { account: 'kept', readFolders: ['/hpf/tools'] }))])
+    expect(readHpcSavedSessions(dir)).toEqual([saved(session('a', { account: 'kept' }))])
 
     for (const body of ['{"v": 3, "sessions": [{"workingDirectory": "/hpf/projects/lab/a"}]}', '[]', 'not json', '']) {
       writeFileSync(file, body)
@@ -184,7 +182,6 @@ describe('the saved sessions file', () => {
       sessions: [
         {
           account: 'lab_a',
-          readFolders: [],
           workingDirectory: '/hpf/projects/lab/a',
           writeFolders: ['/scratch/researcher1']
         },
@@ -193,6 +190,43 @@ describe('the saved sessions file', () => {
       v: 2
     })
     expect(readHpcSavedSessions(dir).map(entry => entry.foldersAccepted)).toEqual([true, false])
+  })
+
+  test('a version 2 file saved with read folders (before slice 48) is read; they are ignored, and the next save leaves them out', () => {
+    const dir = athenaDir()
+    const file = path.join(dir, HPC_SAVED_SESSIONS_FILE)
+
+    saveHpcSession(dir, session('seed'))
+    writeFileSync(
+      file,
+      JSON.stringify({
+        sessions: [
+          {
+            account: 'lab_a',
+            readFolders: ['/hpf/tools', '/hpf/projects/lab/data'],
+            workingDirectory: '/hpf/projects/lab/a',
+            writeFolders: ['/scratch/researcher1']
+          },
+          // Even one no folder rule would pass: it is not a value of a session any more.
+          { readFolders: ['/', 'relative'], workingDirectory: '/hpf/projects/lab/b', writeFolders: [] }
+        ],
+        v: 2
+      })
+    )
+
+    // The folders the user accepted are still accepted: the write folders are what a session has.
+    expect(readHpcSavedSessions(dir)).toEqual([
+      saved(session('a', { account: 'lab_a', writeFolders: ['/scratch/researcher1'] })),
+      saved(session('b'))
+    ])
+
+    saveHpcSession(dir, session('c'))
+    expect(readFileSync(file, 'utf8')).not.toContain('readFolders')
+    expect(readHpcSavedSessions(dir).map(entry => entry.values.workingDirectory)).toEqual([
+      '/hpf/projects/lab/c',
+      '/hpf/projects/lab/a',
+      '/hpf/projects/lab/b'
+    ])
   })
 
   test('removing takes the whole file', () => {

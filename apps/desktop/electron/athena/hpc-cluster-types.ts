@@ -1,4 +1,4 @@
-// Athena HPC cluster (F19 slices 13, 14, 22, 23, 25 and 36): the user's cluster settings and the connection test, as main
+// Athena HPC cluster (F19 slices 13, 14, 22, 23, 25, 36 and 48): the user's cluster settings and the connection test, as main
 // and the renderer both see them, and the rules a value must pass. No runtime imports, so the renderer and the sandboxed
 // preload can use these. Main is the authority: the form checks with the same rules only to say sooner what main
 // would refuse.
@@ -25,10 +25,13 @@ export const HPC_CLUSTER_CHANNELS = Object.freeze({
   trash: 'athena:hpc:trash'
 } as const)
 
-export type HpcSettingsField = 'account' | 'partition' | 'projectFolder' | 'readFolders' | 'username' | 'writeFolders'
+export type HpcSettingsField = 'account' | 'partition' | 'projectFolder' | 'username' | 'writeFolders'
 
-/** The two settings that are a list of folders. The form and the state carry each as text, one folder per line. */
-export type HpcFolderListField = 'readFolders' | 'writeFolders'
+/**
+ * The setting that is a list of folders. The form and the state carry it as text, one folder per line. (Slice 48
+ * took the read folders away: what the agent reads is limited by the user's account on the cluster, not by Athena.)
+ */
+export type HpcFolderListField = 'writeFolders'
 
 /** What the user saves. None of it is a secret. */
 export interface HpcClusterSettings {
@@ -38,11 +41,6 @@ export interface HpcClusterSettings {
   partition: null | string
   /** The preferred project folder on the cluster: an absolute path, never `/` or a shared parent. */
   projectFolder: string
-  /**
-   * More folders the agent may read (slice 22), beside the write folders and the shared software paths: proposed
-   * in every new session. What the agent reads enters the model's context and the capture queue.
-   */
-  readFolders: string[]
   /** The HPC user name: the one the local-models sign-in remembers too. */
   username: string
   /**
@@ -77,8 +75,8 @@ export interface HpcClusterState {
   /** Whether the settings were saved (`hpc.json` exists and holds a project folder). */
   saved: boolean
   /**
-   * What is saved; the user name is there as soon as either sign-in or the form remembered one. The two lists of
-   * folders are text, one folder per line, and left out when the user gave none.
+   * What is saved; the user name is there as soon as either sign-in or the form remembered one. The write folders
+   * are text, one folder per line, and left out when the user gave none.
    */
   settings: { [Field in Exclude<HpcSettingsField, HpcFolderListField>]: null | string } & {
     [Field in HpcFolderListField]?: string
@@ -243,13 +241,10 @@ export function projectFolder(value: unknown): { folder: string } | { problem: H
 export const HPC_MAX_FOLDERS = 16
 
 /**
- * Cluster facts the plan still has open (question 3), kept here in one place until the lab confirms them: where a
- * user's `/scratch` folder is, and which shared software paths the agent may read. A folder that is not on the
- * cluster gives the agent nothing.
+ * A cluster fact the plan still has open (question 3), kept here in one place until the lab confirms it: where a
+ * user's `/scratch` folder is. A folder that is not on the cluster gives the agent nothing.
  */
 export const defaultScratchFolder = (username: string): string => `/scratch/${username}`
-
-export const HPC_SHARED_SOFTWARE_PATHS: readonly string[] = ['/hpf/tools']
 
 /** The lines of a list of folders kept as text. */
 export const hpcFolderLines = (text: null | string | undefined): string[] =>
@@ -345,8 +340,8 @@ export function slurmName(value: unknown): null | string | undefined {
 
 /**
  * The settings as they are saved, or what is wrong with each field. `denied` is `hpc.denied_paths` of the signed
- * client config, which main passes: the project folder and every write and read folder must be outside them
- * (`denied_path`).
+ * client config, which main passes: the project folder and every write folder must be outside them (`denied_path`).
+ * A `readFolders` value saved by an older Desktop is not a setting any more (slice 48): it is ignored.
  */
 export function checkHpcSettings(
   input: unknown,
@@ -359,14 +354,9 @@ export function checkHpcSettings(
   const account = slurmName(given.account)
   const partition = slurmName(given.partition)
   const writeFolders = folderList(given.writeFolders)
-  const readFolders = folderList(given.readFolders)
 
   if ('problem' in writeFolders) {
     problems.writeFolders = writeFolders.problem
-  }
-
-  if ('problem' in readFolders) {
-    problems.readFolders = readFolders.problem
   }
 
   if (!username) {
@@ -390,8 +380,7 @@ export function checkHpcSettings(
     'problem' in folder ||
     account === undefined ||
     partition === undefined ||
-    'problem' in writeFolders ||
-    'problem' in readFolders
+    'problem' in writeFolders
   ) {
     return { problems }
   }
@@ -404,10 +393,6 @@ export function checkHpcSettings(
     problems.writeFolders = 'denied_path'
   }
 
-  if (readFolders.folders.some(entry => deniedFolderOf(entry, denied))) {
-    problems.readFolders = 'denied_path'
-  }
-
   if (Object.keys(problems).length > 0) {
     return { problems }
   }
@@ -417,7 +402,6 @@ export function checkHpcSettings(
       account,
       partition,
       projectFolder: folder.folder,
-      readFolders: readFolders.folders,
       username,
       writeFolders: writeFolders.folders
     }
