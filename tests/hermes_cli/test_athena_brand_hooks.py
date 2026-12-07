@@ -243,3 +243,138 @@ def test_argparse_is_left_alone_in_a_stock_run(off, monkeypatch):
     original = argparse.ArgumentParser._print_message
     athena_brand.install_cli()
     assert argparse.ArgumentParser._print_message is original
+
+
+# ── agent status and failure text ────────────────────────────────────────────
+
+
+class _Agent:
+    """The agent's status rail (agent/status_output.py) with recording callbacks."""
+
+    def __init__(self):
+        from agent.status_output import StatusOutputMixin
+
+        self.calls = []
+        self.status_callback = lambda kind, text: self.calls.append(("status", kind, text))
+        self.thinking_callback = lambda text: self.calls.append(("thinking", text))
+        self.notice_callback = lambda notice: self.calls.append(("notice", notice))
+        self.notice_clear_callback = lambda key: self.calls.append(("clear", key))
+        self._call = StatusOutputMixin._call_callback.__get__(self)
+
+    def say(self, name, *args):
+        self._call(name, *args, origin="test")
+        return self.calls[-1][1:]
+
+
+def test_the_status_rail_renames_status_wait_and_notice_lines(on):
+    from agent.credits_tracker import AgentNotice
+    from gateway.warning_notifications import DiagnosticText, TerminalFailureText
+
+    agent = _Agent()
+    line = DiagnosticText("⏳ Another Hermes process is using this session; waiting for it to finish")
+    kind, text = agent.say("status_callback", "lifecycle", line)
+    assert kind == "lifecycle" and text == "⏳ Another Athena process is using this session; waiting for it to finish"
+    assert type(text) is DiagnosticText  # drivers classify the line by its type
+    failure = TerminalFailureText("Hermes couldn't verify the certificate (run `hermes doctor`)")
+    (_kind, text) = agent.say("status_callback", "warn", failure)
+    assert text == "Athena couldn't verify the certificate (run `hermes doctor`)" and type(text) is TerminalFailureText
+    assert agent.say("thinking_callback", "Still waiting for the other Hermes process (30s)...") == (
+        "Still waiting for the other Athena process (30s)...",)
+    notice = AgentNotice(text="Until then, Hermes uses your credits.", level="warn", key="credits.paused")
+    (out,) = agent.say("notice_callback", notice)
+    assert out == AgentNotice(text="Until then, Athena uses your credits.", level="warn", key="credits.paused")
+    assert notice.text == "Until then, Hermes uses your credits."  # the producer's object is not mutated
+    assert agent.say("notice_clear_callback", "Hermes.key") == ("Hermes.key",)  # a key, not prose
+
+
+def test_the_status_rail_in_a_stock_run(off):
+    from agent.credits_tracker import AgentNotice
+    from gateway.warning_notifications import DiagnosticText
+
+    agent = _Agent()
+    line = DiagnosticText("Hermes is restarting")
+    assert agent.say("status_callback", "lifecycle", line)[1] is line
+    notice = AgentNotice(text="Hermes uses your credits.")
+    assert agent.say("notice_callback", notice)[0] is notice
+
+
+def test_failed_turn_copy(on):
+    from types import SimpleNamespace
+
+    from agent.error_classifier import FailoverReason
+    from agent.turn_failure_copy import _SITE_COPY, nonretryable_copy, site_copy
+
+    codes = [code for code, value in _SITE_COPY.items() if "Hermes" in value]
+    assert codes, "the fixture no longer exercises the pass"
+    for code in codes:
+        out = site_copy(code, model="Hermes 4 70B", label="Nous Portal", tokens=1000, window=2000)
+        assert athena_brand.residue(out) == [], (code, out)
+    classified = SimpleNamespace(reason=FailoverReason.ssl_cert_verification, is_auth=False)
+    out = nonretryable_copy(classified, provider="openrouter", model="m", summary="certificate verify failed")
+    assert out.startswith("Athena couldn't verify")
+    assert "/logs/agent.log`" in out and out.endswith("Provider said: certificate verify failed")
+
+
+def test_failed_turn_copy_in_a_stock_run(off):
+    from agent.turn_failure_copy import _SITE_COPY, site_copy
+
+    code = next(code for code, value in _SITE_COPY.items() if "Hermes" in value)
+    assert "Hermes" in site_copy(code, model="m", label="l")
+
+
+def test_the_tui_gateways_failure_text(on):
+    from tui_gateway import user_messages as m
+
+    text = m.turn_error_text("Hermes-Agent/1.0 got a 500", {"layer": "gateway"})
+    assert text == ("Athena hit an internal error while running this turn. Your message was not answered.\n"
+                    "Details: Hermes-Agent/1.0 got a 500\nSend /retry; type /logs for the trace.")
+    assert m.busy_message("undo").startswith("session busy — Athena is still replying.")
+    out = m.agent_init_failed_message(RuntimeError("No Hermes provider is configured."))
+    assert out.startswith("Athena could not start the assistant for this session. Details: No Athena provider")
+    assert "`hermes setup`" in out
+    athena_brand.set_enabled_for_tests(False)
+    assert m.turn_error_text("x", {"layer": "disk"}).startswith("The disk is full, so Hermes could not save")
+
+
+def test_storage_failure_copy(on, monkeypatch):
+    import storage_user_copy as copy
+
+    failure = copy.describe_storage_failure("database is locked")
+    assert failure.code == "storage_locked"
+    assert failure.gloss == "the session database is locked by another Athena process"
+    assert "stop the other Athena process (`hermes " in failure.action
+    monkeypatch.setattr(copy, "_last_init_error", None)
+    assert copy.format_session_db_unavailable().startswith("Athena can't open its session history right now.")
+    athena_brand.set_enabled_for_tests(False)
+    assert copy.describe_storage_failure("database is locked").gloss.endswith("another Hermes process")
+    assert copy.format_session_db_unavailable().startswith("Hermes can't open")
+
+
+def test_the_onboarding_greeting_and_prompt(on):
+    from agent import onboarding_text
+
+    assert onboarding_text.greeting("en") == "Hi, I'm Athena. Let's set things up for you. Then we'll get something cool done."
+    assert onboarding_text.greeting("fr").startswith("Bonjour, je suis Athena.")
+    assert onboarding_text.greeting("ja").startswith("こんにちは、Athena です。")
+    athena_brand.set_enabled_for_tests(False)
+    assert onboarding_text.greeting("en") == onboarding_text.GREETING
+
+
+def test_the_sign_in_again_lead(on):
+    from agent.primary_auth_fallback import PrimaryAuthFailure, primary_auth_lead
+
+    failure = PrimaryAuthFailure(provider="anthropic", error="401", relogin="hermes auth add anthropic")
+    out = primary_auth_lead(failure, backup="openrouter", failure_reason="billing", error="402")
+    assert "run `hermes auth add anthropic`" in out and "so Athena switched to the backup provider" in out
+
+
+def test_a_failed_rpc_result_is_renamed_and_a_successful_one_is_data(on):
+    from tui_gateway import server
+
+    failed = server._ok(1, {"ok": False, "provider": "bedrock", "error": "No Hermes provider is configured."})
+    assert failed["result"] == {"ok": False, "provider": "bedrock", "error": "No Athena provider is configured."}
+    data = {"ok": True, "title": "Notes on Hermes", "message": "Hermes"}
+    assert server._ok(2, data)["result"] is data
+    athena_brand.set_enabled_for_tests(False)
+    raw = {"ok": False, "error": "No Hermes provider is configured."}
+    assert server._ok(3, raw)["result"] is raw

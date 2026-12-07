@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from hermes_cli import athena_brand
 from session_rules.onboarding_first_tasks import (
     FIXED_ID, MAX_LABEL, MAX_PICKS, OWN_TASK, TASK_BY_ID, eligible_tasks, task_skills,
 )
@@ -60,7 +61,7 @@ def ui_language(locale: str | None) -> str:
 
 
 def greeting(locale: str | None) -> str:
-    return _GREETINGS[ui_language(locale)]
+    return athena_brand.brand(_GREETINGS[ui_language(locale)], ui_language(locale))
 
 
 def question(beat: str, locale: str | None) -> str:
@@ -113,6 +114,7 @@ def facts_block(facts: Facts) -> str:
     return " ".join(lines)
 
 
+@athena_brand.branded
 def opening_prompt(facts: Facts) -> str:
     """The hidden first turn of the onboarding chat: every rule of the run."""
     dimensions = "\n".join(f"- {name}: {buckets}" for name, buckets in PROFILE_DIMENSIONS)
@@ -360,6 +362,7 @@ def _timed_out(record, facts, beat: str) -> str:
             f'return, bring it back with setup_beat(beat="{beat}").')
 
 
+@athena_brand.branded
 def reminder(key: str, record: Mapping[str, Any], facts: Facts, beat: str | None = None,
              resolve_skill: Callable[[str], str | None] = lambda name: name) -> str:
     """The text for a reminder key; ``beat`` names the card a ``wrote`` / ``timed_out`` result is about;

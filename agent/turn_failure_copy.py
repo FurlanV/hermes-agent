@@ -14,6 +14,7 @@ from typing import Any, Dict, NamedTuple, Optional, Tuple
 
 from agent.error_classifier import FailoverReason
 from agent.stream_max_lifetime import StreamLifetimeExceeded
+from hermes_cli import athena_brand
 from hermes_constants import display_hermes_home
 from persistence.conversation.messages import (
     CONTENT_REFUSED_DISPLAY_KIND, CONTENT_REFUSED_METADATA_KEY, CONTENT_REFUSED_NOTICE,
@@ -414,6 +415,7 @@ _ONE_OFF_COPY: dict[str, str] = {
 _SITE_COPY: dict[str, str] = {**_FAILURE_CODE_COPY, **_ONE_OFF_COPY}
 
 
+@athena_brand.branded
 def site_copy(code: str, **fields: Any) -> str:
     """Chat copy for a failure code or one-off loop outcome; unknown fields default to empty strings."""
     fields.setdefault("home", display_hermes_home())
@@ -531,6 +533,7 @@ def relogin_command_hint(provider: Any) -> str:
     return f"hermes {profile_cli_selector()}auth add {slug}"
 
 
+@athena_brand.branded
 def nonretryable_copy(
     classified: Any, *, provider: Any, model: Any, summary: str, prefix_suggestion: Optional[str] = None,
 ) -> str:

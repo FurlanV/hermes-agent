@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from agent.agent_init_session import agent_interface
+from hermes_cli import athena_brand
 from process_identity import holder_namespace_token
 
 # Same logger name as the origin module so log records / caplog filters are unchanged.
@@ -487,7 +488,7 @@ def _lease_not_acquired_result(agent, session_id: str, conversation_history, *, 
             callable(getattr(hard_event, "is_set", None)) and hard_event.is_set()
         )
         result = {
-            "final_response": (
+            "final_response": athena_brand.brand(
                 "Stopped waiting for another Hermes process on this session. "
                 "Your message was not processed."
                 if waited else
@@ -509,7 +510,7 @@ def _lease_not_acquired_result(agent, session_id: str, conversation_history, *, 
             agent._interrupt_message = None
         return result
     # Fail closed like gateway TurnLeaseTimeoutError: surface a resend notice, not a bare TimeoutError.
-    timeout_msg = (
+    timeout_msg = athena_brand.brand(
         "⏳ Another Hermes process kept this session busy too long. Your message was not "
         "processed - wait for the other process to finish, then send it again."
     )

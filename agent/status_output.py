@@ -9,6 +9,7 @@ import sys
 
 from agent.i18n import t
 from agent.session_activity import ActivityProvenance
+from hermes_cli import athena_brand
 
 # Same logger name as the origin module so log records / caplog filters are unchanged.
 logger = logging.getLogger("run_agent")
@@ -82,7 +83,7 @@ class StatusOutputMixin:
         cb = getattr(self, name, None)
         if cb:
             try:
-                cb(*args)
+                cb(*athena_brand.brand_status_args(name, args))
             except Exception:
                 logger.debug("%s error in %s", name, origin, exc_info=True)
 

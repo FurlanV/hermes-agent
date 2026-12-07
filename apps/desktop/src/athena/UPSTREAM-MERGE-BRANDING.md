@@ -87,7 +87,14 @@ version of the file, then re-apply the line.
 | `hermes_cli/profiles_initialization.py` | the import; `athena_brand.upgrade_default_soul(profile_dir)` after the SOUL.md seed |
 | `hermes_cli/doctor_state.py` | the import; `athena_brand.brand(...)` around the SOUL.md template that `doctor --fix` writes |
 | `hermes_cli/main.py` | `from hermes_cli import athena_brand` and `athena_brand.install_cli()` at the top of `main()` |
-| `tui_gateway/server.py` | the import; `payload = athena_brand.brand_event(event, payload)` in `_emit`; `athena_brand.brand(msg)` in `_err` |
+| `tui_gateway/server.py` | the import; `payload = athena_brand.brand_event(event, payload)` in `_emit`; `athena_brand.brand(msg)` in `_err`; `"result": athena_brand.brand_rpc_result(result)` in `_ok` |
+| `agent/status_output.py` | the import; `cb(*athena_brand.brand_status_args(name, args))` in `StatusOutputMixin._call_callback` |
+| `agent/turn_failure_copy.py` | the import; `@athena_brand.branded` above `site_copy` and `nonretryable_copy` |
+| `tui_gateway/user_messages.py` | the import; `@athena_brand.branded` above `turn_error_text`, `busy_message`, `agent_init_failed_message` |
+| `storage_user_copy.py` | no module-level import (a neutral module): `from hermes_cli import athena_brand` inside `describe_storage_failure` with `athena_brand.brand_all(...)` around the `_STORAGE_FAILURES.get(...)` lookup; inside `format_session_db_unavailable`, the import, `prefix = athena_brand.brand(prefix)` and `athena_brand.brand(_NETWORK_DRIVE_ACTION)` |
+| `agent/onboarding_text.py` | the import; `athena_brand.brand(..., ui_language(locale))` around the return of `greeting`; `@athena_brand.branded` above `opening_prompt` and `reminder` |
+| `agent/turn_facade_lease.py` | the import; `athena_brand.brand(...)` around the two "another Hermes process" texts in `_lease_not_acquired_result` (the `final_response` and `timeout_msg`) |
+| `agent/primary_auth_fallback.py` | the import; `@athena_brand.branded` above `primary_auth_lead` |
 
 If upstream renames or removes a hooked function, find where that text leaves
 now and hook that; update `HOOKS` and this table.

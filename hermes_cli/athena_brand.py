@@ -31,6 +31,7 @@ Maintenance: ``apps/desktop/src/athena/UPSTREAM-MERGE-BRANDING.md``.
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import json
 import logging
@@ -69,6 +70,16 @@ HOOKS: tuple[tuple[str, str, str], ...] = (
     ("hermes_cli/main.py", "athena_brand.install_cli()", "argparse help, usage and errors"),
     ("tui_gateway/server.py", "athena_brand.brand_event(", "error, status and notice events"),
     ("tui_gateway/server.py", "athena_brand.brand(msg)", "JSON-RPC error messages"),
+    ("tui_gateway/server.py", "athena_brand.brand_rpc_result(", "the error text of a failed JSON-RPC result"),
+    ("agent/status_output.py", "athena_brand.brand_status_args(", "the agent's status, wait and notice lines, to every driver"),
+    ("agent/turn_failure_copy.py", "@athena_brand.branded", "failed-turn copy (site_copy, nonretryable_copy)"),
+    ("tui_gateway/user_messages.py", "@athena_brand.branded", "failed-turn text, busy refusal, agent start failure"),
+    ("storage_user_copy.py", "athena_brand.brand_all(", "session-storage failure copy"),
+    ("storage_user_copy.py", "athena_brand.brand(prefix)", "the session-history-unavailable notice"),
+    ("agent/onboarding_text.py", "athena_brand.brand(", "the onboarding greeting"),
+    ("agent/onboarding_text.py", "@athena_brand.branded", "the onboarding opening prompt and reminders"),
+    ("agent/turn_facade_lease.py", "athena_brand.brand(", "the turn result when another process holds the session"),
+    ("agent/primary_auth_fallback.py", "@athena_brand.branded", "the failed turn's sign-in-again lead"),
 )
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -329,6 +340,65 @@ def brand_event(event: str, payload: Any) -> Any:
         return payload
     changed = {key: rename(payload[key]) for key in keys if isinstance(payload.get(key), str) and "Hermes" in payload[key]}
     return {**payload, **changed} if changed else payload
+
+
+#: Keys of a failed JSON-RPC result (``ok`` or ``success`` false) that hold the error text.
+_RPC_FAILURE_KEYS = ("error", "message", "detail", "reason", "hint")
+
+
+def brand_rpc_result(result: Any) -> Any:
+    """A JSON-RPC result with its error text renamed when it reports a failure (``ok: false`` or
+    ``success: false``), in an Athena install. A successful result is data and passes as is."""
+    if not isinstance(result, dict) or not enabled() or (
+            result.get("ok") is not False and result.get("success") is not False):
+        return result
+    changed = {key: rename(result[key]) for key in _RPC_FAILURE_KEYS
+               if isinstance(result.get(key), str) and "Hermes" in result[key]}
+    return {**result, **changed} if changed else result
+
+
+def brand_all(value: Any) -> Any:
+    """``value`` (a text, or a tuple or list of texts) renamed in an Athena install; the input
+    itself in a stock run. For a copy table looked up as a tuple."""
+    return _brand_value(value) if enabled() else value
+
+
+# ── agent status and failure text ────────────────────────────────────────────
+
+#: The agent's callbacks that carry its own status words to a driver (Desktop, messaging, ACP):
+#: lifecycle and warning lines, the wait line, out-of-band notices. Never the model's text.
+_STATUS_CALLBACKS = frozenset({"status_callback", "thinking_callback", "notice_callback"})
+
+
+def _same_kind(value: str, new: str) -> str:
+    """``new`` as the same ``str`` subclass as ``value``: drivers classify status lines by type
+    (``DiagnosticText``, ``CompactionProgressText``), so a renamed line keeps its mark."""
+    if type(value) is str:
+        return new
+    out = type(value)(new)
+    if getattr(value, "__dict__", None):
+        out.__dict__.update(value.__dict__)
+    return out
+
+
+def _brand_status(value: Any) -> Any:
+    if isinstance(value, str):
+        new = rename(value) if "Hermes" in value else value
+        return value if new == value else _same_kind(value, new)
+    text = getattr(value, "text", None)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type) and isinstance(text, str) and "Hermes" in text:
+        new = rename(text)
+        return value if new == text else dataclasses.replace(value, text=new)
+    return value
+
+
+def brand_status_args(callback: str, args: tuple[Any, ...]) -> tuple[Any, ...]:
+    """The arguments of one of the agent's status callbacks with its words renamed, in an Athena
+    install: a status or wait line (its ``str`` subclass kept) or an ``AgentNotice``'s text.
+    Other callbacks and a stock run get ``args`` itself."""
+    if callback not in _STATUS_CALLBACKS or not enabled():
+        return args
+    return tuple(_brand_status(arg) for arg in args)
 
 
 # ── identity ─────────────────────────────────────────────────────────────────

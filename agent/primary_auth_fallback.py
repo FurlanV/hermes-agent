@@ -13,6 +13,8 @@ import contextvars
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from hermes_cli import athena_brand
+
 # Private runtime-dict key stamped by the resolution-time fallback walker.
 RUNTIME_KEY = "_primary_auth_failure"
 
@@ -110,6 +112,7 @@ _BACKUP_PROBLEM = {
 }
 
 
+@athena_brand.branded
 def primary_auth_lead(failure: PrimaryAuthFailure, *, backup: str, failure_reason: Any, error: Any) -> str:
     """Root cause first (re-login the primary, exact command), then the backup's own problem."""
     from agent.redact import redact_sensitive_text

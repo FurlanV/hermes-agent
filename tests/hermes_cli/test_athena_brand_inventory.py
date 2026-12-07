@@ -100,7 +100,11 @@ def test_routes_follow_the_file_too(inventory):
     assert _routes(inventory, "gateway/run.py", 'async def f(a):\n    await a.send("Hermes is back")\n') == [
         ("Hermes is back", "messaging gateway text")]
     assert _routes(inventory, "agent/example.py", 'NOTE = "Hermes stopped this turn"\n') == [
+        ("Hermes stopped this turn", "agent text on another path")]
+    assert _routes(inventory, "agent/turn_failure_copy.py", 'NOTE = "Hermes stopped this turn"\n') == [
         ("Hermes stopped this turn", "agent status and failure text")]
+    assert _routes(inventory, "agent/example.py", 'def f(agent):\n    agent._emit_warning("Hermes is waiting")\n') == [
+        ("Hermes is waiting", "agent status and failure text")]
 
 
 def test_the_document_round_trips_its_open_rows(inventory, mentions):

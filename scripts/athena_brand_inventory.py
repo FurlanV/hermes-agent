@@ -69,8 +69,14 @@ R_CLI = Route("command-line output", OPEN, "print() in the hermes command (setup
 R_TOOL_TEXT = Route("tool result text", OPEN, "text a tool returns to the model")
 R_GATEWAY = Route("messaging gateway text", OPEN, "hard-coded messages of gateway/ and platform adapters")
 R_ERROR = Route("error message", OPEN, "an exception's text; reaches a user only where an error is shown raw")
-R_AGENT = Route("agent status and failure text", OPEN, "what the agent loop, the session store and the TUI "
-                "gateway say about a turn (failure copy, recovery hints, onboarding)")
+R_AGENT = Route("agent status and failure text", COVERED, "agent/status_output.py (status, wait and notice lines), "
+                "agent/turn_failure_copy.py, tui_gateway/user_messages.py, storage_user_copy.py, "
+                "agent/onboarding_text.py; tui_gateway/server.py events, _err and failed _ok results")
+R_AGENT_NOTE = Route("model-facing turn note", OPEN, "text the engine adds to the conversation for the model: a "
+                     "worker or curator brief, a plan-mode or Mixture-of-Agents note, a compression or recovery marker")
+R_AGENT_OTHER = Route("agent text on another path", OPEN, "agent, session-store or TUI-gateway text that leaves "
+                      "through none of the hooked places (a turn result built in place, slash-command output, a stored "
+                      "label)")
 R_PLUGIN = Route("bundled plugin text", OPEN, "text of plugins/ (dashboards, providers, platforms' own UI)")
 R_ACP = Route("ACP adapter text", OPEN, "text of acp_adapter/ (editors that drive the agent)")
 R_NAME = Route("bare name passed as a value", OPEN, "\"Hermes\" or \"Hermes Agent\" alone: an attribution "
@@ -90,10 +96,11 @@ RECOMMEND = {
                     "catalog (locales/en.yaml) upstream if a platform is ever turned on.",
     R_ERROR.name: "The Desktop brands errors where it shows them (toasts). Nothing to do unless a raw error "
                   "screen is reported.",
-    R_AGENT.name: "The next hooks to add, one module at a time (agent/turn_failure_copy.py, agent/turn_recovery.py, "
-                  "agent/onboarding_text.py, tui_gateway/user_messages.py, storage_user_copy.py). Some of this "
-                  "text is compared with stored messages (failed_turn_notice), so each needs a read first. What "
-                  "leaves as an error, status or notice event is already renamed on the way out.",
+    R_AGENT_NOTE.name: "The system prompt already tells the model it is Athena. Hook a note's producer (one "
+                       "decorator) if the model is seen repeating its Hermes to a user. Notes stored in history must "
+                       "be renamed where they are made, never afterwards (prompt caching).",
+    R_AGENT_OTHER.name: "Read each one: find where it leaves (a slash command's output, a turn result built in "
+                        "place, an RPC success result) and hook that place, or give it a route here.",
     R_PLUGIN.name: "Athena's catalog decides which plugins a role gets; rename in a plugin only when it is offered.",
     R_ACP.name: "Not an Athena surface.",
     R_NAME.name: "Mostly provider attribution and keychain labels, which Athena's UI does not show. Read new ones.",
@@ -214,8 +221,50 @@ def _route(file: str, text: str, stack: list[ast.AST]) -> Route:
     if file.startswith("acp_adapter/"):
         return R_ACP
     if file.startswith(("agent/", "tui_gateway/", "persistence/", "session_rules/", "providers/")) or "/" not in file:
-        return R_AGENT
+        return _agent_route(file, text, calls)
     return R_OTHER
+
+
+#: The agent's status rail (agent/status_output.py): each of these reaches the driver's status,
+#: wait or notice callback, which the pass renames.
+_STATUS_RAIL = frozenset({
+    "_emit_status", "_emit_warning", "_emit_diagnostic_status", "_emit_startup_warning", "_buffer_status",
+    "_buffer_diagnostic_status", "_emit_wait_notice", "_emit_diagnostic_wait", "_emit_notice", "AgentNotice"})
+#: Printed by the hermes command only (``fail_turn``'s notices go to the verbose printer).
+_PRINTS = frozenset({"print", "_print", "_cprint", "_vprint", "_safe_print", "_vlines", "_plines", "fail_turn"})
+#: Modules whose copy leaves through a hooked function (see athena_brand.HOOKS), or whose every exit to
+#: the Desktop is hooked (TUI gateway: events, _err, failed _ok results, tool results).
+_AGENT_COPY = re.compile(
+    r"^(agent/(turn_failure_copy|onboarding_text|turn_facade_lease|primary_auth_fallback)\.py|storage_user_copy\.py|session_rules/onboarding_first_tasks\.py|"
+    r"tui_gateway/(user_messages|contracts/registry|methods_config|methods_groups|session_lifecycle)\.py)$")
+#: Agent and gateway modules whose text is a built-in tool's result (a read refusal, a delegation
+#: refusal, a GUI request no Desktop window answered).
+_AGENT_TOOL_TEXT = re.compile(
+    r"^(agent/(file_safety|subagent_lifecycle)\.py|tui_gateway/(server|server_requests|theme_bridge)\.py)$")
+_AGENT_NOTES = re.compile(
+    r"^(agent/(acp_client|codex_runtime_history_seed|compression_marker|curator|kanban_stop|learn_prompt|moa_loop|"
+    r"plan_prompt|replay_cleanup|tool_executor|transports/hermes_tools_mcp_server)\.py|tui_gateway/methods_prompt\.py)$")
+#: Labels and identifiers stored or sent as values: a keychain item, a git trailer, a user agent.
+_AGENT_LABELS = re.compile(
+    r"^(agent/(anthropic_adapter|checkpoints/manager|codex_headers|vault_backends/local|vault_keychain)\.py|"
+    r"tui_gateway/(hosted_room_peer_http|methods_vault|methods_session)\.py)$")
+
+
+def _agent_route(file: str, text: str, calls: list[str]) -> Route:
+    names = {c.split(".")[-1] for c in calls}
+    if names & _STATUS_RAIL or _AGENT_COPY.search(file):
+        return R_AGENT
+    if _AGENT_TOOL_TEXT.search(file):
+        return R_TOOL_TEXT
+    if names & _PRINTS:
+        return R_CLI
+    if re.search(r"%[sdr]", text):  # a printf-style template: in these modules, a log message
+        return R_LOG
+    if _AGENT_LABELS.search(file) or (file == "agent/anthropic_credentials.py" and "Authorize" not in text):
+        return R_NAME
+    if _AGENT_NOTES.search(file) and "is not supported by" not in text:
+        return R_AGENT_NOTE
+    return R_AGENT_OTHER
 
 
 _FILES: list[str] | None = None
@@ -325,11 +374,11 @@ def hook_problems() -> list[str]:
 # ── the document ─────────────────────────────────────────────────────────────
 
 ROUTES = [R_PROMPT, R_SOUL, R_VOICE, R_TOOL, R_COMMAND, R_CATALOG, R_SKILL, R_RPC, R_ARGPARSE,
-          R_AGENT, R_CLI, R_TOOL_TEXT, R_GATEWAY, R_ERROR, R_PLUGIN, R_ACP, R_NAME, R_SKILL_FILE, R_TUI, R_WEB,
+          R_AGENT, R_AGENT_NOTE, R_AGENT_OTHER, R_CLI, R_TOOL_TEXT, R_GATEWAY, R_ERROR, R_PLUGIN, R_ACP, R_NAME, R_SKILL_FILE, R_TUI, R_WEB,
           R_OTHER, R_LOG, R_INTERNAL, R_SCRIPT]
 
 #: Open routes listed row by row (new rows fail the check); the others are counted per file.
-ROW_ROUTES = (R_AGENT.name, R_CLI.name, R_TOOL_TEXT.name, R_GATEWAY.name, R_ERROR.name, R_PLUGIN.name, R_ACP.name,
+ROW_ROUTES = (R_AGENT_NOTE.name, R_AGENT_OTHER.name, R_CLI.name, R_TOOL_TEXT.name, R_GATEWAY.name, R_ERROR.name, R_PLUGIN.name, R_ACP.name,
               R_NAME.name, R_OTHER.name)
 COUNT_ROUTES = (R_SKILL_FILE.name, R_TUI.name, R_WEB.name)
 

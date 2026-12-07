@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from hermes_cli import athena_brand
+
 # Provider-layer failure codes → (title, hint). Codes are ``agent.error_classifier.FailoverReason``
 # values carried in ``error_surface.code``; anything unlisted falls back on the layer table.
 _TURN_ERROR_CODE_COPY: dict[str, tuple[str, str]] = {
@@ -86,6 +88,7 @@ def turn_error_hint(surface: dict | None, recoverable: bool = True) -> str:
     return hint if recoverable else hint.replace("Send /retry", "Pick another model with /model")
 
 
+@athena_brand.branded
 def turn_error_text(error: Any, surface: dict | None = None, *, recoverable: bool = True) -> str:
     """The assistant-slot text for a turn that produced no reply: title, what it means for the
     user, the raw provider detail on its own dimmed-able line, and the next step."""
@@ -99,6 +102,7 @@ def turn_error_text(error: Any, surface: dict | None = None, *, recoverable: boo
     return "\n".join(lines)
 
 
+@athena_brand.branded
 def busy_message(command: str, compressing: bool = False) -> str:
     """4009 refusal for a history-mutating command while a reply is streaming. There is no
     ``/interrupt`` slash command on any client: Desktop has a Stop button, the terminal TUI uses
@@ -122,6 +126,7 @@ _AUTH_LOCK_TIMEOUT_PREFIXES = (
 )
 
 
+@athena_brand.branded
 def agent_init_failed_message(exc: Any) -> str:
     detail = str(exc).rstrip(". ")  # resolver messages end in a sentence; no ".." before the hint
     if any(prefix in detail for prefix in _AUTH_LOCK_TIMEOUT_PREFIXES):

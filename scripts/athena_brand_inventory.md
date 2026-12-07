@@ -27,19 +27,21 @@ python scripts/athena_brand_inventory.py --check   # fail on a lost hook or a ne
 | skill body | covered | 491 | 139 | tools/skills_tool.py skill_view (brand_skill_view) |
 | gateway RPC error or status | covered | 6 | 3 | tui_gateway/server.py _err and _emit |
 | command-line help | covered | 82 | 45 | hermes_cli/main.py install_cli (argparse output) |
-| agent status and failure text | open | 156 | 69 | what the agent loop, the session store and the TUI gateway say about a turn (failure copy, recovery hints, onboarding) |
-| command-line output | open | 591 | 217 | print() in the hermes command (setup, doctor, status, banners) |
-| tool result text | open | 82 | 57 | text a tool returns to the model |
+| agent status and failure text | covered | 53 | 13 | agent/status_output.py (status, wait and notice lines), agent/turn_failure_copy.py, tui_gateway/user_messages.py, storage_user_copy.py, agent/onboarding_text.py; tui_gateway/server.py events, _err and failed _ok results |
+| model-facing turn note | open | 15 | 12 | text the engine adds to the conversation for the model: a worker or curator brief, a plan-mode or Mixture-of-Agents note, a compression or recovery marker |
+| agent text on another path | open | 43 | 29 | agent, session-store or TUI-gateway text that leaves through none of the hooked places (a turn result built in place, slash-command output, a stored label) |
+| command-line output | open | 600 | 221 | print() in the hermes command (setup, doctor, status, banners) |
+| tool result text | open | 103 | 62 | text a tool returns to the model |
 | messaging gateway text | open | 95 | 55 | hard-coded messages of gateway/ and platform adapters |
 | error message | open | 119 | 67 | an exception's text; reaches a user only where an error is shown raw |
 | bundled plugin text | open | 31 | 3 | text of plugins/ (dashboards, providers, platforms' own UI) |
 | ACP adapter text | open | 10 | 5 | text of acp_adapter/ (editors that drive the agent) |
-| bare name passed as a value | open | 45 | 34 | "Hermes" or "Hermes Agent" alone: an attribution header, a keychain label, a default title |
+| bare name passed as a value | open | 57 | 42 | "Hermes" or "Hermes Agent" alone: an attribution header, a keychain label, a default title |
 | skill supporting file | open | 270 | 107 | a file beside SKILL.md, read with skill_view(name, file_path) |
 | terminal UI (ui-tui) | open | 39 | 14 | TypeScript text of the Ink terminal UI |
 | web dashboard (web) | open | 305 | 36 | TypeScript text of the browser dashboard |
 | other text | open | 0 | 0 | a string no rule places |
-| log | not read | 78 | 50 | written to a log file, not shown as the product's voice |
+| log | not read | 81 | 51 | written to a log file, not shown as the product's voice |
 | internal | not read | 17 | 16 | a marker, a pattern or a comparison the engine matches, not prose |
 | skill script | not read | 25 | 15 | code of a skill's scripts/ folder: the agent runs it, nobody reads it as prose |
 
@@ -67,12 +69,44 @@ Where upstream code calls the pass (`athena_brand.HOOKS`).
 | hermes_cli/main.py | `athena_brand.install_cli()` | argparse help, usage and errors |
 | tui_gateway/server.py | `athena_brand.brand_event(` | error, status and notice events |
 | tui_gateway/server.py | `athena_brand.brand(msg)` | JSON-RPC error messages |
+| tui_gateway/server.py | `athena_brand.brand_rpc_result(` | the error text of a failed JSON-RPC result |
+| agent/status_output.py | `athena_brand.brand_status_args(` | the agent's status, wait and notice lines, to every driver |
+| agent/turn_failure_copy.py | `@athena_brand.branded` | failed-turn copy (site_copy, nonretryable_copy) |
+| tui_gateway/user_messages.py | `@athena_brand.branded` | failed-turn text, busy refusal, agent start failure |
+| storage_user_copy.py | `athena_brand.brand_all(` | session-storage failure copy |
+| storage_user_copy.py | `athena_brand.brand(prefix)` | the session-history-unavailable notice |
+| agent/onboarding_text.py | `athena_brand.brand(` | the onboarding greeting |
+| agent/onboarding_text.py | `@athena_brand.branded` | the onboarding opening prompt and reminders |
+| agent/turn_facade_lease.py | `athena_brand.brand(` | the turn result when another process holds the session |
+| agent/primary_auth_fallback.py | `@athena_brand.branded` | the failed turn's sign-in-again lead |
 
 ## Open, with a recommendation
 
-### agent status and failure text (156)
+### model-facing turn note (15)
 
-The next hooks to add, one module at a time (agent/turn_failure_copy.py, agent/turn_recovery.py, agent/onboarding_text.py, tui_gateway/user_messages.py, storage_user_copy.py). Some of this text is compared with stored messages (failed_turn_notice), so each needs a read first. What leaves as an error, status or notice event is already renamed on the way out.
+The system prompt already tells the model it is Athena. Hook a note's producer (one decorator) if the model is seen repeating its Hermes to a user. Notes stored in history must be renamed where they are made, never afterwards (prompt caching).
+
+| File | Text |
+|---|---|
+| agent/acp_client.py | You are being used as the active ACP agent backend for Hermes. |
+| agent/codex_runtime_history_seed.py | Prior conversation from this Hermes session (the thread you are continuing was started fresh; treat these tur… |
+| agent/compression_marker.py | {omitted:,} of {total:,} chars omitted here by Hermes's context compressor. This is NOT part of the original … |
+| agent/curator.py | You are running as Hermes' background skill CURATOR. This is an UMBRELLA-BUILDING consolidation pass, not a p… |
+| agent/kanban_stop.py | [System: You are a Hermes kanban worker. A plain-text reply is NOT a terminal state for the board. Task `{}` … |
+| agent/learn_prompt.py | Follow the Hermes skill-authoring standards exactly. These are the same HARDLINE rules a maintainer enforces … |
+| agent/moa_loop.py | You are the aggregator in a Mixture of Agents process. Synthesize the reference responses into concise, actio… |
+| agent/moa_loop.py | [Mixture of Agents context — use this as private guidance for the normal Hermes agent loop. You may call tool… |
+| agent/plan_prompt.py | For this turn, you are in PLAN MODE — planning only. - Do not implement code. - Do not edit project files exc… |
+| agent/replay_cleanup.py | [Orphan recovery: this tool may have executed before Hermes stopped; its effect is UNKNOWN. Inspect current s… |
+| agent/tool_executor.py | Tool was not executed because effect-capable arguments contain a Hermes context-compression artifact. Recover… |
+| agent/transports/hermes_tools_mcp_server.py | Hermes Agent's tool surface, exposed for use inside a Codex session. Use these for capabilities Codex's built… |
+| agent/transports/hermes_tools_mcp_server.py | Hermes {} tool |
+| tui_gateway/methods_prompt.py | Before declaring success, verify the Preview URL responds with the intended app, not Hermes Desktop. If it se… |
+| tui_gateway/methods_prompt.py | Restart exactly the app intended for the Preview URL, not Hermes Desktop itself. |
+
+### agent text on another path (43)
+
+Read each one: find where it leaves (a slash command's output, a turn result built in place, an RPC success result) and hook that place, or give it a route here.
 
 | File | Text |
 |---|---|
@@ -80,20 +114,9 @@ The next hooks to add, one module at a time (agent/turn_failure_copy.py, agent/t
 | agent/account_usage_nous.py | Status: included usage paused. See Billing in the Portal. Until then, Hermes uses your credits. |
 | agent/account_usage_nous.py | Status: included usage paused. Your subscription payment failed. Update your card to restore it. Until then, … |
 | agent/acp_client.py | ACP client method '{}' is not supported by Hermes yet. |
-| agent/acp_client.py | You are being used as the active ACP agent backend for Hermes. |
-| agent/anthropic_adapter.py | Hermes agent |
-| agent/anthropic_credentials.py | Authorize Hermes with your Claude Pro/Max subscription. |
-| agent/anthropic_credentials.py | Hermes OAuth credentials |
-| agent/anthropic_credentials.py | Non-secret one-way fingerprints of Anthropic OAuth credentials whose rotation was consumed server-side but ne… |
 | agent/api_error_summary.py | Hermes can't reach the model provider. You may be offline. Check your internet connection and try again. |
-| agent/checkpoints/manager.py | Hermes Checkpoint |
-| agent/checkpoints/manager.py | Hermes-Taken-At |
-| agent/codex_headers.py | codex_cli_rs/0.0.0 (Hermes Agent) |
-| agent/codex_runtime_history_seed.py | Prior conversation from this Hermes session (the thread you are continuing was started fresh; treat these tur… |
-| agent/compression_marker.py | {omitted:,} of {total:,} chars omitted here by Hermes's context compressor. This is NOT part of the original … |
 | agent/context_file_sources.py | not loaded — cwd fell back to the Hermes install tree |
 | agent/conversation_compression.py | To make this permanent, use a larger compression model in config.yaml: auxiliary: compression: model: <model-… |
-| agent/conversation_compression.py | ℹ Configured compression model '{}' failed, so Hermes summarised with your main model instead. Check auxiliar… |
 | agent/conversation_compression.py | ⚠ No auxiliary LLM provider configured: Hermes has no helper model for summarising long chats, so older messa… |
 | agent/conversation_loop.py | Ollama loaded `{}` with only {} tokens of runtime context, but Hermes needs at least {} tokens for reliable t… |
 | agent/copilot_acp_client.py | Hermes ACP mode requires the NEW GitHub Copilot CLI (github.com/github/copilot-cli), but the binary it just s… |
@@ -101,50 +124,16 @@ The next hooks to add, one module at a time (agent/turn_failure_copy.py, agent/t
 | agent/credential_sources.py | External CLI logins (Codex CLI, Claude Code) are not adopted: auth.adopt_external_logins is false. Hermes use… |
 | agent/credential_sources.py | The pool entry is now suppressed — Hermes will ignore {} until you run `hermes auth add {}`. |
 | agent/credential_sources.py | Unset it there (shell profile, systemd EnvironmentFile, launchd plist, etc.) or it will keep being visible to… |
-| agent/curator.py | You are running as Hermes' background skill CURATOR. This is an UMBRELLA-BUILDING consolidation pass, not a p… |
 | agent/estop.py | ⏸️ Hermes is paused{}. New work is on hold; run `hermes resume` to pick things back up. |
-| agent/file_safety.py | a per-task mirror created by a non-local terminal backend (docker/daytona/etc.). Writes here land on a copy t… |
-| agent/file_safety.py | is a Hermes MCP token file and cannot be read directly. |
-| agent/file_safety.py | is a Hermes Webapp sign-in file (the browser credential or its sign-in records) and cannot be read directly. |
-| agent/file_safety.py | is a Hermes credential store and cannot be read directly. Provider tools consume these credentials through in… |
-| agent/file_safety.py | is a Hermes credential store directory and cannot be read directly. |
-| agent/file_safety.py | is an internal Hermes cache file and cannot be read directly to prevent prompt injection. Use the skills_list… |
-| agent/file_safety.py | is inside a Hermes credential store and cannot be read directly. |
-| agent/file_safety.py | is inside the Hermes credential vault (encrypted secrets + local key) and cannot be read directly (browser_va… |
-| agent/file_safety.py | is inside the Hermes real-profile browser snapshot (copied cookies/logins) and cannot be read directly. |
-| agent/file_safety.py | is the Hermes MCP token directory and cannot be read directly. |
-| agent/file_safety.py | is the Hermes Webapp sign-in directory and cannot be read directly. |
-| agent/file_safety.py | is the Hermes credential vault directory and cannot be read directly (secrets are filled server-side by brows… |
-| agent/file_safety.py | is the Hermes real-profile browser snapshot directory (copied cookies/logins) and cannot be read directly. |
-| agent/file_safety.py | the container's bind-mounted home — a per-task mirror that the host Hermes process never reads. The authorita… |
 | agent/gemini_native_adapter.py | Your Google API key is on the free tier (a few hundred requests/day for Gemini Flash models). Hermes typicall… |
 | agent/insights.py | ║ 📊 Hermes Insights ║ |
 | agent/insights.py | 📊 **Hermes Insights** — Last {} days |
-| agent/kanban_stop.py | [System: You are a Hermes kanban worker. A plain-text reply is NOT a terminal state for the board. Task `{}` … |
-| agent/learn_prompt.py | Follow the Hermes skill-authoring standards exactly. These are the same HARDLINE rules a maintainer enforces … |
 | agent/learning_graph_render.py | no learning yet — keep using Hermes and it maps out here |
 | agent/lsp/servers.py | & '{}' -BundledModulesPath '{}' -LogPath '{}' -SessionDetailsPath '{}' -FeatureFlags @() -AdditionalModules @… |
 | agent/lsp/servers.py | vue-language-server: the installed @vue/language-server is 3.x, which only works behind a client-hosted tsser… |
 | agent/manual_compression_feedback.py | Summary generation failed; Hermes used limited fallback context and removed {} message(s). |
-| agent/moa_loop.py | You are the aggregator in a Mixture of Agents process. Synthesize the reference responses into concise, actio… |
-| agent/moa_loop.py | [Mixture of Agents context — use this as private guidance for the normal Hermes agent loop. You may call tool… |
 | agent/onboarding.py | A legacy OpenClaw directory was detected at ~/.openclaw/. To port your config, memory, and skills over to Her… |
-| agent/onboarding_text.py | Bonjour, je suis Hermes. Configurons tout pour vous. Ensuite, nous ferons quelque chose de génial. |
-| agent/onboarding_text.py | Hallo, ich bin Hermes. Richten wir alles für Sie ein. Danach machen wir etwas Cooles. |
-| agent/onboarding_text.py | Hermes runs on another computer than the user's: say which machine anything is installed on. |
-| agent/onboarding_text.py | Hi, I'm Hermes. Let's set things up for you. Then we'll get something cool done. |
-| agent/onboarding_text.py | Hola, soy Hermes. Vamos a dejarlo todo listo para ti. Luego haremos algo genial. |
-| agent/onboarding_text.py | [System note: This is the user's first time opening the Hermes desktop app. You run their first-run onboardin… |
-| agent/onboarding_text.py | the computer running Hermes, which is not the one in front of the user |
-| agent/onboarding_text.py | Привет, я Hermes. Давайте всё настроим под вас. А потом сделаем что-нибудь классное. |
-| agent/onboarding_text.py | مرحبًا، أنا Hermes. لنجهّز كل شيء لك، ثم ننجز معًا شيئًا رائعًا. |
-| agent/onboarding_text.py | こんにちは、Hermes です。まずはあなたに合わせて設定しましょう。そのあと、何かすごいものを作りましょう。 |
-| agent/onboarding_text.py | 你好，我是 Hermes。我们先帮你把一切设置好，然后一起做点很酷的事。 |
-| agent/onboarding_text.py | 你好，我是 Hermes。我們先幫你把一切設定好，然後一起做點很酷的事。 |
-| agent/plan_prompt.py | For this turn, you are in PLAN MODE — planning only. - Do not implement code. - Do not edit project files exc… |
-| agent/primary_auth_fallback.py | ⚠️ {} needs you to sign in again: run `{}`. Its login failed ({}), so Hermes switched to the backup provider … |
 | agent/relay_tools.py | Synchronous Hermes Relay tool execution cannot run on an active event-loop thread |
-| agent/replay_cleanup.py | [Orphan recovery: this tool may have executed before Hermes stopped; its effect is UNKNOWN. Inspect current s… |
 | agent/runtime_self_protection.py | the Python interpreter this Hermes runtime is running from |
 | agent/runtime_self_protection.py | the base interpreter this Hermes venv depends on |
 | agent/runtime_self_protection.py | the uv-managed Python install this Hermes venv depends on ({}) |
@@ -152,35 +141,6 @@ The next hooks to add, one module at a time (agent/turn_failure_copy.py, agent/t
 | agent/secret_scope.py | Hermes could not read {} (an internal profile-scoping bug on the multiplexed gateway, not your configuration)… |
 | agent/secret_sources/command.py | Run the helper manually in a shell to see its real error — Hermes discards helper stderr so diagnostics can't… |
 | agent/secret_sources/registry.py | Ignoring secret source '{}': built against secret-source API v{}, this Hermes speaks v{} |
-| agent/shell_hooks.py | ⚠ Hermes is about to register a shell hook that will run a command on your behalf. Event: {} Command: {} Comm… |
-| agent/subagent_lifecycle.py | Per-tool blocking is not supported; use allowed_toolsets. Hermes always blocks unsafe child tools. |
-| agent/subagent_lifecycle.py | working_directory is not supported because Hermes delegates use isolated task environments. |
-| agent/tool_executor.py | Tool was not executed because effect-capable arguments contain a Hermes context-compression artifact. Recover… |
-| agent/transports/hermes_tools_mcp_server.py | Hermes Agent's tool surface, exposed for use inside a Codex session. Use these for capabilities Codex's built… |
-| agent/transports/hermes_tools_mcp_server.py | Hermes {} tool |
-| agent/turn_facade_lease.py | Stopped waiting for another Hermes process on this session. Your message was not processed. |
-| agent/turn_facade_lease.py | ⏳ Another Hermes process is using this session; waiting for it to finish before starting your turn... |
-| agent/turn_facade_lease.py | ⏳ Another Hermes process kept this session busy too long. Your message was not processed - wait for the other… |
-| agent/turn_facade_lease.py | ⏳ Still waiting for the other Hermes process on this session ({}s)... |
-| agent/turn_failure_copy.py | Hermes couldn't verify {label}'s security certificate, so the connection was refused. This is usually a corpo… |
-| agent/turn_failure_copy.py | Hermes hit an internal error while handling the model's reply and stopped this turn. |
-| agent/turn_failure_copy.py | Hermes hit repeated errors and stopped this turn so it wouldn't keep retrying. |
-| agent/turn_failure_copy.py | Hermes was shutting down and stopped this turn. Your conversation is saved — reopen it{resume} and send your … |
-| agent/turn_failure_copy.py | The model server rejected this request as too large, but this conversation is only about {tokens:,} tokens — … |
-| agent/turn_failure_copy.py | The model's action arrived cut off partway through, so Hermes didn't run it. Nothing was changed. The model d… |
-| agent/turn_failure_copy.py | The model's reply was cut off before it finished (it hit its output length limit), so Hermes didn't run the i… |
-| agent/turn_failure_copy.py | This conversation (including attachments) has grown too large to send to {model}, and Hermes couldn't shrink … |
-| agent/turn_failure_copy.py | This conversation has grown too long for {model} to read, and Hermes couldn't shrink it enough automatically.… |
-| agent/turn_overflow.py | 💡 Hermes has no user setting for the output cap — check the endpoint's default max output (completion) tokens… |
-| agent/turn_preflight_gate.py | ❌ Ollama runtime context is too small for Hermes tool use |
-| agent/turn_recovery.py | Your session ended and Hermes couldn't start a new one. |
-| agent/turn_recovery.py | refreshed by another client (Codex CLI, VS Code) or another Hermes profile. |
-| agent/turn_recovery.py | • Check ANTHROPIC_TOKEN in {}/.env for Hermes-managed OAuth/setup tokens |
-| agent/turn_recovery.py | • Hermes login (OAuth): run 'hermes auth add anthropic' to sign in again, then retry |
-| agent/turn_recovery.py | • Inspect what Hermes holds: hermes auth list anthropic |
-| agent/turn_recovery.py | 💡 Hermes couldn't verify the provider's security certificate. This fails the same |
-| agent/vault_backends/local.py | Hermes vault |
-| agent/vault_keychain.py | Hermes Agent vault key |
 | persistence/sqlite/_holder.py | state.db was empty or damaged ({} bytes) and has been {}; Hermes started with a fresh, empty session database… |
 | persistence/sqlite/_schema_ddl.py | DROP TRIGGER IF EXISTS sessions_runtime_ledger_delete_guard; CREATE TRIGGER IF NOT EXISTS sessions_runtime_le… |
 | persistence/sqlite/_state/common.py | unknown (no holder record; pre-fix writer or non-Hermes) |
@@ -191,53 +151,24 @@ The next hooks to add, one module at a time (agent/turn_failure_copy.py, agent/t
 | persistence/sqlite/admin/_reconcile.py | Session store for profile '{}' is behind this Hermes version ({}), and a running gateway owns it{}, so browsi… |
 | persistence/sqlite/admin/_reconcile.py | Session store for profile '{}' is behind this Hermes version ({}), but {} is not writable by this user, so br… |
 | providers/__init__.py | removed from the Hermes plugin catalog: {} |
-| session_rules/onboarding_first_tasks.py | Explain how Hermes works |
-| session_rules/onboarding_first_tasks.py | First capture their Blender window with get_screenshot_of_window_as_image, copy the image it saved over previ… |
-| session_rules/onboarding_first_tasks.py | build a living page that shows how Hermes works, from the real docs and this install |
-| sqlite_support.py | %s: database.journal_mode=delete is configured but the on-disk database is already WAL; keeping WAL (a live d… |
-| sqlite_support.py | %s: existing WAL-mode database is on a cross-VM filesystem (virtiofs/9p — typical for Docker Desktop / OrbSta… |
-| sqlite_support.py | %s: existing WAL-mode database is on a network filesystem (nfs/cifs/smb/sshfs). Every WAL shared-memory (-shm… |
 | sqlite_support.py | Hermes-managed installs can repair the embedded runtime with `{}` |
 | sqlite_support.py | install a Python build bundled with SQLite 3.51.3+ (or backports 3.50.7 / 3.44.6) and restart Hermes |
-| storage_user_copy.py | Hermes can't open its session history right now |
-| storage_user_copy.py | Move it to a local disk (`hermes {profile_arg}doctor` shows where it is), then start Hermes again. |
-| storage_user_copy.py | Nothing is lost. Quit every Hermes process on this profile (Desktop app, `hermes {profile_arg}gateway stop`, … |
-| storage_user_copy.py | Stop Hermes (`hermes {profile_arg}gateway stop`), run `hermes {profile_arg}doctor`, then start it again. |
-| storage_user_copy.py | Wait a moment and try again; if it persists, stop the other Hermes process (`hermes {profile_arg}gateway stop… |
-| storage_user_copy.py | another Hermes process still holds an old copy of the session database's write-ahead log, so Hermes stopped w… |
-| storage_user_copy.py | another Hermes process took over this session |
-| storage_user_copy.py | the session database file was replaced while Hermes was running |
-| storage_user_copy.py | the session database is locked by another Hermes process |
-| tui_gateway/contracts/registry.py | invalid params for {}: {}: {} — the client and the Hermes backend are out of sync (different versions); run `… |
-| tui_gateway/contracts/registry.py | unknown method: {} — not available on this Hermes backend |
-| tui_gateway/hosted_room_peer_http.py | Hermes-RoomLink/1.0 |
-| tui_gateway/methods_config.py | No Hermes provider is configured. |
-| tui_gateway/methods_groups.py | Group Chat worker is unavailable. Restart the Hermes gateway and try again. |
-| tui_gateway/methods_prompt.py | Before declaring success, verify the Preview URL responds with the intended app, not Hermes Desktop. If it se… |
-| tui_gateway/methods_prompt.py | Restart exactly the app intended for the Preview URL, not Hermes Desktop itself. |
-| tui_gateway/methods_session.py | Hermes TUI Status |
-| tui_gateway/methods_vault.py | Hermes vault |
-| tui_gateway/server.py | No Hermes Desktop window answered the preview action request. The drive_preview / annotate_preview bridge is … |
-| tui_gateway/server.py | No Hermes Desktop window answered the tour request. The tour is driven by the desktop app's renderer, which u… |
-| tui_gateway/server.py | the attached client cannot answer approval requests (update the Hermes app) |
-| tui_gateway/server_requests.py | No Hermes Desktop window is showing this chat, so its preview, terminal and tour are out of reach. Ask the us… |
-| tui_gateway/session_lifecycle.py | Hermes could not safely reserve this session. Try again. |
-| tui_gateway/theme_bridge.py | No Hermes Desktop window answered the theme request. |
-| tui_gateway/user_messages.py | Hermes could not start the assistant for this session, so your message was not run. Reopen the session (or st… |
-| tui_gateway/user_messages.py | Hermes could not start the assistant for this session. Details: {}. Check the model and provider with /model,… |
-| tui_gateway/user_messages.py | Hermes could not start the assistant for this session. Details: {}. Wait for the other process to release the… |
-| tui_gateway/user_messages.py | Hermes hit an internal error while running this turn |
-| tui_gateway/user_messages.py | Hermes is still starting this session (loading tools), so this command could not run yet. Wait for the status… |
-| tui_gateway/user_messages.py | Start the local model server (Hermes desktop app, or `hermes model` → Local models), or switch with /model. |
-| tui_gateway/user_messages.py | The disk is full, so Hermes could not save the turn |
-| tui_gateway/user_messages.py | session busy — Hermes is still replying. Stop the current reply first (Stop button, or Ctrl+C in a terminal),… |
 
-### command-line output (591)
+### command-line output (600)
 
 Leave while Athena's surface is the Desktop. If the terminal becomes a supported surface, route the CLI's print helpers through athena_brand.brand, one helper at a time; do not wrap stdout (it would rewrite model output).
 
 | File | Text |
 |---|---|
+| agent/anthropic_credentials.py | Authorize Hermes with your Claude Pro/Max subscription. |
+| agent/shell_hooks.py | ⚠ Hermes is about to register a shell hook that will run a command on your behalf. Event: {} Command: {} Comm… |
+| agent/turn_overflow.py | 💡 Hermes has no user setting for the output cap — check the endpoint's default max output (completion) tokens… |
+| agent/turn_recovery.py | Your session ended and Hermes couldn't start a new one. |
+| agent/turn_recovery.py | refreshed by another client (Codex CLI, VS Code) or another Hermes profile. |
+| agent/turn_recovery.py | • Check ANTHROPIC_TOKEN in {}/.env for Hermes-managed OAuth/setup tokens |
+| agent/turn_recovery.py | • Hermes login (OAuth): run 'hermes auth add anthropic' to sign in again, then retry |
+| agent/turn_recovery.py | • Inspect what Hermes holds: hermes auth list anthropic |
+| agent/turn_recovery.py | 💡 Hermes couldn't verify the provider's security certificate. This fails the same |
 | hermes_cli/_old_updater.py | You're updating from an older version of Hermes Agent. To complete this update, run `hermes update` again. |
 | hermes_cli/_parser.py | Examples: hermes Start interactive chat hermes chat -q "Hello" Single query mode hermes --tui Launch the mode… |
 | hermes_cli/_parser.py | Hermes Agent - AI assistant with tool-calling capabilities |
@@ -811,12 +742,28 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/worktree_archive.py | Hermes worktree archive |
 | setup.py | Building wheels or sdists for hermes-agent is not supported. Hermes is distributed via the shell installer, D… |
 
-### tool result text (82)
+### tool result text (103)
 
 Brand at the tool-error helper if a model is seen repeating these to users.
 
 | File | Text |
 |---|---|
+| agent/file_safety.py | a per-task mirror created by a non-local terminal backend (docker/daytona/etc.). Writes here land on a copy t… |
+| agent/file_safety.py | is a Hermes MCP token file and cannot be read directly. |
+| agent/file_safety.py | is a Hermes Webapp sign-in file (the browser credential or its sign-in records) and cannot be read directly. |
+| agent/file_safety.py | is a Hermes credential store and cannot be read directly. Provider tools consume these credentials through in… |
+| agent/file_safety.py | is a Hermes credential store directory and cannot be read directly. |
+| agent/file_safety.py | is an internal Hermes cache file and cannot be read directly to prevent prompt injection. Use the skills_list… |
+| agent/file_safety.py | is inside a Hermes credential store and cannot be read directly. |
+| agent/file_safety.py | is inside the Hermes credential vault (encrypted secrets + local key) and cannot be read directly (browser_va… |
+| agent/file_safety.py | is inside the Hermes real-profile browser snapshot (copied cookies/logins) and cannot be read directly. |
+| agent/file_safety.py | is the Hermes MCP token directory and cannot be read directly. |
+| agent/file_safety.py | is the Hermes Webapp sign-in directory and cannot be read directly. |
+| agent/file_safety.py | is the Hermes credential vault directory and cannot be read directly (secrets are filled server-side by brows… |
+| agent/file_safety.py | is the Hermes real-profile browser snapshot directory (copied cookies/logins) and cannot be read directly. |
+| agent/file_safety.py | the container's bind-mounted home — a per-task mirror that the host Hermes process never reads. The authorita… |
+| agent/subagent_lifecycle.py | Per-tool blocking is not supported; use allowed_toolsets. Hermes always blocks unsafe child tools. |
+| agent/subagent_lifecycle.py | working_directory is not supported because Hermes delegates use isolated task environments. |
 | tools/annotate_preview_tool.py | annotate_preview is only available in the Hermes desktop app. |
 | tools/approval_detection.py | access to Hermes secrets (Windows path) |
 | tools/approval_detection.py | delete/move/wipe Hermes home or session store |
@@ -895,6 +842,11 @@ Brand at the tool-error helper if a model is seen repeating these to users.
 | tools/wake_word.py | Microphone delivers only silence. Grant the Hermes backend microphone access in System Settings > Privacy & S… |
 | toolsets.py | Email bot toolset - interact with Hermes via email (IMAP/SMTP) |
 | toolsets.py | SMS bot toolset - interact with Hermes via SMS (Twilio) |
+| tui_gateway/server.py | No Hermes Desktop window answered the preview action request. The drive_preview / annotate_preview bridge is … |
+| tui_gateway/server.py | No Hermes Desktop window answered the tour request. The tour is driven by the desktop app's renderer, which u… |
+| tui_gateway/server.py | the attached client cannot answer approval requests (update the Hermes app) |
+| tui_gateway/server_requests.py | No Hermes Desktop window is showing this chat, so its preview, terminal and tour are out of reach. Ask the us… |
+| tui_gateway/theme_bridge.py | No Hermes Desktop window answered the theme request. |
 
 ### messaging gateway text (95)
 
@@ -1164,7 +1116,7 @@ Not an Athena surface.
 | acp_adapter/gateway_session_meta.py | Other Hermes commands run on the gateway, which answers them or says why not. |
 | acp_adapter/gateway_session_meta.py | Show Hermes version |
 
-### bare name passed as a value (45)
+### bare name passed as a value (57)
 
 Mostly provider attribution and keychain labels, which Athena's UI does not show. Read new ones.
 
@@ -1172,9 +1124,17 @@ Mostly provider attribution and keychain labels, which Athena's UI does not show
 |---|---|
 | agent/acp_client.py | Hermes Agent |
 | agent/anthropic_adapter.py | Hermes Agent |
+| agent/anthropic_adapter.py | Hermes agent |
+| agent/anthropic_credentials.py | Hermes OAuth credentials |
+| agent/anthropic_credentials.py | Non-secret one-way fingerprints of Anthropic OAuth credentials whose rotation was consumed server-side but ne… |
 | agent/auxiliary_client.py | Hermes Agent |
+| agent/checkpoints/manager.py | Hermes Checkpoint |
+| agent/checkpoints/manager.py | Hermes-Taken-At |
+| agent/codex_headers.py | codex_cli_rs/0.0.0 (Hermes Agent) |
 | agent/transports/codex_app_server.py | Hermes Agent |
 | agent/transports/codex_app_server_session.py | Hermes Agent |
+| agent/vault_backends/local.py | Hermes vault |
+| agent/vault_keychain.py | Hermes Agent vault key |
 | hermes_cli/cli_agent_setup_mixin.py | Hermes |
 | hermes_cli/cli_modern_layout.py | Hermes |
 | hermes_cli/cli_render.py | Hermes Agent |
@@ -1205,6 +1165,9 @@ Mostly provider attribution and keychain labels, which Athena's UI does not show
 | plugins/model-providers/opencode-zen/__init__.py | Hermes Agent |
 | plugins/video_gen/openrouter/__init__.py | Hermes Agent |
 | plugins/web/perplexity/provider.py | Hermes Agent |
+| tui_gateway/hosted_room_peer_http.py | Hermes-RoomLink/1.0 |
+| tui_gateway/methods_session.py | Hermes TUI Status |
+| tui_gateway/methods_vault.py | Hermes vault |
 
 ### skill supporting file (270)
 

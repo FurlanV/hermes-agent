@@ -747,7 +747,7 @@ def _image_meta(path: Path) -> dict:
 
 
 def _ok(rid, result: dict) -> dict:
-    return {"jsonrpc": "2.0", "id": rid, "result": result}
+    return {"jsonrpc": "2.0", "id": rid, "result": athena_brand.brand_rpc_result(result)}
 
 
 def _err(rid, code: int, msg: str, data=None) -> dict:
