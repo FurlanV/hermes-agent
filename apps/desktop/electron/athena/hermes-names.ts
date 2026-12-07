@@ -56,6 +56,11 @@ export const REPLACEMENTS: ReadonlyArray<{ from: string; to: string; why: string
     from: 'You are Hermes Agent, an intelligent AI assistant created by Nous Research.',
     to: 'You are Athena, an AI assistant for researchers at SickKids.',
     why: 'the identity sentence of older default SOUL.md files'
+  },
+  {
+    from: 'You are Hermes, a helpful AI assistant.',
+    to: 'You are Athena, an AI assistant for researchers at SickKids.',
+    why: 'the identity sentence of the SOUL.md that doctor --fix writes'
   }
 ]
 

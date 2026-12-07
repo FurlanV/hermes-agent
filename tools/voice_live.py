@@ -28,6 +28,8 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, Optional
 
+from hermes_cli import athena_brand
+
 logger = logging.getLogger(__name__)
 
 GPT_LIVE_MODE = "gpt-live"
@@ -125,7 +127,8 @@ def _resolve_credentials(live: dict[str, Any]) -> tuple[str, str]:
 
 def live_instructions(live: Optional[dict[str, Any]] = None) -> str:
     extra = str((live if live is not None else _live_section()).get("instructions") or "").strip()
-    return f"{LIVE_PERSONA}\n\n{extra}" if extra else LIVE_PERSONA
+    persona = athena_brand.brand(LIVE_PERSONA)
+    return f"{persona}\n\n{extra}" if extra else persona
 
 
 def resolve_gpt_live_status() -> dict[str, Any]:

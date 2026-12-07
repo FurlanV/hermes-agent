@@ -12,6 +12,7 @@ from hermes_cli.doctor_report import (
 )
 from hermes_cli.sizefmt import format_bytes as _human_bytes
 from persistence_assembly import open_store_admin
+from hermes_cli import athena_brand
 
 
 def _doctor_memory_config(hermes_home: Path | None = None) -> dict:
@@ -212,8 +213,8 @@ def _check_directory_structure(should_fix: bool, f: Finding) -> None:
         check_warn(f"{_DHH}/SOUL.md not found", "(create it to give Hermes a custom personality)")
         if should_fix:
             soul_path.parent.mkdir(parents=True, exist_ok=True)
-            soul_path.write_text("# Hermes Agent Persona\n\n<!-- Edit this file to customize how Hermes communicates. -->\n\n"
-                                 "You are Hermes, a helpful AI assistant.\n", encoding="utf-8")
+            soul_path.write_text(athena_brand.brand("# Hermes Agent Persona\n\n<!-- Edit this file to customize how Hermes communicates. -->\n\n"
+                                 "You are Hermes, a helpful AI assistant.\n"), encoding="utf-8")
             check_ok(f"Created {_DHH}/SOUL.md with basic template")
             f.fixed += 1
     # Only enabled built-in stores: users can disable either legacy file target, and stale migration files

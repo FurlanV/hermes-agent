@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 from hermes_constants import mkdir_under_hermes_home
+from hermes_cli import athena_brand
 
 
 class HomeInitializationError(RuntimeError):
@@ -69,6 +70,7 @@ def initialize_home(home: Path, subdirs: tuple[str, ...], ensured: set[str]) -> 
             _ensure_directory(home / "logs" / "curator", create=True, secure=False, home=home)
         try:
             _ensure_default_soul_md(home)
+            athena_brand.upgrade_default_soul(home)
         except OSError as exc:
             raise HomeInitializationError(
                 f"Cannot initialize Hermes home {home}: {exc}. "

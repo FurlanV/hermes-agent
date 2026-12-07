@@ -6,6 +6,8 @@ import shutil
 from pathlib import Path
 from typing import Callable, Optional
 
+from hermes_cli import athena_brand
+
 
 def clone_staging_dir(profile_dir: Path) -> Path:
     """Fresh ``profiles/.<name>.staging-<pid>`` beside the final dir (same filesystem, so the publish
@@ -96,6 +98,7 @@ def finish_profile_layout(profile_dir: Path, *, no_skills: bool, clone_all: bool
     with contextlib.suppress(Exception):  # best-effort — don't fail profile creation over this
         from hermes_cli.default_soul import DEFAULT_SOUL_MD
         _seed_file_if_missing(profile_dir / "SOUL.md", DEFAULT_SOUL_MD)
+        athena_brand.upgrade_default_soul(profile_dir)
 
     # Opt-out marker read by seed_profile_skills() and `hermes update`'s all-profile sync
     # (the feature still works via the empty skills/ dir if this fails).
