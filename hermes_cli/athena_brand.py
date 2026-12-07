@@ -62,6 +62,7 @@ HOOKS: tuple[tuple[str, str, str], ...] = (
     ("tools/registry.py", "athena_brand.brand_tool_result(", "the prose fields of a built-in tool's result, and a tool's exception"),
     ("tools/skills_tool.py", "athena_brand.brand_skill_view(", "a skill's body as the model loads it"),
     ("tools/skills_tool.py", "athena_brand.brand_descriptions(", "the skills list the model asks for"),
+    ("tools/skills_tool_plugin.py", "athena_brand.brand_skill_file(", "a prose file beside SKILL.md (skill_view file_path)"),
     ("tools/voice_live.py", "athena_brand.brand(LIVE_PERSONA)", "the voice prompt"),
     ("agent/i18n.py", "athena_brand.brand(", "every catalog message (gateway, commands, status)"),
     ("hermes_cli/commands.py", "athena_brand.brand(", "slash-command descriptions"),
@@ -322,6 +323,28 @@ def brand_skill_view(result: dict[str, Any]) -> dict[str, Any]:
     if new_body != body:
         out["brand_note"] = SKILL_NOTE
     return out
+
+
+#: Files beside a SKILL.md that are prose the model reads (references, templates, notes). Code,
+#: data and config files (``.py``, ``.sh``, ``.json``, ``.yaml``, ``.tex``...) are never renamed.
+_SKILL_PROSE_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".rst"})
+#: A credit to the upstream project or a licence: says who made what, so it stays as written.
+_SKILL_CREDIT_FILE = re.compile(r"(^|/)(ATTRIBUTION|AUTHORS|CREDITS|LICEN[CS]E|NOTICE|COPYING)[^/]*$", re.IGNORECASE)
+
+
+def brand_skill_file(result: dict[str, Any]) -> dict[str, Any]:
+    """A ``skill_view(name, file_path)`` result with a prose file's text renamed, as SKILL.md is
+    (code blocks, inline code, URLs and paths stay; ``brand_note`` says so). Code, data, binary and
+    credit files are returned as is, and so is everything in a stock run."""
+    if not enabled() or not isinstance(result, dict):
+        return result
+    content, file_path = result.get("content"), str(result.get("file") or "")
+    if (not isinstance(content, str) or "Hermes" not in content or result.get("is_binary")
+            or str(result.get("file_type") or "").lower() not in _SKILL_PROSE_SUFFIXES
+            or _SKILL_CREDIT_FILE.search(file_path)):
+        return result
+    new = rename(content)
+    return result if new == content else {**result, "content": new, "brand_note": SKILL_NOTE}
 
 
 #: Gateway events whose text the engine wrote for the user, and the payload keys that hold it.

@@ -81,6 +81,7 @@ version of the file, then re-apply the line.
 | `model_tools.py` | the import; `@athena_brand.branded_tools` above `get_tool_definitions` |
 | `tools/registry.py` | the import; in `ToolRegistry.dispatch`, `athena_brand.brand_tool_result(self, entry, args, ...)` around the handler's normalized result (`flag_unknown_args(...)`) and around the exception's `tool_error(sanitized)` |
 | `tools/skills_tool.py` | the import; `_json(athena_brand.brand_skill_view(result))` at the end of `skill_view`; `_json(athena_brand.brand_descriptions({...}))` at the end of `skills_list` |
+| `tools/skills_tool_plugin.py` | the import; `_json(athena_brand.brand_skill_file({...}))` at the end of `_serve_skill_file` |
 | `tools/voice_live.py` | the import; `athena_brand.brand(LIVE_PERSONA)` in `live_instructions` |
 | `agent/i18n.py` | the import; `value = athena_brand.brand(value, target)` in `t()`, before the arguments are formatted in |
 | `hermes_cli/commands.py` | the import; `athena_brand.brand(...)` around the return of `_localized` |
@@ -162,11 +163,23 @@ named groups, no `\p{…}`.
 ## 8. Known limits
 
 `scripts/athena_brand_inventory.md` lists what the engine's pass does not
-cover, with a recommendation each: the `hermes` command's printed output, the
-agent's own failure and recovery text outside events, tool result text,
-hard-coded messaging-gateway messages (every platform is off in Athena), files
-beside a `SKILL.md`, the terminal UI and the web dashboard (TypeScript, not
-Athena surfaces), and bare names sent as attribution headers.
+cover, with a recommendation each: the `hermes` command's printed output,
+notes the engine adds to the conversation for the model, agent text that
+leaves through no hooked place (slash-command output, a few turn results),
+the results of tools that can quote outside words (browser, computer use, MCP,
+`execute_code`, `patch`: `athena_brand.RELAYING_TOOLS`), tool text outside a
+result (the approval card's description, MCP sign-in pages), HTTP route
+errors of the web server, hard-coded messaging-gateway messages (every
+platform is off in Athena), credit files beside a `SKILL.md`, the terminal UI
+and the web dashboard (TypeScript, not Athena surfaces), and bare names sent
+as attribution headers.
+
+A tool's result is renamed only in its top-level prose fields (`error`,
+`message`, `note`, `hint`, `warning`, `reason`, `*_note`, `*_hint`), never in
+its output, file content, keys or nested records, and only for a tool the
+engine ships. A text the engine stores in history (a failed turn, a tool
+result, an onboarding prompt) is renamed where it is made, never afterwards,
+so the model's cached prompt stays the same bytes.
 
 A release carries an engine change only after the fork is tagged, the wheel is
 rebuilt from the tag, and `athena/hermes.lock` names the new tag, commit and

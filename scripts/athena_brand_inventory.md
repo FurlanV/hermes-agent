@@ -18,7 +18,7 @@ python scripts/athena_brand_inventory.py --check   # fail on a lost hook or a ne
 
 | Route | State | Mentions | Files | How |
 |---|---|---|---|---|
-| system prompt | covered | 13 | 3 | agent/system_prompt.py and agent/prompt_builder.py hooks |
+| system prompt | covered | 14 | 4 | agent/system_prompt.py and agent/prompt_builder.py hooks |
 | default identity file | covered | 3 | 1 | athena_brand.default_soul / upgrade_default_soul |
 | voice prompt | covered | 1 | 1 | tools/voice_live.py live_instructions |
 | tool description | covered | 18 | 14 | model_tools.get_tool_definitions (@branded_tools) |
@@ -40,7 +40,8 @@ python scripts/athena_brand_inventory.py --check   # fail on a lost hook or a ne
 | bundled plugin text | open | 31 | 3 | text of plugins/ (dashboards, providers, platforms' own UI) |
 | ACP adapter text | open | 10 | 5 | text of acp_adapter/ (editors that drive the agent) |
 | bare name passed as a value | open | 58 | 43 | "Hermes" or "Hermes Agent" alone: an attribution header, a keychain label, a default title |
-| skill supporting file | open | 270 | 107 | a file beside SKILL.md, read with skill_view(name, file_path) |
+| skill supporting file | covered | 262 | 104 | tools/skills_tool_plugin.py _serve_skill_file (brand_skill_file): a Markdown or text file beside SKILL.md, read with skill_view(name, file_path) |
+| skill credit file | open | 3 | 1 | an ATTRIBUTION, LICENSE, NOTICE or CREDITS file beside SKILL.md: says who made what |
 | terminal UI (ui-tui) | open | 39 | 14 | TypeScript text of the Ink terminal UI |
 | web dashboard (web) | open | 305 | 36 | TypeScript text of the browser dashboard |
 | other text | open | 0 | 0 | a string no rule places |
@@ -48,6 +49,7 @@ python scripts/athena_brand_inventory.py --check   # fail on a lost hook or a ne
 | internal | not read | 17 | 16 | a marker, a pattern or a comparison the engine matches, not prose |
 | skill script | not read | 25 | 15 | code of a skill's scripts/ folder: the agent runs it, nobody reads it as prose |
 | generated code | not read | 5 | 4 | a script or stub the engine writes and runs; nobody reads it as prose |
+| skills tree doc | not read | 4 | 1 | a contributor document at the top of skills/; skill_view does not serve it |
 
 ## Hooks
 
@@ -65,6 +67,7 @@ Where upstream code calls the pass (`athena_brand.HOOKS`).
 | tools/registry.py | `athena_brand.brand_tool_result(` | the prose fields of a built-in tool's result, and a tool's exception |
 | tools/skills_tool.py | `athena_brand.brand_skill_view(` | a skill's body as the model loads it |
 | tools/skills_tool.py | `athena_brand.brand_descriptions(` | the skills list the model asks for |
+| tools/skills_tool_plugin.py | `athena_brand.brand_skill_file(` | a prose file beside SKILL.md (skill_view file_path) |
 | tools/voice_live.py | `athena_brand.brand(LIVE_PERSONA)` | the voice prompt |
 | agent/i18n.py | `athena_brand.brand(` | every catalog message (gateway, commands, status) |
 | hermes_cli/commands.py | `athena_brand.brand(` | slash-command descriptions |
@@ -1026,119 +1029,13 @@ Mostly provider attribution and keychain labels, which Athena's UI does not show
 | tui_gateway/methods_session.py | Hermes TUI Status |
 | tui_gateway/methods_vault.py | Hermes vault |
 
-### skill supporting file (270)
+### skill credit file (3)
 
-Rename in skill_view's file branch for Markdown files if the model quotes them to users.
+Keep: a credit names the upstream project and its contributors truthfully (athena_brand._SKILL_CREDIT_FILE).
 
 | File | Mentions |
 |---|---|
-| optional-skills/creative/auteur/references/assets.md | 4 |
-| optional-skills/creative/auteur/references/direct.md | 2 |
-| optional-skills/creative/auteur/references/scroll-flight.md | 2 |
-| optional-skills/creative/auteur/references/verify.md | 1 |
-| optional-skills/creative/baoyu-article-illustrator/PORT_NOTES.md | 5 |
-| optional-skills/creative/baoyu-article-illustrator/references/usage.md | 1 |
-| optional-skills/creative/baoyu-article-illustrator/references/workflow.md | 1 |
-| optional-skills/creative/baoyu-comic/PORT_NOTES.md | 6 |
-| optional-skills/creative/kanban-video-orchestrator/references/examples.md | 1 |
-| optional-skills/creative/kanban-video-orchestrator/references/kanban-setup.md | 3 |
-| optional-skills/creative/kanban-video-orchestrator/references/role-archetypes.md | 1 |
-| optional-skills/creative/kanban-video-orchestrator/references/tool-matrix.md | 7 |
-| optional-skills/creative/mono-color/references/quality-gate.md | 1 |
 | optional-skills/creative/pixel-art/ATTRIBUTION.md | 3 |
-| optional-skills/creative/unreal-mcp/references/pitfalls.md | 13 |
-| optional-skills/creative/unreal-mcp/references/tool-surface.md | 5 |
-| optional-skills/devops/actual-setup/references/opencode.md | 2 |
-| optional-skills/mcp/mcp-oauth-remote-gateway/references/stripe-mcp-oauth-revocation.md | 1 |
-| optional-skills/productivity/box/references/cli-guide.md | 14 |
-| optional-skills/productivity/box/references/hubs.md | 2 |
-| optional-skills/productivity/box/references/oauth-setup.md | 28 |
-| optional-skills/productivity/box/references/sdk-development.md | 3 |
-| optional-skills/productivity/box/references/search-and-ai.md | 4 |
-| optional-skills/productivity/box/references/troubleshooting.md | 4 |
-| optional-skills/research/research-paper-writing/references/experiment-patterns.md | 1 |
-| optional-skills/security/1password/references/get-started.md | 1 |
-| optional-skills/security/godmode/references/jailbreak-templates.md | 2 |
-| optional-skills/security/oss-forensics/references/github-archive-guide.md | 1 |
-| optional-skills/security/unbroker/README.md | 4 |
-| optional-skills/security/unbroker/references/methods.md | 7 |
-| optional-skills/security/web-pentest/references/scope-enforcement.md | 2 |
-| optional-skills/security/web-pentest/templates/authorization.md | 2 |
-| optional-skills/security/web-pentest/templates/pentest-report.md | 4 |
-| optional-skills/web-development/DESCRIPTION.md | 1 |
-| skills/AGENTS.md | 4 |
-| skills/autonomous-ai-agents/hermes-agent/references/cli-reference.md | 1 |
-| skills/autonomous-ai-agents/hermes-agent/references/contributor-guide.md | 1 |
-| skills/autonomous-ai-agents/hermes-agent/references/delegate-task-concurrency-diagnosis.md | 5 |
-| skills/autonomous-ai-agents/hermes-agent/references/desktop-plugins.md | 4 |
-| skills/autonomous-ai-agents/hermes-agent/references/native-mcp.md | 10 |
-| skills/autonomous-ai-agents/hermes-agent/references/petdex.md | 3 |
-| skills/autonomous-ai-agents/hermes-agent/references/portal-auth-for-third-party-apps.md | 20 |
-| skills/autonomous-ai-agents/hermes-agent/references/project-context-files.md | 6 |
-| skills/autonomous-ai-agents/hermes-agent/references/security-privacy.md | 3 |
-| skills/autonomous-ai-agents/hermes-agent/references/themes.md | 4 |
-| skills/autonomous-ai-agents/hermes-agent/references/tui-widgets.md | 1 |
-| skills/autonomous-ai-agents/hermes-agent/references/webhooks.md | 2 |
-| skills/autonomous-ai-agents/hermes-agent/references/windows-quirks.md | 3 |
-| skills/creative/ascii-video/README.md | 1 |
-| skills/creative/baoyu-infographic/PORT_NOTES.md | 4 |
-| skills/creative/popular-web-designs/templates/airbnb.md | 1 |
-| skills/creative/popular-web-designs/templates/airtable.md | 1 |
-| skills/creative/popular-web-designs/templates/apple.md | 1 |
-| skills/creative/popular-web-designs/templates/bmw.md | 1 |
-| skills/creative/popular-web-designs/templates/cal.md | 1 |
-| skills/creative/popular-web-designs/templates/claude.md | 1 |
-| skills/creative/popular-web-designs/templates/clay.md | 1 |
-| skills/creative/popular-web-designs/templates/clickhouse.md | 1 |
-| skills/creative/popular-web-designs/templates/cohere.md | 1 |
-| skills/creative/popular-web-designs/templates/coinbase.md | 1 |
-| skills/creative/popular-web-designs/templates/composio.md | 1 |
-| skills/creative/popular-web-designs/templates/cursor.md | 1 |
-| skills/creative/popular-web-designs/templates/elevenlabs.md | 1 |
-| skills/creative/popular-web-designs/templates/expo.md | 1 |
-| skills/creative/popular-web-designs/templates/figma.md | 1 |
-| skills/creative/popular-web-designs/templates/framer.md | 1 |
-| skills/creative/popular-web-designs/templates/hashicorp.md | 1 |
-| skills/creative/popular-web-designs/templates/ibm.md | 1 |
-| skills/creative/popular-web-designs/templates/intercom.md | 1 |
-| skills/creative/popular-web-designs/templates/kraken.md | 1 |
-| skills/creative/popular-web-designs/templates/linear.app.md | 1 |
-| skills/creative/popular-web-designs/templates/lovable.md | 1 |
-| skills/creative/popular-web-designs/templates/minimax.md | 1 |
-| skills/creative/popular-web-designs/templates/mintlify.md | 1 |
-| skills/creative/popular-web-designs/templates/miro.md | 1 |
-| skills/creative/popular-web-designs/templates/mistral.ai.md | 1 |
-| skills/creative/popular-web-designs/templates/mongodb.md | 1 |
-| skills/creative/popular-web-designs/templates/notion.md | 1 |
-| skills/creative/popular-web-designs/templates/nvidia.md | 1 |
-| skills/creative/popular-web-designs/templates/ollama.md | 1 |
-| skills/creative/popular-web-designs/templates/opencode.ai.md | 1 |
-| skills/creative/popular-web-designs/templates/pinterest.md | 1 |
-| skills/creative/popular-web-designs/templates/posthog.md | 1 |
-| skills/creative/popular-web-designs/templates/raycast.md | 1 |
-| skills/creative/popular-web-designs/templates/replicate.md | 1 |
-| skills/creative/popular-web-designs/templates/resend.md | 1 |
-| skills/creative/popular-web-designs/templates/revolut.md | 1 |
-| skills/creative/popular-web-designs/templates/runwayml.md | 1 |
-| skills/creative/popular-web-designs/templates/sanity.md | 1 |
-| skills/creative/popular-web-designs/templates/sentry.md | 1 |
-| skills/creative/popular-web-designs/templates/spacex.md | 1 |
-| skills/creative/popular-web-designs/templates/spotify.md | 1 |
-| skills/creative/popular-web-designs/templates/stripe.md | 1 |
-| skills/creative/popular-web-designs/templates/supabase.md | 1 |
-| skills/creative/popular-web-designs/templates/superhuman.md | 1 |
-| skills/creative/popular-web-designs/templates/together.ai.md | 1 |
-| skills/creative/popular-web-designs/templates/uber.md | 1 |
-| skills/creative/popular-web-designs/templates/vercel.md | 1 |
-| skills/creative/popular-web-designs/templates/voltagent.md | 1 |
-| skills/creative/popular-web-designs/templates/warp.md | 1 |
-| skills/creative/popular-web-designs/templates/webflow.md | 1 |
-| skills/creative/popular-web-designs/templates/wise.md | 1 |
-| skills/creative/popular-web-designs/templates/x.ai.md | 1 |
-| skills/creative/popular-web-designs/templates/zapier.md | 1 |
-| skills/productivity/pdf/references/ocr-extraction.md | 3 |
-| skills/research/grounded-citations/references/grounding-rationale.md | 1 |
-| skills/software-development/dogfood/templates/dogfood-report-template.md | 1 |
 
 ### terminal UI (ui-tui) (39)
 

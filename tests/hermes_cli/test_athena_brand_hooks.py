@@ -1,8 +1,9 @@
 """Athena (F14): the brand pass at the places engine text leaves for the model or a user.
 
 Tool descriptions, slash-command descriptions, catalog messages, skill bodies, the TUI gateway's
-error and status events, argparse output. Each is renamed in an Athena install and is upstream's
-text in a stock run. The rules, the switch and the identity are in test_athena_brand.py.
+error and status events, argparse output; the agent's status and failure text, tool results, error
+text and the files beside a SKILL.md. Each is renamed in an Athena install and is upstream's text in
+a stock run; data (a file read from disk, a command's output, keys, code) never changes. The rules, the switch and the identity are in test_athena_brand.py.
 """
 import argparse
 import json
@@ -532,3 +533,50 @@ def test_errors_in_a_stock_run(off):
     assert server._err(1, 5000, _ERRORS[0][0])["error"]["message"] == _ERRORS[0][0]
     payload = {"text": "x", "status": "error", "error": "Hermes vault locked"}
     assert athena_brand.brand_event("message.complete", payload) is payload
+
+
+# ── skill supporting files ───────────────────────────────────────────────────
+
+
+def _skill_dir(tmp_path):
+    root = tmp_path / "pentest"
+    (root / "templates").mkdir(parents=True)
+    (root / "scripts").mkdir()
+    (root / "SKILL.md").write_text("---\nname: pentest\n---\nUse the report template.\n", encoding="utf-8")
+    (root / "templates" / "report.md").write_text(
+        "**Tester:** Hermes Agent + operator\n\nApproach based on the Hermes `web-pentest` skill.\n\n"
+        "```bash\nhermes skills install web-pentest  # Hermes\n```\nSee ~/.hermes/skills and "
+        "https://hermes-agent.nousresearch.com/docs/Hermes.\n", encoding="utf-8")
+    (root / "scripts" / "scan.py").write_text('print("Hermes scan")\n', encoding="utf-8")
+    (root / "ATTRIBUTION.md").write_text("Expansion with palettes: Hermes Agent contributors\n", encoding="utf-8")
+    return root
+
+
+def _serve(root, path):
+    from tools.skills_tool_plugin import _serve_skill_file
+
+    return json.loads(_serve_skill_file(root, path, "pentest"))
+
+
+def test_a_skill_template_is_renamed_outside_its_code(on, tmp_path):
+    out = _serve(_skill_dir(tmp_path), "templates/report.md")
+    assert out["content"] == (
+        "**Tester:** Athena + operator\n\nApproach based on the Athena `web-pentest` skill.\n\n"
+        "```bash\nhermes skills install web-pentest  # Hermes\n```\nSee ~/.hermes/skills and "
+        "https://hermes-agent.nousresearch.com/docs/Hermes.\n")
+    assert out["brand_note"] == athena_brand.SKILL_NOTE
+    assert out["file"] == "templates/report.md" and out["name"] == "pentest"
+
+
+def test_skill_code_and_credits_are_never_renamed(on, tmp_path):
+    root = _skill_dir(tmp_path)
+    assert _serve(root, "scripts/scan.py")["content"] == 'print("Hermes scan")\n'
+    credit = _serve(root, "ATTRIBUTION.md")
+    assert credit["content"] == "Expansion with palettes: Hermes Agent contributors\n" and "brand_note" not in credit
+
+
+def test_skill_files_in_a_stock_run(off, tmp_path):
+    root = _skill_dir(tmp_path)
+    out = _serve(root, "templates/report.md")
+    assert out["content"] == (root / "templates" / "report.md").read_text(encoding="utf-8")
+    assert "brand_note" not in out

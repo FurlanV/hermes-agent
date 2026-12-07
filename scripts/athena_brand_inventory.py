@@ -64,7 +64,11 @@ R_SKILL = Route("skill body", COVERED, "tools/skills_tool.py skill_view (brand_s
 R_VOICE = Route("voice prompt", COVERED, "tools/voice_live.py live_instructions")
 R_SOUL = Route("default identity file", COVERED, "athena_brand.default_soul / upgrade_default_soul")
 R_RPC = Route("gateway RPC error or status", COVERED, "tui_gateway/server.py _err and _emit")
-R_SKILL_FILE = Route("skill supporting file", OPEN, "a file beside SKILL.md, read with skill_view(name, file_path)")
+R_SKILL_FILE = Route("skill supporting file", COVERED, "tools/skills_tool_plugin.py _serve_skill_file (brand_skill_file): "
+                     "a Markdown or text file beside SKILL.md, read with skill_view(name, file_path)")
+R_SKILL_CREDIT = Route("skill credit file", OPEN, "an ATTRIBUTION, LICENSE, NOTICE or CREDITS file beside SKILL.md: "
+                       "says who made what")
+R_SKILL_DOC = Route("skills tree doc", QUIET, "a contributor document at the top of skills/; skill_view does not serve it")
 R_CLI = Route("command-line output", OPEN, "print() in the hermes command (setup, doctor, status, banners)")
 R_TOOL_TEXT = Route("tool result text", COVERED, "tools/registry.py dispatch (brand_tool_result): the top-level prose "
                     "fields of a built-in tool's JSON result (error, message, note, hint, warning, *_note, *_hint)")
@@ -99,7 +103,8 @@ R_TUI = Route("terminal UI (ui-tui)", OPEN, "TypeScript text of the Ink terminal
 R_WEB = Route("web dashboard (web)", OPEN, "TypeScript text of the browser dashboard")
 
 RECOMMEND = {
-    R_SKILL_FILE.name: "Rename in skill_view's file branch for Markdown files if the model quotes them to users.",
+    R_SKILL_CREDIT.name: "Keep: a credit names the upstream project and its contributors truthfully "
+                         "(athena_brand._SKILL_CREDIT_FILE).",
     R_CLI.name: "Leave while Athena's surface is the Desktop. If the terminal becomes a supported surface, route "
                 "the CLI's print helpers through athena_brand.brand, one helper at a time; do not wrap stdout "
                 "(it would rewrite model output).",
@@ -372,6 +377,18 @@ def scan_catalogs() -> list[Mention]:
             for key, value in sorted(flat.items()) if isinstance(value, str) and athena_brand.residue(value)]
 
 
+def _skill_route(file: str) -> Route:
+    if file.endswith("/SKILL.md"):
+        return R_SKILL
+    if file.endswith("/DESCRIPTION.md"):
+        return R_PROMPT  # a category's description, in the skills index of the system prompt
+    if file.count("/") < 2:
+        return R_SKILL_DOC  # skills/AGENTS.md: beside the categories, inside no skill
+    if athena_brand._SKILL_CREDIT_FILE.search(file):
+        return R_SKILL_CREDIT
+    return R_SKILL_FILE
+
+
 def scan_skills() -> list[Mention]:
     """Markdown of the bundled and optional skills, counted per file (prose outside code only)."""
     mentions: list[Mention] = []
@@ -381,7 +398,7 @@ def scan_skills() -> list[Mention]:
         except (OSError, UnicodeDecodeError):
             continue
         left = athena_brand.residue(text)
-        route = R_SKILL if file.endswith("/SKILL.md") else R_SKILL_FILE
+        route = _skill_route(file)
         mentions += [Mention(file, hit, route) for hit in left]
     return mentions
 
@@ -438,14 +455,14 @@ def hook_problems() -> list[str]:
 
 ROUTES = [R_PROMPT, R_SOUL, R_VOICE, R_TOOL, R_COMMAND, R_CATALOG, R_SKILL, R_RPC, R_ARGPARSE,
           R_AGENT, R_AGENT_NOTE, R_AGENT_OTHER, R_TOOL_TEXT, R_TOOL_RELAY, R_TOOL_ELSEWHERE, R_ERROR, R_ERROR_HTTP,
-          R_CLI, R_GATEWAY, R_PLUGIN, R_ACP, R_NAME, R_SKILL_FILE, R_TUI, R_WEB,
-          R_OTHER, R_LOG, R_INTERNAL, R_SCRIPT, R_GENERATED]
+          R_CLI, R_GATEWAY, R_PLUGIN, R_ACP, R_NAME, R_SKILL_FILE, R_SKILL_CREDIT, R_TUI, R_WEB,
+          R_OTHER, R_LOG, R_INTERNAL, R_SCRIPT, R_GENERATED, R_SKILL_DOC]
 
 #: Open routes listed row by row (new rows fail the check); the others are counted per file.
 ROW_ROUTES = (R_AGENT_NOTE.name, R_AGENT_OTHER.name, R_TOOL_RELAY.name, R_TOOL_ELSEWHERE.name, R_CLI.name,
               R_ERROR_HTTP.name, R_GATEWAY.name, R_PLUGIN.name, R_ACP.name,
               R_NAME.name, R_OTHER.name)
-COUNT_ROUTES = (R_SKILL_FILE.name, R_TUI.name, R_WEB.name)
+COUNT_ROUTES = (R_SKILL_CREDIT.name, R_TUI.name, R_WEB.name)
 
 
 def open_rows(mentions: list[Mention]) -> set[tuple[str, str]]:
