@@ -1473,11 +1473,23 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - Tests: `electron/athena/hpc-shell-output.test.ts` (the reader, the
     collector, the scrubber), `hpc-shell.test.ts` and `hpc-run.test.ts`, on a
     login node that runs each command with a real bash in a throwaway home
-    (`hpc-shell.test-helper.ts`; skipped on Windows), with the leak sweep
+    (`hpc-standin-node.ts`, started by `hpc-shell.test-helper.ts`; skipped
+    on Windows), with the leak sweep
     over a command that prints the password and the real plugin's `hpc_run`.
     **Never run on the cluster:** bash 4 or 5, a login shell that is not
     bash, Lmod and conda state through the state file, sshd's `MaxSessions`
     and what sshd does to a command when the connection drops.
+  - To try the tools by hand without the cluster, a developer runs the same
+    node in a terminal: `node electron/athena/dev/hpc-standin.ts` (from
+    `apps/desktop`; `--help`). It listens on `127.0.0.1` only (port 2222),
+    takes one user's password, keeps everything in `/tmp/athena-f19-hpc`,
+    and writes the two files a build that is not a managed release reads
+    with `ATHENA_DEV_OVERRIDES=1`: `dev-overrides.json`
+    (`hpc.login_host`, `hpc.login_port`, for `ATHENA_DEV_OVERRIDES_FILE`)
+    and `host-keys.json` (for `ATHENA_HPC_BRIDGE_HOST_KEYS_FILE`). No Slurm
+    and no modules. It is never part of the app. Test:
+    `hpc-standin.test.ts`. The steps are in the athena repo,
+    `docs/f19/try-it/README.md`.
 - The session (slice 19): `electron/athena/hpc-agent-session.ts`. Before the
   agent acts on the cluster in a chat, the user accepts the chat's session:
   the working directory, the default Slurm account and partition, and an
