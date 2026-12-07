@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from hermes_constants import get_hermes_home
 from tools.registry import registry, tool_error
+from hermes_cli import athena_brand
 from hermes_cli.config import cfg_get
 from agent.skill_utils import (
     EXCLUDED_SKILL_DIRS as _EXCLUDED_SKILL_DIRS, is_skill_support_path as _is_skill_support_path)
@@ -324,10 +325,10 @@ def skills_list(category: str | None = None, task_id: str | None = None) -> str:
             all_skills = [s for s in all_skills if s.get("category") == category]
         all_skills = sort_skills(all_skills)
         categories = sorted({s.get("category") for s in all_skills if s.get("category")})
-        return _json({
+        return _json(athena_brand.brand_descriptions({
             "success": True, "skills": all_skills, "categories": categories,
             "count": len(all_skills),
-            "hint": "Use skill_view(name) to see full content, tags, and linked files"})
+            "hint": "Use skill_view(name) to see full content, tags, and linked files"}))
     except Exception as e:
         return tool_error(str(e), success=False)
 
@@ -731,7 +732,7 @@ def skill_view(
             result["compatibility"] = frontmatter["compatibility"]
         if isinstance(metadata, dict):
             result["metadata"] = metadata
-        return _json(result)
+        return _json(athena_brand.brand_skill_view(result))
     except Exception as e:
         return tool_error(str(e), success=False)
 

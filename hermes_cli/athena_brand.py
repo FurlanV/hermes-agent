@@ -57,10 +57,18 @@ HOOKS: tuple[tuple[str, str, str], ...] = (
     ("agent/system_prompt.py", "@athena_brand.branded", "guidance, platform hint, profile line, pinned skills"),
     ("agent/prompt_builder.py", "@athena_brand.branded", "skills index, environment hints, HUD note"),
     ("agent/prompt_builder.py", "athena_brand.soul_for_prompt(", "an unedited default SOUL.md"),
+    ("model_tools.py", "@athena_brand.branded_tools", "tool descriptions and schemas"),
+    ("tools/skills_tool.py", "athena_brand.brand_skill_view(", "a skill's body as the model loads it"),
+    ("tools/skills_tool.py", "athena_brand.brand_descriptions(", "the skills list the model asks for"),
     ("tools/voice_live.py", "athena_brand.brand(LIVE_PERSONA)", "the voice prompt"),
+    ("agent/i18n.py", "athena_brand.brand(", "every catalog message (gateway, commands, status)"),
+    ("hermes_cli/commands.py", "athena_brand.brand(", "slash-command descriptions"),
     ("hermes_cli/config_home.py", "athena_brand.upgrade_default_soul(", "the SOUL.md seeded into a home"),
     ("hermes_cli/profiles_initialization.py", "athena_brand.upgrade_default_soul(", "the SOUL.md of a new Profile"),
     ("hermes_cli/doctor_state.py", "athena_brand.brand(", "the SOUL.md that doctor --fix writes"),
+    ("hermes_cli/main.py", "athena_brand.install_cli()", "argparse help, usage and errors"),
+    ("tui_gateway/server.py", "athena_brand.brand_event(", "error, status and notice events"),
+    ("tui_gateway/server.py", "athena_brand.brand(msg)", "JSON-RPC error messages"),
 )
 
 F = TypeVar("F", bound=Callable[..., Any])
