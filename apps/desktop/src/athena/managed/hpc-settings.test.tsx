@@ -809,8 +809,9 @@ describe('Settings › HPC cluster: more write and read folders', () => {
     expect(section.textContent).toContain(HPC_SETTINGS.writeFoldersHint)
     expect(section.textContent).toContain(HPC_SETTINGS.readFoldersHint)
     expect(section.textContent).toContain(HPC_SETTINGS.readFoldersWarning)
-    expect(HPC_SETTINGS.readFoldersWarning).toContain('What the agent reads goes to the model and may be captured')
-    expect(HPC_SETTINGS.readFoldersWarning).toContain('patient data')
+    expect(HPC_SETTINGS.readFoldersWarning).toBe(
+      'What the agent reads goes to the model. Ensure you are using a local model.'
+    )
     // What the folders hold, and do not hold, is in the list of what Athena enforces.
     expect(screen.getByTestId('athena-hpc-limits').textContent).toContain(
       'The file tool reads and writes only inside the folders of the session you accept'

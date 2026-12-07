@@ -104,8 +104,7 @@ export const HPC_SETTINGS = {
   projectFolderHint: 'Where Athena works on the cluster: the full path of a folder of your own.',
   readFolders: 'More read folders',
   readFoldersHint: 'Folders the agent may also read files in, such as lab data.',
-  readFoldersWarning:
-    'What the agent reads goes to the model and may be captured. Add a folder with patient data only if that is allowed.',
+  readFoldersWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
   save: 'Save',
   saved: 'Saved.',
   signOut: 'Sign out',

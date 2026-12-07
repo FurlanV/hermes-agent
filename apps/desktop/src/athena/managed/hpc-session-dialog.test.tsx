@@ -249,7 +249,7 @@ describe('the HPC session dialog', () => {
     expect(field('writeFolders').value).toBe('/scratch/researcher1\n/hpf/projects/lab/results')
     expect(field('readFolders').value).toBe('/hpf/tools')
     // What a read folder means is said where it is typed.
-    expect(dialog.textContent).toContain('What the agent reads goes to the model and may be captured')
+    expect(dialog.textContent).toContain('What the agent reads goes to the model. Ensure you are using a local model.')
     expect(dialog.textContent).toContain('The agent may always write files here')
 
     // The user takes a write folder out and adds a lab data folder to read. Typing sends nothing.

@@ -72,8 +72,7 @@ export const HPC_SESSION_DIALOG = {
   partitionHint: 'The default partition for jobs.',
   readFolders: 'Read folders',
   readFoldersHint: 'More folders the agent may read files in. It can always read the write folders.',
-  readFoldersWarning:
-    'What the agent reads goes to the model and may be captured. Add a folder with patient data only if that is allowed.',
+  readFoldersWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
   sameAsLast: 'Same as last time',
   sameIntro: 'Athena wants to work on the HPC cluster in this chat. Nothing runs on the cluster until you accept.',
   summaryNone: 'None',
