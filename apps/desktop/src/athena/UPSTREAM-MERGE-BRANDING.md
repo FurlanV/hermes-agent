@@ -79,6 +79,7 @@ version of the file, then re-apply the line.
 | `agent/system_prompt.py` | `from hermes_cli import athena_brand`; `@athena_brand.branded` above `_auto_load_parts`, `_active_profile_line`, `_guidance_parts`, `_post_workspace_parts`; `athena_brand.brand(...)` around `DEFAULT_AGENT_IDENTITY` in `_identity_parts` and around the two `HERMES_AGENT_HELP_GUIDANCE*` constants in `build_system_prompt_parts` |
 | `agent/prompt_builder.py` | the import; `@athena_brand.branded` above `hud_surface_note`, `build_environment_hints`, `build_skills_system_prompt`; `athena_brand.soul_for_prompt(...)` around the stripped SOUL.md text in `load_soul_md` |
 | `model_tools.py` | the import; `@athena_brand.branded_tools` above `get_tool_definitions` |
+| `tools/registry.py` | the import; in `ToolRegistry.dispatch`, `athena_brand.brand_tool_result(self, entry, args, ...)` around the handler's normalized result (`flag_unknown_args(...)`) and around the exception's `tool_error(sanitized)` |
 | `tools/skills_tool.py` | the import; `_json(athena_brand.brand_skill_view(result))` at the end of `skill_view`; `_json(athena_brand.brand_descriptions({...}))` at the end of `skills_list` |
 | `tools/voice_live.py` | the import; `athena_brand.brand(LIVE_PERSONA)` in `live_instructions` |
 | `agent/i18n.py` | the import; `value = athena_brand.brand(value, target)` in `t()`, before the arguments are formatted in |

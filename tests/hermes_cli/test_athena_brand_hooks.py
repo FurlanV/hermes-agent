@@ -378,3 +378,113 @@ def test_a_failed_rpc_result_is_renamed_and_a_successful_one_is_data(on):
     athena_brand.set_enabled_for_tests(False)
     raw = {"ok": False, "error": "No Hermes provider is configured."}
     assert server._ok(3, raw)["result"] is raw
+
+
+# ── tool result text ─────────────────────────────────────────────────────────
+
+
+class _Registry:
+    """Stands in for tools.registry: says whether a tool ships with the engine."""
+
+    def __init__(self, builtin=True):
+        self.builtin = builtin
+
+    def is_builtin(self, entry):
+        return self.builtin
+
+
+def _entry(name):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(name=name)
+
+
+def _result(name, payload, args=None, builtin=True):
+    raw = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+    return athena_brand.brand_tool_result(_Registry(builtin), _entry(name), args or {}, raw)
+
+
+@pytest.mark.parametrize("name, payload, out", [
+    # The tool's own words: renamed.
+    ("gui_tour", {"error": "tour is only available in the Hermes desktop app."},
+     {"error": "tour is only available in the Athena desktop app."}),
+    ("process_manage", {"status": "running", "note": "The process is still running. Hermes has turned on "
+                                                      "notify_on_complete for it."},
+     {"status": "running", "note": "The process is still running. Athena has turned on notify_on_complete for it."}),
+    ("terminal", {"output": "", "exit_code": 1, "error": None,
+                  "hint": "The command never ran: Hermes could not enter its working directory /srv/x (denied)"},
+     {"output": "", "exit_code": 1, "error": None,
+      "hint": "The command never ran: Athena could not enter its working directory /srv/x (denied)"}),
+    ("skill_manage", {"success": True, "lint_hint": "fix them to match Hermes skill standards."},
+     {"success": True, "lint_hint": "fix them to match Athena skill standards."}),
+    ("write_file", {"error": "Refusing to write to Hermes config file: /h/.hermes/config.yaml\nEdit "
+                             "~/.hermes/config.yaml directly or use 'hermes config' instead."},
+     {"error": "Refusing to write to Athena config file: /h/.hermes/config.yaml\nEdit "
+               "~/.hermes/config.yaml directly or use 'hermes config' instead."}),
+])
+def test_a_tools_own_words_are_renamed(on, name, payload, out):
+    assert json.loads(_result(name, payload)) == out
+
+
+@pytest.mark.parametrize("name, payload, builtin", [
+    # A file read from the user's disk: its content is data.
+    ("read_file", {"content": "1|Hermes was the messenger of the gods.", "total_lines": 1}, True),
+    # A command's output, upper or lower case: data.
+    ("terminal", {"output": "Hermes 4 loaded\nhermes: command not found", "exit_code": 127, "error": None}, True),
+    # A key that says Hermes is a key; a nested record is data.
+    ("skills_list", {"Hermes": "a key", "skills": [{"name": "x", "message": "Hermes"}]}, True),
+    # Search results, a page, a script's traceback: outside words, whatever the field.
+    ("web_search", {"error": "Hermes Search API: quota exceeded"}, True),
+    ("execute_code", {"status": "error", "error": "NameError: name 'Hermes' is not defined"}, True),
+    ("browser_exec", {"error": "Page says: Hermes is down"}, True),
+    # An MCP server's or a plugin's tool: not the engine's words.
+    ("mcp_github_search", {"error": "Hermes repository not found"}, False),
+])
+def test_data_and_outside_words_are_never_renamed(on, name, payload, builtin):
+    raw = json.dumps(payload, ensure_ascii=False)
+    assert athena_brand.brand_tool_result(_Registry(builtin), _entry(name), {}, raw) is raw
+
+
+def test_plain_text_results_and_what_the_call_sent_are_kept(on):
+    text = "Hermes was here"  # a result that is not a JSON object may be a command's output
+    assert _result("terminal", text) is text
+    out = _result("skill_manage", {"success": True, "message": "Skill 'Hermes Notes' created. Hermes indexed it."},
+                  args={"name": "Hermes Notes"})
+    assert json.loads(out)["message"] == "Skill 'Hermes Notes' created. Athena indexed it."
+
+
+def test_tool_results_in_a_stock_run(off):
+    raw = json.dumps({"error": "tour is only available in the Hermes desktop app."})
+    assert athena_brand.brand_tool_result(_Registry(), _entry("gui_tour"), {}, raw) is raw
+
+
+def test_the_registry_renames_a_real_tools_refusal_and_not_a_real_file(on, tmp_path):
+    import tools.file_tools  # registers read_file
+    import tools.tour_tool  # registers gui_tour
+    from tools.registry import registry
+
+    assert json.loads(registry.dispatch("gui_tour", {"action": "start"})) == {
+        "error": "tour is only available in the Athena desktop app."}
+    notes = tmp_path / "notes.txt"
+    notes.write_text("Hermes was the messenger of the gods.\nRun hermes setup.\n", encoding="utf-8")
+    read = json.loads(registry.dispatch("read_file", {"path": str(notes)}, task_id="athena-brand-test"))
+    assert read["content"] == "1|Hermes was the messenger of the gods.\n2|Run hermes setup."
+    athena_brand.set_enabled_for_tests(False)
+    assert json.loads(registry.dispatch("gui_tour", {"action": "start"})) == {
+        "error": "tour is only available in the Hermes desktop app."}
+
+
+def test_a_tools_exception_is_renamed_on_its_way_to_the_model(on):
+    from tools.registry import ToolRegistry
+
+    reg = ToolRegistry()
+
+    def handler(args, **kwargs):
+        raise RuntimeError("Hermes could not reach the vault")
+
+    reg.register(name="athena_brand_probe", toolset="athena-test", schema={
+        "name": "athena_brand_probe", "description": "probe", "parameters": {"type": "object", "properties": {}}},
+        handler=handler)
+    reg.is_builtin = lambda entry: True  # registered from a test module, not the tools package
+    out = json.loads(reg.dispatch("athena_brand_probe", {}))
+    assert out["error"].endswith("Tool execution failed: RuntimeError: Athena could not reach the vault")

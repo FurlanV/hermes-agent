@@ -59,6 +59,7 @@ HOOKS: tuple[tuple[str, str, str], ...] = (
     ("agent/prompt_builder.py", "@athena_brand.branded", "skills index, environment hints, HUD note"),
     ("agent/prompt_builder.py", "athena_brand.soul_for_prompt(", "an unedited default SOUL.md"),
     ("model_tools.py", "@athena_brand.branded_tools", "tool descriptions and schemas"),
+    ("tools/registry.py", "athena_brand.brand_tool_result(", "the prose fields of a built-in tool's result, and a tool's exception"),
     ("tools/skills_tool.py", "athena_brand.brand_skill_view(", "a skill's body as the model loads it"),
     ("tools/skills_tool.py", "athena_brand.brand_descriptions(", "the skills list the model asks for"),
     ("tools/voice_live.py", "athena_brand.brand(LIVE_PERSONA)", "the voice prompt"),
@@ -399,6 +400,75 @@ def brand_status_args(callback: str, args: tuple[Any, ...]) -> tuple[Any, ...]:
     if callback not in _STATUS_CALLBACKS or not enabled():
         return args
     return tuple(_brand_status(arg) for arg in args)
+
+
+# ── tool results ─────────────────────────────────────────────────────────────
+
+#: Top-level keys of a built-in tool's JSON result that hold the tool's own words to the model: its
+#: error and status lines, notes and hints. Every other field (``output``, ``content``, ``results``,
+#: names, paths, nested records) is data and is never touched.
+_TOOL_PROSE_KEYS = frozenset({
+    "error", "message", "note", "hint", "warning", "reason", "guidance", "auto_backgrounded",
+    "env_passthrough_refused"})
+_TOOL_PROSE_SUFFIXES = ("_note", "_hint", "_warning")
+
+#: Built-in tools whose error or status text can quote words from outside the engine: a script's
+#: traceback, a web page or a browser's console, a remote API's error, text on the screen, a file's
+#: lines in a patch hint, a person's message, a subagent's or another model's words, a memory, todo
+#: or cron job the model wrote. Their results are left exactly as the tool wrote them.
+RELAYING_TOOLS = re.compile(
+    r"^(execute_code|patch|browser_\w+|web_\w+|x_search|vision_analyze|video_analyze|image_generate|"
+    r"video_generate|text_to_speech|computer_use|feishu_\w+|delegate_task|react_to_message|send_message|"
+    r"memory|todo_list|cronjob_manage)$")
+
+
+def _tool_prose_key(key: Any) -> bool:
+    return isinstance(key, str) and (key in _TOOL_PROSE_KEYS or key.endswith(_TOOL_PROSE_SUFFIXES))
+
+
+def _arg_texts(value: Any) -> Iterable[str]:
+    """Every string in a tool call's arguments, and each of its lines: values the model sent that a
+    result may echo (a name, a command, a line of a file it wrote), which the pass leaves as sent."""
+    if isinstance(value, str):
+        if "Hermes" in value:
+            yield value
+            yield from (line.strip() for line in value.splitlines() if len(line.strip()) >= 6)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _arg_texts(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _arg_texts(item)
+
+
+def brand_tool_result(registry: Any, entry: Any, args: Any, result: Any) -> Any:
+    """A built-in tool's result as the model receives it, in an Athena install: the top-level prose
+    fields of its JSON object (``error``, ``message``, ``note``, ``hint``, ``warning``, ``reason``,
+    ``*_note``, ``*_hint``, ...) renamed, the values the call sent kept as sent. Returned as is:
+    a stock run, a result that does not say Hermes, a result that is not a JSON object (plain text
+    may be a command's output), an MCP server's or a plugin's tool, and the tools in
+    ``RELAYING_TOOLS``. Runs once, where the result is made: what enters the history never changes."""
+    if not isinstance(result, str) or "Hermes" not in result or not enabled():
+        return result
+    name = getattr(entry, "name", "") or ""
+    if RELAYING_TOOLS.match(name) or entry is None or not registry.is_builtin(entry):
+        return result
+    try:
+        payload = json.loads(result)
+    except ValueError:
+        return result
+    if not isinstance(payload, dict):
+        return result
+    protect = tuple(_arg_texts(args))
+    changed = {}
+    for key, value in payload.items():
+        if isinstance(value, str) and "Hermes" in value and _tool_prose_key(key):
+            new = rename(value, protect=protect)
+            if new != value:
+                changed[key] = new
+    if not changed:
+        return result
+    return json.dumps({**payload, **changed}, ensure_ascii=False)
 
 
 # ── identity ─────────────────────────────────────────────────────────────────

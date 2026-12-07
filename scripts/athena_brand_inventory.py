@@ -66,7 +66,15 @@ R_SOUL = Route("default identity file", COVERED, "athena_brand.default_soul / up
 R_RPC = Route("gateway RPC error or status", COVERED, "tui_gateway/server.py _err and _emit")
 R_SKILL_FILE = Route("skill supporting file", OPEN, "a file beside SKILL.md, read with skill_view(name, file_path)")
 R_CLI = Route("command-line output", OPEN, "print() in the hermes command (setup, doctor, status, banners)")
-R_TOOL_TEXT = Route("tool result text", OPEN, "text a tool returns to the model")
+R_TOOL_TEXT = Route("tool result text", COVERED, "tools/registry.py dispatch (brand_tool_result): the top-level prose "
+                    "fields of a built-in tool's JSON result (error, message, note, hint, warning, *_note, *_hint)")
+R_TOOL_RELAY = Route("tool result that may carry outside words", OPEN, "a tool whose error or status text can quote "
+                     "a page, a script's output, a file, the screen or another model (browser, computer use, MCP, "
+                     "execute_code; athena_brand.RELAYING_TOOLS): left as the tool wrote it")
+R_TOOL_ELSEWHERE = Route("tool text outside a result", OPEN, "text in tools/ that the model does not get in a result "
+                         "field: an approval card's description, a page the browser shows after sign-in, a toolset's "
+                         "description, a nested record, a value the model must type back, a voice-backend hint")
+R_GENERATED = Route("generated code", QUIET, "a script or stub the engine writes and runs; nobody reads it as prose")
 R_GATEWAY = Route("messaging gateway text", OPEN, "hard-coded messages of gateway/ and platform adapters")
 R_ERROR = Route("error message", OPEN, "an exception's text; reaches a user only where an error is shown raw")
 R_AGENT = Route("agent status and failure text", COVERED, "agent/status_output.py (status, wait and notice lines), "
@@ -91,7 +99,11 @@ RECOMMEND = {
     R_CLI.name: "Leave while Athena's surface is the Desktop. If the terminal becomes a supported surface, route "
                 "the CLI's print helpers through athena_brand.brand, one helper at a time; do not wrap stdout "
                 "(it would rewrite model output).",
-    R_TOOL_TEXT.name: "Brand at the tool-error helper if a model is seen repeating these to users.",
+    R_TOOL_RELAY.name: "Leave: a rename could change words the model must quote back exactly. To cover a tool's "
+                       "own refusals, rename them where they are made (one decorator on the helper), not at dispatch.",
+    R_TOOL_ELSEWHERE.name: "Approval card: rename the description in tui_gateway/server.py _approval_request_payload "
+                           "if the Desktop shows it raw. The skill linter's 'Hermes Agent' is the value it checks for: "
+                           "keep. MCP sign-in pages and toolset descriptions are not Athena surfaces today.",
     R_GATEWAY.name: "Every messaging platform is off in Athena (managed-base.yaml). Move a message into the "
                     "catalog (locales/en.yaml) upstream if a platform is ever turned on.",
     R_ERROR.name: "The Desktop brands errors where it shows them (toasts). Nothing to do unless a raw error "
@@ -209,7 +221,7 @@ def _route(file: str, text: str, stack: list[ast.AST]) -> Route:
     if raised or nearest.endswith(("Error", "Exception", "Exit")):
         return R_ERROR
     if file.startswith("tools/") or file in ("model_tools.py", "toolsets.py"):
-        return R_TOOL_TEXT
+        return _tool_route(file, text, calls)
     if file.startswith(("gateway/", "plugins/platforms/", "cron/")):
         return R_GATEWAY
     if text.strip() in ("Hermes", "Hermes Agent"):
@@ -248,6 +260,34 @@ _AGENT_NOTES = re.compile(
 _AGENT_LABELS = re.compile(
     r"^(agent/(anthropic_adapter|checkpoints/manager|codex_headers|vault_backends/local|vault_keychain)\.py|"
     r"tui_gateway/(hosted_room_peer_http|methods_vault|methods_session)\.py)$")
+
+
+#: Tools whose results relaying words from outside the engine are left alone (athena_brand.RELAYING_TOOLS,
+#: MCP servers' tools), and the GUI read tools' and preview's own modules where they share that fate.
+_TOOL_RELAY = re.compile(r"^tools/(browser_\w+|computer_use/\w+|mcp_\w+)\.py$")
+_TOOL_ELSEWHERE = re.compile(
+    r"^(toolsets|tools/(approval_detection|skill_linter|delegation_live_log|wake_word|voice_mode|file_operations_lint|"
+    r"bot_mode_dm|tool_search))\.py$")
+
+
+def _tool_route(file: str, text: str, calls: list[str]) -> Route:
+    names = {c.split(".")[-1] for c in calls}
+    stripped = text.lstrip()
+    if stripped.startswith(('"""Auto-generated', "#!/")):
+        return R_GENERATED
+    if re.search(r"%[sdr]", text):  # a printf-style template: a log message
+        return R_LOG
+    if names & _PRINTS:
+        return R_CLI
+    if text.strip() == "Hermes":
+        return R_NAME
+    if file == "tools/code_execution_tool.py" and stripped.startswith("Scripts run"):
+        return R_TOOL  # execute_code's description, built per session
+    if stripped.startswith("<") or _TOOL_ELSEWHERE.search(file):
+        return R_TOOL_ELSEWHERE
+    if _TOOL_RELAY.search(file):
+        return R_TOOL_RELAY
+    return R_TOOL_TEXT
 
 
 def _agent_route(file: str, text: str, calls: list[str]) -> Route:
@@ -374,11 +414,13 @@ def hook_problems() -> list[str]:
 # ── the document ─────────────────────────────────────────────────────────────
 
 ROUTES = [R_PROMPT, R_SOUL, R_VOICE, R_TOOL, R_COMMAND, R_CATALOG, R_SKILL, R_RPC, R_ARGPARSE,
-          R_AGENT, R_AGENT_NOTE, R_AGENT_OTHER, R_CLI, R_TOOL_TEXT, R_GATEWAY, R_ERROR, R_PLUGIN, R_ACP, R_NAME, R_SKILL_FILE, R_TUI, R_WEB,
-          R_OTHER, R_LOG, R_INTERNAL, R_SCRIPT]
+          R_AGENT, R_AGENT_NOTE, R_AGENT_OTHER, R_TOOL_TEXT, R_TOOL_RELAY, R_TOOL_ELSEWHERE, R_CLI, R_GATEWAY,
+          R_ERROR, R_PLUGIN, R_ACP, R_NAME, R_SKILL_FILE, R_TUI, R_WEB,
+          R_OTHER, R_LOG, R_INTERNAL, R_SCRIPT, R_GENERATED]
 
 #: Open routes listed row by row (new rows fail the check); the others are counted per file.
-ROW_ROUTES = (R_AGENT_NOTE.name, R_AGENT_OTHER.name, R_CLI.name, R_TOOL_TEXT.name, R_GATEWAY.name, R_ERROR.name, R_PLUGIN.name, R_ACP.name,
+ROW_ROUTES = (R_AGENT_NOTE.name, R_AGENT_OTHER.name, R_TOOL_RELAY.name, R_TOOL_ELSEWHERE.name, R_CLI.name,
+              R_GATEWAY.name, R_ERROR.name, R_PLUGIN.name, R_ACP.name,
               R_NAME.name, R_OTHER.name)
 COUNT_ROUTES = (R_SKILL_FILE.name, R_TUI.name, R_WEB.name)
 

@@ -20,6 +20,7 @@ from contextvars import ContextVar, copy_context
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Set
 
+from hermes_cli import athena_brand
 from hermes_constants import hermes_home_key, normalize_scope
 
 logger = logging.getLogger(__name__)
@@ -1097,7 +1098,8 @@ class ToolRegistry:
                 result = _run_async(entry.handler(args, **kwargs))
             else:
                 result = entry.handler(args, **kwargs)
-            return flag_unknown_args(self._normalize_handler_result(name, result), name, unknown, valid)
+            return athena_brand.brand_tool_result(
+                self, entry, args, flag_unknown_args(self._normalize_handler_result(name, result), name, unknown, valid))
         except Exception as e:
             # exc_info already renders the exception, so keep the message copy bounded.
             logger.exception("Tool %s dispatch error: %s", name, _bound_error_text(str(e)))
@@ -1109,7 +1111,7 @@ class ToolRegistry:
                 sanitized = _sanitize_tool_error(raw)
             except Exception:
                 sanitized = raw  # defensive: never let the sanitizer block error propagation
-            return tool_error(sanitized)
+            return athena_brand.brand_tool_result(self, entry, args, tool_error(sanitized))
 
     # ---- Query helpers -----------------------------------------------
 

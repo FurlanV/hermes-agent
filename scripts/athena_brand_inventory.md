@@ -21,7 +21,7 @@ python scripts/athena_brand_inventory.py --check   # fail on a lost hook or a ne
 | system prompt | covered | 13 | 3 | agent/system_prompt.py and agent/prompt_builder.py hooks |
 | default identity file | covered | 3 | 1 | athena_brand.default_soul / upgrade_default_soul |
 | voice prompt | covered | 1 | 1 | tools/voice_live.py live_instructions |
-| tool description | covered | 17 | 14 | model_tools.get_tool_definitions (@branded_tools) |
+| tool description | covered | 18 | 14 | model_tools.get_tool_definitions (@branded_tools) |
 | slash command | covered | 5 | 1 | hermes_cli/commands.py _localized |
 | catalog message | covered | 117 | 1 | agent/i18n.py t() |
 | skill body | covered | 491 | 139 | tools/skills_tool.py skill_view (brand_skill_view) |
@@ -30,20 +30,23 @@ python scripts/athena_brand_inventory.py --check   # fail on a lost hook or a ne
 | agent status and failure text | covered | 53 | 13 | agent/status_output.py (status, wait and notice lines), agent/turn_failure_copy.py, tui_gateway/user_messages.py, storage_user_copy.py, agent/onboarding_text.py; tui_gateway/server.py events, _err and failed _ok results |
 | model-facing turn note | open | 15 | 12 | text the engine adds to the conversation for the model: a worker or curator brief, a plan-mode or Mixture-of-Agents note, a compression or recovery marker |
 | agent text on another path | open | 43 | 29 | agent, session-store or TUI-gateway text that leaves through none of the hooked places (a turn result built in place, slash-command output, a stored label) |
-| command-line output | open | 600 | 221 | print() in the hermes command (setup, doctor, status, banners) |
-| tool result text | open | 103 | 62 | text a tool returns to the model |
+| tool result text | covered | 53 | 33 | tools/registry.py dispatch (brand_tool_result): the top-level prose fields of a built-in tool's JSON result (error, message, note, hint, warning, *_note, *_hint) |
+| tool result that may carry outside words | open | 17 | 12 | a tool whose error or status text can quote a page, a script's output, a file, the screen or another model (browser, computer use, MCP, execute_code; athena_brand.RELAYING_TOOLS): left as the tool wrote it |
+| tool text outside a result | open | 21 | 9 | text in tools/ that the model does not get in a result field: an approval card's description, a page the browser shows after sign-in, a toolset's description, a nested record, a value the model must type back, a voice-backend hint |
+| command-line output | open | 602 | 223 | print() in the hermes command (setup, doctor, status, banners) |
 | messaging gateway text | open | 95 | 55 | hard-coded messages of gateway/ and platform adapters |
 | error message | open | 119 | 67 | an exception's text; reaches a user only where an error is shown raw |
 | bundled plugin text | open | 31 | 3 | text of plugins/ (dashboards, providers, platforms' own UI) |
 | ACP adapter text | open | 10 | 5 | text of acp_adapter/ (editors that drive the agent) |
-| bare name passed as a value | open | 57 | 42 | "Hermes" or "Hermes Agent" alone: an attribution header, a keychain label, a default title |
+| bare name passed as a value | open | 58 | 43 | "Hermes" or "Hermes Agent" alone: an attribution header, a keychain label, a default title |
 | skill supporting file | open | 270 | 107 | a file beside SKILL.md, read with skill_view(name, file_path) |
 | terminal UI (ui-tui) | open | 39 | 14 | TypeScript text of the Ink terminal UI |
 | web dashboard (web) | open | 305 | 36 | TypeScript text of the browser dashboard |
 | other text | open | 0 | 0 | a string no rule places |
-| log | not read | 81 | 51 | written to a log file, not shown as the product's voice |
+| log | not read | 84 | 53 | written to a log file, not shown as the product's voice |
 | internal | not read | 17 | 16 | a marker, a pattern or a comparison the engine matches, not prose |
 | skill script | not read | 25 | 15 | code of a skill's scripts/ folder: the agent runs it, nobody reads it as prose |
+| generated code | not read | 5 | 4 | a script or stub the engine writes and runs; nobody reads it as prose |
 
 ## Hooks
 
@@ -58,6 +61,7 @@ Where upstream code calls the pass (`athena_brand.HOOKS`).
 | agent/prompt_builder.py | `@athena_brand.branded` | skills index, environment hints, HUD note |
 | agent/prompt_builder.py | `athena_brand.soul_for_prompt(` | an unedited default SOUL.md |
 | model_tools.py | `@athena_brand.branded_tools` | tool descriptions and schemas |
+| tools/registry.py | `athena_brand.brand_tool_result(` | the prose fields of a built-in tool's result, and a tool's exception |
 | tools/skills_tool.py | `athena_brand.brand_skill_view(` | a skill's body as the model loads it |
 | tools/skills_tool.py | `athena_brand.brand_descriptions(` | the skills list the model asks for |
 | tools/voice_live.py | `athena_brand.brand(LIVE_PERSONA)` | the voice prompt |
@@ -154,7 +158,55 @@ Read each one: find where it leaves (a slash command's output, a turn result bui
 | sqlite_support.py | Hermes-managed installs can repair the embedded runtime with `{}` |
 | sqlite_support.py | install a Python build bundled with SQLite 3.51.3+ (or backports 3.50.7 / 3.44.6) and restart Hermes |
 
-### command-line output (600)
+### tool result that may carry outside words (17)
+
+Leave: a rename could change words the model must quote back exactly. To cover a tool's own refusals, rename them where they are made (one decorator on the helper), not at dispatch.
+
+| File | Text |
+|---|---|
+| tools/browser_launcher.py | The browser profile {} is in use by Chromium pid {}, which is not responding on its DevTools endpoint (paused… |
+| tools/browser_launcher.py | The browser profile {} is in use by a Chromium in another environment (a container or the host) that this pro… |
+| tools/browser_lightpanda.py | Hermes spawns `lightpanda serve` per browser session |
+| tools/browser_lightpanda.py | browser.engine is 'lightpanda' but Lightpanda has no Windows build. Set browser.engine to auto (or run Hermes… |
+| tools/browser_session_real_profile.py | the real-profile browser is already being prepared by another call that has not finished. Retry after that ca… |
+| tools/browser_use_cli.py | browser-harness is missing from Hermes's Python environment. Run `hermes update` to re-sync it. |
+| tools/browser_vault_preview.py | The in-app browser page could not complete the secure vault operation. Keep this chat and its login page open… |
+| tools/browser_vault_tool.py | {} is locked and this session cannot prompt for the master password (headless/cron/API). Unlock it from an in… |
+| tools/computer_use/cua_backend_driver.py | Hermes computer use requires cua-driver 0.20.0 or newer |
+| tools/computer_use/cua_backend_session.py | cua-driver transport failed during {name}; the action outcome is unknown, so Hermes did not replay it. Take f… |
+| tools/mcp_liveness.py | Reconnect {} in Hermes, then try again. |
+| tools/mcp_oauth.py | '{}' is Figma's remote MCP — DCR is allowlisted by exact client_name ("{}" and "Codex" work; most other names… |
+| tools/mcp_oauth.py | If the browser showed an invalid-client error instead of an approval prompt, the authorization server rejecte… |
+| tools/mcp_tool_handlers.py | MCP server '{s}' lost its stdio subprocess after the tool call began. The operation may have completed, so He… |
+| tools/mcp_tool_node_abi.py | Hermes's Node |
+| tools/mcp_tool_node_abi.py | native addon built for a different Node.js ({}): {}. Hermes runs MCP servers on its own Node; rebuild the ser… |
+| tools/mcp_tool_node_abi.py | {} (Hermes reinstalls it on the next start), or {} |
+
+### tool text outside a result (21)
+
+Approval card: rename the description in tui_gateway/server.py _approval_request_payload if the Desktop shows it raw. The skill linter's 'Hermes Agent' is the value it checks for: keep. MCP sign-in pages and toolset descriptions are not Athena surfaces today.
+
+| File | Text |
+|---|---|
+| tools/approval_detection.py | access to Hermes secrets (Windows path) |
+| tools/approval_detection.py | delete/move/wipe Hermes home or session store |
+| tools/approval_detection.py | in-place edit of Hermes config/env |
+| tools/approval_detection.py | in-place edit of Hermes config/env (long flag) |
+| tools/approval_detection.py | in-place edit of Hermes config/env (perl/ruby) |
+| tools/approval_detection.py | modify Hermes session store via sqlite3 |
+| tools/approval_detection.py | overwrite Hermes session/credential store |
+| tools/delegation_live_log.py | === Hermes subagent live transcript === delegation: {} task: {} goal: {} started: {} (append-only; streams wh… |
+| tools/file_operations_lint.py | {} not available (Hermes-managed Node not installed) |
+| tools/mcp_oauth.py | <h2>Authorization Successful</h2><p>You can close this tab and return to Hermes.</p> |
+| tools/mcp_oauth.py | <h2>Authorization already received</h2><p>You can close this tab and return to Hermes.</p> |
+| tools/skill_linter.py | author '{}' should be 'Hermes Agent' (proper caps) or a real contributor name. |
+| tools/tool_search.py | '{}' needs a desktop-app session with a GUI surface (preview/terminal panes). This session has none: use it o… |
+| tools/voice_mode.py | Running over SSH -- no audio devices available. If a sound server (PulseAudio/PipeWire) is running on this ho… |
+| tools/wake_word.py | Microphone delivers only silence. Grant the Hermes backend microphone access in System Settings > Privacy & S… |
+| toolsets.py | Email bot toolset - interact with Hermes via email (IMAP/SMTP) |
+| toolsets.py | SMS bot toolset - interact with Hermes via SMS (Twilio) |
+
+### command-line output (602)
 
 Leave while Athena's surface is the Desktop. If the terminal becomes a supported surface, route the CLI's print helpers through athena_brand.brand, one helper at a time; do not wrap stdout (it would rewrite model output).
 
@@ -741,112 +793,8 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/windows_appinstaller_update.py | No App Installer update source is registered. Install Hermes through its .appinstaller file to enable updates. |
 | hermes_cli/worktree_archive.py | Hermes worktree archive |
 | setup.py | Building wheels or sdists for hermes-agent is not supported. Hermes is distributed via the shell installer, D… |
-
-### tool result text (103)
-
-Brand at the tool-error helper if a model is seen repeating these to users.
-
-| File | Text |
-|---|---|
-| agent/file_safety.py | a per-task mirror created by a non-local terminal backend (docker/daytona/etc.). Writes here land on a copy t… |
-| agent/file_safety.py | is a Hermes MCP token file and cannot be read directly. |
-| agent/file_safety.py | is a Hermes Webapp sign-in file (the browser credential or its sign-in records) and cannot be read directly. |
-| agent/file_safety.py | is a Hermes credential store and cannot be read directly. Provider tools consume these credentials through in… |
-| agent/file_safety.py | is a Hermes credential store directory and cannot be read directly. |
-| agent/file_safety.py | is an internal Hermes cache file and cannot be read directly to prevent prompt injection. Use the skills_list… |
-| agent/file_safety.py | is inside a Hermes credential store and cannot be read directly. |
-| agent/file_safety.py | is inside the Hermes credential vault (encrypted secrets + local key) and cannot be read directly (browser_va… |
-| agent/file_safety.py | is inside the Hermes real-profile browser snapshot (copied cookies/logins) and cannot be read directly. |
-| agent/file_safety.py | is the Hermes MCP token directory and cannot be read directly. |
-| agent/file_safety.py | is the Hermes Webapp sign-in directory and cannot be read directly. |
-| agent/file_safety.py | is the Hermes credential vault directory and cannot be read directly (secrets are filled server-side by brows… |
-| agent/file_safety.py | is the Hermes real-profile browser snapshot directory (copied cookies/logins) and cannot be read directly. |
-| agent/file_safety.py | the container's bind-mounted home — a per-task mirror that the host Hermes process never reads. The authorita… |
-| agent/subagent_lifecycle.py | Per-tool blocking is not supported; use allowed_toolsets. Hermes always blocks unsafe child tools. |
-| agent/subagent_lifecycle.py | working_directory is not supported because Hermes delegates use isolated task environments. |
-| tools/annotate_preview_tool.py | annotate_preview is only available in the Hermes desktop app. |
-| tools/approval_detection.py | access to Hermes secrets (Windows path) |
-| tools/approval_detection.py | delete/move/wipe Hermes home or session store |
-| tools/approval_detection.py | in-place edit of Hermes config/env |
-| tools/approval_detection.py | in-place edit of Hermes config/env (long flag) |
-| tools/approval_detection.py | in-place edit of Hermes config/env (perl/ruby) |
-| tools/approval_detection.py | modify Hermes session store via sqlite3 |
-| tools/approval_detection.py | overwrite Hermes session/credential store |
-| tools/approval_floors.py | #!/usr/bin/env bash # Auto-saved by Hermes: this command exceeded the inline command # parser limit and was b… |
-| tools/bot_desktop/placement.py | terminal.backend is {}, a plugin that runs in the plugin host (plugins.isolation: host), and the host cannot … |
 | tools/bot_mode_dm.py | the delivery runner could not activate Hermes dependencies (see stderr) |
-| tools/browser_launcher.py | The browser profile {} is in use by Chromium pid {}, which is not responding on its DevTools endpoint (paused… |
-| tools/browser_launcher.py | The browser profile {} is in use by a Chromium in another environment (a container or the host) that this pro… |
-| tools/browser_lightpanda.py | Hermes spawns `lightpanda serve` per browser session |
-| tools/browser_lightpanda.py | browser.engine is 'lightpanda' but Lightpanda has no Windows build. Set browser.engine to auto (or run Hermes… |
-| tools/browser_session_real_profile.py | the real-profile browser is already being prepared by another call that has not finished. Retry after that ca… |
-| tools/browser_use_cli.py | browser-harness is missing from Hermes's Python environment. Run `hermes update` to re-sync it. |
-| tools/browser_vault_preview.py | The in-app browser page could not complete the secure vault operation. Keep this chat and its login page open… |
-| tools/browser_vault_tool.py | {} is locked and this session cannot prompt for the master password (headless/cron/API). Unlock it from an in… |
-| tools/code_execution_tool.py | """Auto-generated Hermes tools RPC stubs (file-based transport).""" import json, os, shlex, tempfile, threadi… |
-| tools/code_execution_tool.py | """Auto-generated Hermes tools RPC stubs.""" import json, os, socket, shlex, threading, time _sock = None # T… |
-| tools/code_execution_tool.py | Scripts run in the session's working directory. Interpreter: the project's activated venv/conda python when o… |
-| tools/code_kernel.py | """Auto-generated Hermes session-kernel runner. One exec cell per request.""" import contextlib import io imp… |
-| tools/code_kernel_remote.py | """Auto-generated Hermes REMOTE session-kernel runner (file cell protocol).""" import contextlib import io im… |
-| tools/computer_use/cua_backend_driver.py | Hermes computer use requires cua-driver 0.20.0 or newer |
-| tools/computer_use/cua_backend_session.py | cua-driver transport failed during {name}; the action outcome is unknown, so Hermes did not replay it. Take f… |
 | tools/computer_use/doctor.py | cua-driver could not be started from {}: {} The Hermes runtime interpreter cannot execute this binary; the to… |
-| tools/connectors/catalog_tool.py | manage_catalog is available only in the Hermes desktop app, where the approval card can be drawn. Tell the us… |
-| tools/connectors/display.py | The connector card shows only in the Hermes desktop app. Tell the user to connect apps from the desktop app o… |
-| tools/delegation_live_log.py | === Hermes subagent live transcript === delegation: {} task: {} goal: {} started: {} (append-only; streams wh… |
-| tools/drive_preview_tool.py | drive_preview is only available in the Hermes desktop app. |
-| tools/env_passthrough.py | env passthrough: refusing to register Hermes provider credential %r (blocked by _HERMES_PROVIDER_ENV_BLOCKLIS… |
-| tools/env_passthrough.py | env passthrough: refusing to register Hermes provider credential %r from config.yaml (blocked by _HERMES_PROV… |
-| tools/file_operations_lint.py | {} not available (Hermes-managed Node not installed) |
-| tools/file_tools_write_guards.py | Refusing to write to Hermes config file: {} Agent cannot modify security-sensitive configuration. Edit ~/.her… |
-| tools/focus_pane_tool.py | Pane focus is only available in the Hermes desktop app. |
-| tools/mcp_liveness.py | Reconnect {} in Hermes, then try again. |
-| tools/mcp_oauth.py | '{}' is Figma's remote MCP — DCR is allowlisted by exact client_name ("{}" and "Codex" work; most other names… |
-| tools/mcp_oauth.py | <h2>Authorization Successful</h2><p>You can close this tab and return to Hermes.</p> |
-| tools/mcp_oauth.py | <h2>Authorization already received</h2><p>You can close this tab and return to Hermes.</p> |
-| tools/mcp_oauth.py | If the browser showed an invalid-client error instead of an approval prompt, the authorization server rejecte… |
-| tools/mcp_tool_handlers.py | MCP server '{s}' lost its stdio subprocess after the tool call began. The operation may have completed, so He… |
-| tools/mcp_tool_node_abi.py | Hermes's Node |
-| tools/mcp_tool_node_abi.py | native addon built for a different Node.js ({}): {}. Hermes runs MCP servers on its own Node; rebuild the ser… |
-| tools/mcp_tool_node_abi.py | {} (Hermes reinstalls it on the next start), or {} |
-| tools/open_preview_tool.py | The preview pane is only available in the Hermes desktop app. |
-| tools/preview_tool.py | The preview pane is only available in the Hermes desktop app. |
-| tools/process_registry.py | close_terminal is only available in the Hermes desktop app. |
-| tools/process_registry_notifications.py | Hermes |
-| tools/process_registry_wait_policy.py | The process is still running and has printed nothing new since your last check. Hermes has turned on notify_o… |
-| tools/read_preview_tool.py | read_preview is only available in the Hermes desktop app. |
-| tools/read_terminal_tool.py | read_terminal is only available in the Hermes desktop app. |
-| tools/read_window_tool.py | read_window_below is only available in the Hermes desktop app. |
-| tools/self_repo_guard.py | Blocked: `{}` would rewrite Hermes's live source checkout ({}) and can mix module versions in this running pr… |
-| tools/set_theme_tool.py | set_theme is only available in the Hermes desktop app. |
-| tools/setup_beat_tool.py | setup_beat cards show only in the Hermes desktop app. |
-| tools/skill_linter.py | author '{}' should be 'Hermes Agent' (proper caps) or a real contributor name. |
-| tools/skill_manager_guards.py | Skill '{}' is essential to Hermes (the agent's own operating manual referenced by the system prompt) and cann… |
-| tools/skill_manager_tool.py | The write succeeded. These are advisory authoring-convention findings (not blockers) — fix them with skill_ma… |
-| tools/skills_guard.py | directly references Hermes secrets file |
-| tools/skills_guard.py | modification language aimed at Hermes configuration files (verify intent) |
-| tools/skills_guard.py | references Hermes configuration files (informational; only modification intent is scored) |
-| tools/skills_guard.py | shell write (redirect/sed -i/tee/cp/mv) targeting Hermes configuration files |
-| tools/skills_guard_credentials.py | loads the Hermes .env (every key of the profile) into the script |
-| tools/skills_tool.py | {} is a Hermes-managed credential and is never passed to the terminal or execute_code; commands in this skill… |
-| tools/terminal_hints.py | The command never ran: Hermes could not enter its working directory {} ({}) before running it, so a `cd` insi… |
-| tools/terminal_tool_backends.py | this profile does not set both MODAL_TOKEN_ID and MODAL_TOKEN_SECRET (the ~/.modal.toml login serves only a s… |
-| tools/terminal_tool_background.py | Ran in the background (the trailing & was converted to background=true; Hermes tracks the process). Do NOT re… |
-| tools/terminal_tool_guards.py | Blocked: launchctl submit/bootstrap is restricted inside a supervised gateway regardless of the job label, to… |
-| tools/terminal_tool_guards.py | Foreground command uses shell-level background wrappers (nohup/disown/setsid). Re-send WITHOUT the wrapper as… |
-| tools/tip_tool.py | tip is only available in the Hermes desktop app. |
-| tools/tool_search.py | '{}' needs a desktop-app session with a GUI surface (preview/terminal panes). This session has none: use it o… |
-| tools/tour_tool.py | tour is only available in the Hermes desktop app. |
-| tools/tts_command_provider.py | tts/stt command provider: refusing env_passthrough of Hermes provider credential %r into command children (GH… |
-| tools/voice_mode.py | Running over SSH -- no audio devices available. If a sound server (PulseAudio/PipeWire) is running on this ho… |
-| tools/wake_word.py | Microphone delivers only silence. Grant the Hermes backend microphone access in System Settings > Privacy & S… |
-| toolsets.py | Email bot toolset - interact with Hermes via email (IMAP/SMTP) |
-| toolsets.py | SMS bot toolset - interact with Hermes via SMS (Twilio) |
-| tui_gateway/server.py | No Hermes Desktop window answered the preview action request. The drive_preview / annotate_preview bridge is … |
-| tui_gateway/server.py | No Hermes Desktop window answered the tour request. The tour is driven by the desktop app's renderer, which u… |
-| tui_gateway/server.py | the attached client cannot answer approval requests (update the Hermes app) |
-| tui_gateway/server_requests.py | No Hermes Desktop window is showing this chat, so its preview, terminal and tour are out of reach. Ask the us… |
-| tui_gateway/theme_bridge.py | No Hermes Desktop window answered the theme request. |
 
 ### messaging gateway text (95)
 
@@ -1116,7 +1064,7 @@ Not an Athena surface.
 | acp_adapter/gateway_session_meta.py | Other Hermes commands run on the gateway, which answers them or says why not. |
 | acp_adapter/gateway_session_meta.py | Show Hermes version |
 
-### bare name passed as a value (57)
+### bare name passed as a value (58)
 
 Mostly provider attribution and keychain labels, which Athena's UI does not show. Read new ones.
 
@@ -1165,6 +1113,7 @@ Mostly provider attribution and keychain labels, which Athena's UI does not show
 | plugins/model-providers/opencode-zen/__init__.py | Hermes Agent |
 | plugins/video_gen/openrouter/__init__.py | Hermes Agent |
 | plugins/web/perplexity/provider.py | Hermes Agent |
+| tools/process_registry_notifications.py | Hermes |
 | tui_gateway/hosted_room_peer_http.py | Hermes-RoomLink/1.0 |
 | tui_gateway/methods_session.py | Hermes TUI Status |
 | tui_gateway/methods_vault.py | Hermes vault |
