@@ -176,7 +176,10 @@ function classify(file: string, code: string): Omit<SourceRow, 'done' | 'file' |
         action: named,
         kind,
         route: '-',
-        why: named === 'flag' ? 'a pending name: the owner decides (F14 slice 07)' : 'names the engine (Hermes Agent)'
+        why:
+          named === 'flag'
+            ? 'a pending name: the owner decides'
+            : 'the engine version label, the upstream credit, or part of a command, path or identifier'
       }
     }
   }

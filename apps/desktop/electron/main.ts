@@ -5020,7 +5020,7 @@ async function resolveHermesBackend(backendArgs: string[], progress?: typeof adv
   //    is a recoverable state the GUI can drive through.
   return {
     kind: 'bootstrap-needed',
-    label: 'Hermes Agent not installed yet; bootstrap required',
+    label: brandText('Hermes Agent not installed yet; bootstrap required'),
     command: null,
     args: backendArgs,
     bootstrap: true,
@@ -7600,7 +7600,7 @@ async function discoverCloudAgents(org?: string) {
 
   if (!(await hasLivePortalSession())) {
     const err = new Error(
-      'You are not signed in to Hermes Cloud. Open Settings → Gateway, choose Hermes Cloud, and sign in.'
+      brandText('You are not signed in to Hermes Cloud. Open Settings → Gateway, choose Hermes Cloud, and sign in.')
     ) as any
 
     err.needsCloudLogin = true
@@ -7651,7 +7651,7 @@ async function discoverCloudAgents(org?: string) {
       // recover it) — surface it as a re-login, not a generic failure.
       if (error && error.statusCode === 401) {
         const err = new Error(
-          'Your Hermes Cloud session has expired. Open Settings → Gateway and sign in again.'
+          brandText('Your Hermes Cloud session has expired. Open Settings → Gateway and sign in again.')
         ) as any
 
         err.needsCloudLogin = true

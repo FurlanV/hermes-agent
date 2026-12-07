@@ -13,14 +13,24 @@ describe('naming rules', () => {
     expect(classifyMentions('Restart Hermes Desktop')).toBe('replace')
   })
 
-  test('the engine is kept', () => {
+  test('the engine is kept only in its version label and in the upstream credit', () => {
     expect(classifyMentions('Show Hermes Agent version')).toBe('keep')
+    expect(classifyMentions('Hermes Agent v0.23.4')).toBe('keep')
+    expect(classifyMentions('Athena is a fork of Hermes Agent by Nous Research')).toBe('keep')
+    expect(classifyMentions('Setting up Hermes Agent')).toBe('replace')
     expect(classifyMentions('Hermes Agent runs, and Hermes answers')).toBe('replace')
   })
 
-  test('a pending name is flagged, in longer forms too', () => {
-    expect(classifyMentions('Sign in to Hermes Cloud')).toBe('flag')
-    expect(classifyMentions('List Hermes profiles')).toBe('flag')
+  test('no name is pending: the owner decided each becomes Athena (2026-12-07)', () => {
+    expect(classifyMentions('Sign in to Hermes Cloud')).toBe('replace')
+    expect(classifyMentions('List Hermes profiles')).toBe('replace')
+    expect(classifyMentions('Classic Hermes')).toBe('replace')
+  })
+
+  test('a command, a path and a URL are kept', () => {
+    expect(classifyMentions('Run `Hermes setup`', true)).toBe('keep')
+    expect(classifyMentions('Open /Applications/Hermes.app')).toBe('keep')
+    expect(classifyMentions('const text = `Hermes is ${state}`')).toBe('replace')
   })
 
   test('identifiers and other words are not mentions', () => {

@@ -16,13 +16,15 @@ describe('brandText (main)', () => {
     expect(brandText('Quit Hermes')).toBe('Quit Hermes')
   })
 
-  test('names the product once on, keeping the engine and commands', () => {
+  test('names the product once on, keeping the engine version label and commands', () => {
     setMainBrand('Athena')
 
     expect(brandText('Hermes is still working on 1 chat.')).toBe('Athena is still working on 1 chat.')
     expect(brandText('Show Hermes')).toBe('Show Athena')
     expect(brandText('Hermes Desktop SSH mode supports Linux')).toBe('Athena SSH mode supports Linux')
-    expect(brandText('Hermes Agent not installed yet')).toBe('Hermes Agent not installed yet')
+    expect(brandText('Hermes Agent not installed yet')).toBe('Athena not installed yet')
+    expect(brandText('Hermes Agent v0.23.4 is running')).toBe('Hermes Agent v0.23.4 is running')
+    expect(brandText('Sign in to Hermes Cloud')).toBe('Sign in to Athena Cloud')
     expect(brandText('Run `hermes update` so Hermes restarts')).toBe('Run `hermes update` so Athena restarts')
   })
 })

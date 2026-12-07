@@ -18,6 +18,7 @@
  * `reveal()` promotes a hidden attempt when the user's own click joins it.
  */
 
+import { brandText } from './athena/brand-text'
 import type { LoginAttempt } from './oauth-login-flights'
 
 export interface OauthLoginWindowLike {
@@ -115,7 +116,7 @@ export function startOauthLoginWindow<S>(
     try {
       win = deps.createWindow({
         session,
-        title: silent ? 'Connecting to Hermes Cloud agent…' : 'Sign in to Hermes gateway',
+        title: brandText(silent ? 'Connecting to Hermes Cloud agent…' : 'Sign in to Hermes gateway'),
         // Silent windows start hidden: the auto-SSO chain normally finishes
         // in well under a second and never needs to be seen.
         show: !silent && !hiddenRecovery

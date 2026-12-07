@@ -1119,6 +1119,29 @@ to new chats within a minute".
 F14 makes the text a user reads in the Athena build name Athena, not Hermes, and
 credits Hermes Agent in About. It is inert in a stock build.
 
+- The rules: `electron/athena/hermes-names.ts`. `KEEP_PATTERNS` are the mentions
+  left as written (the engine's version label "Hermes Agent v1.2", the credit to
+  the upstream project, a Nous model name, the wake phrase, a header or an
+  identifier). `PROTECT_PATTERNS` are stretches never rewritten (code, a URL, a
+  path). `REPLACEMENTS` swaps the agent's identity sentence whole. `KEEP_KEYS`
+  are translation keys kept with a reason. `PENDING_PHRASES` is empty: on
+  2026-12-07 the owner decided that Hermes Cloud, Hermes profile, Hermes
+  catalog, Hermes gateway, Hermes HUD, Classic Hermes and Hermes skin all
+  become Athena, so no row of the inventory is `flag`. "Hermes Agent" outside a
+  version label or the credit becomes "Athena" too ("Setting up Athena").
+- One table for the Desktop and the engine: the engine's pass
+  (`hermes_cli/athena_brand.py`) reads `hermes_cli/data/athena_brand_rules.json`.
+  `electron/athena/hermes-names.test.ts` fails when the lists in
+  `hermes-names.ts` differ from that file, and runs the file's examples (what
+  must change, what must not) through `renameHermes`. Change both together.
+- The pass: `src/athena/brand-text.ts` (renderer: `brandCatalog` for the
+  translations of all nine languages and plugin bundles, `brandText` for one
+  line of upstream code) and `electron/athena/brand-text.ts` (main).
+- The inventory: `src/athena/hermes-inventory.md`, written by
+  `src/athena/scripts/hermes-inventory.ts` (`--check` fails when it is stale).
+  `hermes-residue.test.ts` fails on any text that still says Hermes.
+- After an upstream merge: `UPSTREAM-MERGE-BRANDING.md` in this folder.
+
 ### Upstream files touched (F14)
 
 Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
@@ -1189,6 +1212,14 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
 | `electron/appimage-payload.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
 | `electron/profile-backend-confirm.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
 | `electron/profile-runs-elsewhere.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
+| `electron/connection-registry.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07) |
+| `electron/oauth-login-window.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07) |
+| `electron/portal-session.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07) |
+| `src/lib/desktop-slash-commands.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/main.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/store/profile-share.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/themes/presets.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/themes/skin.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
 
 ## HPC cluster (F19)
 

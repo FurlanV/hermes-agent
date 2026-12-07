@@ -30,6 +30,7 @@
 // Relative, not `@hermes/shared`: esbuild bundles electron/ without tsconfig paths.
 import { HERMES_CLOUD_MANAGED, isHermesCloudUrl } from '../../shared/src/hermes-cloud'
 
+import { brandText } from './athena/brand-text'
 import {
   hostLabelFromBaseUrl,
   modeIsRemoteLike,
@@ -1456,7 +1457,7 @@ export function migrateV1ToRegistry(v1: unknown): ConnectionRegistry {
     }
 
     const label = uniqueLabel(
-      hostLabelFromBaseUrl(url) || (kind === 'cloud' ? 'Hermes Cloud' : 'Remote gateway'),
+      hostLabelFromBaseUrl(url) || (kind === 'cloud' ? brandText('Hermes Cloud') : 'Remote gateway'),
       connections.map(c => c.label)
     )
 
@@ -1675,7 +1676,7 @@ export function reconcileAppliedGlobalConnection(
 
   const kind: ConnectionKind = mode === 'cloud' ? 'cloud' : 'remote'
 
-  const hostLabel = hostLabelFromBaseUrl(url) || (kind === 'cloud' ? 'Hermes Cloud' : 'Remote gateway')
+  const hostLabel = hostLabelFromBaseUrl(url) || (kind === 'cloud' ? brandText('Hermes Cloud') : 'Remote gateway')
   const name = kind === 'cloud' ? String(block.name ?? existing?.name ?? '').trim() : ''
 
   const label =

@@ -1,5 +1,6 @@
-// F14 residue test: in the Athena build no text a user reads says "Hermes", except kept phrases ("Hermes Agent"),
-// pending names (hermes-names.ts PENDING_PHRASES, emptied by F14 slice 08) and kept keys (KEEP_KEYS).
+// F14 residue test: in the Athena build no text a user reads says "Hermes", except kept mentions (hermes-names.ts
+// KEEP_PATTERNS: the engine's version label, the upstream credit, identifiers) and kept keys (KEEP_KEYS). No name
+// is pending any more: the owner decided on 2026-12-07 that each becomes Athena.
 import { afterEach, describe, expect, test } from 'vitest'
 
 import { TRANSLATIONS } from '@/i18n/catalog'
@@ -34,7 +35,7 @@ function leaves(tree: unknown, key = ''): Array<[string, string]> {
   return []
 }
 
-/** Keys whose message still says Hermes outside kept and pending phrases. */
+/** Keys whose message still says Hermes outside kept mentions. */
 function residue(tree: unknown): string[] {
   return leaves(tree)
     .filter(([key, text]) => !KEEP_KEYS[key] && classifyMentions(text) === 'replace')
@@ -67,15 +68,26 @@ describe('renameHermes', () => {
     expect(rename("The app called 'Hermes', and more")).toBe("The app called 'Athena', and more")
   })
 
-  test('kept phrases, pending names, commands and protected text stay', () => {
+  test('the engine version label, commands and protected text stay', () => {
     expect(rename('Show Hermes Agent version')).toBe('Show Hermes Agent version')
-    expect(rename('Sign in to Hermes Cloud, then Hermes connects')).toBe(
-      'Sign in to Hermes Cloud, then Athena connects'
-    )
     expect(rename('Run `Hermes setup` so Hermes can start')).toBe('Run `Hermes setup` so Athena can start')
     expect(renameHermes('Hermes can use Hermes Mail', 'Athena', 'en', ['Hermes Mail'])).toBe(
       'Athena can use Hermes Mail'
     )
+  })
+
+  test('the names the owner decided on 2026-12-07 become Athena', () => {
+    expect(rename('Sign in to Hermes Cloud, then Hermes connects')).toBe(
+      'Sign in to Athena Cloud, then Athena connects'
+    )
+    expect(rename('Switch the active Hermes profile')).toBe('Switch the active Athena profile')
+    expect(rename('From the Hermes catalog.')).toBe('From the Athena catalog.')
+    expect(rename('Could not load the Hermes plugin catalog.')).toBe('Could not load the Athena plugin catalog.')
+    expect(rename('Sign in to Hermes gateway')).toBe('Sign in to Athena gateway')
+    expect(rename('Hermes HUD')).toBe('Athena HUD')
+    expect(rename('Classic Hermes')).toBe('Classic Athena')
+    expect(rename('Hermes skin')).toBe('Athena skin')
+    expect(rename('Setting up Hermes Agent')).toBe('Setting up Athena')
   })
 
   test('other languages: mechanical swap, with German and French grammar', () => {
@@ -93,7 +105,7 @@ describe('English interface text in the Athena build', () => {
     expect(resolveTranslations('en').updates.appName).toBe('Athena')
   })
 
-  test('messages name Athena, and nothing says Hermes outside kept and pending names', () => {
+  test('messages name Athena, and nothing says Hermes outside kept mentions', () => {
     setAthenaBrandForTests(true)
     const t = resolveTranslations('en')
     const bring = leaves(TRANSLATIONS.en).find(([, text]) => text.startsWith('Bring a conversation into Hermes'))
@@ -129,7 +141,7 @@ describe('English interface text in the Athena build', () => {
 describe('other languages, language packs and plugins in the Athena build (F14 slice 04)', () => {
   const locales = Object.keys(TRANSLATIONS) as Array<keyof typeof TRANSLATIONS>
 
-  test.each(locales)('bundled language %s says Hermes only in kept and pending names', locale => {
+  test.each(locales)('bundled language %s says Hermes only in kept mentions', locale => {
     setAthenaBrandForTests(true)
 
     expect(residue(resolveTranslations(locale))).toEqual([])
@@ -162,7 +174,7 @@ describe('other languages, language packs and plugins in the Athena build (F14 s
   test.each([
     ['hermes-bots', BOTS_LOCALES],
     ['kanban', KANBAN_LOCALES]
-  ] as const)('the bundled %s plugin says Hermes only in kept and pending names', (_id, bundles) => {
+  ] as const)('the bundled %s plugin says Hermes only in kept mentions', (_id, bundles) => {
     setAthenaBrandForTests(true)
 
     for (const [locale, messages] of Object.entries(bundles)) {
