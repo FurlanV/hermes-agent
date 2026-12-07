@@ -16,6 +16,7 @@ import {
 import { SESSION_IMPORT_ROUTE } from '@/app/routes'
 import { allowedPaletteGroups } from '@/athena/managed/entry-points'
 import { useFeatureFilter } from '@/athena/managed/features'
+import { HPC_SETTINGS_HREF, hpcPaletteEntries } from '@/athena/managed/hpc-settings-page'
 import { isSettingsPageAllowed, isSettingsTabAllowed } from '@/athena/managed/settings-entries'
 import { leaveIntro } from '@/components/onboarding/first-run/intro'
 import { codiconIcon } from '@/components/ui/codicon'
@@ -1037,7 +1038,9 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
             label: t.settings.nav[entry.labelKey],
             run: go(settingsTab(entry.tab))
           })),
-          ...backupPaletteEntries(t).map(entry => ({ ...entry, id: `set-${entry.id}`, run: go(BACKUP_SETTINGS_HREF) }))
+          ...backupPaletteEntries(t).map(entry => ({ ...entry, id: `set-${entry.id}`, run: go(BACKUP_SETTINGS_HREF) })),
+          // Athena (F19 slice 45): Settings › HPC cluster.
+          ...hpcPaletteEntries().map(entry => ({ ...entry, id: `set-${entry.id}`, run: go(HPC_SETTINGS_HREF) }))
         ]
       }
     ]
@@ -1354,7 +1357,8 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
             label: t.settings.nav[entry.labelKey],
             run: go(settingsTab(entry.tab))
           })),
-          ...backupPaletteEntries(t).map(entry => ({ ...entry, id: `sp-${entry.id}`, run: go(BACKUP_SETTINGS_HREF) }))
+          ...backupPaletteEntries(t).map(entry => ({ ...entry, id: `sp-${entry.id}`, run: go(BACKUP_SETTINGS_HREF) })),
+          ...hpcPaletteEntries().map(entry => ({ ...entry, id: `sp-${entry.id}`, run: go(HPC_SETTINGS_HREF) }))
         ]
       }
     ]

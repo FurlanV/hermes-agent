@@ -1,6 +1,6 @@
 /**
- * Settings › Model, "HPC cluster" (F19 slices 13, 14, 15, 22, 23 and 36): where a user says who they are on the cluster and where
- * Athena works there, and tests the connection.
+ * Settings › HPC cluster (F19 slices 13, 14, 15, 22, 23, 36 and 45): where a user says who they are on the cluster and
+ * where Athena works there, and tests the connection. It is a Settings page of its own (hpc-settings-page.tsx).
  *
  * - The fields: the HPC user name and the project folder (both needed), a default Slurm account and partition
  *   (optional), and more write and read folders for the agent, one per line (optional, slice 22). The project
@@ -409,7 +409,7 @@ function HpcTrashRow({ signedIn }: { signedIn: boolean }) {
   )
 }
 
-/** Settings › Model: the "HPC cluster" section. Renders nothing while row F19 is off, or in a stock build. */
+/** Settings › HPC cluster: the settings. Renders nothing while row F19 is off, or in a stock build. */
 export function AthenaHpcSettings() {
   const on = useStore($hpcClusterOn)
   const listed = useFeatureEntry(HPC_CLUSTER_SETTINGS_ENTRY)
@@ -435,7 +435,7 @@ export function AthenaHpcSettings() {
 
   return (
     <section data-testid="athena-hpc-settings">
-      <SectionHeading icon={Terminal} title={HPC_SETTINGS.title} />
+      <SectionHeading icon={Terminal} page title={HPC_SETTINGS.title} />
       <p className="mb-3 text-xs text-muted-foreground">
         {HPC_SETTINGS.intro} {HPC_SETTINGS.host(state.host)}
       </p>

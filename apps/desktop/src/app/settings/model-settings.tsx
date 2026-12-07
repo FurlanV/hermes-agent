@@ -6,7 +6,6 @@ import type { Dispatch, SetStateAction } from 'react'
 
 import { brandText } from '@/athena/brand-text'
 import { useFeatureEntry } from '@/athena/managed/features'
-import { AthenaHpcSettings } from '@/athena/managed/hpc-settings'
 import { AthenaLocalModelsSettings } from '@/athena/managed/local-models-settings'
 import { managedEffortValues, REASONING_UNAVAILABLE, useManagedReasoning } from '@/athena/managed/model-reasoning'
 import { modelPickerProviders, useModelPolicy } from '@/athena/managed/models'
@@ -1224,9 +1223,6 @@ export function ModelSettings({ onMainModelChanged, scopeProfile, subpage }: Mod
 
       {/* Athena (F05 slice 08): the HPC bridge's status, Connect / Disconnect and the remembered user name. */}
       {showMain && <AthenaLocalModelsSettings />}
-
-      {/* Athena (F19 slice 13): the user's HPC cluster settings. */}
-      {showMain && <AthenaHpcSettings />}
 
       {showAuxiliary && (
         <section>

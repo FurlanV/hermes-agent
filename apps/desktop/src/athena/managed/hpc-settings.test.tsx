@@ -1,4 +1,4 @@
-// F19 slices 13 and 14: the "HPC cluster" section of Settings › Model. A user enters, changes and deletes their
+// F19 slices 13 and 14: the settings of Settings › HPC cluster. A user enters, changes and deletes their
 // cluster settings; the project folder is proposed from the user name; a folder main would refuse is named before
 // Save; the user name follows the local-models sign-in; and nothing shows with row F19 off or in a stock build.
 // "Test connection" says in words how main's test ended, asks for the password in the sign-in dialog when main has
@@ -206,7 +206,7 @@ afterEach(() => {
   delete (window as { athenaDesktop?: unknown }).athenaDesktop
 })
 
-describe('Settings › Model, "HPC cluster"', () => {
+describe('Settings › HPC cluster', () => {
   test('the section shows the fields, the login host, and what Athena enforces and what it does not', async () => {
     open(fakeMain())
     const section = await shown()
@@ -427,7 +427,7 @@ describe('Settings › Model, "HPC cluster"', () => {
   })
 })
 
-describe('Settings › Model, "HPC cluster": Test connection', () => {
+describe('Settings › HPC cluster: Test connection', () => {
   const SAVED = { account: 'tcag', partition: 'gpu', projectFolder: FOLDER, username: USER }
   const testButton = () => screen.getByText(HPC_SETTINGS.test).closest('button')!
   const result = () => screen.findByTestId('athena-hpc-test-result')
@@ -599,7 +599,7 @@ describe('Settings › Model, "HPC cluster": Test connection', () => {
   })
 })
 
-describe('Settings › Model, "HPC cluster": saving the password on this computer', () => {
+describe('Settings › HPC cluster: saving the password on this computer', () => {
   const SAVED = { account: 'tcag', partition: 'gpu', projectFolder: FOLDER, username: USER }
   const SECRET = 'correct horse battery staple'
   const testButton = () => screen.getByText(HPC_SETTINGS.test).closest('button')!
@@ -783,7 +783,7 @@ describe('Settings › Model, "HPC cluster": saving the password on this compute
   })
 })
 
-describe('Settings › Model, "HPC cluster": more write and read folders', () => {
+describe('Settings › HPC cluster: more write and read folders', () => {
   const lines = (name: string) =>
     window.document.querySelector<HTMLTextAreaElement>(`textarea[name="athena-hpc-setting-${name}"]`)!
 
@@ -856,7 +856,7 @@ describe('Settings › Model, "HPC cluster": more write and read folders', () =>
   })
 })
 
-describe('Settings › Model, "HPC cluster": the trash', () => {
+describe('Settings › HPC cluster: the trash', () => {
   const SAVED = { account: null, partition: null, projectFolder: FOLDER, username: USER }
   const size = () => screen.findByTestId('athena-hpc-trash-size')
   const empty = () => screen.getByTestId<HTMLButtonElement>('athena-hpc-trash-empty')
@@ -936,7 +936,7 @@ describe('Settings › Model, "HPC cluster": the trash', () => {
   })
 })
 
-describe('Settings › Model, "HPC cluster": Pause cluster access', () => {
+describe('Settings › HPC cluster: Pause cluster access', () => {
   const toggle = () => screen.getByTestId('athena-hpc-pause')
   const hint = () => screen.getByTestId('athena-hpc-pause-hint')
 

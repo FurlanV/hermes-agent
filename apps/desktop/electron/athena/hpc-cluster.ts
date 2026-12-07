@@ -1,6 +1,6 @@
 // Athena: the HPC cluster in Electron main (F19 slices 13, 14, 15 and 36).
 //
-// The user's cluster settings, entered in the "HPC cluster" section of Settings › Model: the HPC user name, the
+// The user's cluster settings, entered on the Settings page "HPC cluster": the HPC user name, the
 // preferred project folder, and optionally a default Slurm account and partition. And "Test connection", which
 // signs in to the cluster and says the first thing that is wrong.
 //

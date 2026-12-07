@@ -1048,7 +1048,9 @@ override with `ATHENA_F02_BASE`).
 | `src/components/model-picker.tsx` | A local model's row shows `AthenaLocalModelStatus`: connected, connecting, or why not (F05 slice 08) |
 | `src/app/settings/model-settings.tsx` | The main page shows `AthenaLocalModelsSettings`: the HPC bridge's status, Connect / Disconnect and the remembered user name (F05 slice 08) |
 | `electron/main.ts` | Makes the app's HPC sessions (`installAthenaHpcSessions`) and hands them to the HPC bridge and to the HPC cluster (`installAthenaHpcCluster`: the settings and the connection test), which share the sign-in (F19 slices 13 and 14) |
-| `src/app/settings/model-settings.tsx` | The main page shows `AthenaHpcSettings`, the user's HPC cluster settings, under the local models (F19 slice 13) |
+| `src/app/settings/index.tsx` | The view `hpc` (`?tab=hpc`), Settings › HPC cluster: it is in `SETTINGS_VIEWS`, its page (`AthenaHpcSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`hpcSettingsNavGroup`) follows "Model" while `useHpcSettingsListed` says the HPC cluster is on, and `useHpcSettingsStockFallback` sends a stock build's `?tab=hpc` to the Settings home (F19 slice 45). Until slice 45 `model-settings.tsx` showed the settings under the local models |
+| `src/app/settings/types.ts` | `SettingsView` gains `'hpc'` (F19 slice 45) |
+| `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `hpcPaletteEntries()`, the row that opens Settings › HPC cluster (`set-hpc`, `sp-hpc`) (F19 slice 45) |
 | `electron/main.ts` | Hands `installAthenaHpcSocket` the app's windows, `ipcMain` and `hpcSessionAttention`, for the session dialog (F19 slice 19) |
 | `electron/main.ts` | The three local gateway starts (`hermes gateway ensure` for a pooled profile and for the primary, `gateway restart` for a stale owner) get their parent environment through `athenaBackendEnv`, which is `athenaBackendParentEnv` (`electron/athena/backend-approval-env.ts`) with the current snapshot: while row `F19` is on, `HERMES_YOLO_MODE` is not handed on (F19 slice 24) |
 | `src/app/contrib/wiring.tsx` | Mounts `AthenaHpcSessionDialog`, the dialog a session on the HPC cluster is accepted in (F19 slice 19) |
@@ -1200,8 +1202,22 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   Tests: `electron/athena/hpc-cluster-config.test.ts`. The same file reads
   `hpc.denied_commands` (slice 21, below) and `hpc.denied_paths` (slice 25,
   below).
-- The settings form (slice 13): Settings › Model, "HPC cluster"
-  (`src/athena/managed/hpc-settings.tsx`), under "Local models". Four fields:
+- The settings page (slice 45): Settings › HPC cluster, the view `hpc`
+  (`/settings?tab=hpc`), listed in the sidebar after "Model"
+  (`src/athena/managed/hpc-settings-page.tsx`). Its entry is `settings:hpc` on
+  row `F19`, so with the row off the sidebar, the route guard, the command
+  palette, the settings search and the deep links
+  (`electron/athena/app-locations.ts`) leave it out like any refused page. A
+  stock build has no filter, so the sidebar entry and the palette row also ask
+  `$hpcClusterOn`, and a `?tab=hpc` link lands on the Settings home there. The
+  sidebar label is the form's own title (`HPC_SETTINGS.title`), not an i18n
+  string. "Local models" on the Model page links to the page ("HPC cluster
+  settings") while the HPC cluster is on. Until slice 45 the form was a
+  section of the Model page, under "Local models". Tests:
+  `src/athena/managed/hpc-settings-page.test.tsx`,
+  `electron/athena/feature-registry-f19.test.ts`.
+- The settings form (slice 13): Settings › HPC cluster
+  (`src/athena/managed/hpc-settings.tsx`). Four fields:
   the HPC user name and the project folder (needed), a default Slurm account and
   partition (optional). The folder is proposed from the user name
   (`/hpf/largeprojects/tcagstor/users/<name>`) until the user edits it. The
@@ -1221,7 +1237,7 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     sign-in there under another name is what the form shows next. Saving
     another name ends a password sign-in made under the old one.
   - Delete removes `hpc.json` and forgets the user name (and so the sign-in).
-  - IPC, all under row `F19` (`settings-control:hpc-cluster`,
+  - IPC, all under row `F19` (`settings:hpc`, `settings-control:hpc-cluster`,
     `ipc:athena:hpc:*`): `athena:hpc:status|save|delete` (and slice 14's
     `test|sign-out`, slice 36's `pause`, slice 23's `trash`), pushed on
     `athena:hpc:changed`; preload
@@ -1657,7 +1673,7 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - Tests: `electron/athena/hpc-deny-list.test.ts` (the table of command
     lines), `hpc-deny.test.ts` (over the socket on the login node that runs
     real commands, the config's list, the session's setup, the record).
-- Pause cluster access (slice 36): one switch in the "HPC cluster" section
+- Pause cluster access (slice 36): one switch on the "HPC cluster" page
   (`hpc-settings.tsx`) that stops the agent's cluster access at once.
   - The switch is main's: `HpcCluster.setPaused` (`hpc-cluster.ts`), over
     `athena:hpc:pause` (`{ paused }`, row `F19`), preload
@@ -1785,7 +1801,7 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     mistake (slice 06 says what skips a card).
   - Nothing is removed from the trash by age. It counts against the quota
     until it is emptied.
-  - The settings page: "Trash" in the "HPC cluster" section shows the size
+  - The settings page: "Trash" on the "HPC cluster" page shows the size
     and has "Empty trash", which asks once more. `hpc-trash.ts`, over
     `athena:hpc:trash` (`{ action: 'size' | 'empty' }`, row `F19`), preload
     `hpcCluster.trash(action)`. It covers the trash of the project folder,

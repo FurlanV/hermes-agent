@@ -55,7 +55,7 @@ export const HPC_CLUSTER_DIALOG = {
   connecting: 'Signing in…',
   intro: 'To test the connection, Athena signs in to the HPC cluster from this computer with your HPC account.',
   title: 'Sign in to the HPC cluster',
-  usernameHint: 'Change the username in Settings › Model, under HPC cluster.'
+  usernameHint: 'Change the username in Settings › HPC cluster.'
 } as const
 
 export const LOCAL_MODELS_DIALOG = {
@@ -77,7 +77,7 @@ export const SAVE_PASSWORD = {
       'This computer has no secret store (GNOME Keyring or KWallet) to encrypt the password with, so Athena cannot save it.',
     unavailable: "This computer's secret store is not available, so Athena cannot save the password."
   } satisfies Record<HpcSaveBlocked, string>,
-  kept: 'Your password is kept only in memory, while Athena is open, unless you tick "Save on this computer". A saved password is encrypted with this computer\'s secret store, and you can remove it with Forget in Settings › Model, under HPC cluster.',
+  kept: 'Your password is kept only in memory, while Athena is open, unless you tick "Save on this computer". A saved password is encrypted with this computer\'s secret store, and you can remove it with Forget in Settings › HPC cluster.',
   save: 'Save on this computer',
   worth:
     'Saving protects the password from a copied disk and from other users of this computer, not from programs running as you.'

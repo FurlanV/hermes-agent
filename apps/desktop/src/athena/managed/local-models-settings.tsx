@@ -6,7 +6,8 @@
  *   `AthenaLocalModelStatus`.
  * - Settings › Model, "Local models" (`AthenaLocalModelsSettings`): the connection's status in full, each local
  *   model's status, Connect or Disconnect (which also forgets the password), and the remembered user name with
- *   Forget.
+ *   Forget. While the HPC cluster is on, a link opens Settings › HPC cluster (F19 slice 45): the user name is the
+ *   same one there.
  *
  * Everything is read from main's bridge status (`$hpcBridge`) and the role's list; main pushes each change, so the
  * words follow the bridge as it goes down and comes back. Nothing shows while local models are off.
@@ -23,6 +24,7 @@ import type { AthenaHpcBridgeApi, HpcBridgeStatus } from '../../../electron/athe
 import { findModelEntry } from '../../../electron/athena/model-policy'
 
 import { $hpcClusterOn } from './hpc-cluster'
+import { openHpcSettings } from './hpc-settings-page'
 import { $hpcBridge, offerConnect } from './local-models'
 import {
   bridgeStatus,
@@ -62,6 +64,8 @@ export const LOCAL_MODELS_SETTINGS = {
   connection: 'Connection to the HPC',
   disconnect: 'Disconnect',
   forget: 'Forget',
+  /** The link to Settings › HPC cluster, shown while the HPC cluster is on (F19 slice 45). */
+  hpcSettings: 'HPC cluster settings',
   intro:
     'Local models run on the HPC. Athena connects to them from this computer while it is open. Disconnecting also forgets your password; Athena never saves it.',
   /** Added while the HPC cluster settings are there (F19 slice 14): it is one sign-in for both. */
@@ -167,6 +171,11 @@ export function AthenaLocalModelsSettings() {
           />
         ) : null}
       </div>
+      {cluster ? (
+        <Button data-testid="athena-local-models-hpc-settings" onClick={openHpcSettings} size="inline" variant="link">
+          {LOCAL_MODELS_SETTINGS.hpcSettings}
+        </Button>
+      ) : null}
     </section>
   )
 }
