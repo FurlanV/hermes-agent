@@ -1140,6 +1140,11 @@ credits Hermes Agent in About. It is inert in a stock build.
 - The inventory: `src/athena/hermes-inventory.md`, written by
   `src/athena/scripts/hermes-inventory.ts` (`--check` fails when it is stale).
   `hermes-residue.test.ts` fails on any text that still says Hermes.
+- Bot Mode code (`src/plugins/hermes-bots`) may import only the plugin SDK, so
+  it wraps its lines with `brandText` from `src/plugins/hermes-bots/brand.ts`,
+  which takes the SDK's `brandText` and leaves the text as written when the
+  host (or a test's stand-in for the SDK) has none. Bot Mode is off in Athena
+  (row S123); its text is renamed so it reads correctly if switched on.
 - After an upstream merge: `UPSTREAM-MERGE-BRANDING.md` in this folder.
 
 ### Upstream files touched (F14)
@@ -1220,6 +1225,13 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
 | `src/store/profile-share.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
 | `src/themes/presets.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
 | `src/themes/skin.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/plugins/hermes-bots/brand.ts` | New file: Bot Mode's `brandText`, which takes the name from the plugin SDK (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/canonical-chat.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/canonical-groups.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/data.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/group-chat.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/labels.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/roster-pane-dialogs.tsx` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
 
 ## HPC cluster (F19)
 

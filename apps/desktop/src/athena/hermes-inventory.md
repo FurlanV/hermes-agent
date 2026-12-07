@@ -15,8 +15,7 @@ pnpm exec tsx --tsconfig tsconfig.json src/athena/scripts/hermes-inventory.ts --
 ```
 
 Route (source rows): **direct** is wrapped in `brandText` on its own line; **error** is branded
-where the app shows errors; **plugin** is branded by the plugin translation pass; **deferred** is
-left as written for now (Bot Mode code, see the F14 open questions). Status: **open**
+where the app shows errors; **plugin** is branded by the plugin translation pass. Status: **open**
 (still says Hermes in Athena), **done** (wrapped), **pass** (left to a pass), **n/a** (kept or flagged).
 
 ## Summary
@@ -520,15 +519,15 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | src/lib/sibling-ws-url.ts | throw new Error('Hermes Desktop connection bridge unavailable') | error message | replace | error | pass |
 | src/lib/yolo-session.ts | throw new Error('Hermes gateway unavailable') | error message | replace | error | pass |
 | src/main.tsx | document.title = brandText('Hermes HUD') | UI text | replace | direct | done |
-| src/plugins/hermes-bots/canonical-chat.ts | throw new Error('This Hermes Desktop version cannot open stored sessions') | Bot Mode code | replace | deferred | deferred |
-| src/plugins/hermes-bots/canonical-chat.ts | const connectionLabel = bot.connectionLabel \|\| bot.connectionId \|\| 'Hermes' | Bot Mode code | replace | deferred | deferred |
-| src/plugins/hermes-bots/canonical-chat.ts | 'Update Hermes Desktop to chat with bots on other connections.' | Bot Mode code | replace | deferred | deferred |
-| src/plugins/hermes-bots/canonical-groups.ts | (member.name.trim().toLowerCase() === 'default' ? 'Hermes' : member.name) | Bot Mode code | replace | deferred | deferred |
-| src/plugins/hermes-bots/data.ts | getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update Hermes Desktop to open another bot chat.' (×2) | Bot Mode code | replace | deferred | deferred |
-| src/plugins/hermes-bots/group-chat.ts | const label = title \|\| (profile.toLowerCase() === 'default' ? 'Hermes' : profile) | Bot Mode code | replace | deferred | deferred |
-| src/plugins/hermes-bots/group-chat.ts | return isDefault ? 'Hermes' : trimmed | Bot Mode code | replace | deferred | deferred |
-| src/plugins/hermes-bots/labels.ts | return 'Hermes' | Bot Mode code | replace | deferred | deferred |
-| src/plugins/hermes-bots/roster-pane-dialogs.tsx | {' and its associated Hermes profile at '} | Bot Mode code | replace | deferred | deferred |
+| src/plugins/hermes-bots/canonical-chat.ts | throw new Error(brandText('This Hermes Desktop version cannot open stored sessions')) | Bot Mode code | replace | direct | done |
+| src/plugins/hermes-bots/canonical-chat.ts | const connectionLabel = bot.connectionLabel \|\| bot.connectionId \|\| brandText('Hermes') | Bot Mode code | replace | direct | done |
+| src/plugins/hermes-bots/canonical-chat.ts | brandText('Update Hermes Desktop to chat with bots on other connections.') | Bot Mode code | replace | direct | done |
+| src/plugins/hermes-bots/canonical-groups.ts | (member.name.trim().toLowerCase() === 'default' ? brandText('Hermes') : member.name) | Bot Mode code | replace | direct | done |
+| src/plugins/hermes-bots/data.ts | getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? brandText('Update Hermes Desktop to open another… (×2) | Bot Mode code | replace | direct | done |
+| src/plugins/hermes-bots/group-chat.ts | const label = title \|\| (profile.toLowerCase() === 'default' ? brandText('Hermes') : profile) | Bot Mode code | replace | direct | done |
+| src/plugins/hermes-bots/group-chat.ts | return isDefault ? brandText('Hermes') : trimmed | Bot Mode code | replace | direct | done |
+| src/plugins/hermes-bots/labels.ts | return brandText('Hermes') | Bot Mode code | replace | direct | done |
+| src/plugins/hermes-bots/roster-pane-dialogs.tsx | {brandText(' and its associated Hermes profile at ')} | Bot Mode code | replace | direct | done |
 | src/plugins/kanban/transfer.ts | const ARCHIVE_FILTERS = [{ extensions: ['tar.gz', 'tgz'], name: brandText('Hermes board') }] | UI text | replace | direct | done |
 | src/sdk/index.ts | throw new Error('This Desktop build has no connection registry. Update Hermes Desktop.') | error message | replace | error | pass |
 | src/sdk/index.ts | throw new Error('This Desktop build cannot enumerate multi-source agents. Update Hermes Desktop.') | error message | replace | error | pass |
