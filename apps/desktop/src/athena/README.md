@@ -1145,6 +1145,18 @@ credits Hermes Agent in About. It is inert in a stock build.
   which takes the SDK's `brandText` and leaves the text as written when the
   host (or a test's stand-in for the SDK) has none. Bot Mode is off in Athena
   (row S123); its text is renamed so it reads correctly if switched on.
+- The engine (2026-12-07): text the Python engine writes for a user or the
+  model is renamed too, by `hermes_cli/athena_brand.py`, at the places it
+  leaves (`HOOKS` in that file: the system prompt, the default `SOUL.md`, the
+  voice prompt, tool descriptions, slash-command descriptions, catalog
+  messages, skills, the TUI gateway's error and status events, argparse
+  help). Off unless the managed config says `athena: {brand: true}`
+  (athena's `client/profiles/managed-base.yaml`); a stock run is upstream's.
+  The agent says "You are Athena, an AI assistant for researchers at
+  SickKids." A Profile whose `SOUL.md` is still upstream's unedited default
+  gets the Athena default; a `SOUL.md` a user edited is never touched.
+  Inventory and guard: `scripts/athena_brand_inventory.py` (`--check`),
+  `scripts/athena_brand_inventory.md`, `tests/hermes_cli/test_athena_brand*.py`.
 - After an upstream merge: `UPSTREAM-MERGE-BRANDING.md` in this folder.
 
 ### Upstream files touched (F14)
