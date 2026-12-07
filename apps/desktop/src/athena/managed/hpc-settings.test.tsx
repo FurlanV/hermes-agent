@@ -7,6 +7,10 @@
 // what saving is worth; where main cannot save, the box is disabled with the reason; a saved password shows in the
 // form with "Forget". Where main offers nothing, the dialog is as it was.
 // Slice 36: the "Pause cluster access" switch asks main, shows what main says, and says what the pause leaves alone.
+// Slice 46: how the form reads. Each field has its label above it, an example while it is empty, "Optional" as a
+// tag, its problem directly under it; the fields are in the groups Account and Folders, the pause and the trash in
+// Access; the strip at the top says the state of the connection and holds "Test connection"; the note under the read
+// folders stands out from the hints.
 // Main is a stand-in (`window.athenaDesktop.hpcCluster`); electron/athena/hpc-cluster.test.ts and
 // hpc-cluster-connection.test.ts cover main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -26,7 +30,14 @@ import {
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { installFeaturePolicy } from './feature-policy'
 import { $hpcCluster, $hpcClusterTest } from './hpc-cluster'
-import { AthenaHpcSettings, HPC_SETTINGS, HPC_SETTINGS_PROBLEMS, hpcTrashSize } from './hpc-settings'
+import { HPC_FIELD } from './hpc-field'
+import {
+  AthenaHpcSettings,
+  HPC_SETTINGS,
+  HPC_SETTINGS_EXAMPLES,
+  HPC_SETTINGS_PROBLEMS,
+  hpcTrashSize
+} from './hpc-settings'
 import { $hpcBridge, $localModelsDialog, openLocalModelsDialog, resetLocalModels } from './local-models'
 import { AthenaLocalModelsDialog, HPC_CLUSTER_DIALOG, LOCAL_MODELS_DIALOG, SAVE_PASSWORD } from './local-models-dialog'
 import { AthenaLocalModelsSettings, LOCAL_MODELS_SETTINGS } from './local-models-settings'
@@ -797,8 +808,9 @@ describe('Settings › HPC cluster: more write and read folders', () => {
     expect([lines('writeFolders').value, lines('readFolders').value]).toEqual(['', ''])
     expect(section.textContent).toContain(HPC_SETTINGS.writeFoldersHint)
     expect(section.textContent).toContain(HPC_SETTINGS.readFoldersHint)
-    expect(HPC_SETTINGS.readFoldersHint).toContain('What the agent reads goes to the model and may be captured')
-    expect(HPC_SETTINGS.readFoldersHint).toContain('patient data')
+    expect(section.textContent).toContain(HPC_SETTINGS.readFoldersWarning)
+    expect(HPC_SETTINGS.readFoldersWarning).toContain('What the agent reads goes to the model and may be captured')
+    expect(HPC_SETTINGS.readFoldersWarning).toContain('patient data')
     // What the folders hold, and do not hold, is in the list of what Athena enforces.
     expect(screen.getByTestId('athena-hpc-limits').textContent).toContain(
       'The file tool reads and writes only inside the folders of the session you accept'
@@ -1031,5 +1043,195 @@ describe('Settings › HPC cluster: Pause cluster access', () => {
       expect(main.api.pause).not.toHaveBeenCalled()
       cleanup()
     }
+  })
+})
+
+describe('Settings › HPC cluster: how the form reads', () => {
+  const control = (name: string) =>
+    window.document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="athena-hpc-setting-${name}"]`)!
+
+  const described = (name: string) =>
+    (control(name).getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map(id => window.document.getElementById(id)?.textContent ?? null)
+
+  const group = (name: string) => screen.getByTestId(`athena-hpc-group-${name}`)
+
+  test('each field has its label, an example while it is empty, and its hint as its description', async () => {
+    open(fakeMain())
+    await shown()
+
+    const labels: [string, string, string][] = [
+      ['username', HPC_SETTINGS.username, HPC_SETTINGS.usernameHint],
+      ['account', HPC_SETTINGS.account, HPC_SETTINGS.accountHint],
+      ['partition', HPC_SETTINGS.partition, HPC_SETTINGS.partitionHint],
+      ['projectFolder', HPC_SETTINGS.projectFolder, HPC_SETTINGS.projectFolderHint],
+      ['writeFolders', HPC_SETTINGS.writeFolders, HPC_SETTINGS.writeFoldersHint],
+      ['readFolders', HPC_SETTINGS.readFolders, HPC_SETTINGS.readFoldersHint]
+    ]
+
+    for (const [name, label, hint] of labels) {
+      // A real <label> for the field: a click on it, and a screen reader, find the field.
+      expect(screen.getByLabelText(label), name).toBe(control(name))
+      expect(control(name).getAttribute('placeholder'), name).toBeTruthy()
+      expect(described(name), name).toContain(hint)
+      expect(control(name).getAttribute('aria-invalid'), name).toBeNull()
+    }
+
+    expect(control('username').getAttribute('placeholder')).toBe('jdoe')
+    expect(control('projectFolder').getAttribute('placeholder')).toBe('/hpf/largeprojects/tcagstor/users/jdoe')
+    expect(control('writeFolders').getAttribute('placeholder')).toBe(HPC_SETTINGS.folderList)
+    expect(control('readFolders').getAttribute('placeholder')).toBe(HPC_SETTINGS.folderList)
+    // A placeholder is not a value: nothing is filled in.
+    expect(labels.map(([name]) => control(name).value)).toEqual(['', '', '', '', '', ''])
+  })
+
+  test('the examples are values the form itself takes', () => {
+    expect(checkHpcSettings({ ...HPC_SETTINGS_EXAMPLES, readFolders: '', writeFolders: '' })).toEqual({
+      settings: { ...HPC_SETTINGS_EXAMPLES, readFolders: [], writeFolders: [] }
+    })
+  })
+
+  test('"Optional" is a tag beside the label, and the two fields that are needed are marked', async () => {
+    open(fakeMain())
+    await shown()
+
+    const tagged = (name: string) =>
+      control(name).closest('[data-athena-hpc-field]')!.textContent!.includes(HPC_FIELD.optional)
+
+    expect(['username', 'projectFolder', 'account', 'partition', 'writeFolders', 'readFolders'].map(tagged)).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ])
+    expect(['username', 'projectFolder', 'account'].map(name => control(name).getAttribute('aria-required'))).toEqual([
+      'true',
+      'true',
+      null
+    ])
+
+    for (const hint of [
+      HPC_SETTINGS.accountHint,
+      HPC_SETTINGS.partitionHint,
+      HPC_SETTINGS.writeFoldersHint,
+      HPC_SETTINGS.readFoldersHint
+    ]) {
+      expect(hint).not.toMatch(/^Optional/)
+    }
+  })
+
+  test('the fields are in the groups Account and Folders, and the pause and the trash in Access', async () => {
+    open(fakeMain({ account: null, partition: null, projectFolder: FOLDER, username: USER }))
+    await shown()
+
+    expect(group('account').querySelector('h3')!.textContent).toBe('Account')
+    expect(group('folders').querySelector('h3')!.textContent).toBe('Folders')
+    expect(group('access').querySelector('h3')!.textContent).toBe('Access')
+
+    expect(['username', 'account', 'partition'].every(name => group('account').contains(control(name)))).toBe(true)
+    expect(
+      ['projectFolder', 'writeFolders', 'readFolders'].every(name => group('folders').contains(control(name)))
+    ).toBe(true)
+    expect(group('access').contains(screen.getByTestId('athena-hpc-pause'))).toBe(true)
+    expect(group('access').contains(screen.getByTestId('athena-hpc-trash-empty'))).toBe(true)
+
+    // Save and "Delete settings" are in the form, under the fields; the pause and the trash are not in it.
+    const form = screen.getByTestId('athena-hpc-form')
+
+    expect(form.contains(screen.getByText(HPC_SETTINGS.save))).toBe(true)
+    expect(form.contains(screen.getByText(HPC_SETTINGS.delete))).toBe(true)
+    expect(HPC_SETTINGS.delete).toBe('Delete settings')
+    expect(form.contains(group('access'))).toBe(false)
+  })
+
+  test('a name is a short field; a path and a list of folders take the width of the panel, in the monospace font', async () => {
+    open(fakeMain())
+    await shown()
+
+    const short = (name: string) => control(name).className.includes('max-w-[18rem]')
+    const mono = (name: string) => control(name).className.includes('font-mono')
+
+    expect(['username', 'account', 'partition'].map(short)).toEqual([true, true, true])
+    expect(['projectFolder', 'writeFolders', 'readFolders'].map(short)).toEqual([false, false, false])
+    expect(['projectFolder', 'writeFolders', 'readFolders'].map(mono)).toEqual([true, true, true])
+    expect(['writeFolders', 'readFolders'].map(name => control(name).getAttribute('rows'))).toEqual(['3', '3'])
+  })
+
+  test('a problem is said directly under its field, and is the field`s description', async () => {
+    open(fakeMain())
+    await shown()
+    save()
+
+    const problem = await screen.findByTestId('athena-hpc-problem-username')
+
+    expect(problem.previousElementSibling).toBe(control('username'))
+    expect(problem.getAttribute('role')).toBe('alert')
+    expect(control('username').getAttribute('aria-invalid')).toBe('true')
+    expect(described('username')).toEqual([HPC_SETTINGS_PROBLEMS.username.required, HPC_SETTINGS.usernameHint])
+    // The other fields are as they were.
+    expect(control('account').getAttribute('aria-invalid')).toBeNull()
+    expect(screen.queryByTestId('athena-hpc-problem-account')).toBeNull()
+
+    // Typing in the field takes its problem away.
+    type('username', USER)
+    expect(screen.queryByTestId('athena-hpc-problem-username')).toBeNull()
+    expect(control('username').getAttribute('aria-invalid')).toBeNull()
+  })
+
+  test('the note under the read folders stands out from the hints', async () => {
+    open(fakeMain())
+    await shown()
+
+    const note = screen.getByTestId('athena-hpc-read-warning')
+
+    expect(note.getAttribute('role')).toBe('note')
+    expect(note.textContent).toBe(HPC_SETTINGS.readFoldersWarning)
+    expect(group('folders').contains(note)).toBe(true)
+    expect(control('readFolders').closest('[data-athena-hpc-field]')!.contains(note)).toBe(true)
+    expect(described('readFolders')).toEqual([HPC_SETTINGS.readFoldersHint, HPC_SETTINGS.readFoldersWarning])
+    // No other field has one.
+    expect(screen.getAllByRole('note')).toEqual([note])
+  })
+
+  test('the strip at the top says the state of the connection, names the login host and holds Test connection', async () => {
+    const main = fakeMain()
+    open(main)
+    const section = await shown()
+    const strip = () => screen.getByTestId('athena-hpc-status')
+    const line = () => screen.getByTestId('athena-hpc-status-line')
+
+    expect(section.firstElementChild!.textContent).not.toContain('slogin.ccm.sickkids.ca')
+    expect(strip().textContent).toContain(HPC_SETTINGS.host('slogin.ccm.sickkids.ca'))
+    expect(strip().contains(screen.getByText(HPC_SETTINGS.test))).toBe(true)
+    expect(line().getAttribute('data-athena-hpc-status')).toBe('empty')
+    expect(line().textContent).toBe(`${HPC_SETTINGS.statusNotSaved}${HPC_SETTINGS.statusNotSavedHint}`)
+
+    type('username', USER)
+    save()
+    await waitFor(() => expect(line().getAttribute('data-athena-hpc-status')).toBe('saved'))
+    expect(line().textContent).toBe(`${HPC_SETTINGS.statusNotSignedIn}${HPC_SETTINGS.statusNotSignedInHint}`)
+
+    // What the form says is not what is saved: the test waits for a save, and the strip says so.
+    expect(strip().textContent).not.toContain(HPC_SETTINGS.testUnsaved)
+    type('partition', 'gpu')
+    expect(strip().textContent).toContain(HPC_SETTINGS.testUnsaved)
+    type('partition', '')
+    expect(strip().textContent).not.toContain(HPC_SETTINGS.testUnsaved)
+
+    fireEvent.click(screen.getByText(HPC_SETTINGS.test))
+    await waitFor(() => expect(line().getAttribute('data-athena-hpc-status')).toBe('connected'))
+    expect(line().textContent).toBe(`${HPC_SETTINGS.statusConnected}${HPC_SETTINGS.signedIn} as ${USER}.`)
+    expect(strip().contains(screen.getByTestId('athena-hpc-test-result'))).toBe(true)
+    expect(strip().contains(screen.getByText(HPC_SETTINGS.signOut))).toBe(true)
+
+    fireEvent.click(screen.getByTestId('athena-hpc-pause'))
+    await waitFor(() => expect(line().getAttribute('data-athena-hpc-status')).toBe('paused'))
+    expect(line().textContent).toBe(
+      `${HPC_SETTINGS.statusPaused}${HPC_SETTINGS.statusPausedHint} ${HPC_SETTINGS.signedIn} as ${USER}.`
+    )
   })
 })

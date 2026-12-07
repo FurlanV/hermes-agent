@@ -1222,6 +1222,24 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   partition (optional). The folder is proposed from the user name
   (`/hpf/largeprojects/tcagstor/users/<name>`) until the user edits it. The
   section also says what Athena enforces on the cluster and what it does not.
+  - How it reads (slice 46): a strip at the top with the state of the
+    connection (not set up, not signed in, signed in as a user, paused: only
+    what main's state says), the login host, "Test connection" and the
+    sign-out. Then two panels of fields, "Account" (user name; account and
+    partition side by side) and "Folders" (project folder, more write folders,
+    more read folders), with "Save" and "Delete settings" under them, and
+    "Access" (the pause, the trash), whose controls take effect at once. A
+    field is `HpcField` (`src/athena/managed/hpc-field.tsx`, shared with the
+    session dialog): the label above it, a problem directly under it, the hint
+    below, an example as placeholder (`HPC_SETTINGS_EXAMPLES`, values the
+    form's rules take), "Optional" as a tag, a mark on a field that is needed.
+    Names are about 18rem wide; paths and lists of folders take the panel's
+    width, in the monospace font. The box of a field uses the app's own stroke
+    and surface tokens (`--ui-stroke-secondary`,
+    `--ui-chat-surface-background`) over the shared input style, whose border
+    could not be told from the page in the Athena dark skin; no colour token
+    changed. The note that what the agent reads goes to the model is an
+    `HpcCallout` under the read folders.
   - The rules (`electron/athena/hpc-cluster-types.ts` `checkHpcSettings`, pure,
     shared by main and the form; main is the authority): the folder is an
     absolute path with no `.` or `..` part, never `/`, never a folder at the
