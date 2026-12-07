@@ -5,6 +5,9 @@
 // with row F19 off or in a stock build.
 // Slice 20: a request main marks as the same as last time opens as one line with a summary, Use and Edit; Use
 // accepts the saved values, and Edit shows the fields.
+// Slice 47: how the dialog reads. The fields have the layout of the HPC cluster settings, in four groups; the note
+// under the read folders stands out; the main button is filled and the other outlined; an Accept that is refused puts
+// the cursor in the first field with a problem; "Same as last time" shows the saved session as a short list.
 // Main is a stand-in (`window.athenaDesktop.hpcSession`) that checks with main's own rules;
 // electron/athena/hpc-agent-session.test.ts covers main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -19,12 +22,15 @@ import {
 } from '../../../electron/athena/hpc-agent-session-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
+import { HPC_FIELD } from './hpc-field'
 import { $hpcSessionRequests } from './hpc-session'
 import {
   AthenaHpcSessionDialog,
   HPC_SESSION_DIALOG,
+  HPC_SESSION_EXAMPLES,
   HPC_SESSION_PROBLEMS,
-  hpcSessionSummary
+  hpcSessionSummary,
+  hpcSessionSummaryRows
 } from './hpc-session-dialog'
 import { LUNA, managedSnapshot } from './managed-models-fixture'
 
@@ -547,5 +553,180 @@ describe('the HPC session dialog, same as last time', () => {
     expect(hpcSessionSummary({ ...VALUES, readFolders: ['/hpf/tools'] })).toContain(
       `${FOLDER} · also reads /hpf/tools · `
     )
+  })
+})
+
+describe('the HPC session dialog: how it reads', () => {
+  const NAMES = ['workingDirectory', 'account', 'partition', 'environmentSetup', 'writeFolders', 'readFolders']
+
+  const described = (name: string) =>
+    (field(name).getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map(id => window.document.getElementById(id)?.textContent ?? null)
+
+  const groupOf = (name: string) => field(name).closest('section')!.querySelector('h3')!.textContent
+  const button = (text: string) => screen.getByText(text).closest('button')!
+
+  test('one sentence at the top says what Athena asks for', async () => {
+    open(fakeMain([request('r1')]))
+
+    const dialog = await shown()
+    const description = dialog.querySelector('[data-slot="dialog-description"]')!
+
+    expect(description.textContent).toBe(`${HPC_SESSION_DIALOG.intro}${HPC_SESSION_DIALOG.introNote}`)
+    expect(HPC_SESSION_DIALOG.intro).toBe('Athena wants to work on the HPC cluster in this chat with these settings.')
+    expect(dialog.getAttribute('aria-describedby')).toBe(description.id)
+  })
+
+  test('each field has its label, its hint as its description, and an example while it is empty', async () => {
+    open(fakeMain([request('r1', { account: null, environmentSetup: '', partition: null })]))
+    await shown()
+
+    const labels: [string, string, string][] = [
+      ['workingDirectory', HPC_SESSION_DIALOG.workingDirectory, HPC_SESSION_DIALOG.workingDirectoryHint],
+      ['account', HPC_SESSION_DIALOG.account, HPC_SESSION_DIALOG.accountHint],
+      ['partition', HPC_SESSION_DIALOG.partition, HPC_SESSION_DIALOG.partitionHint],
+      ['environmentSetup', HPC_SESSION_DIALOG.environmentSetup, HPC_SESSION_DIALOG.environmentSetupHint],
+      ['writeFolders', HPC_SESSION_DIALOG.writeFolders, HPC_SESSION_DIALOG.writeFoldersHint],
+      ['readFolders', HPC_SESSION_DIALOG.readFolders, HPC_SESSION_DIALOG.readFoldersHint]
+    ]
+
+    for (const [name, label, hint] of labels) {
+      expect(screen.getByLabelText(label), name).toBe(field(name))
+      expect(described(name), name).toContain(hint)
+      expect(field(name).getAttribute('placeholder'), name).toBeTruthy()
+    }
+
+    // The fields come in the order of the groups.
+    expect(
+      [...window.document.querySelectorAll('[name^="athena-hpc-session-"]')].map(node => node.getAttribute('name'))
+    ).toEqual(NAMES.map(name => `athena-hpc-session-${name}`))
+    expect(NAMES.map(groupOf)).toEqual([
+      'Where it works',
+      'Slurm defaults',
+      'Slurm defaults',
+      'Environment',
+      'Folders',
+      'Folders'
+    ])
+
+    // "Optional" is a tag; the working directory is the one field that is needed.
+    const tagged = (name: string) =>
+      field(name).closest('[data-athena-hpc-field]')!.textContent!.includes(HPC_FIELD.optional)
+
+    expect(NAMES.map(tagged)).toEqual([false, true, true, true, true, true])
+    expect(NAMES.map(name => field(name).getAttribute('aria-required'))).toEqual(['true', null, null, null, null, null])
+
+    // Names are short fields; paths, lists and the setup take the width, in the monospace font.
+    const short = (name: string) => field(name).className.includes('max-w-[18rem]')
+    const mono = (name: string) => field(name).className.includes('font-mono')
+
+    expect(NAMES.map(short)).toEqual([false, true, true, false, false, false])
+    expect(NAMES.map(mono)).toEqual([true, false, false, true, true, true])
+  })
+
+  test('the examples are values the dialog itself takes', () => {
+    expect(checkHpcSessionValues({ ...HPC_SESSION_EXAMPLES, readFolders: '', writeFolders: '' })).toEqual({
+      values: { ...HPC_SESSION_EXAMPLES, readFolders: [], writeFolders: [] }
+    })
+  })
+
+  test('the note under the read folders stands out from the hints', async () => {
+    open(fakeMain([request('r1')]))
+    await shown()
+
+    const note = screen.getByTestId('athena-hpc-session-read-warning')
+
+    expect(note.getAttribute('role')).toBe('note')
+    expect(note.textContent).toBe(HPC_SESSION_DIALOG.readFoldersWarning)
+    expect(field('readFolders').closest('[data-athena-hpc-field]')!.contains(note)).toBe(true)
+    expect(described('readFolders')).toEqual([
+      HPC_SESSION_DIALOG.readFoldersHint,
+      HPC_SESSION_DIALOG.readFoldersWarning
+    ])
+    expect(screen.getAllByRole('note')).toEqual([note])
+  })
+
+  test('the fields scroll inside the dialog, and the buttons are outside what scrolls', async () => {
+    open(fakeMain([request('r1'), request('r2')]))
+    await shown()
+
+    const body = screen.getByTestId('athena-hpc-session-body')
+
+    expect(body.className).toContain('overflow-y-auto')
+    expect(NAMES.every(name => body.contains(field(name)))).toBe(true)
+    expect(body.contains(button(HPC_SESSION_DIALOG.accept))).toBe(false)
+    expect(body.contains(button(HPC_SESSION_DIALOG.cancel))).toBe(false)
+    expect(body.contains(screen.getByTestId('athena-hpc-session-more'))).toBe(false)
+    // Accept is the main button, and the one Enter in a field presses; Cancel is the other.
+    expect(button(HPC_SESSION_DIALOG.accept).getAttribute('type')).toBe('submit')
+    expect(button(HPC_SESSION_DIALOG.accept).getAttribute('data-variant')).toBe('default')
+    expect(button(HPC_SESSION_DIALOG.cancel).getAttribute('data-variant')).toBe('outline')
+  })
+
+  test('a problem is said directly under its field, and a refused Accept puts the cursor in the first one', async () => {
+    open(fakeMain([request('r1')]))
+    await shown()
+    type('account', 'not an account')
+    type('readFolders', 'relative/path')
+    accept()
+
+    const problem = await screen.findByTestId('athena-hpc-session-problem-account')
+
+    expect(problem.previousElementSibling).toBe(field('account'))
+    expect(problem.getAttribute('role')).toBe('alert')
+    expect(field('account').getAttribute('aria-invalid')).toBe('true')
+    expect(described('account')).toEqual([HPC_SESSION_PROBLEMS.account.invalid, HPC_SESSION_DIALOG.accountHint])
+    expect(field('workingDirectory').getAttribute('aria-invalid')).toBeNull()
+    await waitFor(() => expect(window.document.activeElement).toBe(field('account')))
+
+    // Putting one right does not move the user to the next.
+    type('account', 'lab_b')
+    expect(screen.queryByTestId('athena-hpc-session-problem-account')).toBeNull()
+    expect(screen.getByTestId('athena-hpc-session-problem-readFolders')).toBeTruthy()
+    await act(async () => {})
+    expect(window.document.activeElement).toBe(field('account'))
+  })
+
+  test('"Same as last time" shows the saved session as a short list, with Use as the main button', async () => {
+    const values = { readFolders: ['/hpf/tools'], writeFolders: ['/scratch/researcher1', '/hpf/x/y'] }
+
+    open(fakeMain([request('r1', values, true)]))
+
+    const dialog = await shown()
+    const list = screen.getByTestId('athena-hpc-session-summary-list')
+    const rows = [...list.querySelectorAll('dt')].map(term => [term.textContent, term.nextElementSibling!.textContent])
+
+    expect(dialog.textContent).toContain(HPC_SESSION_DIALOG.sameAsLast)
+    expect(rows).toEqual([
+      ['Working directory', FOLDER],
+      ['Write folders', '/scratch/researcher1\n/hpf/x/y'],
+      ['Read folders', '/hpf/tools'],
+      ['Slurm account', 'lab_a'],
+      ['Slurm partition', 'short'],
+      ['Environment setup', 'module load R/4.3']
+    ])
+    // The one sentence stays, for a screen reader; the list is the same session for the eye.
+    expect(list.getAttribute('aria-hidden')).toBe('true')
+    expect(screen.getByTestId('athena-hpc-session-summary').className).toContain('sr-only')
+    expect(button(HPC_SESSION_DIALOG.use).getAttribute('data-variant')).toBe('default')
+    expect(button(HPC_SESSION_DIALOG.edit).getAttribute('data-variant')).toBe('outline')
+    expect(screen.getByTestId('athena-hpc-session-body').contains(button(HPC_SESSION_DIALOG.use))).toBe(false)
+  })
+
+  test('the short list says what is not set, and shortens a long setup to its first line', () => {
+    const said = (values: Partial<HpcSessionValues>) =>
+      hpcSessionSummaryRows({ ...VALUES, ...values }).map(row => [row.value, row.mono])
+
+    expect(said({ account: null, environmentSetup: '', partition: null })).toEqual([
+      [FOLDER, true],
+      ['The working directory only', false],
+      ['None', false],
+      ['None', false],
+      ['None', false],
+      ['None', false]
+    ])
+    expect(said({ environmentSetup: 'module load R/4.3\nconda activate rna' })[5]).toEqual(['module load R/4.3…', true])
   })
 })

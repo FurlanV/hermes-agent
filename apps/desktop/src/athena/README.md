@@ -1613,6 +1613,19 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     the real plugin's `hpc_session`), `hpc-run.test.ts`, and
     `src/athena/managed/hpc-session-dialog.test.tsx`. **Not seen in a
     running Desktop:** the dialog itself, the bounce and the flash.
+  - How the dialog reads (slice 47): one sentence at the top says what
+    Athena asks for. The fields are `HpcField`s (`hpc-field.tsx`, the layout
+    of the settings form) in the groups "Where it works" (working directory),
+    "Slurm defaults" (account and partition side by side), "Environment"
+    (the setup) and "Folders" (write and read folders, with the callout that
+    what the agent reads goes to the model). The dialog is 42rem wide at
+    most; the fields scroll inside it and the buttons stay in view under
+    them, the main one (Accept, Use) filled and the other (Cancel, Edit)
+    outlined. An Accept that is refused puts the cursor in the first field
+    with a problem. "Same as last time" shows the saved session as a short
+    list, one value a line (`hpcSessionSummaryRows`); the one-sentence
+    summary (`hpcSessionSummary`) stays for a screen reader. What the dialog
+    sends and when is unchanged.
 - The session of a working directory, remembered (slice 20):
   `electron/athena/hpc-saved-sessions.ts`. Every Accept saves the session
   for its working directory, in place of the one saved there before.
