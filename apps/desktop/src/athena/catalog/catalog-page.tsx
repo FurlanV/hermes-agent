@@ -60,6 +60,7 @@ import branding from '../branding.json'
 import { useClientConfig } from '../managed/client-config'
 
 import {
+  appliedNote,
   type CatalogCard,
   catalogCards,
   type CatalogCategory,
@@ -809,7 +810,12 @@ export function AthenaCatalogPage() {
       return
     }
 
-    note(id, result.applied ? 'Applies to new chats' : result.message || 'Applies to new chats after the next sync')
+    note(
+      id,
+      result.applied
+        ? appliedNote(current.catalog.entries[id], on)
+        : result.message || 'Applies to new chats after the next sync'
+    )
 
     if (!on) {
       setUnreachable(state => new Set([...state].filter(other => other !== id)))

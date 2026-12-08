@@ -351,6 +351,17 @@ export function catalogCards(
   return cards
 }
 
+/**
+ * The line under a switch that was just applied. hermes loads a plugin once, when Athena starts: a plugin package
+ * that was off (or not in the role's config) at that start gives new chats no tools until Athena is restarted.
+ * Off needs no restart. The words are the ones `athena config tool <id> on` prints.
+ */
+export function appliedNote(entry: CatalogEntry | undefined, on: boolean): string {
+  return on && entry?.kind === 'plugin'
+    ? 'Applies to new chats. If a new chat does not have its tools, quit Athena and open it again.'
+    : 'Applies to new chats'
+}
+
 /** The titles of `entry.works_best_with` entries that are not on for new chats; ids the catalog lacks are ignored. */
 function missingCompanions(
   entry: CatalogEntry,
