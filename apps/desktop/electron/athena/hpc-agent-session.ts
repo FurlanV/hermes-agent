@@ -191,6 +191,8 @@ export type HpcSessionResult =
   | ({
       /** The values the user changed in the dialog, by their names here. */
       changed: string[]
+      /** Whether the chat is told, with a turn, when a job it submitted ends (slice 31). */
+      job_notices: boolean
       session: HpcWireSession
       shell: 'chat' | 'profile'
       status: 'accepted'
@@ -215,6 +217,8 @@ type SetupState =
 interface Accepted {
   /** The start of the chat's shell from this session that is under way. */
   applying: null | Promise<void>
+  /** Whether the user ticked "Let the agent go on when a job ends" (slice 31). */
+  jobNotices: boolean
   setup: SetupState
   shell: 'chat' | 'profile'
   /** The HPC user name the session was accepted under. */
@@ -349,6 +353,7 @@ export class HpcAgentSessions implements HpcRunSessions {
     const given = (input && typeof input === 'object' ? input : {}) as {
       action?: unknown
       id?: unknown
+      jobNotices?: unknown
       values?: unknown
     }
 
@@ -373,6 +378,8 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     const accepted: Accepted = {
       applying: null,
+      // Off unless the window says true: a turn nobody asked for costs tokens and is captured.
+      jobNotices: given.jobNotices === true,
       setup: { state: 'pending', why: 'not_signed_in' },
       shell: request.shell,
       username: this.options.cluster.state().settings.username,
@@ -430,6 +437,14 @@ export class HpcAgentSessions implements HpcRunSessions {
   /** The values of the chat's accepted session; null when it has none. */
   values(key: string): HpcSessionValues | null {
     return this.of(key)?.values ?? null
+  }
+
+  /**
+   * Whether the user let the agent go on when a job of this chat ends (slice 31): the box of the session dialog. False
+   * when the chat has no session.
+   */
+  jobNotices(key: string): boolean {
+    return this.of(key)?.jobNotices ?? false
   }
 
   /** The chat's session; null when it has none, or had one under another HPC user name. */
@@ -753,6 +768,7 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     return {
       changed,
+      job_notices: accepted.jobNotices,
       session: wire(accepted.values),
       shell: accepted.shell,
       status: 'accepted',

@@ -12,8 +12,10 @@
 // - **Told.** The end is kept in `hpc-jobs.json` (hpc-jobs.ts), with whether it was told. It is offered to the
 //   `athena_hpc` plugin over the socket (`job_events`, a request that waits for the next end): the plugin puts a
 //   notice into the chat in hermes (`inject_message`), which starts a turn there, and says which notices it put.
-//   A chat hermes does not have loaded cannot take one; that notice is offered again at the pace, for a day. An end
-//   that was never told (the app was closed, the chat was never opened) is in the next `hpc_jobs` answer, in any
+//   **Only for a job whose session had "Let the agent go on when a job ends" ticked** (the session dialog; off by
+//   default, kept with the job as `notify` when it was submitted): a turn nobody asked for costs tokens and is
+//   captured. A chat hermes does not have loaded cannot take one; that notice is offered again at the pace, for a
+//   day. An end that was never told (the app was closed, the chat was never opened) is in the next `hpc_jobs` answer, in any
 //   chat (`takeUntold`), and then counts as told.
 // - Each end also shows a notification of the system's, with the job's id and state: the user sees it in any app.
 // - Nothing here cancels or changes a job. A job that ends while the app is closed is found at the first tick after
@@ -258,6 +260,8 @@ export class HpcJobWatch {
         job =>
           job.ended &&
           job.told === false &&
+          // Only where the user ticked the session's box: a turn nobody asked for costs tokens and is captured.
+          job.notify === true &&
           typeof job.session === 'string' &&
           job.session !== '' &&
           now - Date.parse(job.ended.at) < OFFER_FOR_MS &&

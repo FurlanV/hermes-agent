@@ -190,6 +190,8 @@ export type HpcSubmitResult =
       status: 'submitted'
       totals: string
       values: HpcWireJob
+      /** Whether this chat is told when the job ends (slice 31). */
+      notify: boolean
     }
   | { exit_code: null | number; message: string; status: 'refused_by_cluster' | 'submit_failed' }
   | { exit_code: null | number; output: string; status: 'session_setup_failed' }
@@ -220,6 +222,8 @@ export type HpcSubmitResult =
 export interface HpcJobSessions extends HpcRunSessions {
   /** The folders of the chat's accepted session; null when it has none. */
   folders: (key: string) => HpcSessionFolders | null
+  /** Whether the user let the agent go on when a job of the chat ends (slice 31); false when not said. */
+  jobNotices?: (key: string) => boolean
   /** The values of the chat's accepted session; null when it has none. */
   values: (key: string) => HpcSessionValues | null
 }
@@ -241,6 +245,12 @@ export interface HpcKeptJob {
   values: HpcWireJob
   /** Where the job writes its output, as Slurm said just after the submission; null when it did not say. */
   output?: null | string
+  /**
+   * Whether the chat is told when the job ends, with a notice that starts a turn (slice 31): the session's box, as it
+   * was when the job was submitted. Absent or false: the user gets the system notification, and the agent hears of
+   * the end at its next `hpc_jobs`.
+   */
+  notify?: boolean
   /** When main saw that the job ended, and how (slice 31). Absent while it is queued or running. */
   ended?: HpcJobEnd
   /** Whether the end was told: to the chat, or in the answer of `hpc_jobs`. */
@@ -1024,12 +1034,14 @@ export class HpcJobs {
 
     // Where its output goes, for the notice when it ends (slice 31): Slurm's word, asked once, not waited on long.
     const output = await hpcJobOutputFile(second.client, id, OUTPUT_FILE_MS)
+    const notify = this.options.sessions.jobNotices?.(key) ?? false
 
     try {
       keepHpcJob(this.options.athenaDir, {
         asked,
         chat: key,
         id,
+        notify,
         output: output === null ? null : this.options.cluster.scrubber().text(output),
         script: job.script,
         session: chat,
@@ -1046,6 +1058,7 @@ export class HpcJobs {
       asked,
       changed: HPC_JOB_FIELDS.filter(field => !sameHpcJobField(values, job.proposed, field)).map(field => WIRE[field]),
       job_id: id,
+      notify,
       script: job.script,
       status: 'submitted',
       totals: hpcJobTotalsText(values),

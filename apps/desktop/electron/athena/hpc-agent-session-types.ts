@@ -82,10 +82,16 @@ export interface HpcSessionRequest {
 
 /**
  * What the window sends back. On `accept`, the values as the user left them: a list of folders as a list, or as
- * the text of the dialog's field, one folder per line.
+ * the text of the dialog's field, one folder per line; and `jobNotices`, the dialog's box "Let the agent go on when a
+ * job ends" (F19 slice 31, off unless ticked). It is the user's alone: the agent's proposal cannot set it.
  */
 export type HpcSessionAnswer =
-  | { action: 'accept'; id: string; values: { [Field in HpcSessionField]?: null | string | string[] } }
+  | {
+      action: 'accept'
+      id: string
+      jobNotices?: boolean
+      values: { [Field in HpcSessionField]?: null | string | string[] }
+    }
   | { action: 'cancel'; id: string }
 
 /**

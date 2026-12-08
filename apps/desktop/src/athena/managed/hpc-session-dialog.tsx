@@ -24,6 +24,12 @@
  *   and "Folders"; the note that what the agent reads goes to the model is a callout above them. The fields scroll inside the dialog, and the buttons stay in view under them: the main one (Accept, Use) filled, the
  *   other (Cancel, Edit) outlined. "Same as last time" shows the saved session as a short list, one value a line.
  *
+ * - Both forms have one box, not ticked: "Let the agent go on when a job ends" (slice 31). Ticked, a job this chat
+ *   submits tells the chat when it ends, and the agent answers at once: a turn nobody asked for, which uses the model
+ *   and is captured like any other. Not ticked, the user gets a notification and the agent hears of the end when it
+ *   next lists jobs. It goes to main with Accept or Use; the agent's proposal cannot set it, and it is not kept for
+ *   "Same as last time".
+ *
  * A session holds no resource numbers: each job's are approved in the job dialog (slice 27, hpc-job-dialog.tsx).
  */
 
@@ -31,6 +37,7 @@ import { useStore } from '@nanostores/react'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -62,6 +69,10 @@ export const HPC_SESSION_DIALOG = {
   failed: 'Athena could not take your answer. Try again.',
   folderList: 'One folder per line',
   groupFolders: 'Folders',
+  groupJobs: 'Jobs',
+  jobNotices: 'Let the agent go on when a job ends',
+  jobNoticesHint:
+    'When a job submitted in this chat ends, Athena tells the agent here and it answers at once. That uses the model and is captured like any other message. Left off, you get a notification and the agent hears of it when it next lists jobs.',
   groupSetup: 'Environment',
   groupSlurm: 'Slurm defaults',
   groupWhere: 'Where it works',
@@ -224,8 +235,37 @@ function SessionFrame({
   )
 }
 
+/** The box "Let the agent go on when a job ends" (slice 31), in both forms of the dialog. */
+function JobNoticesBox({ busy, jobNotices }: { busy: boolean; jobNotices: [boolean, (next: boolean) => void] }) {
+  const [checked, setChecked] = jobNotices
+
+  return (
+    <HpcFieldGroup title={HPC_SESSION_DIALOG.groupJobs}>
+      <label className="flex items-start gap-2 text-xs text-foreground">
+        <Checkbox
+          checked={checked}
+          data-testid="athena-hpc-session-job-notices"
+          disabled={busy}
+          onCheckedChange={value => setChecked(value === true)}
+        />
+        <span className="grid gap-0.5">
+          {HPC_SESSION_DIALOG.jobNotices}
+          <span className="text-(--ui-text-tertiary)">{HPC_SESSION_DIALOG.jobNoticesHint}</span>
+        </span>
+      </label>
+    </HpcFieldGroup>
+  )
+}
+
+interface RequestProps {
+  /** The box "Let the agent go on when a job ends", kept across Edit. */
+  jobNotices: [boolean, (next: boolean) => void]
+  request: HpcSessionRequest
+  waiting: number
+}
+
 /** The short dialog: the session accepted last time in this working directory, with Use and Edit. */
-function SameAsLast({ onEdit, request, waiting }: { onEdit: () => void; request: HpcSessionRequest; waiting: number }) {
+function SameAsLast({ jobNotices, onEdit, request, waiting }: RequestProps & { onEdit: () => void }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -233,7 +273,12 @@ function SameAsLast({ onEdit, request, waiting }: { onEdit: () => void; request:
     setBusy(true)
     setFailed(false)
 
-    const result = await answerHpcSession({ action: 'accept', id: request.id, values: request.values })
+    const result = await answerHpcSession({
+      action: 'accept',
+      id: request.id,
+      jobNotices: jobNotices[0],
+      values: request.values
+    })
 
     setBusy(false)
 
@@ -249,33 +294,36 @@ function SameAsLast({ onEdit, request, waiting }: { onEdit: () => void; request:
     <div className="flex min-h-0 flex-1 flex-col" data-testid="athena-hpc-session-same">
       <SessionFrame
         body={
-          <HpcFieldGroup className="gap-0 py-2" title={HPC_SESSION_DIALOG.sameAsLast}>
-            {/* The session in one sentence, for a screen reader; the list under it is the same, for the eye. */}
-            <p className="sr-only" data-testid="athena-hpc-session-summary">
-              <span>{HPC_SESSION_DIALOG.sameAsLast}:</span> {hpcSessionSummary(request.values)}
-            </p>
-            <dl aria-hidden className="grid" data-testid="athena-hpc-session-summary-list">
-              {hpcSessionSummaryRows(request.values).map(({ label, mono, value }) => (
-                <div
-                  className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
-                  key={label}
-                >
-                  <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
-                    {label}
-                  </dt>
-                  <dd
-                    className={
-                      mono
-                        ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
-                        : 'min-w-0 text-xs text-(--ui-text-secondary)'
-                    }
+          <>
+            <HpcFieldGroup className="gap-0 py-2" title={HPC_SESSION_DIALOG.sameAsLast}>
+              {/* The session in one sentence, for a screen reader; the list under it is the same, for the eye. */}
+              <p className="sr-only" data-testid="athena-hpc-session-summary">
+                <span>{HPC_SESSION_DIALOG.sameAsLast}:</span> {hpcSessionSummary(request.values)}
+              </p>
+              <dl aria-hidden className="grid" data-testid="athena-hpc-session-summary-list">
+                {hpcSessionSummaryRows(request.values).map(({ label, mono, value }) => (
+                  <div
+                    className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
+                    key={label}
                   >
-                    {value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </HpcFieldGroup>
+                    <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
+                      {label}
+                    </dt>
+                    <dd
+                      className={
+                        mono
+                          ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
+                          : 'min-w-0 text-xs text-(--ui-text-secondary)'
+                      }
+                    >
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </HpcFieldGroup>
+            <JobNoticesBox busy={busy} jobNotices={jobNotices} />
+          </>
         }
         buttons={
           <>
@@ -298,15 +346,17 @@ function SameAsLast({ onEdit, request, waiting }: { onEdit: () => void; request:
 /** One request: the short dialog when it is the same as last time, until the user asks for the fields. */
 function SessionRequest({ request, waiting }: { request: HpcSessionRequest; waiting: number }) {
   const [editing, setEditing] = useState(!request.sameAsLast)
+  // Not ticked unless the user ticks it, each session.
+  const jobNotices = useState(false)
 
   return editing ? (
-    <SessionForm request={request} waiting={waiting} />
+    <SessionForm jobNotices={jobNotices} request={request} waiting={waiting} />
   ) : (
-    <SameAsLast onEdit={() => setEditing(true)} request={request} waiting={waiting} />
+    <SameAsLast jobNotices={jobNotices} onEdit={() => setEditing(true)} request={request} waiting={waiting} />
   )
 }
 
-function SessionForm({ request, waiting }: { request: HpcSessionRequest; waiting: number }) {
+function SessionForm({ jobNotices, request, waiting }: RequestProps) {
   const [values, setValues] = useState<Values>(() => ({
     account: request.values.account ?? '',
     environmentSetup: request.values.environmentSetup,
@@ -365,7 +415,7 @@ function SessionForm({ request, waiting }: { request: HpcSessionRequest; waiting
     setFailed(false)
 
     // The values as typed: main is the one that checks them and decides what takes effect.
-    const result = await answerHpcSession({ action: 'accept', id: request.id, values })
+    const result = await answerHpcSession({ action: 'accept', id: request.id, jobNotices: jobNotices[0], values })
 
     setBusy(false)
 
@@ -449,6 +499,7 @@ function SessionForm({ request, waiting }: { request: HpcSessionRequest; waiting
                 placeholder={HPC_SESSION_DIALOG.folderList}
               />
             </HpcFieldGroup>
+            <JobNoticesBox busy={busy} jobNotices={jobNotices} />
           </>
         }
         buttons={

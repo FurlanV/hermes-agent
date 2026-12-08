@@ -217,6 +217,8 @@ function kept(h: ShellHarness, id: string, more: Partial<HpcKeptJob> = {}): void
     asked: true,
     chat: 'a'.repeat(64),
     id,
+    // Submitted under a session whose box "Let the agent go on when a job ends" was ticked.
+    notify: true,
     output: `/project/slurm-${id}.out`,
     script: '/project/job.sh',
     session: 'chat-1',
@@ -552,6 +554,28 @@ describe.skipIf(!posix)('the watch: the chat is told when a job ends (slice 31)'
     expect(Date.now() - started).toBeLessThan(15_000)
     await expect(watch.eventsOp().run({ delivered: 'all' }, { signal: new AbortController().signal })).rejects.toEqual(
       new HpcSocketError('bad_request')
+    )
+  })
+
+  test('a job whose session did not let the agent go on is not offered to the chat; it is notified, and listed once', async () => {
+    const h = await node()
+
+    kept(h, '1001', { notify: false })
+    kept(h, '1002') // ticked
+    queue(h, [])
+    account(h, [done('1001', 'FAILED', ME, '1:0'), done('1002')])
+
+    const { events, notified, watch } = watchOn(h)
+
+    await watch.tick()
+    expect(notified.map(job => job.jobId).sort()).toEqual(['1001', '1002'])
+    expect((await events()).events.map(event => event.job_id)).toEqual(['1002'])
+
+    // The agent hears of 1001 at its next `hpc_jobs`, in any chat.
+    const listed = (await run(hpcJobsOp(h.cluster, { athenaDir: h.athenaDir, watch }))) as any
+
+    expect(listed.ended.map((job: any) => [job.job_id, job.state])).toEqual(
+      expect.arrayContaining([['1001', 'FAILED']])
     )
   })
 

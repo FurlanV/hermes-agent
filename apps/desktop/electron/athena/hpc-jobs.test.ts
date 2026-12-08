@@ -143,6 +143,8 @@ function sbatchCalls(h: ShellHarness): { args: string[]; folder: string }[] {
 
 interface Setup {
   accepted?: boolean
+  /** The session's box "Let the agent go on when a job ends" (slice 31). */
+  jobNotices?: boolean
   workflowCheck?: HpcCommandCheck
   denied?: string[]
   timings?: Partial<HpcJobsTimings>
@@ -174,6 +176,7 @@ function jobsOn(h: ShellHarness, setup: Setup = {}) {
     sessions: {
       accepted: () => accepted,
       folders: () => (accepted ? { workingDirectory: h.project, write: [h.project] } : null),
+      jobNotices: () => setup.jobNotices ?? false,
       prepare: async () => ({ start: { folder: h.project } }),
       values: () => (accepted ? session : null)
     },
@@ -255,6 +258,8 @@ describe.skipIf(!posix)('`submit`: the user approves a job`s resources, and main
       asked: true,
       changed: ['cpus_per_task'],
       job_id: '1001',
+      // The session's box was not ticked: the chat is not told when the job ends (slice 31).
+      notify: false,
       script: file,
       status: 'submitted',
       totals: '10 tasks, 2 at once: up to 4 CPUs, 32G of memory at the same time, at most 40 CPU-hours.',
@@ -309,12 +314,31 @@ describe.skipIf(!posix)('`submit`: the user approves a job`s resources, and main
     expect(readHpcKeptJobs(h.athenaDir)).toEqual([
       // With hermes's id of the chat, to tell it when the job ends (slice 31); this node has no `scontrol`, so
       // Slurm named no output file.
-      expect.objectContaining({ chat: hpcChatKey(h.athenaDir, 'chat-1'), id: '1001', output: null, script: file, session: 'chat-1' })
+      expect.objectContaining({
+        chat: hpcChatKey(h.athenaDir, 'chat-1'),
+        id: '1001',
+        notify: false,
+        output: null,
+        script: file,
+        session: 'chat-1'
+      })
     ])
     expect(statSync(path.join(h.athenaDir, HPC_JOBS_FILE)).mode & 0o777).toBe(0o600)
     expect(app.shown()).toEqual([])
     expect(h.log.join('\n')).toContain('submitted 1001')
     expect(h.log.join('\n')).not.toContain('bwa')
+  })
+
+  test('a job submitted under a session that lets the agent go on is kept to be told when it ends (slice 31)', async () => {
+    const h = await node()
+    const app = jobsOn(h, { jobNotices: true })
+    const file = script(h)
+    const asked = app.propose({ script: 'job.sh', ...RESOURCES })
+    const shown = await app.waitForJob()
+
+    expect(app.answer({ action: 'submit', id: shown.id, values: hpcJobTexts(shown.values) })).toEqual({ ok: true })
+    expect(await asked).toMatchObject({ job_id: '1001', notify: true, status: 'submitted' })
+    expect(readHpcKeptJobs(h.athenaDir)).toEqual([expect.objectContaining({ id: '1001', notify: true, script: file })])
   })
 
   test('Decline submits nothing, and the agent is told', async () => {
