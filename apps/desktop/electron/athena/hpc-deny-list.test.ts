@@ -31,6 +31,13 @@ const REFUSED: Refused[] = [
   ['srun sudo ls', 'use_hpc_submit', 'srun'],
   ['salloc -c 8 --time=1:00:00', 'use_hpc_submit', 'salloc'],
   ['for f in *.sh; do sbatch $f; done', 'use_hpc_submit', 'sbatch'],
+  // a workflow manager's run submits jobs of its own (slice 28)
+  ['snakemake --profile slurm -j 50', 'use_hpc_submit', 'snakemake'],
+  ['snakemake', 'use_hpc_submit', 'snakemake'],
+  ['cd pipeline && snakemake --cores 4 all', 'use_hpc_submit', 'snakemake'],
+  ['nohup snakemake --executor slurm &', 'use_hpc_submit', 'snakemake'],
+  ['nextflow run main.nf -profile slurm', 'use_hpc_submit', 'nextflow'],
+  ['nextflow -log x.log run nf-core/rnaseq -r 3.14', 'use_hpc_submit', 'nextflow'],
   // sudo and su, wherever a shell would start them
   ['sudo ls', 'denied_program', 'sudo'],
   ['su', 'denied_program', 'su'],
@@ -167,6 +174,18 @@ const RUNS: string[] = [
   'scancel 123',
   'echo sbatch',
   'cat run.sbatch',
+  // a workflow manager that only looks: a dry run, a listing, a graph, the other nextflow commands
+  'snakemake -n',
+  'snakemake -np --profile slurm',
+  'snakemake --dry-run all',
+  'snakemake --dag | dot -Tsvg > dag.svg',
+  'snakemake --unlock',
+  'snakemake --lint',
+  'nextflow run main.nf -preview',
+  'nextflow log',
+  'nextflow clean -f',
+  'nextflow pull nf-core/rnaseq',
+  'nextflow -version',
   'module load R/4.2 && Rscript run.R > out.txt 2>&1',
   'for i in 1 2 3; do echo $i; done',
   'squeue',
@@ -775,3 +794,23 @@ describe('submitting a job from the shell (slice 27)', () => {
     }
   })
 })
+
+describe('starting a workflow run from the shell (slice 28)', () => {
+  test('the agent is told to start it with hpc_submit and what to declare; a dry run runs here', () => {
+    const message = hpcRefusalMessage(check('snakemake --profile slurm')!)
+
+    expect(message).toContain('submits jobs of its own')
+    expect(message).toContain('max_jobs')
+    expect(message).toContain('A dry run runs here')
+  })
+
+  test('main`s own start of an approved run lets the workflow manager through, and nothing else', () => {
+    const run = (command: string) => checkHpcCommand(command, { username: USER, workflow: true })
+
+    expect(run('snakemake --profile slurm -j 50')).toBeNull()
+    expect(run('nextflow run main.nf -profile slurm')).toBeNull()
+    expect(run('snakemake -j 4 && sbatch after.sh')?.code).toBe('use_hpc_submit')
+    expect(run('snakemake; sudo ls')?.code).toBe('denied_program')
+  })
+})
+

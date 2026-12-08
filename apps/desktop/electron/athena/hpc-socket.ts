@@ -526,6 +526,16 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     ipcMain: options.ipcMain,
     log: options.log,
     sessions,
+    // A workflow run's command (slice 28) passes the deny list as an hpc_run command does, with the workflow
+    // managers let through; a refusal is recorded the same way.
+    workflowCheck: hpcCommandCheck({
+      denied,
+      deniedPaths,
+      onRefused: refusal => recordRefusal('hpc_submit', refusal),
+      username,
+      workflow: true,
+      writeFolders: chat => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
+    }),
     shell,
     timings: options.jobTimings
   })

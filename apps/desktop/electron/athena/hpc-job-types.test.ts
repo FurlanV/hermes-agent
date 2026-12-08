@@ -16,7 +16,8 @@ import {
   hpcJobTotalsText,
   type HpcJobValues,
   hpcJobWithin,
-  hpcSbatchFlags
+  hpcSbatchFlags,
+  hpcWorkflowTotalsText
 } from './hpc-job-types'
 
 const ONE: HpcJobValues = {
@@ -276,6 +277,16 @@ describe('"Do not ask again": a job within what the user allowed (slice 33)', ()
     ['the session`s partition instead', { partition: null }]
   ] as const)('%s is not within', (_what, change) => {
     expect(hpcJobWithin({ ...allowed, ...change }, allowed)).toBe(false)
+  })
+})
+
+describe('what a workflow run holds at most (slice 28)', () => {
+  test('its jobs at once, each at most the largest job, as the agent declared', () => {
+    expect(hpcWorkflowTotalsText({ ...ONE, cpusPerTask: 8, memoryMb: 32 * 1024, timeSeconds: 4 * 3600 }, 20)).toBe(
+      'Up to 20 jobs at once, each at most 8 CPUs, 32G and 04:00:00: up to 160 CPUs, 640G of memory at the same time, as the agent declared.'
+    )
+    expect(hpcWorkflowTotalsText({ ...ONE, gpus: 1 }, 1)).toContain('Up to 1 job at once')
+    expect(hpcWorkflowTotalsText({ ...ONE, gpus: 1 }, 3)).toContain('3 GPUs')
   })
 })
 

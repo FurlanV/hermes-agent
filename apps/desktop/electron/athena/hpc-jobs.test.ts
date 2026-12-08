@@ -15,6 +15,7 @@ import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
 import type { HpcSessionValues } from './hpc-agent-session-types'
 import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper'
+import { checkHpcCommand, hpcRefusalMessage } from './hpc-deny-list'
 import {
   HPC_JOB_CHANNELS,
   type HpcJobAnswer,
@@ -31,7 +32,7 @@ import {
   hpcTestOnlyStart,
   readHpcKeptJobs
 } from './hpc-jobs'
-import { hpcChatKey } from './hpc-run'
+import { hpcChatKey, type HpcCommandCheck } from './hpc-run'
 import { realHomeTouched, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HpcSocketError } from './hpc-socket-types'
@@ -72,6 +73,14 @@ echo "$n" > "$HOME/sbatch.n"
 echo "$n"
 `
 
+/** A stand-in `snakemake`: writes down its arguments, says it started, and keeps going while `snakemake.slow` is there. */
+const SNAKEMAKE = String.raw`#!/bin/bash
+printf '%s\n' "$*" >> "$HOME/snakemake.log"
+echo "Building DAG of jobs..."
+if [ -e "$HOME/snakemake.slow" ]; then sleep 30; fi
+echo "done"
+`
+
 const PROFILE = 'export PATH="$HOME/bin:$PATH"\n'
 
 let open: ShellHarness[] = []
@@ -106,6 +115,8 @@ async function node(): Promise<ShellHarness> {
   mkdirSync(path.join(h.clusterHome, 'bin'))
   writeFileSync(path.join(h.clusterHome, 'bin', 'sbatch'), SBATCH)
   chmodSync(path.join(h.clusterHome, 'bin', 'sbatch'), 0o755)
+  writeFileSync(path.join(h.clusterHome, 'bin', 'snakemake'), SNAKEMAKE)
+  chmodSync(path.join(h.clusterHome, 'bin', 'snakemake'), 0o755)
   h.setUp()
 
   return h
@@ -131,6 +142,7 @@ function sbatchCalls(h: ShellHarness): { args: string[]; folder: string }[] {
 
 interface Setup {
   accepted?: boolean
+  workflowCheck?: HpcCommandCheck
   denied?: string[]
   timings?: Partial<HpcJobsTimings>
   window?: boolean
@@ -165,7 +177,8 @@ function jobsOn(h: ShellHarness, setup: Setup = {}) {
       values: () => (accepted ? session : null)
     },
     shell: h.shell,
-    timings: { submitMs: 10_000, testMs: 10_000, waitMs: 10_000, ...setup.timings }
+    timings: { submitMs: 10_000, testMs: 10_000, waitMs: 10_000, workflowMs: 3000, ...setup.timings },
+    workflowCheck: setup.workflowCheck
   })
 
   const shown = () => requests.at(-1) ?? []
@@ -555,6 +568,135 @@ describe.skipIf(!posix)('"Do not ask again" in a chat (slice 33)', () => {
 
     app.answer({ action: 'decline', id: shown.id })
     expect(await again).toEqual({ status: 'declined' })
+  })
+})
+
+describe.skipIf(!posix)('a workflow run (slice 28)', () => {
+  const RUN = {
+    command: 'snakemake --profile slurm -j 20',
+    config_file: 'profiles/slurm/config.yaml',
+    cpus_per_task: 8,
+    max_jobs: 20,
+    memory: '32G',
+    reason: 'Runs the 200-sample pipeline; its profile asks 8 CPUs and 32G per rule at most.',
+    time: '4:00:00'
+  }
+
+  /** The deny list as the socket gives it for a workflow run's command. */
+  const workflowCheck: HpcCommandCheck = command => {
+    const refusal = checkHpcCommand(command, { username: 'researcher1', workflow: true })
+
+    return refusal
+      ? { allow: false, code: refusal.code, message: hpcRefusalMessage(refusal), program: refusal.program }
+      : { allow: true }
+  }
+
+  const snakemakeCalls = (h: ShellHarness) =>
+    existsSync(path.join(h.clusterHome, 'snakemake.log'))
+      ? readFileSync(path.join(h.clusterHome, 'snakemake.log'), 'utf8').trim().split('\n')
+      : []
+
+  test('one dialog shows the command and what the run declared; Submit starts it in the chat`s shell', async () => {
+    const h = await node()
+    const app = jobsOn(h, { workflowCheck })
+    const asked = app.propose(RUN)
+    const shown = await app.waitForJob()
+
+    expect(shown).toMatchObject({
+      estimatedStart: null,
+      script: '',
+      values: { account: 'lab_a', array: null, cpusPerTask: 8, memoryMb: 32 * 1024, partition: 'short' },
+      workflow: {
+        command: 'snakemake --profile slurm -j 20',
+        configFile: `${h.project}/profiles/slurm/config.yaml`,
+        maxJobs: 20
+      },
+      workingDirectory: h.project
+    })
+    // Nothing ran before the user answered: no --test-only either, the run submits its own jobs.
+    expect(snakemakeCalls(h)).toEqual([])
+    expect(sbatchCalls(h)).toEqual([])
+
+    // "Do not ask again" does not apply to a workflow run, and the numbers it sends are not taken.
+    expect(app.answer({ action: 'submit', dontAskAgain: true, id: shown.id, values: { cpusPerTask: '1' } })).toEqual({
+      ok: true
+    })
+
+    expect(await asked).toEqual({ exit_code: 0, output: 'Building DAG of jobs...\ndone\n', status: 'workflow_ended' })
+    expect(snakemakeCalls(h)).toEqual(['--profile slurm -j 20'])
+
+    // A second run asks again.
+    const again = app.propose(RUN)
+    const next = await app.waitForJob()
+
+    app.answer({ action: 'decline', id: next.id })
+    expect(await again).toEqual({ status: 'declined' })
+    expect(snakemakeCalls(h)).toHaveLength(1)
+  })
+
+  test('a run that goes on is answered as running, with what it printed so far', async () => {
+    const h = await node()
+    const app = jobsOn(h, { timings: { workflowMs: 1500 }, workflowCheck })
+
+    writeFileSync(path.join(h.clusterHome, 'snakemake.slow'), '')
+
+    const asked = app.propose(RUN)
+    const shown = await app.waitForJob()
+
+    app.answer({ action: 'submit', id: shown.id, values: {} })
+
+    expect(await asked).toMatchObject({
+      output: expect.stringContaining('Building DAG of jobs...'),
+      status: 'workflow_running'
+    })
+    // The chat's shell holds it: hpc_run can wait for it or interrupt it.
+    expect(await h.interrupt('chat-1')).toMatchObject({ status: 'interrupted' })
+  })
+
+  test('the command passes the deny list, and must start a run; the declaration is required', async () => {
+    const h = await node()
+    const app = jobsOn(h, { workflowCheck })
+
+    expect(await app.propose({ ...RUN, command: 'snakemake -j 4 && sudo ls' })).toMatchObject({
+      code: 'denied_program',
+      status: 'refused'
+    })
+    expect(await app.propose({ ...RUN, command: 'snakemake -j 4; sbatch extra.sh' })).toMatchObject({
+      code: 'use_hpc_submit',
+      program: 'sbatch',
+      status: 'refused'
+    })
+    expect(await app.propose({ ...RUN, command: 'python run.py' })).toEqual({
+      problems: { command: 'not_a_workflow' },
+      status: 'invalid'
+    })
+    expect(await app.propose({ ...RUN, command: 'snakemake -n' })).toEqual({
+      problems: { command: 'not_a_workflow' },
+      status: 'invalid'
+    })
+
+    const { max_jobs: _left, ...undeclared } = RUN
+
+    expect(await app.propose({ ...undeclared, array: '0-9' })).toEqual({
+      problems: { array: 'invalid', max_jobs: 'required' },
+      status: 'invalid'
+    })
+    expect(await app.propose({ ...RUN, max_jobs: 0, config_file: '../x' })).toEqual({
+      problems: { config_file: 'invalid', max_jobs: 'invalid' },
+      status: 'invalid'
+    })
+    expect(app.shown()).toEqual([])
+    expect(snakemakeCalls(h)).toEqual([])
+  })
+
+  test('a script and a command together, or a declaration with a script, is not a proposal', async () => {
+    const h = await node()
+    const app = jobsOn(h, { workflowCheck })
+
+    await expect(app.propose({ ...RUN, script: 'job.sh' })).rejects.toEqual(new HpcSocketError('bad_request'))
+    await expect(app.propose({ script: 'job.sh', ...RESOURCES, max_jobs: 5 })).rejects.toEqual(
+      new HpcSocketError('bad_request')
+    )
   })
 })
 

@@ -41,6 +41,7 @@ const request = (id: string, values: Partial<HpcJobValues> = {}, estimatedStart:
   reason: 'Aligns 200 samples with bwa, 4 threads each; the last run used 11G at most.',
   script: `${FOLDER}/align.sh`,
   values: { ...VALUES, ...values },
+  workflow: null,
   workingDirectory: FOLDER
 })
 
@@ -272,6 +273,35 @@ describe('the HPC job dialog', () => {
     await waitFor(() => expect(main.answers.at(-1)).toEqual({ action: 'decline', id: 'j3' }))
     await gone()
     expect(main.submitted).toEqual([])
+  })
+
+  test('a workflow run shows its command and what it declared, read-only, and says Athena does not check each job', async () => {
+    const run: HpcJobRequest = {
+      ...request('w1', { array: null, arrayParallel: null, cpusPerTask: 8, memoryMb: 32 * 1024 }),
+      script: '',
+      workflow: { command: 'snakemake --profile slurm -j 20', configFile: `${FOLDER}/profiles/slurm/config.yaml`, maxJobs: 20 }
+    }
+
+    const main = fakeMain([run])
+
+    open(main)
+
+    const dialog = await shown()
+
+    expect(dialog.textContent).toContain(HPC_JOB_DIALOG.workflowTitle)
+    expect(screen.getByTestId('athena-hpc-job-command').textContent).toBe('snakemake --profile slurm -j 20')
+    expect(screen.getByTestId('athena-hpc-job-config').textContent).toBe(`${FOLDER}/profiles/slurm/config.yaml`)
+    expect(screen.getByTestId('athena-hpc-job-max-jobs').textContent).toBe('20')
+    expect(screen.getByTestId('athena-hpc-job-largest').textContent).toBe('8 CPUs, 32G of memory, up to 02:00:00')
+    expect(screen.getByTestId('athena-hpc-job-workflow-note').textContent).toContain('It does not check each job of this run')
+    expect(totals()).toContain('Up to 20 jobs at once')
+    // No field to change and no "Do not ask again".
+    expect(window.document.querySelector('[name^="athena-hpc-job-"]')).toBeNull()
+    expect(screen.queryByTestId('athena-hpc-job-dont-ask')).toBeNull()
+
+    submit()
+    await gone()
+    expect(main.answers).toEqual([{ action: 'submit', id: 'w1', values: expect.any(Object) }])
   })
 
   test('with row F19 off nothing shows, and main is not asked', async () => {

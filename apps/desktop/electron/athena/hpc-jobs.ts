@@ -46,12 +46,14 @@ import { type HpcSessionFolders, hpcWindowChannel } from './hpc-agent-session'
 import type { HpcSessionValues } from './hpc-agent-session-types'
 import type { HpcCluster } from './hpc-cluster'
 import { deniedFolderOf, insideFolder } from './hpc-cluster-types'
+import { hpcStartsWorkflow } from './hpc-deny-list'
 import { shellQuote } from './hpc-exec'
 import { hpcFilePath, hpcResolve } from './hpc-files'
 import {
   checkHpcJobValues,
   HPC_JOB_CHANNELS,
   HPC_JOB_FIELDS,
+  HPC_WORKFLOW_MAX_JOBS,
   type HpcJobAnswerResult,
   type HpcJobField,
   type HpcJobProblems,
@@ -61,14 +63,17 @@ import {
   type HpcJobValues,
   hpcJobWithin,
   hpcSbatchFlags,
+  type HpcWorkflowRun,
   sameHpcJobField
 } from './hpc-job-types'
-import { hpcChatKey, type HpcRunSessions, type HpcShellReady } from './hpc-run'
+import { HPC_RUN_MAX_COMMAND_BYTES, hpcChatKey, type HpcCommandCheck, type HpcRunSessions, type HpcShellReady } from './hpc-run'
 import type { HpcShell } from './hpc-shell'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { type HpcStatusWord, statusOf } from './hpc-status'
 
 export interface HpcJobsTimings {
+  /** How long main waits for a workflow run it started, before it answers that the run goes on (slice 28). */
+  workflowMs: number
   /** How long `sbatch --test-only` may take before the dialog opens without a start time. */
   testMs: number
   /** How long the real `sbatch` may take. Past it the agent is told to look in the queue: the job may be there. */
@@ -78,7 +83,12 @@ export interface HpcJobsTimings {
 }
 
 // The waits stay under the socket's 360 s for a request, which is under hermes's 420 s.
-export const HPC_JOBS_TIMINGS: HpcJobsTimings = Object.freeze({ submitMs: 30_000, testMs: 15_000, waitMs: 240_000 })
+export const HPC_JOBS_TIMINGS: HpcJobsTimings = Object.freeze({
+  submitMs: 30_000,
+  testMs: 15_000,
+  waitMs: 240_000,
+  workflowMs: 20_000
+})
 
 /** Room in the request's deadline beside the waits: the sign-in, the path check, the answer. */
 const DEADLINE_ROOM_MS = 40_000
@@ -115,7 +125,15 @@ const WIRE: Readonly<Record<HpcJobField, string>> = {
 }
 
 /** Everything a `submit` request may carry. Nothing here says "approved". */
-const ARGUMENTS: readonly string[] = ['chat', 'script', 'reason', ...Object.values(WIRE)]
+const ARGUMENTS: readonly string[] = [
+  'chat',
+  'script',
+  'command',
+  'max_jobs',
+  'config_file',
+  'reason',
+  ...Object.values(WIRE)
+]
 
 /** A job's values on the socket: as the dialog shows them. */
 export type HpcWireJob = Record<string, null | number | string>
@@ -171,6 +189,10 @@ export type HpcSubmitResult =
     }
   | { status: 'start_folder_missing'; working_directory: string }
   | { status: Exclude<HpcStatusWord, 'connected'> }
+  // A workflow run (slice 28): refused by the deny list; started and still running; or already over.
+  | { code: string; message: string; program: null | string; status: 'refused' }
+  | { elapsed_seconds: number; output: string; status: 'workflow_running' }
+  | { exit_code: null | number; output: string; status: 'workflow_ended' }
 
 /** The sessions the user accepted, as the `submit` operation asks them. */
 export interface HpcJobSessions extends HpcRunSessions {
@@ -216,6 +238,11 @@ export interface HpcJobsOptions {
   /** Whether the user has paused the agent's cluster access (default: never). */
   paused?: () => boolean
   sessions: HpcJobSessions
+  /**
+   * The deny list, for a workflow run's command (slice 28): with the workflow managers let through, and every other
+   * rule as for `hpc_run` (default: every command is allowed).
+   */
+  workflowCheck?: HpcCommandCheck
   shell: Pick<HpcShell, 'interrupt' | 'run'>
   timings?: Partial<HpcJobsTimings>
 }
@@ -315,7 +342,10 @@ interface Proposal {
   chat: null | string
   given: Partial<Record<HpcJobField, number | string>>
   reason: string
-  script: string
+  /** The job script; null for a workflow run. */
+  script: null | string
+  /** A workflow run (slice 28) as the agent proposed it; null for a job script. */
+  workflow: null | { command: string; configFile: null | string; maxJobs: unknown }
 }
 
 export class HpcJobs {
@@ -346,12 +376,13 @@ export class HpcJobs {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcJobRequest[] {
-    return [...this.open.values()].map(({ estimatedStart, id, reason, script, values, workingDirectory }) => ({
+    return [...this.open.values()].map(({ estimatedStart, id, reason, script, values, workflow, workingDirectory }) => ({
       estimatedStart,
       id,
       reason,
       script,
       values,
+      workflow,
       workingDirectory
     }))
   }
@@ -377,6 +408,13 @@ export class HpcJobs {
     if (given.action === 'decline') {
       this.close(request, { closed: 'declined' })
       this.log('[athena] hpc job: declined in the Athena window')
+
+      return { ok: true }
+    }
+
+    // A workflow run's numbers are the agent's declaration: shown, not changed here, and never "Do not ask again".
+    if (request.workflow) {
+      this.close(request, { dontAskAgain: false, values: request.values })
 
       return { ok: true }
     }
@@ -431,14 +469,21 @@ export class HpcJobs {
 
   /** What a request proposes, or the refusal of arguments that are not a proposal. */
   private readArgs(args: Record<string, unknown>): Proposal {
-    const { chat = null, reason, script } = args
+    const { chat = null, command, config_file: configFile = null, max_jobs: maxJobs, reason, script } = args
+
+    // A job script or a workflow run's command: one of the two.
+    const one = (value: unknown) => typeof value === 'string' && Buffer.byteLength(value) <= HPC_RUN_MAX_COMMAND_BYTES
 
     let usable =
       Object.keys(args).every(name => ARGUMENTS.includes(name)) &&
       (chat === null || (typeof chat === 'string' && chat.length <= MAX_CHAT_LENGTH)) &&
-      typeof script === 'string' &&
+      (script === undefined) !== (command === undefined) &&
+      (script === undefined || one(script)) &&
+      (command === undefined || one(command)) &&
+      (configFile === null || (typeof configFile === 'string' && configFile.length <= 8192)) &&
+      (maxJobs === undefined || maxJobs === null || typeof maxJobs === 'number') &&
+      (command !== undefined || (configFile === null && (maxJobs === undefined || maxJobs === null))) &&
       typeof reason === 'string' &&
-      script.length <= 8192 &&
       reason.length <= 4 * HPC_JOB_MAX_REASON_CHARS
 
     const given: Proposal['given'] = {}
@@ -461,7 +506,11 @@ export class HpcJobs {
       chat: typeof chat === 'string' && chat !== '' ? chat : null,
       given,
       reason: (reason as string).replace(/\r\n?/g, '\n').trim(),
-      script: script as string
+      script: typeof script === 'string' ? script : null,
+      workflow:
+        typeof command === 'string'
+          ? { command: command.replace(/\r\n?/g, '\n').trim(), configFile: configFile as null | string, maxJobs }
+          : null
     }
   }
 
@@ -482,8 +531,45 @@ export class HpcJobs {
       problems.reason = 'invalid'
     }
 
-    if (script.trim() === '' || scrubber.text(script) !== script) {
+    if (script !== null && (script.trim() === '' || scrubber.text(script) !== script)) {
       problems.script = script.trim() === '' ? 'required' : 'invalid'
+    }
+
+    const { workflow } = proposal
+
+    if (workflow) {
+      if (workflow.command === '') {
+        problems.command = 'required'
+        // eslint-disable-next-line no-control-regex
+      } else if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(workflow.command) || scrubber.text(workflow.command) !== workflow.command) {
+        problems.command = 'invalid'
+      } else if (!hpcStartsWorkflow(workflow.command)) {
+        // Not a run of Snakemake or Nextflow: a job goes through the script form.
+        problems.command = 'not_a_workflow'
+      }
+
+      const jobs = workflow.maxJobs
+
+      if (jobs === undefined || jobs === null) {
+        problems.max_jobs = 'required'
+      } else if (!Number.isSafeInteger(jobs) || (jobs as number) < 1) {
+        problems.max_jobs = 'invalid'
+      } else if ((jobs as number) > HPC_WORKFLOW_MAX_JOBS) {
+        problems.max_jobs = 'too_large'
+      }
+
+      if (
+        workflow.configFile !== null &&
+        (hpcFilePath(workflow.configFile, session.workingDirectory) === null ||
+          scrubber.text(workflow.configFile) !== workflow.configFile)
+      ) {
+        problems.config_file = 'invalid'
+      }
+
+      // The run's jobs are its own: one job's numbers, never an array.
+      if (proposal.given.array !== undefined || proposal.given.arrayParallel !== undefined) {
+        problems.array = 'invalid'
+      }
     }
 
     const checked = checkHpcJobValues({
@@ -588,7 +674,11 @@ export class HpcJobs {
       return { problems: checked.problems, status: 'invalid' }
     }
 
-    const script = await this.script(first.client, proposal.script, folders)
+    if (proposal.workflow) {
+      return this.proposeWorkflow(key, proposal, checked.values, session, signal)
+    }
+
+    const script = await this.script(first.client, proposal.script!, folders)
 
     if (!('path' in script)) {
       return script
@@ -649,12 +739,23 @@ export class HpcJobs {
       return this.submit(key, { proposed: checked.values, script: script.path }, checked.values, false)
     }
 
-    const request = this.ask(key, proposal, script.path, checked.values, estimatedStart, folders.workingDirectory)
+    const request = this.ask(key, proposal, script.path, checked.values, estimatedStart, folders.workingDirectory, null)
 
     if ('status' in request) {
       return request
     }
 
+    const settled = await this.wait(request, signal)
+
+    if ('status' in settled) {
+      return settled
+    }
+
+    return this.submit(key, { proposed: request.values, script: request.script }, settled.values, true)
+  }
+
+  /** The user's answer to an open request, or the answer when there is none: declined, closed, or not in time. */
+  private async wait(request: Open, signal: AbortSignal): Promise<HpcSubmitResult | { values: HpcJobValues }> {
     const settled = await Promise.race([
       request.settled,
       pause(this.timings.waitMs, signal).then(passed => (passed ? ('timed_out' as const) : ('left' as const)))
@@ -676,7 +777,91 @@ export class HpcJobs {
       return { status: settled.closed }
     }
 
-    return this.submit(key, { proposed: request.values, script: request.script }, settled.values, true)
+    return settled
+  }
+
+  /**
+   * A workflow run (slice 28): the deny list with the workflow managers let through, then one dialog with the
+   * command and what the agent declared, and on Submit the command in the chat's shell. There is no `--test-only`:
+   * the run submits its own jobs, which Athena does not see one by one.
+   */
+  private async proposeWorkflow(
+    key: string,
+    proposal: Proposal,
+    values: HpcJobValues,
+    session: HpcSessionValues,
+    signal: AbortSignal
+  ): Promise<HpcSubmitResult> {
+    const workflow = proposal.workflow!
+    const verdict = (this.options.workflowCheck ?? (() => ({ allow: true }) as const))(workflow.command, proposal.chat)
+
+    if (verdict.allow === false) {
+      return { code: verdict.code, message: verdict.message, program: verdict.program ?? null, status: 'refused' }
+    }
+
+    const run: HpcWorkflowRun = {
+      command: workflow.command,
+      configFile:
+        workflow.configFile === null ? null : hpcFilePath(workflow.configFile, session.workingDirectory),
+      maxJobs: workflow.maxJobs as number
+    }
+
+    const request = this.ask(key, proposal, '', values, null, session.workingDirectory, run)
+
+    if ('status' in request) {
+      return request
+    }
+
+    const settled = await this.wait(request, signal)
+
+    if ('status' in settled) {
+      return settled
+    }
+
+    const ready = await this.ready(key)
+
+    if ('status' in ready) {
+      return ready
+    }
+
+    if (!('start' in ready.ready)) {
+      return ready.ready
+    }
+
+    this.log('[athena] hpc job: workflow run approved; starting it')
+
+    const outcome = await this.options.shell.run({
+      client: ready.client,
+      command: run.command,
+      cpuSeconds: 0,
+      key,
+      nice: false,
+      signal: new AbortController().signal,
+      start: ready.ready.start,
+      waitMs: this.timings.workflowMs
+    })
+
+    switch (outcome.status) {
+      case 'running':
+        return { elapsed_seconds: Math.round(outcome.elapsedMs / 1000), output: outcome.output, status: 'workflow_running' }
+
+      case 'done':
+
+      case 'interrupted':
+        return { exit_code: outcome.exitCode, output: outcome.output, status: 'workflow_ended' }
+
+      case 'cut_off':
+        return { exit_code: null, output: outcome.output, status: 'workflow_ended' }
+
+      case 'left':
+        throw new HpcSocketError('timeout')
+
+      case 'start_folder_missing':
+        return { status: 'start_folder_missing', working_directory: ready.ready.start.folder }
+
+      default:
+        return { status: outcome.status === 'no_command' ? 'failed_to_start' : outcome.status }
+    }
   }
 
   /**
@@ -767,7 +952,8 @@ export class HpcJobs {
     script: string,
     values: HpcJobValues,
     estimatedStart: null | string,
-    workingDirectory: string
+    workingDirectory: string,
+    workflow: HpcWorkflowRun | null
   ): HpcSubmitResult | Open {
     if (!this.options.hasWindow()) {
       return { status: 'no_window' }
@@ -792,6 +978,7 @@ export class HpcJobs {
       settle,
       settled,
       values,
+      workflow,
       workingDirectory
     }
 
@@ -820,6 +1007,7 @@ export interface InstallHpcJobsOptions {
   sessions: HpcJobSessions
   shell: HpcShell
   timings?: Partial<HpcJobsTimings>
+  workflowCheck?: HpcCommandCheck
 }
 
 export function installAthenaHpcJobs(options: InstallHpcJobsOptions): HpcJobs {
@@ -840,7 +1028,8 @@ export function installAthenaHpcJobs(options: InstallHpcJobsOptions): HpcJobs {
     paused: () => options.cluster.paused,
     sessions: options.sessions,
     shell: options.shell,
-    timings: options.timings
+    timings: options.timings,
+    workflowCheck: options.workflowCheck
   })
 
   // The settings were deleted: nothing proposed under them is submitted.

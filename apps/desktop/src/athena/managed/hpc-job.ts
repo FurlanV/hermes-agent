@@ -35,10 +35,21 @@ const isRequest = (value: unknown): value is HpcJobRequest =>
   typeof value === 'object' &&
   typeof (value as HpcJobRequest).id === 'string' &&
   typeof (value as HpcJobRequest).script === 'string' &&
-  typeof (value as HpcJobRequest).values?.memoryMb === 'number'
+  typeof (value as HpcJobRequest).values?.memoryMb === 'number' &&
+  isWorkflow((value as HpcJobRequest).workflow)
+
+/** A workflow run (slice 28), or none: null, or left out by a main from before it. */
+const isWorkflow = (value: unknown): boolean =>
+  value === undefined ||
+  value === null ||
+  (typeof value === 'object' &&
+    typeof (value as { command?: unknown }).command === 'string' &&
+    typeof (value as { maxJobs?: unknown }).maxJobs === 'number')
 
 function setRequests(value: unknown): void {
-  $hpcJobRequests.set(Array.isArray(value) ? value.filter(isRequest) : [])
+  $hpcJobRequests.set(
+    Array.isArray(value) ? value.filter(isRequest).map(request => ({ ...request, workflow: request.workflow ?? null })) : []
+  )
 }
 
 /**

@@ -65,6 +65,22 @@ export type HpcJobProblem = 'invalid' | 'required' | 'too_large'
 
 export type HpcJobProblems = Partial<Record<HpcJobField, HpcJobProblem>>
 
+/**
+ * A workflow run (slice 28): a command that starts Snakemake or Nextflow, which submit jobs of their own. The agent
+ * declares what the run will submit at most; Athena shows it and does not check each job.
+ */
+export interface HpcWorkflowRun {
+  /** The command main runs in the chat's shell once the user presses Submit. */
+  command: string
+  /** Where the workflow sets its jobs' resources (its profile or config), as the agent names it; null when it gave none. */
+  configFile: null | string
+  /** The most jobs the run holds at once. */
+  maxJobs: number
+}
+
+/** The most jobs at once a workflow run may declare. */
+export const HPC_WORKFLOW_MAX_JOBS = 10_000
+
 /** One proposed job waiting for the user in the Athena window. */
 export interface HpcJobRequest {
   /** Made by main for this request; an answer names it. */
@@ -73,9 +89,12 @@ export interface HpcJobRequest {
   estimatedStart: null | string
   /** Why the agent asks for these numbers, in its own words. */
   reason: string
-  /** The job script, a full path on the cluster. */
+  /** The job script, a full path on the cluster; empty for a workflow run. */
   script: string
+  /** For a workflow run, the largest job it will submit; for a job script, the job's own numbers. */
   values: HpcJobValues
+  /** A workflow run (slice 28); null for a job script. */
+  workflow: HpcWorkflowRun | null
   /** The session's working directory: where `sbatch` runs, so where the job starts. */
   workingDirectory: string
 }
@@ -452,3 +471,19 @@ export function hpcJobWithin(values: HpcJobValues, allowed: HpcJobValues): boole
     values.partition === allowed.partition
   )
 }
+
+/** What a workflow run holds at most, in one sentence: its jobs at once, each at most the largest job (slice 28). */
+export function hpcWorkflowTotalsText(values: HpcJobValues, maxJobs: number): string {
+  const perJob = values.tasks * values.cpusPerTask
+  const cpus = maxJobs * perJob
+  const gpus = maxJobs * values.gpus
+
+  const held = [
+    `${cpus.toLocaleString('en-US')} CPU${cpus === 1 ? '' : 's'}`,
+    `${hpcJobMemoryText(maxJobs * values.memoryMb)} of memory`,
+    ...(gpus > 0 ? [`${gpus} GPU${gpus === 1 ? '' : 's'}`] : [])
+  ].join(', ')
+
+  return `Up to ${maxJobs.toLocaleString('en-US')} job${maxJobs === 1 ? '' : 's'} at once, each at most ${perJob} CPU${perJob === 1 ? '' : 's'}, ${hpcJobMemoryText(values.memoryMb)} and ${hpcJobTimeText(values.timeSeconds)}: up to ${held} at the same time, as the agent declared.`
+}
+
