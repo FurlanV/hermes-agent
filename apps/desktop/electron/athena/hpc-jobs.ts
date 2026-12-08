@@ -8,9 +8,13 @@
 //    agent leaves out are the session's.
 // 2. The script must be a file inside the session's write folders, outside the denied folders, on the path the
 //    cluster resolves, every link followed (hpc-files.ts `hpcResolve`). The job is submitted by that path.
+//    Its `#SBATCH` lines may set only what main's flags override or what does not change what the job holds
+//    (hpc-job-types.ts `hpcScriptOptionsRefused`); main reads them again just before the real `sbatch`, against the
+//    values the user approved, since a field the user emptied sends no flag.
 // 3. Main runs `sbatch --test-only` with the numbers, in the chat's shell. It submits nothing. A job the cluster would
 //    refuse goes back to the agent with the cluster's words (`refused_by_cluster`), and the user is not asked. A
-//    check that takes too long is stopped, and the dialog opens without a start time.
+//    check that takes too long is stopped, and the dialog opens all the same. Its start time is not shown: on the
+//    cluster it named months ahead for a ten-minute job (slice 07), which says nothing the user can use.
 // 4. Main asks every Athena window to show a dialog: the script, the reason, each number in a field the user can
 //    change, and what the job holds at most. The wait is inside the tool call, as for a session; a dialog nobody
 //    answers in `waitMs` is closed and the answer is `timed_out`. Nothing is submitted then: a job that starts when
@@ -24,7 +28,10 @@
 //
 // Why the chat's shell: `sbatch` gives the job the environment and the folder it is run from (Slurm's default
 // `--export=ALL`), so a job submitted there starts where the agent's commands run, with the session's environment
-// setup in place, as it would from the user's own terminal. Main writes the command line itself, every word quoted.
+// setup in place, as it would from the user's own terminal. Main writes the command line itself, every word quoted,
+// and runs it with the shell's `SBATCH_*` variables removed: Slurm puts them above the script's `#SBATCH` lines and
+// takes from them what no flag sets (slice 07), so one the agent exported (`SBATCH_ARRAY_INX`) would change the job.
+// The session's account and partition, which the shell exports that way for a workflow run's jobs, go as flags.
 //
 // `sbatch`, `srun` and `salloc` typed in `hpc_run` are refused (hpc-deny-list.ts `use_hpc_submit`), so a submission
 // does not skip the dialog by habit. That check reads text; see "What the limits are worth" in the plan.
@@ -49,6 +56,7 @@ import { deniedFolderOf, insideFolder } from './hpc-cluster-types'
 import { hpcStartsWorkflow } from './hpc-deny-list'
 import { shellQuote } from './hpc-exec'
 import { hpcFilePath, hpcResolve } from './hpc-files'
+import { hpcFilesStep, lineValue } from './hpc-files-node'
 import {
   checkHpcJobValues,
   HPC_JOB_CHANNELS,
@@ -63,6 +71,7 @@ import {
   type HpcJobValues,
   hpcJobWithin,
   hpcSbatchFlags,
+  hpcScriptOptionsRefused,
   type HpcWorkflowRun,
   sameHpcJobField
 } from './hpc-job-types'
@@ -74,7 +83,7 @@ import { type HpcStatusWord, statusOf } from './hpc-status'
 export interface HpcJobsTimings {
   /** How long main waits for a workflow run it started, before it answers that the run goes on (slice 28). */
   workflowMs: number
-  /** How long `sbatch --test-only` may take before the dialog opens without a start time. */
+  /** How long `sbatch --test-only` may take before the dialog opens without the cluster's check. */
   testMs: number
   /** How long the real `sbatch` may take. Past it the agent is told to look in the queue: the job may be there. */
   submitMs: number
@@ -104,8 +113,11 @@ export const HPC_JOB_MAX_REASON_CHARS = 2000
 /** The longest text of the cluster's that is passed on to the agent. */
 const MAX_CLUSTER_TEXT = 2000
 
-/** How long the path check may take. */
+/** How long the path check, and the reading of the script, may take. */
 const RESOLVE_MS = 20_000
+
+/** The longest job script whose `#SBATCH` lines main reads: longer ones are refused. */
+const SCRIPT_MAX_BYTES = 256 * 1024
 
 /** The jobs Athena submitted, kept on this computer. */
 export const HPC_JOBS_FILE = 'hpc-jobs.json'
@@ -154,8 +166,12 @@ const wire = (values: HpcJobValues): HpcWireJob => {
   }
 }
 
-/** Why a script is not submitted. */
-export type HpcJobScriptProblem = 'denied_path' | 'not_a_file' | 'outside_write_folders' | 'unresolvable'
+/**
+ * Why a script is not submitted: where it is; or its `#SBATCH` lines set what main's flags would not cover
+ * (`sbatch_lines`, with the options), or main could not read them (`unreadable`: not text, or too long).
+ */
+export type HpcJobScriptProblem =
+  'denied_path' | 'not_a_file' | 'outside_write_folders' | 'sbatch_lines' | 'unreadable' | 'unresolvable'
 
 /** The `result` of a `submit` request. */
 export type HpcSubmitResult =
@@ -171,7 +187,7 @@ export type HpcSubmitResult =
     }
   | { exit_code: null | number; message: string; status: 'refused_by_cluster' | 'submit_failed' }
   | { exit_code: null | number; output: string; status: 'session_setup_failed' }
-  | { problem: HpcJobScriptProblem; script: string; status: 'script_refused' }
+  | { options?: string[]; problem: HpcJobScriptProblem; script: string; status: 'script_refused' }
   | { problems: Record<string, string>; status: 'invalid' }
   | {
       status:
@@ -274,11 +290,6 @@ const clusterText = (output: string): string => {
   return text.length > MAX_CLUSTER_TEXT ? `…${text.slice(-MAX_CLUSTER_TEXT)}` : text
 }
 
-/** When `sbatch --test-only` expects the job to start ("… to start at 2026-12-08T10:00:00 using …"). */
-export function hpcTestOnlyStart(output: string): null | string {
-  return /\bto start at (\S+)/.exec(output)?.[1] ?? null
-}
-
 /** The job id of `sbatch --parsable`'s answer: its last line that is one (`<id>` or `<id>;<cluster>`). */
 export function hpcParsableJobId(output: string): null | string {
   const lines = output.split('\n').map(line => line.trim())
@@ -297,9 +308,14 @@ export function hpcParsableJobId(output: string): null | string {
 /** The Athena tag of a chat's jobs: the job's Slurm comment. Never the chat's id: a piece of its shell's key. */
 export const hpcJobTag = (key: string): string => `athena:${key.slice(0, 12)}`
 
-/** The command line main runs in the chat's shell: `sbatch`, the given words, the flags, then the script. */
+/**
+ * The command line main runs in the chat's shell: `sbatch`, the given words, the flags, then the script; in a subshell
+ * with the shell's exported `SBATCH_*` variables removed, so they neither reach `sbatch` nor stay changed after.
+ */
 export function hpcSbatchCommand(values: HpcJobValues, script: string, extra: readonly string[]): string {
-  return ['sbatch', ...extra, ...hpcSbatchFlags(values), script].map(shellQuote).join(' ')
+  const sbatch = ['sbatch', ...extra, ...hpcSbatchFlags(values), script].map(shellQuote).join(' ')
+
+  return `(unset $(compgen -A export SBATCH_); exec ${sbatch})`
 }
 
 /** The jobs Athena submitted, newest first. Empty when there is no file, or none this build can read. */
@@ -376,8 +392,7 @@ export class HpcJobs {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcJobRequest[] {
-    return [...this.open.values()].map(({ estimatedStart, id, reason, script, values, workflow, workingDirectory }) => ({
-      estimatedStart,
+    return [...this.open.values()].map(({ id, reason, script, values, workflow, workingDirectory }) => ({
       id,
       reason,
       script,
@@ -623,6 +638,41 @@ export class HpcJobs {
     return resolved.kind === 'file' ? { path: resolved.path } : refused('not_a_file')
   }
 
+  /**
+   * The script's `#SBATCH` lines against the job's values: null when main's flags cover every one, else the answer
+   * that refuses the script. The script is read whole, at the path the cluster resolved.
+   */
+  private async scriptLines(client: Client, script: string, values: HpcJobValues): Promise<HpcSubmitResult | null> {
+    const answer = await hpcFilesStep(client, 'read', [script, script, '0', String(SCRIPT_MAX_BYTES + 1)], {
+      maxBytes: 2 * SCRIPT_MAX_BYTES + 4096,
+      timeoutMs: RESOLVE_MS
+    })
+
+    if ('failure' in answer) {
+      return { status: 'connection_lost' }
+    }
+
+    const unreadable: HpcSubmitResult = { problem: 'unreadable', script, status: 'script_refused' }
+    const size = Number(lineValue(answer, 'size'))
+
+    if (!answer.payload || !Number.isSafeInteger(size) || size > SCRIPT_MAX_BYTES || answer.payload.includes(0)) {
+      return unreadable
+    }
+
+    let text: string
+
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(answer.payload)
+    } catch {
+      return unreadable
+    }
+
+    const scrubber = this.options.cluster.scrubber()
+    const options = hpcScriptOptionsRefused(text, values).map(option => scrubber.text(option).slice(0, 100))
+
+    return options.length > 0 ? { options, problem: 'sbatch_lines', script, status: 'script_refused' } : null
+  }
+
   /** The chat's shell, ready; or the answer instead. Signs in quietly first. */
   private async ready(key: string): Promise<{ client: Client; ready: HpcShellReady } | HpcSubmitResult> {
     const failure = await this.options.cluster.signInQuietly()
@@ -684,6 +734,12 @@ export class HpcJobs {
       return script
     }
 
+    const lines = await this.scriptLines(first.client, script.path, checked.values)
+
+    if (lines) {
+      return lines
+    }
+
     // The cluster's own check, before the user is asked: it submits nothing.
     const test = await this.options.shell.run({
       client: first.client,
@@ -696,20 +752,16 @@ export class HpcJobs {
       waitMs: this.timings.testMs
     })
 
-    let estimatedStart: null | string = null
-
     switch (test.status) {
       case 'done':
         if (test.exitCode !== 0) {
           return { exit_code: test.exitCode, message: clusterText(test.output), status: 'refused_by_cluster' }
         }
 
-        estimatedStart = hpcTestOnlyStart(test.output)
-
         break
 
       case 'running':
-        // Too slow to wait for: the user is asked without a start time.
+        // Too slow to wait for: the user is asked all the same, and the real `sbatch` still has the last word.
         await this.options.shell.interrupt(key, new AbortController().signal)
 
         break
@@ -739,7 +791,7 @@ export class HpcJobs {
       return this.submit(key, { proposed: checked.values, script: script.path }, checked.values, false)
     }
 
-    const request = this.ask(key, proposal, script.path, checked.values, estimatedStart, folders.workingDirectory, null)
+    const request = this.ask(key, proposal, script.path, checked.values, folders.workingDirectory, null)
 
     if ('status' in request) {
       return request
@@ -806,7 +858,7 @@ export class HpcJobs {
       maxJobs: workflow.maxJobs as number
     }
 
-    const request = this.ask(key, proposal, '', values, null, session.workingDirectory, run)
+    const request = this.ask(key, proposal, '', values, session.workingDirectory, run)
 
     if ('status' in request) {
       return request
@@ -884,6 +936,16 @@ export class HpcJobs {
       return second.ready
     }
 
+    // Again, with the values the user approved: a field emptied in the dialog sends no flag, and the script may have
+    // changed while the dialog was open.
+    const lines = await this.scriptLines(second.client, job.script, values)
+
+    if (lines) {
+      this.log('[athena] hpc job: the script`s #SBATCH lines are not covered by the approved values; not submitted')
+
+      return lines
+    }
+
     const outcome = await this.options.shell.run({
       client: second.client,
       command: hpcSbatchCommand(values, job.script, ['--parsable', `--comment=${hpcJobTag(key)}`]),
@@ -951,7 +1013,6 @@ export class HpcJobs {
     proposal: Proposal,
     script: string,
     values: HpcJobValues,
-    estimatedStart: null | string,
     workingDirectory: string,
     workflow: HpcWorkflowRun | null
   ): HpcSubmitResult | Open {
@@ -970,7 +1031,6 @@ export class HpcJobs {
     })
 
     const request: Open = {
-      estimatedStart,
       id: randomBytes(16).toString('hex'),
       key,
       reason: proposal.reason,

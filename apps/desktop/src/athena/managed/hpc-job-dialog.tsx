@@ -10,8 +10,8 @@
  * - The dialog checks with main's own rules (`checkHpcJobValues`) only to say sooner what main would refuse, and to
  *   show what the numbers add up to as the user types: for an array, the tasks, how many at once, what they hold at
  *   the same time and the most CPU-hours.
- * - It says when the cluster expects the job to start (main asked it with `sbatch --test-only`), or that it gave no
- *   time.
+ * - It gives no start time: the cluster's guess (`sbatch --test-only`) named months ahead for a ten-minute job on the
+ *   real cluster (slice 07).
  * - It shows one request at a time, the oldest first, and says how many more are waiting.
  * - Nothing here is a credential, and the dialog has no password field.
  * - "Do not ask again in this chat for jobs of this size or smaller" (slice 33), not ticked: with it ticked, main
@@ -73,12 +73,10 @@ export const HPC_JOB_DIALOG = {
   memory: 'Memory per node',
   memoryHint: 'Such as 16G or 500M.',
   more: (count: number) => (count === 1 ? '1 more job is waiting.' : `${count} more jobs are waiting.`),
-  noStart: 'The cluster gave no start time for this job.',
   partition: 'Slurm partition',
   partitionHint: 'Leave empty for the session’s.',
   reason: 'Why these numbers',
   script: 'Job script',
-  start: (time: string) => `The cluster expects it to start around ${time}, as the queue stands now.`,
   startsIn: 'Runs from',
   submit: 'Submit',
   tasks: 'Tasks',
@@ -266,9 +264,6 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
         <div className="grid gap-1 text-xs" data-testid="athena-hpc-job-totals">
           <p className="font-medium text-foreground">
             {HPC_JOB_DIALOG.totals}: <span className="font-normal">{totals ?? HPC_JOB_DIALOG.totalsUnknown}</span>
-          </p>
-          <p className="text-(--ui-text-tertiary)" data-testid="athena-hpc-job-start">
-            {request.estimatedStart ? HPC_JOB_DIALOG.start(request.estimatedStart) : HPC_JOB_DIALOG.noStart}
           </p>
         </div>
         <label className="flex items-start gap-2 text-xs text-foreground">

@@ -29,7 +29,6 @@ import {
   type HpcJobsTimings,
   hpcJobTag,
   hpcParsableJobId,
-  hpcTestOnlyStart,
   readHpcKeptJobs
 } from './hpc-jobs'
 import { hpcChatKey, type HpcCommandCheck } from './hpc-run'
@@ -46,10 +45,11 @@ const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
 /**
  * A stand-in `sbatch`. `--test-only` answers as Slurm does, on standard error, and refuses a wall time of days; a
  * submission answers a new job id, or fails while `sbatch.fail` is there. Each call is a line of `sbatch.log`: the
- * folder it ran in, then its arguments, one per line.
+ * folder it ran in, then its arguments, one per line; and the `SBATCH_*` variables it was given go to `sbatch.env`.
  */
 const SBATCH = String.raw`#!/bin/bash
 { echo "--- $PWD"; printf '%s\n' "$@"; } >> "$HOME/sbatch.log"
+{ echo "---"; env | grep '^SBATCH_' | sort; } >> "$HOME/sbatch.env"
 for a in "$@"; do
   case $a in
     --test-only) test=1 ;;
@@ -81,7 +81,8 @@ if [ -e "$HOME/snakemake.slow" ]; then sleep 30; fi
 echo "done"
 `
 
-const PROFILE = 'export PATH="$HOME/bin:$PATH"\n'
+/** The login profile: the stand-ins on the PATH, and an `SBATCH_*` variable the agent could have exported. */
+const PROFILE = 'export PATH="$HOME/bin:$PATH" SBATCH_ARRAY_INX=0-999 SBATCH_EXCLUSIVE=user\n'
 
 let open: ShellHarness[] = []
 let closers: (() => unknown)[] = []
@@ -212,11 +213,7 @@ function script(h: ShellHarness, name = 'job.sh'): string {
 const RESOURCES = { cpus_per_task: 4, memory: '16G', time: '2:00:00' }
 
 describe('reading what sbatch says', () => {
-  test('the start time of --test-only, and the job id of --parsable', () => {
-    expect(
-      hpcTestOnlyStart('sbatch: Job 4242 to start at 2026-12-09T03:00:00 using 4 processors on nodes n1 in partition short')
-    ).toBe('2026-12-09T03:00:00')
-    expect(hpcTestOnlyStart('sbatch: error: something')).toBeNull()
+  test('the job id of --parsable', () => {
     expect(hpcParsableJobId('1234\n')).toBe('1234')
     expect(hpcParsableJobId('a greeting\n1234;cluster1\n')).toBe('1234')
     expect(hpcParsableJobId('sbatch: error: no\n')).toBeNull()
@@ -238,9 +235,9 @@ describe.skipIf(!posix)('`submit`: the user approves a job`s resources, and main
     const asked = app.propose({ script: 'job.sh', ...RESOURCES, array: '0-9', array_parallel: 2 })
     const shown = await app.waitForJob()
 
-    // The session's account and partition, the cluster's start time, the script by the path the cluster resolves.
+    // The session's account and partition, the script by the path the cluster resolves; no start time.
+    expect(shown).not.toHaveProperty('estimatedStart')
     expect(shown).toMatchObject({
-      estimatedStart: '2026-12-09T03:00:00',
       reason: 'Aligns 10 samples; 4 threads each, as bwa is run.',
       script: file,
       values: { account: 'lab_a', array: '0-9', arrayParallel: 2, cpusPerTask: 4, memoryMb: 16_384, partition: 'short' },
@@ -293,6 +290,20 @@ describe.skipIf(!posix)('`submit`: the user approves a job`s resources, and main
       file
     ])
     expect(sbatchCalls(h)[0]!.args).toContain('--cpus-per-task=4')
+
+    // Neither call had the shell's SBATCH_* variables, which Slurm would put above the script's lines; the shell
+    // still has them after.
+    expect(readFileSync(path.join(h.clusterHome, 'sbatch.env'), 'utf8')).toBe('---\n---\n')
+    expect(await h.shell.run({
+      client: h.cluster.client!,
+      command: 'echo "$SBATCH_ARRAY_INX"',
+      cpuSeconds: 0,
+      key: hpcChatKey(h.athenaDir, 'chat-1'),
+      nice: false,
+      signal: new AbortController().signal,
+      start: { folder: h.project },
+      waitMs: 10_000
+    })).toMatchObject({ output: '0-999\n', status: 'done' })
 
     // The job is kept on this computer, readable by the user only; the dialog is gone.
     expect(readHpcKeptJobs(h.athenaDir)).toEqual([
@@ -444,6 +455,57 @@ describe.skipIf(!posix)('`submit`: the user approves a job`s resources, and main
     // Nothing reached sbatch, and no dialog opened.
     expect(sbatchCalls(h)).toEqual([])
     expect(app.shown()).toEqual([])
+  })
+
+  test('a script whose #SBATCH lines set what the flags would not cover is refused, naming them; nobody is asked', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    writeFileSync(
+      path.join(h.project, 'job.sh'),
+      '#!/bin/bash\n#SBATCH --job-name=align --mem=1G\n#SBATCH --array=0-999 --nodes 4\n#SBATCH --exclusive\nsrun x\n'
+    )
+
+    expect(await app.propose({ script: 'job.sh', ...RESOURCES })).toEqual({
+      options: ['--array', '--nodes', '--exclusive'],
+      problem: 'sbatch_lines',
+      script: realpathSync(path.join(h.project, 'job.sh')),
+      status: 'script_refused'
+    })
+    // With an array of the agent's, the script's array line is covered: only the others are named.
+    expect(await app.propose({ script: 'job.sh', ...RESOURCES, array: '0-9' })).toMatchObject({
+      options: ['--nodes', '--exclusive']
+    })
+    expect(sbatchCalls(h)).toEqual([])
+    expect(app.shown()).toEqual([])
+  })
+
+  test('a script that is not text, or too long to read, is refused as unreadable', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    writeFileSync(path.join(h.project, 'binary.sh'), Buffer.from([0x23, 0x21, 0x00, 0xff]))
+    writeFileSync(path.join(h.project, 'long.sh'), `#!/bin/bash\n${'# padding\n'.repeat(30_000)}`)
+
+    expect(await app.propose({ script: 'binary.sh', ...RESOURCES })).toMatchObject({ problem: 'unreadable' })
+    expect(await app.propose({ script: 'long.sh', ...RESOURCES })).toMatchObject({ problem: 'unreadable' })
+    expect(sbatchCalls(h)).toEqual([])
+  })
+
+  test('a field the user empties that the script sets refuses the job at Submit, read again then', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    writeFileSync(path.join(h.project, 'job.sh'), '#!/bin/bash\n#SBATCH --array=0-999\nsrun x\n')
+
+    const asked = app.propose({ script: 'job.sh', ...RESOURCES, array: '0-9' })
+    const shown = await app.waitForJob()
+
+    // The array emptied in the dialog: main would send no --array, and the script's 0-999 would stand.
+    expect(app.answer({ action: 'submit', id: shown.id, values: { ...hpcJobTexts(shown.values), array: '' } })).toEqual({ ok: true })
+    expect(await asked).toMatchObject({ options: ['--array'], problem: 'sbatch_lines', status: 'script_refused' })
+    expect(sbatchCalls(h).map(call => call.args[0])).toEqual(['--test-only'])
+    expect(readHpcKeptJobs(h.athenaDir)).toEqual([])
   })
 
   test('wrong values and a missing reason are refused by name before anything runs', async () => {
@@ -603,7 +665,6 @@ describe.skipIf(!posix)('a workflow run (slice 28)', () => {
     const shown = await app.waitForJob()
 
     expect(shown).toMatchObject({
-      estimatedStart: null,
       script: '',
       values: { account: 'lab_a', array: null, cpusPerTask: 8, memoryMb: 32 * 1024, partition: 'short' },
       workflow: {

@@ -26,7 +26,7 @@
 //   quit) hangs the command up (`HUP`).
 // - The command runs with its input closed and its errors in its output, in a process group of its own. With a CPU
 //   limit, each process of the command may use that many seconds (the kernel ends it; the command cannot lift the
-//   limit). With the nice flag the driver and all it starts run at the lowest priority. Slice 26 sets both; until
+//   limit), and writes no core file when the limit stops it. With the nice flag the driver and all it starts run at the lowest priority. Slice 26 sets both; until
 //   then main passes neither.
 // - The script and the command travel as base64, and every other argument is hex or a number: no quoting rule of
 //   the user's login shell (bash, zsh or tcsh) can change what runs. `bash` is named, so the login shell need not
@@ -70,10 +70,12 @@ set -m
 (
   # Job control off again inside: the command's own pipelines stay in this group, where the signals land.
   set +m
-  # Each process counts its own CPU time; the command cannot lift the hard limit.
+  # Each process counts its own CPU time; the command cannot lift the hard limit. A process the limit stops dumps
+  # core, and a cluster may let it write gigabytes into the folder (slice 07): not under the limit.
   if [ "$3" != 0 ]; then
     ulimit -S -t "$3"
     ulimit -H -t $(($3 + 5))
+    ulimit -S -c 0
   fi
   if [ -r "$1/state" ]; then
     # What the command before left: variables, functions, aliases. The dump also lists bash's own read-only

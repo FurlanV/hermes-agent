@@ -35,8 +35,7 @@ const VALUES: HpcJobValues = {
   timeSeconds: 2 * 3600
 }
 
-const request = (id: string, values: Partial<HpcJobValues> = {}, estimatedStart: null | string = null): HpcJobRequest => ({
-  estimatedStart,
+const request = (id: string, values: Partial<HpcJobValues> = {}): HpcJobRequest => ({
   id,
   reason: 'Aligns 200 samples with bwa, 4 threads each; the last run used 11G at most.',
   script: `${FOLDER}/align.sh`,
@@ -180,15 +179,11 @@ describe('the HPC job dialog', () => {
     expect(totals()).toContain(HPC_JOB_DIALOG.totalsUnknown)
   })
 
-  test('says when the cluster expects the job to start, or that it gave no time', async () => {
-    const main = fakeMain([request('j1', {}, '2026-12-09T03:00:00')])
-
-    open(main)
+  test('gives no start time: the cluster`s guess named months ahead for a short job (slice 07)', async () => {
+    open(fakeMain([request('j1')]))
     await shown()
-    expect(screen.getByTestId('athena-hpc-job-start').textContent).toBe(HPC_JOB_DIALOG.start('2026-12-09T03:00:00'))
-
-    act(() => main.push([request('j2')]))
-    await waitFor(() => expect(screen.getByTestId('athena-hpc-job-start').textContent).toBe(HPC_JOB_DIALOG.noStart))
+    expect(screen.queryByTestId('athena-hpc-job-start')).toBeNull()
+    expect(screen.getByTestId('athena-hpc-job-totals').textContent).not.toMatch(/start/i)
   })
 
   test('Submit sends the values as the user left them; main takes them and the dialog closes', async () => {

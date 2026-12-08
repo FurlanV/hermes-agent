@@ -17,6 +17,8 @@ import {
   type HpcJobValues,
   hpcJobWithin,
   hpcSbatchFlags,
+  hpcScriptDirectives,
+  hpcScriptOptionsRefused,
   hpcWorkflowTotalsText
 } from './hpc-job-types'
 
@@ -290,3 +292,66 @@ describe('what a workflow run holds at most (slice 28)', () => {
   })
 })
 
+describe('a script`s own #SBATCH lines (slice 07: flags win only for what they set)', () => {
+  const lines = (...directives: string[]) => `#!/bin/bash\n${directives.map(d => `#SBATCH ${d}`).join('\n')}\nsrun ./align.sh\n`
+
+  test('are read as Slurm reads them: up to the first line that is no comment, with quotes holding a word', () => {
+    expect(
+      hpcScriptDirectives(
+        '#!/bin/bash\n\n# a comment\n#SBATCH --job-name="my job" -o out.%j\r\n#SBATCHX --nodes=2\n  #SBATCH --nodes=3\n#SBATCH --nodes=4\n'
+      )
+    ).toEqual([['--job-name=my job', '-o', 'out.%j']])
+    expect(hpcScriptDirectives('#!/bin/bash\n#SBATCH\n#SBATCH  --mem=1G   --time=10\n')).toEqual([[], ['--mem=1G', '--time=10']])
+  })
+
+  test('what main always sets, and what does not change what a job holds, may stay', () => {
+    expect(
+      hpcScriptOptionsRefused(
+        lines(
+          '--cpus-per-task=1 --mem=100M --time=00:02:00 --ntasks 1 -c 2 -n1 -t 10',
+          '--job-name align -J "two words" --output=logs/%x-%j.out -e err.txt --mail-type=END --mail-user=me@lab.org',
+          '--chdir=/x --export=NONE --dependency=afterok:12 --qos=short --constraint=avx2 --comment=mine',
+          '--begin=now+1hour --signal=B:USR1@60 --open-mode=append --requeue --no-requeue --hold -H',
+          '--mem=4G  # memory for bwa, as measured'
+        ),
+        ONE
+      )
+    ).toEqual([])
+  })
+
+  test('an array, GPUs, an account or a partition only when main sends its flag', () => {
+    const script = lines('--array=0-999', '--gres=gpu:4', '--account=lab_b', '-p gpu')
+
+    expect(hpcScriptOptionsRefused(script, ONE)).toEqual(['--array', '--gres', '--account', '-p'])
+    expect(
+      hpcScriptOptionsRefused(script, { ...ONE, account: 'lab_a', array: '0-9', gpus: 1, partition: 'short' })
+    ).toEqual([])
+  })
+
+  test.each([
+    ['--nodes=4', '--nodes'],
+    ['-N 4', '-N'],
+    ['--exclusive', '--exclusive'],
+    ['--gpus=2', '--gpus'],
+    ['-G2', '-G'],
+    ['--gpus-per-node=1', '--gpus-per-node'],
+    ['--mem-per-cpu=4G', '--mem-per-cpu'],
+    ['--ntasks-per-node=8', '--ntasks-per-node'],
+    ['--arr=0-9', '--arr'],
+    ['--overcommit', '--overcommit'],
+    ['--wait', '--wait'],
+    ['--hold=1', '--hold'],
+    ['-Hn4', '-H'],
+    ['hetjob', 'hetjob'],
+    ['--constructor', '--constructor'],
+    ['--', '--']
+  ])('refuses %j, named as %j', (directive, named) => {
+    expect(hpcScriptOptionsRefused(lines('--mem=1G', directive), ONE)).toEqual([named])
+  })
+
+  test('each refused option is named once, its value left out; lines after the first command do not count', () => {
+    expect(
+      hpcScriptOptionsRefused(`${lines('--nodes 2 --exclusive', '-N 3')}#SBATCH --gpus=8\n`, ONE)
+    ).toEqual(['--nodes', '--exclusive', '-N'])
+  })
+})

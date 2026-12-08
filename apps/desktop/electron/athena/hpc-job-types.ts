@@ -85,8 +85,6 @@ export const HPC_WORKFLOW_MAX_JOBS = 10_000
 export interface HpcJobRequest {
   /** Made by main for this request; an answer names it. */
   id: string
-  /** The cluster's answer to `sbatch --test-only`: when it expects the job to start. Null: it gave none. */
-  estimatedStart: null | string
   /** Why the agent asks for these numbers, in its own words. */
   reason: string
   /** The job script, a full path on the cluster; empty for a workflow run. */
@@ -487,3 +485,187 @@ export function hpcWorkflowTotalsText(values: HpcJobValues, maxJobs: number): st
   return `Up to ${maxJobs.toLocaleString('en-US')} job${maxJobs === 1 ? '' : 's'} at once, each at most ${perJob} CPU${perJob === 1 ? '' : 's'}, ${hpcJobMemoryText(values.memoryMb)} and ${hpcJobTimeText(values.timeSeconds)}: up to ${held} at the same time, as the agent declared.`
 }
 
+
+// ── The script's own #SBATCH lines ──────────────────────────────────────────
+//
+// Main's flags win over a script's `#SBATCH` lines, but only for what they set (checked on the cluster, slice 07). A
+// job with no array, no GPU, no account or no partition sends no flag for it, so the script's line would stand; and
+// Slurm has many more options that change what a job holds (`--nodes`, `--exclusive`, `--gpus`, `--mem-per-cpu`, a
+// heterogeneous job). So a script's `#SBATCH` lines may set only what a flag of main's overrides, or what does not
+// change what the job holds. Anything else, or a word that is no option, refuses the script, and the agent moves it
+// into hpc_submit's fields. Slurm reads these lines up to the first line that is neither blank nor a comment, as this
+// does; it also takes a long option's abbreviation, which is refused here: only full names are known.
+
+/** Long options a script may set: whether each takes a value. Those main always sets come last. */
+const HPC_SCRIPT_OPTIONS: Readonly<Record<string, boolean>> = {
+  begin: true,
+  chdir: true,
+  comment: true,
+  constraint: true,
+  dependency: true,
+  error: true,
+  export: true,
+  hold: false,
+  input: true,
+  'job-name': true,
+  'kill-on-invalid-dep': true,
+  'mail-type': true,
+  'mail-user': true,
+  'no-requeue': false,
+  'open-mode': true,
+  output: true,
+  qos: true,
+  requeue: false,
+  signal: true,
+  'cpus-per-task': true,
+  mem: true,
+  ntasks: true,
+  time: true
+}
+
+/** Long options a script may set only when main sends a flag for them, which then wins. */
+const HPC_SCRIPT_SENT_OPTIONS: Readonly<Record<string, (values: HpcJobValues) => boolean>> = {
+  account: values => values.account !== null,
+  array: values => values.array !== null,
+  gres: values => values.gpus > 0,
+  partition: values => values.partition !== null
+}
+
+/** The short options of those, by their letter. */
+const HPC_SCRIPT_SHORT: Readonly<Record<string, string>> = {
+  A: 'account',
+  C: 'constraint',
+  D: 'chdir',
+  H: 'hold',
+  J: 'job-name',
+  a: 'array',
+  b: 'begin',
+  c: 'cpus-per-task',
+  d: 'dependency',
+  e: 'error',
+  i: 'input',
+  n: 'ntasks',
+  o: 'output',
+  p: 'partition',
+  q: 'qos',
+  t: 'time'
+}
+
+/** The most refused options named back. */
+const HPC_SCRIPT_MAX_REFUSED = 20
+
+/** The words of one `#SBATCH` line, split as Slurm does: at blanks, with quotes holding a word together. */
+function sbatchWords(text: string): string[] {
+  const words: string[] = []
+  let word: null | string = null
+  let quote: null | string = null
+
+  for (const char of text) {
+    if (quote !== null) {
+      if (char === quote) {
+        quote = null
+      } else {
+        word = (word ?? '') + char
+      }
+    } else if (char === '"' || char === "'") {
+      quote = char
+      word = word ?? ''
+    } else if (/\s/.test(char)) {
+      if (word !== null) {
+        words.push(word)
+        word = null
+      }
+    } else {
+      word = (word ?? '') + char
+    }
+  }
+
+  if (word !== null) {
+    words.push(word)
+  }
+
+  return words
+}
+
+/** The words of each `#SBATCH` line Slurm reads: those before the script's first line that is not a comment. */
+export function hpcScriptDirectives(script: string): string[][] {
+  const lines: string[][] = []
+
+  for (const raw of script.split('\n')) {
+    const line = raw.replace(/\r$/, '')
+
+    if (line.trim() === '') {
+      continue
+    }
+
+    if (!line.startsWith('#')) {
+      break
+    }
+
+    const directive = /^#SBATCH(?:\s+(.*))?$/.exec(line)
+
+    if (directive) {
+      lines.push(sbatchWords(directive[1] ?? ''))
+    }
+  }
+
+  return lines
+}
+
+/**
+ * The options of a script's `#SBATCH` lines that main's flags would not cover for these values, as the script writes
+ * them (`--nodes`, `-G`), each once; empty when every line is covered. A word that is no option is named too, unless
+ * it comes after a comment (`# memory for bwa`).
+ */
+export function hpcScriptOptionsRefused(script: string, values: HpcJobValues): string[] {
+  const refused = new Set<string>()
+
+  for (const words of hpcScriptDirectives(script)) {
+    let comment = false
+
+    for (let at = 0; at < words.length; at += 1) {
+      const word = words[at]!
+
+      if (word.startsWith('#')) {
+        comment = true
+
+        continue
+      }
+
+      if (!word.startsWith('-') || word === '-') {
+        if (!comment) {
+          refused.add(word)
+        }
+
+        continue
+      }
+
+      const long = word.startsWith('--')
+      const equals = word.indexOf('=')
+      const letter = word[1]!
+      const name = long ? word.slice(2, equals < 0 ? undefined : equals) : Object.hasOwn(HPC_SCRIPT_SHORT, letter) ? HPC_SCRIPT_SHORT[letter] : undefined
+      const written = long ? `--${name}` : word.slice(0, 2)
+      const free = name !== undefined && Object.hasOwn(HPC_SCRIPT_OPTIONS, name)
+      const sent = name !== undefined && Object.hasOwn(HPC_SCRIPT_SENT_OPTIONS, name)
+      const takesValue = free ? HPC_SCRIPT_OPTIONS[name!] : sent ? true : undefined
+      const inline = long ? equals >= 0 : word.length > 2
+
+      const allowed =
+        takesValue !== undefined &&
+        (free || HPC_SCRIPT_SENT_OPTIONS[name!]!(values)) &&
+        // A flag with something after it (`-Hn4`, `--hold=1`) is not read here.
+        (takesValue || !inline)
+
+      if (!allowed) {
+        refused.add(written)
+      }
+
+      // The next word is this option's value: `--job-name align`, `-N 4`.
+      if (!inline && (takesValue ?? true) && at + 1 < words.length && !words[at + 1]!.startsWith('-')) {
+        at += 1
+      }
+    }
+  }
+
+  return [...refused].slice(0, HPC_SCRIPT_MAX_REFUSED)
+}
