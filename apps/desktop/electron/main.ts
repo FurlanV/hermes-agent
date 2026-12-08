@@ -15049,7 +15049,9 @@ installAthenaHpcSocket({
   cluster: athenaHpcCluster,
   ipcMain,
   log: rememberLog,
-  // Slice 31: a job Athena submitted ended. The chat is told through the plugin; the user sees this in any app.
+  // Slice 31: a job Athena submitted ended. The user sees this in any app; the chat is told through the primary
+  // window, where its session let the agent go on.
+  primaryWindow: () => mainWindow,
   notify: ({ jobId, state }) => {
     if (Notification.isSupported()) {
       new Notification({ body: `Job ${jobId} ${state ? `ended: ${state}` : 'ended'}.`, title: 'HPC cluster' }).show()

@@ -443,26 +443,25 @@ describe.skipIf(!posix)('the socket in main', () => {
     ).not.toContain('hunter2')
   })
 
-  test('knows `run`, `session`, `files`, `ask_first`, `transfer`, `submit`, `jobs`, `cancel`, `cancel_ask` and `job_events` beside it (each has its own test file), and no other operation', async () => {
+  test('knows `run`, `session`, `files`, `ask_first`, `transfer`, `submit`, `jobs`, `cancel` and `cancel_ask` beside it (each has its own test file), and no other operation', async () => {
     const app = install(saved())
 
     await vi.waitFor(() => expect(app.server.listening).toBe(true))
 
-    for (const op of ['scancel', 'approve']) {
+    // `job_events` was the plugin's way to hear of job ends; the Desktop tells the chat itself now (slice 31).
+    for (const op of ['scancel', 'approve', 'job_events']) {
       expect((await request(readPointer(athenaDir), op)).result).toMatchObject({ error: 'unknown_op', ok: false })
     }
 
     // `ask_first` (slice 24), `transfer` (slice 38), `submit` (slice 27), `cancel` and `cancel_ask` (slice 29) are
-    // there: a request without arguments is one they cannot use. So is `jobs` with an argument it does not take,
-    // and `job_events` (slice 31) with `delivered` not a list.
+    // there: a request without arguments is one they cannot use. So is `jobs` with an argument it does not take.
     for (const [op, args] of [
       ['ask_first', {}],
       ['transfer', {}],
       ['submit', {}],
       ['cancel', {}],
       ['cancel_ask', {}],
-      ['jobs', { user: 'someone_else' }],
-      ['job_events', { delivered: 'all' }]
+      ['jobs', { user: 'someone_else' }]
     ] as const) {
       expect((await request(readPointer(athenaDir), op, args)).result).toMatchObject({ error: 'bad_request', ok: false })
     }

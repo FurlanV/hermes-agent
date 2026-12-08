@@ -21,9 +21,30 @@ export const HPC_JOB_CHANNELS = Object.freeze({
   answer: 'athena:hpc:job:answer',
   /** main → every window: the open requests, after each change. */
   changed: 'athena:hpc:job:changed',
+  /** main → the primary window: a notice to put into a chat, because a job it submitted ended (slice 31). */
+  notice: 'athena:hpc:job:notice',
+  /** renderer → main: how the window's delivery of one notice went. */
+  noticeAck: 'athena:hpc:job:notice-ack',
   /** renderer → main: the open requests (a window that opened, or reloaded, after one was made). */
   pending: 'athena:hpc:job:pending'
 } as const)
+
+/** A notice main asks the primary window to put into a chat (slice 31). */
+export interface HpcJobNotice {
+  /** Hermes's stored id of the chat that submitted the job. */
+  chat: string
+  /** Made by main for this delivery; the window's answer names it. */
+  id: string
+  /** The message, as the agent reads it. */
+  text: string
+}
+
+/**
+ * How the window's delivery went: the chat took the notice (`delivered`); it did not, and nothing was sent
+ * (`failed`: main offers it again later); or it was sent and the answer was lost (`unknown`: not offered again,
+ * so the chat is never told twice).
+ */
+export type HpcJobNoticeOutcome = 'delivered' | 'failed' | 'unknown'
 
 /** The values of a job the user may change in the dialog. */
 export type HpcJobField =
@@ -122,8 +143,12 @@ export type HpcJobAnswerResult = { ok: false; problems: HpcJobProblems } | { ok:
 
 /** `window.athenaDesktop.hpcJob` (preload-bridge.ts). Every call is refused while feature row F19 is off. */
 export interface AthenaHpcJobApi {
+  /** Tell main how the delivery of a notice went (slice 31). */
+  ackNotice: (id: string, outcome: HpcJobNoticeOutcome) => Promise<unknown>
   answer: (answer: HpcJobAnswer) => Promise<HpcJobAnswerResult>
   onChanged: (callback: (requests: HpcJobRequest[]) => void) => () => void
+  /** A notice to put into a chat (slice 31): main sends it to the primary window only. */
+  onNotice: (callback: (notice: HpcJobNotice) => void) => () => void
   pending: () => Promise<HpcJobRequest[]>
 }
 

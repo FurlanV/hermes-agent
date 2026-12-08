@@ -20,6 +20,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
 import { hpcAthenaJobs, hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
+import type { HpcJobNoticeOutcome } from './hpc-job-types'
 import { hpcEndState, HpcJobWatch } from './hpc-job-watch'
 import { HPC_JOBS_FILE, hpcJobTag, type HpcKeptJob, keepHpcJob, readHpcKeptJobs } from './hpc-jobs'
 import { type HpcAccountedJob, hpcJobOutputFile, readHpcJobs } from './hpc-queue'
@@ -454,9 +455,15 @@ describe('an array`s end in one state', () => {
 describe.skipIf(!posix)('the watch: the chat is told when a job ends (slice 31)', () => {
   function watchOn(
     h: ShellHarness,
-    more: { enabled?: () => boolean; eventsWaitMs?: number; paused?: () => boolean } = {}
+    more: {
+      enabled?: () => boolean
+      outcome?: (chat: string) => HpcJobNoticeOutcome
+      paused?: () => boolean
+    } = {}
   ) {
     const notified: { jobId: string; state: string }[] = []
+    // What the primary window was asked to put into a chat (hpc-job-notice.ts), and its answer.
+    const notices: { chat: string; text: string }[] = []
 
     const watch = new HpcJobWatch({
       athenaDir: h.athenaDir,
@@ -468,19 +475,20 @@ describe.skipIf(!posix)('the watch: the chat is told when a job ends (slice 31)'
           return more.paused?.() ?? false
         }
       },
+      deliver: async notice => {
+        notices.push(notice)
+
+        return more.outcome?.(notice.chat) ?? 'delivered'
+      },
       enabled: more.enabled ?? (() => true),
-      eventsWaitMs: more.eventsWaitMs ?? 300,
       notify: job => notified.push(job),
       paceMs: 60_000
     })
 
-    const events = (delivered: string[] = [], signal = new AbortController().signal) =>
-      watch.eventsOp().run({ delivered }, { signal }) as Promise<{ events: Record<string, unknown>[] }>
-
-    return { events, notified, watch }
+    return { notices, notified, watch }
   }
 
-  test('one read per look whatever the chats; an end is kept, notified, offered, and told once delivered', async () => {
+  test('one read per look whatever the chats; an end is kept, notified, put into its chat, and told once taken', async () => {
     const h = await node()
 
     kept(h, '1001', { session: 'chat-1' })
@@ -488,11 +496,13 @@ describe.skipIf(!posix)('the watch: the chat is told when a job ends (slice 31)'
     kept(h, '1003', { session: 'chat-1' })
     queue(h, [{ job: '1001' }, { job: '1002' }, { job: '1003' }])
 
-    const { events, notified, watch } = watchOn(h)
+    // chat-2 cannot take a notice now: nothing was sent.
+    const { notices, notified, watch } = watchOn(h, { outcome: chat => (chat === 'chat-2' ? 'failed' : 'delivered') })
 
     await watch.tick()
     expect(slurmLog(h).filter(line => line.startsWith('squeue'))).toHaveLength(1)
     expect(notified).toEqual([])
+    expect(notices).toEqual([])
 
     // 1001 ends; 1002 is an array whose tasks ended two ways; 1003 runs on.
     queue(h, [{ job: '1003' }])
@@ -503,31 +513,27 @@ describe.skipIf(!posix)('the watch: the chat is told when a job ends (slice 31)'
       { jobId: '1001', state: 'COMPLETED' },
       { jobId: '1002', state: '1 COMPLETED, 1 FAILED' }
     ])
-
-    const kept1001 = readHpcKeptJobs(h.athenaDir).find(job => job.id === '1001')!
-
-    expect(kept1001.ended).toMatchObject({ exitCode: '0:0', state: 'COMPLETED' })
-    expect(kept1001.told).toBe(false)
     expect(readHpcKeptJobs(h.athenaDir).find(job => job.id === '1003')!.ended).toBeUndefined()
 
-    // The plugin is offered both ends, each with its chat in hermes and its output file.
-    const first = await events()
+    // Each end went to its own chat, with its state, exit code and output file, marked as not from the user.
+    const sent = [...notices].sort((a, b) => a.chat.localeCompare(b.chat))
 
-    expect(first.events.sort((a, b) => String(a.job_id).localeCompare(String(b.job_id)))).toEqual([
-      expect.objectContaining({
-        chat: 'chat-1',
-        exit_code: '0:0',
-        job_id: '1001',
-        output: '/project/slurm-1001.out',
-        state: 'COMPLETED'
-      }),
-      expect.objectContaining({ chat: 'chat-2', exit_code: '2:0', job_id: '1002', state: '1 COMPLETED, 1 FAILED' })
-    ])
+    expect(sent.map(notice => notice.chat)).toEqual(['chat-1', 'chat-2'])
+    expect(sent[0]!.text).toBe(
+      '[Athena notice, not from the user] Slurm job 1001 that you submitted from this chat with hpc_submit has ended: ' +
+        'COMPLETED, exit code 0:0. Its output is in /project/slurm-1001.out. Tell the user how it ended. If it did not ' +
+        'complete, read the end of its output with hpc_files to say why. Compare what it used with what it asked for ' +
+        '(hpc_jobs with job_id 1001) before you size a job like it.'
+    )
+    expect(sent[1]!.text).toContain(
+      'Slurm job 1002 that you submitted from this chat with hpc_submit has ended: 1 COMPLETED, 1 FAILED, exit code 2:0.'
+    )
 
-    // The plugin put 1001 into its chat; chat-2 was not loaded. 1001 is told; 1002 is not offered again this pace.
-    expect((await events(['1001'])).events).toEqual([])
+    // 1001 was taken: told. 1002 was not: not told, and not sent again within the pace.
     expect(readHpcKeptJobs(h.athenaDir).find(job => job.id === '1001')!.told).toBe(true)
     expect(readHpcKeptJobs(h.athenaDir).find(job => job.id === '1002')!.told).toBe(false)
+    await watch.tick()
+    expect(notices).toHaveLength(2)
 
     // Never told: it is in the next `jobs` answer, once, in any chat.
     const listed = (await run(hpcJobsOp(h.cluster, { athenaDir: h.athenaDir, watch }), { chat: 'chat-9' })) as any
@@ -536,47 +542,93 @@ describe.skipIf(!posix)('the watch: the chat is told when a job ends (slice 31)'
     expect(((await run(hpcJobsOp(h.cluster, { athenaDir: h.athenaDir, watch }))) as any).ended).toEqual([])
   })
 
-  test('a waiting `job_events` request is answered when a job ends', async () => {
+  test('a notice not taken is sent again after the pace; one whose answer was lost is never sent twice', async () => {
     const h = await node()
+    let now = Date.parse('2026-12-08T12:00:00Z')
 
-    kept(h, '1001')
-    queue(h, [{ job: '1001' }])
-
-    const { events, watch } = watchOn(h, { eventsWaitMs: 20_000 })
-    const started = Date.now()
-    const waiting = events()
-
+    kept(h, '1001', { session: 'chat-1', submittedAt: new Date(now).toISOString() })
+    kept(h, '1002', { session: 'chat-2', submittedAt: new Date(now).toISOString() })
     queue(h, [])
-    account(h, [done('1001', 'TIMEOUT', ME, '0:15')])
-    await watch.tick()
+    account(h, [done('1001'), done('1002')])
 
-    expect((await waiting).events).toEqual([expect.objectContaining({ job_id: '1001', state: 'TIMEOUT' })])
-    expect(Date.now() - started).toBeLessThan(15_000)
-    await expect(watch.eventsOp().run({ delivered: 'all' }, { signal: new AbortController().signal })).rejects.toEqual(
-      new HpcSocketError('bad_request')
-    )
+    const outcomes: Record<string, HpcJobNoticeOutcome> = { 'chat-1': 'failed', 'chat-2': 'unknown' }
+    const notices: string[] = []
+
+    const watch = new HpcJobWatch({
+      athenaDir: h.athenaDir,
+      cluster: { client: h.cluster.client, paused: false },
+      deliver: async notice => {
+        notices.push(notice.chat)
+
+        return outcomes[notice.chat]!
+      },
+      enabled: () => true,
+      now: () => now,
+      paceMs: 60_000
+    })
+
+    await watch.tick()
+    expect(notices.sort()).toEqual(['chat-1', 'chat-2'])
+    // `unknown`: it may be in the chat; counted as told so it is never sent twice.
+    expect(readHpcKeptJobs(h.athenaDir).find(job => job.id === '1002')!.told).toBe(true)
+    expect(readHpcKeptJobs(h.athenaDir).find(job => job.id === '1001')!.told).toBe(false)
+
+    now += 61_000
+    outcomes['chat-1'] = 'delivered'
+    await watch.flush()
+    expect(notices.sort()).toEqual(['chat-1', 'chat-1', 'chat-2'])
+    expect(readHpcKeptJobs(h.athenaDir).find(job => job.id === '1001')!.told).toBe(true)
+
+    // A day later an end not taken is no longer sent.
+    kept(h, '1003', { session: 'chat-3', submittedAt: new Date(now).toISOString() })
+    account(h, [done('1003')])
+    outcomes['chat-3'] = 'failed'
+    await watch.tick()
+    now += 25 * 3600_000
+    await watch.flush()
+    expect(notices.filter(chat => chat === 'chat-3')).toHaveLength(1)
   })
 
-  test('a job whose session did not let the agent go on is not offered to the chat; it is notified, and listed once', async () => {
+  test('a job whose session did not let the agent go on is not put into the chat; it is notified, and listed once', async () => {
     const h = await node()
 
     kept(h, '1001', { notify: false })
-    kept(h, '1002') // ticked
+    kept(h, '1002', { session: 'chat-2' }) // ticked
     queue(h, [])
     account(h, [done('1001', 'FAILED', ME, '1:0'), done('1002')])
 
-    const { events, notified, watch } = watchOn(h)
+    const { notices, notified, watch } = watchOn(h)
 
     await watch.tick()
     expect(notified.map(job => job.jobId).sort()).toEqual(['1001', '1002'])
-    expect((await events()).events.map(event => event.job_id)).toEqual(['1002'])
+    expect(notices.map(notice => notice.chat)).toEqual(['chat-2'])
 
     // The agent hears of 1001 at its next `hpc_jobs`, in any chat.
     const listed = (await run(hpcJobsOp(h.cluster, { athenaDir: h.athenaDir, watch }))) as any
 
-    expect(listed.ended.map((job: any) => [job.job_id, job.state])).toEqual(
-      expect.arrayContaining([['1001', 'FAILED']])
-    )
+    expect(listed.ended.map((job: any) => [job.job_id, job.state])).toEqual([['1001', 'FAILED']])
+  })
+
+  test('no notice while access is paused or the row is off; they go once it is back', async () => {
+    const h = await node()
+    let paused = true
+    let on = true
+
+    kept(h, '1001', { session: 'chat-1' })
+    queue(h, [])
+    account(h, [done('1001')])
+
+    const { notices, watch } = watchOn(h, { enabled: () => on, paused: () => paused })
+
+    await watch.flush()
+    paused = false
+    on = false
+    await watch.flush()
+    expect(notices).toEqual([])
+
+    on = true
+    await watch.tick()
+    expect(notices.map(notice => notice.chat)).toEqual(['chat-1'])
   })
 
   test('no read with nothing to look for, while paused, with the row off, or with no connection', async () => {
@@ -639,7 +691,7 @@ describe.skipIf(!posix)('the cluster`s words for a job`s output file', () => {
 })
 
 describe.skipIf(!posix)('the operations on the socket in main', () => {
-  test('`jobs`, `cancel`, `cancel_ask` and `job_events` answer over the socket', async () => {
+  test('`jobs`, `cancel` and `cancel_ask` answer over the socket, and `job_events` is gone', async () => {
     const h = await node()
     const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
 
@@ -668,8 +720,7 @@ describe.skipIf(!posix)('the operations on the socket in main', () => {
       cluster: h.cluster,
       ipcMain: { handle: () => {} },
       log: () => {},
-      timings: { handshakeMs: 500, pingMs: 20 },
-      watchTimings: { eventsWaitMs: 200 }
+      timings: { handshakeMs: 500, pingMs: 20 }
     })
 
     closers.push(() => quit.forEach(listener => listener()))
@@ -687,7 +738,8 @@ describe.skipIf(!posix)('the operations on the socket in main', () => {
       job_id: '1003',
       status: 'cancelled'
     })
-    expect((await request(pointer, 'job_events', {})).result?.result).toEqual({ events: [] })
+    // The plugin no longer asks for job ends: the Desktop tells the chat itself (hpc-job-notice.ts).
+    expect((await request(pointer, 'job_events', {})).result).toMatchObject({ error: 'unknown_op', ok: false })
     expect(existsSync(path.join(h.athenaDir, HPC_JOBS_FILE))).toBe(true)
   })
 })

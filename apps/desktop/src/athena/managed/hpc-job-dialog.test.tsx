@@ -59,6 +59,8 @@ function fakeMain(requests: HpcJobRequest[] = [], refuse?: Record<string, 'inval
   const main: FakeMain = {
     answers: [],
     api: {
+      ackNotice: vi.fn(async () => ({ ok: true })),
+      onNotice: vi.fn(() => () => {}),
       answer: vi.fn(async (answer: HpcJobAnswer) => {
         main.answers.push(answer)
 
