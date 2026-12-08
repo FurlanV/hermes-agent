@@ -119,7 +119,8 @@ def describe_storage_failure(exc_or_str) -> StorageFailure:
     """Plain-language description of a persistence failure (never raises)."""
     cause = classify_persistence_error(exc_or_str)
     key = "disk_full" if cause == "disk" and is_disk_full_error(exc_or_str) else cause
-    code, gloss, action = _STORAGE_FAILURES.get(key, _STORAGE_FAILURES["unknown"])
+    from hermes_cli import athena_brand
+    code, gloss, action = athena_brand.brand_all(_STORAGE_FAILURES.get(key, _STORAGE_FAILURES["unknown"]))
     # Pin the copy-pasteable command to the failing profile — see profile_cli_selector.
     from hermes_constants import profile_cli_selector
 
@@ -173,8 +174,10 @@ def format_session_db_unavailable(
     (NFS/SMB/FUSE/ZFS) cannot host SQLite's write-ahead log: when the raw cause carries one of
     those markers the message names the network-drive suspicion, because ``hermes doctor --fix``
     cannot repair a mount — only moving the file can."""
+    from hermes_cli import athena_brand
     from hermes_constants import profile_cli_selector
 
+    prefix = athena_brand.brand(prefix)
     profile_arg = profile_cli_selector()
     cause = get_last_init_error()
     if not cause:
@@ -186,7 +189,7 @@ def format_session_db_unavailable(
     gloss, action, hint = failure.gloss, failure.action, ""
     if any(m in cause.lower() for m in _WAL_INCOMPAT_MARKERS):
         if failure.cause == "unknown":
-            gloss, action = _NETWORK_DRIVE_GLOSS, _NETWORK_DRIVE_ACTION.replace("{profile_arg}", profile_arg)
+            gloss, action = _NETWORK_DRIVE_GLOSS, athena_brand.brand(_NETWORK_DRIVE_ACTION).replace("{profile_arg}", profile_arg)
         else:
             hint = _NETWORK_DRIVE_HINT
     text = f"{prefix}: {gloss}. {_SESSION_DB_CONSEQUENCE} {action}{hint}"

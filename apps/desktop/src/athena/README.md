@@ -569,6 +569,8 @@ a real filter.
     signs in to the HPC from this computer with your HPC account." and "Your
     password is kept only while Athena is open and is never saved.", with the
     fields "HPC username" (the remembered one filled in) and "HPC password".
+    Where the password can be saved on this computer (F19 slice 15, below)
+    it has a "Save on this computer" checkbox and says that instead.
     On Connect the password leaves the field and goes to main once; the
     field is empty from then on, whatever main answers, and closing the dialog
     unmounts the form. No store, storage or log in the renderer holds it.
@@ -1045,6 +1047,13 @@ override with `ATHENA_F02_BASE`).
 | `src/app/contrib/wiring.tsx` | Mounts `AthenaLocalModelsDialog`, the sign-in for local models (F05 slice 07) |
 | `src/components/model-picker.tsx` | A local model's row shows `AthenaLocalModelStatus`: connected, connecting, or why not (F05 slice 08) |
 | `src/app/settings/model-settings.tsx` | The main page shows `AthenaLocalModelsSettings`: the HPC bridge's status, Connect / Disconnect and the remembered user name (F05 slice 08) |
+| `electron/main.ts` | Makes the app's HPC sessions (`installAthenaHpcSessions`) and hands them to the HPC bridge and to the HPC cluster (`installAthenaHpcCluster`: the settings and the connection test), which share the sign-in (F19 slices 13 and 14) |
+| `src/app/settings/index.tsx` | The view `hpc` (`?tab=hpc`), Settings › HPC cluster: it is in `SETTINGS_VIEWS`, its page (`AthenaHpcSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`hpcSettingsNavGroup`) follows "Model" while `useHpcSettingsListed` says the HPC cluster is on, and `useHpcSettingsStockFallback` sends a stock build's `?tab=hpc` to the Settings home (F19 slice 45). Until slice 45 `model-settings.tsx` showed the settings under the local models |
+| `src/app/settings/types.ts` | `SettingsView` gains `'hpc'` (F19 slice 45) |
+| `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `hpcPaletteEntries()`, the row that opens Settings › HPC cluster (`set-hpc`, `sp-hpc`) (F19 slice 45) |
+| `electron/main.ts` | Hands `installAthenaHpcSocket` the app's windows, `ipcMain` and `hpcSessionAttention`, for the session dialog (F19 slice 19) |
+| `electron/main.ts` | The three local gateway starts (`hermes gateway ensure` for a pooled profile and for the primary, `gateway restart` for a stale owner) get their parent environment through `athenaBackendEnv`, which is `athenaBackendParentEnv` (`electron/athena/backend-approval-env.ts`) with the current snapshot: while row `F19` is on, `HERMES_YOLO_MODE` is not handed on (F19 slice 24) |
+| `src/app/contrib/wiring.tsx` | Mounts `AthenaHpcSessionDialog`, the dialog a session on the HPC cluster is accepted in (F19 slice 19) |
 | `package.json` | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it |
 
 ## Opened without the launcher (R01 slice 26)
@@ -1109,6 +1118,46 @@ to new chats within a minute".
 
 F14 makes the text a user reads in the Athena build name Athena, not Hermes, and
 credits Hermes Agent in About. It is inert in a stock build.
+
+- The rules: `electron/athena/hermes-names.ts`. `KEEP_PATTERNS` are the mentions
+  left as written (the engine's version label "Hermes Agent v1.2", the credit to
+  the upstream project, a Nous model name, the wake phrase, a header or an
+  identifier). `PROTECT_PATTERNS` are stretches never rewritten (code, a URL, a
+  path). `REPLACEMENTS` swaps the agent's identity sentence whole. `KEEP_KEYS`
+  are translation keys kept with a reason. `PENDING_PHRASES` is empty: on
+  2026-12-07 the owner decided that Hermes Cloud, Hermes profile, Hermes
+  catalog, Hermes gateway, Hermes HUD, Classic Hermes and Hermes skin all
+  become Athena, so no row of the inventory is `flag`. "Hermes Agent" outside a
+  version label or the credit becomes "Athena" too ("Setting up Athena").
+- One table for the Desktop and the engine: the engine's pass
+  (`hermes_cli/athena_brand.py`) reads `hermes_cli/data/athena_brand_rules.json`.
+  `electron/athena/hermes-names.test.ts` fails when the lists in
+  `hermes-names.ts` differ from that file, and runs the file's examples (what
+  must change, what must not) through `renameHermes`. Change both together.
+- The pass: `src/athena/brand-text.ts` (renderer: `brandCatalog` for the
+  translations of all nine languages and plugin bundles, `brandText` for one
+  line of upstream code) and `electron/athena/brand-text.ts` (main).
+- The inventory: `src/athena/hermes-inventory.md`, written by
+  `src/athena/scripts/hermes-inventory.ts` (`--check` fails when it is stale).
+  `hermes-residue.test.ts` fails on any text that still says Hermes.
+- Bot Mode code (`src/plugins/hermes-bots`) may import only the plugin SDK, so
+  it wraps its lines with `brandText` from `src/plugins/hermes-bots/brand.ts`,
+  which takes the SDK's `brandText` and leaves the text as written when the
+  host (or a test's stand-in for the SDK) has none. Bot Mode is off in Athena
+  (row S123); its text is renamed so it reads correctly if switched on.
+- The engine (2026-12-07): text the Python engine writes for a user or the
+  model is renamed too, by `hermes_cli/athena_brand.py`, at the places it
+  leaves (`HOOKS` in that file: the system prompt, the default `SOUL.md`, the
+  voice prompt, tool descriptions, slash-command descriptions, catalog
+  messages, skills, the TUI gateway's error and status events, argparse
+  help). Off unless the managed config says `athena: {brand: true}`
+  (athena's `client/profiles/managed-base.yaml`); a stock run is upstream's.
+  The agent says "You are Athena, an AI assistant for researchers at
+  SickKids." A Profile whose `SOUL.md` is still upstream's unedited default
+  gets the Athena default; a `SOUL.md` a user edited is never touched.
+  Inventory and guard: `scripts/athena_brand_inventory.py` (`--check`),
+  `scripts/athena_brand_inventory.md`, `tests/hermes_cli/test_athena_brand*.py`.
+- After an upstream merge: `UPSTREAM-MERGE-BRANDING.md` in this folder.
 
 ### Upstream files touched (F14)
 
@@ -1180,3 +1229,908 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
 | `electron/appimage-payload.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
 | `electron/profile-backend-confirm.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
 | `electron/profile-runs-elsewhere.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
+| `electron/connection-registry.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07) |
+| `electron/oauth-login-window.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07) |
+| `electron/portal-session.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07) |
+| `src/lib/desktop-slash-commands.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/main.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/store/profile-share.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/themes/presets.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/themes/skin.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
+| `src/plugins/hermes-bots/brand.ts` | New file: Bot Mode's `brandText`, which takes the name from the plugin SDK (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/canonical-chat.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/canonical-groups.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/data.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/group-chat.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/labels.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| `src/plugins/hermes-bots/roster-pane-dialogs.tsx` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+
+## HPC cluster (F19)
+
+- The login host (slice 09): `electron/athena/hpc-cluster-config.ts`.
+  `hpcClusterLogin(snapshot)` gives the host and port the cluster's command
+  runner signs in to, from the client config's `hpc.login_host` and
+  `hpc.login_port`. The bundled default names `slogin.ccm.sickkids.ca:22`; that
+  is what a laptop with no verified config reads, and what a config without the
+  section reads. The settings form never asks for the host. The local-models
+  bridge keeps its own host, `local_models.login_host` (`hpc-bridge.ts`).
+  Tests: `electron/athena/hpc-cluster-config.test.ts`. The same file reads
+  `hpc.denied_commands` (slice 21, below) and `hpc.denied_paths` (slice 25,
+  below).
+- The settings page (slice 45): Settings › HPC cluster, the view `hpc`
+  (`/settings?tab=hpc`), listed in the sidebar after "Model"
+  (`src/athena/managed/hpc-settings-page.tsx`). Its entry is `settings:hpc` on
+  row `F19`, so with the row off the sidebar, the route guard, the command
+  palette, the settings search and the deep links
+  (`electron/athena/app-locations.ts`) leave it out like any refused page. A
+  stock build has no filter, so the sidebar entry and the palette row also ask
+  `$hpcClusterOn`, and a `?tab=hpc` link lands on the Settings home there. The
+  sidebar label is the form's own title (`HPC_SETTINGS.title`), not an i18n
+  string. "Local models" on the Model page links to the page ("HPC cluster
+  settings") while the HPC cluster is on. Until slice 45 the form was a
+  section of the Model page, under "Local models". Tests:
+  `src/athena/managed/hpc-settings-page.test.tsx`,
+  `electron/athena/feature-registry-f19.test.ts`.
+- The settings form (slice 13): Settings › HPC cluster
+  (`src/athena/managed/hpc-settings.tsx`). Four fields:
+  the HPC user name and the project folder (needed), a default Slurm account and
+  partition (optional). The folder is proposed from the user name
+  (`/hpf/largeprojects/tcagstor/users/<name>`) until the user edits it. The
+  section also says what Athena enforces on the cluster and what it does not.
+  - How it reads (slice 46): under the title, the note that what the agent
+    reads goes to the model ("What the agent reads goes to the model. Ensure
+    you are using a local model.", an `HpcCallout`, slice 48). Then a strip
+    with the state of the connection (not set up, not signed in, signed in
+    as a user, paused: only what main's state says), the login host, "Test
+    connection" and the sign-out. Then two panels of fields, "Account" (user
+    name; account and partition side by side) and "Folders" (project folder,
+    more write folders), with "Save" and "Delete settings" under them, and
+    "Access" (the pause, the trash), whose controls take effect at once. A
+    field is `HpcField` (`src/athena/managed/hpc-field.tsx`, shared with the
+    session dialog): the label above it, a problem directly under it, the hint
+    below, an example as placeholder (`HPC_SETTINGS_EXAMPLES`, values the
+    form's rules take), "Optional" as a tag, a mark on a field that is needed.
+    Names are about 18rem wide; paths and lists of folders take the panel's
+    width, in the monospace font. The box of a field uses the app's own stroke
+    and surface tokens (`--ui-stroke-secondary`,
+    `--ui-chat-surface-background`) over the shared input style, whose border
+    could not be told from the page in the Athena dark skin; no colour token
+    changed. Until slice 48 the note was under a field "More read folders",
+    which is gone.
+  - The rules (`electron/athena/hpc-cluster-types.ts` `checkHpcSettings`, pure,
+    shared by main and the form; main is the authority): the folder is an
+    absolute path with no `.` or `..` part, never `/`, never a folder at the
+    top (`/hpf`, `/scratch`, `/home`) and never a folder above the users' own
+    ones (`/hpf/largeprojects/tcagstor/users` and its parents).
+  - Saved by main (`electron/athena/hpc-cluster.ts`, `hpc-settings.ts`) to
+    `$HERMES_HOME/athena/hpc.json`, mode 0600, written whole and renamed:
+    `{"v": 1, "projectFolder": …, "account": …, "partition": …}`. No secret.
+    Keys this build does not know are kept on a rewrite.
+  - The user name is not in that file. It is the one the HPC sign-in remembers
+    (`hpc-bridge-user.json`): Save hands it to the sign-in
+    (`HpcSessions.rememberUser`), so the local-models dialog offers it; a
+    sign-in there under another name is what the form shows next. Saving
+    another name ends a password sign-in made under the old one.
+  - Delete removes `hpc.json` and forgets the user name (and so the sign-in).
+  - IPC, all under row `F19` (`settings:hpc`, `settings-control:hpc-cluster`,
+    `ipc:athena:hpc:*`): `athena:hpc:status|save|delete` (and slice 14's
+    `test|sign-out`, slice 36's `pause`, slice 23's `trash`), pushed on
+    `athena:hpc:changed`; preload
+    `window.athenaDesktop.hpcCluster`. With the
+    row off the channels are not registered and the section is hidden; in a
+    stock build the section is hidden and every call is refused.
+  - Tests: `electron/athena/hpc-cluster.test.ts`,
+    `src/athena/managed/hpc-settings.test.tsx`.
+- The shared sessions (slice 14): `electron/athena/hpc-sessions.ts`. One
+  `HpcSessions`, made in main (`installAthenaHpcSessions`), owns the sign-in
+  (`HpcSignIn`: the user name, the password in memory) and one `HpcSession`
+  per login host and port. The bridge and the cluster each ask it for a hold
+  (`hold(host, port, user)` → `open()`, `release()`, `client`).
+  - The same host and port: one connection for both. Other hosts: two
+    sessions on the one sign-in; when a login host accepts it, a session that
+    waited for a sign-in is opened with it, so a wrong password reaches one
+    login host, once.
+  - A holder that comes while the connection is up is handed it (nothing is
+    dialed); one that leaves does not cut the other; the last one leaving
+    closes it. So the bridge restarting, or local models going off, leaves
+    the cluster's channels alone, and the password is kept while a holder
+    wants a session (`forgetPasswordUnlessHeld`). A bridge alone on its
+    session behaves as before; its tests are unchanged.
+  - Signing out is of the HPC as a whole (`signOut`, `forgetUser`,
+    `rememberUser` with another name): the password is forgotten, the
+    connections made with it close, and each holder is told (`onSignedOut`).
+    Local models' Disconnect and Forget, and the cluster's Sign out and Delete,
+    all go through it. A connection on a configured key is not touched.
+  - Not kept: after a wake the bridge no longer redials at once when the
+    cluster holds the same connection; the keepalives notice a dead link
+    within 10 s.
+- Test connection (slice 14): `HpcCluster.test` (`hpc-cluster.ts`), the
+  "Test connection" button of the section. In order, stopping at the first
+  failure (`HpcTestFailure`, said in words by `HPC_TEST_FAILURES`):
+  1. the login host has a pinned key (`host_key_unknown`: it is never
+     contacted) and answers with it (`host_key_mismatch`);
+  2. the sign-in: a configured key, else the password. With nothing held the
+     answer is `sign_in_needed`: the renderer opens the sign-in dialog
+     (`local-models-dialog.tsx`, `purpose: 'cluster'`) and calls the test again
+     with `{ password }`. `wrong_password` (sent once, forgotten),
+     `second_factor` ("not supported yet"), `unreachable`;
+  3. the project folder (`hpc-cluster-checks.ts`): `folder_missing`,
+     `folder_not_writable`. A file with a random name is made with `noclobber`
+     and removed before the script answers;
+  4. Slurm: `sinfo` answers (`slurm_unavailable`), the account is one
+     `sacctmgr` lists for the user (`accounts_unavailable`, `unknown_account`),
+     the partition one `sinfo` lists (`unknown_partition`).
+  - Commands run with `hpcExec` (`hpc-exec.ts`): one `exec` channel each, no
+    terminal, input ended at once, a time limit, output kept up to a limit.
+    Values go through `shellQuote`; a script is handed whole to `sh -c` (the
+    folder) or `bash -lc` (Slurm: a cluster's profile puts it on the path).
+  - After a test that signed in the cluster keeps its hold: `state.signedIn`,
+    `HpcCluster.client` for the command runner to come, and a bridge on the
+    same login host connects without a sign-in.
+  - Tests: `electron/athena/hpc-sessions.test.ts`,
+    `hpc-cluster-connection.test.ts` (with the leak sweep), on the stand-in
+    login node of `hpc-cluster.test-helper.ts`, which runs each command with
+    the machine's shell in a made-up home.
+- Save on this computer (slice 15): `electron/athena/hpc-credential.ts`. The
+  sign-in dialog (both purposes: it is one sign-in) has a "Save on this
+  computer" checkbox, not ticked.
+  - Not ticked: as before. The password is in main's memory only
+    (`HpcSignIn`), and the next launch asks again. A password saved earlier
+    is removed: the user has just chosen not to keep this one.
+  - Ticked: the choice goes to main with the password (`save: true` on
+    `athena:hpc-bridge:connect` and `athena:hpc:test`). Once a login host has
+    accepted the password (`HpcSignIn.accepted`), and only then, main
+    encrypts it with Electron `safeStorage` and writes
+    `$HERMES_HOME/athena/hpc-credential.bin`, mode 0600, written whole and
+    renamed: the 8 bytes `AHPCCRED`, one version byte (1), then what
+    `safeStorage` made of `{"username": …, "password": …}`.
+  - Read: when a connection attempt finds no password in memory
+    (`HpcSignIn.take`), for the remembered user name. So the next launch
+    signs in without asking, when the bridge or the cluster wants its
+    connection; a saved file alone dials nothing. The bridge may ask before
+    the app is ready, when `safeStorage` does not answer yet: the sessions
+    that waited are opened once it is (`HpcSessions.openWithSaved`).
+  - Removed: when a login host refuses a password (sent once, never again);
+    on sign-out (Local models' Disconnect, the form's Sign out and Forget);
+    when the user name is forgotten or another one is saved (Local models'
+    Forget, the form's Delete and Save); and when the file cannot be used
+    (another format, another computer or user, damaged, another user name:
+    logged without anything it held).
+  - Never saved where the secret store protects nothing: Linux with no
+    secret service (`getSelectedStorageBackend()` is `basic_text` or
+    `unknown`), and any system whose store cannot encrypt
+    (`isEncryptionAvailable()`). The store is asked only to save or to read
+    a saved password: on macOS asking is itself a Keychain access, so the
+    second case is known from the first save that found it.
+  - What main says: `passwordSaving: { canSave, reason?, saved }` on the
+    cluster state and on the bridge status (`reason`: `no_secret_store`,
+    `unavailable`). The checkbox is disabled with the reason when
+    `canSave` is false. The form shows "Password saved on this computer"
+    with "Forget" (the sign-out) while `saved` is true. No new channel.
+  - Row `F19` gates it (`installAthenaHpcSessions`): with the row off, or in
+    a stock build, `passwordSaving` is absent, the dialog is as before
+    ("…is never saved."), `save` is not followed, and a saved file is
+    neither read nor removed (a sign-out still removes it).
+  - It is not upstream's "Encrypt saved secrets with the OS keychain"
+    setting (row S87), which nothing here reads.
+  - What it is worth: the file is safe from a copied disk or backup and from
+    other users of the computer, not from a program running as the user on
+    Windows or Linux. The dialog says so.
+  - Tests: `electron/athena/hpc-credential.test.ts` (the store, with a
+    stand-in secret store: `testCipher` of `hpc-cluster.test-helper.ts`),
+    `hpc-cluster-connection.test.ts` ("a password saved on this computer",
+    with the leak sweep over the saved file), `hpc-settings.test.tsx`.
+- The local socket (slice 16): `electron/athena/hpc-socket.ts`, the one way
+  from the agent to the cluster. The `athena_hpc` hermes plugin (athena
+  `client/athena_hpc/`) holds no credential and no connection: each tool sends
+  one request to main, and main does it over the cluster's session. The plugin
+  is not a boundary (any program of the user can speak the protocol), so every
+  limit on what the agent may do on the cluster is enforced in main.
+  - Where (`hpc-socket-endpoint.ts`): a Unix socket,
+    `$HERMES_HOME/athena/hpc.sock`, mode 0600 from the moment it is bound. A
+    path over 100 bytes (Python refuses 104 on macOS) goes to
+    `athena-<uid>/hpc-<12 hex>.sock` in a 0700 folder of the user's own under
+    `XDG_RUNTIME_DIR` or the temp directory. A socket file a crash left is
+    probed and replaced; one somebody answers on is another Athena's and is
+    left alone. Windows: a named pipe `\\.\pipe\athena-hpc-<16 hex>`, a new
+    name per launch. **The Windows half was never run** (the check for a
+    person is athena `docs/f19/spike05/`).
+  - The pointer file, `$HERMES_HOME/athena/hpc-socket.json`, 0600, written
+    whole and renamed once main listens, removed when it stops:
+    `{"v": 1, "transport": "unix"|"pipe", "path": …, "token": <64 hex, new per
+    launch>, "pid": …}`. The plugin reads only this file.
+  - The protocol (`hpc-socket-types.ts`): one connection per request, one
+    JSON object per line (8 MB at most). Both sides prove with an
+    HMAC-SHA256 that they read the token (`hello` with a nonce each way, the
+    proofs over `server:<nonce>` and `client:<nonce>`); then
+    `{type: "request", id, op, args, proof}`; main sends `{type: "ping"}`
+    every 15 s while it works and ends with `{type: "result", id, ok: true,
+    result}` or `{ok: false, error, message}` (a stable word and a fixed
+    text: `unauthorized`, `bad_request`, `unavailable`, `unknown_op`,
+    `timeout`, `too_large`, `failed`). No request that proves itself within
+    5 s: dropped. The plugin closing the connection aborts the operation.
+  - Operations are a table (`HpcSocketOps`: a name → `{ deadlineMs, run(args,
+    { signal }) }`), given to the server by `installAthenaHpcSocket`. A
+    deadline is capped at 360 s: hermes ends a plugin's tool call at 420 s.
+    Every request passes `HpcSocketServer.admit` before its operation: the
+    one place for what main checks of all of them (today: row `F19`, and that
+    the operation exists).
+  - `status` (`hpc-status.ts`), what the `hpc_status` tool reports:
+    `not_configured`; `not_signed_in`; `host_key_unknown`;
+    `host_key_mismatch`; `unreachable`; or `connected` with `username`,
+    `host`, `login_node` (the node's own `hostname`, asked once per
+    connection), `project_folder`, `account`, `partition`. While the cluster
+    is configured the answer also carries the asking chat's `session` (null,
+    or the accepted one) and `session_dialog_open` (slice 19, below); the
+    request names the chat as `run` does (`chat`). Not signed in,
+    main first tries by itself with what it holds
+    (`HpcCluster.signInQuietly`: a configured key, the password in memory,
+    one saved on this computer) and then stays signed in, as after a test. It
+    never opens a dialog: with nothing held the answer is `not_signed_in`,
+    and the plugin's text sends the user to Settings › HPC cluster, Test
+    connection.
+  - Row `F19` gates it: with the row off, or in a stock build, main does not
+    listen and writes no pointer file; the row going off closes the socket.
+    The pointer file and the socket go on `will-quit`.
+  - The log names the listen path, a refused request and errors; never the
+    token, a proof or a request's arguments.
+  - Tests: `electron/athena/hpc-socket.test.ts` (the socket, against a second
+    implementation of the plugin's half, `hpc-socket.test-helper.ts`),
+    `hpc-status.test.ts` (each state on the stand-in login node, the row, a
+    leak sweep over the socket's answers, and the real plugin from an athena
+    checkout beside this one when there is one).
+- The agent's shell (slices 17 and 18): `electron/athena/hpc-shell.ts`, behind the
+  socket's `run` operation (`hpc-run.ts`), which is what the `hpc_run` tool
+  does. To the agent a chat has one shell on the login node whose directory,
+  variables, functions, aliases and loaded modules carry from one call to the
+  next. Underneath there is no kept-open shell (slice 04 found why not): each
+  command is its own `exec` channel, with no terminal, of a short bash driver
+  (`hpc-shell-driver.ts`), and what carries is in a state file on the cluster.
+  - The state: `$HOME/.athena-hpc/state/<key>/state` on the cluster, folder
+    0700, file 0600, replaced whole when a command ends. `<key>` is a hash of
+    the chat's id (`hpcShellKey`; the plugin sends hermes's `session_id` as
+    `chat`); the id itself never reaches the cluster. A request with no chat
+    id uses one shell for the Profile, and the answer says `shell: "profile"`.
+    The home, not the project folder: the state holds what the user exported,
+    and every login node sees it, so a reconnect or another node loses nothing.
+    Folders no command touched for 30 days are removed, once per connection.
+  - The driver: restores the state (each variable as bash lists it by name,
+    the functions, which are exported, the aliases; the directory is the
+    listed `PWD`), runs the command in a process group of its own with its
+    input closed and its errors in its output, and writes the state down when
+    the command ends, also after `exit`, `set -e` and a syntax error. Not
+    carried: shell options and the job table (`jobs`, `fg`, `wait`). A chat's
+    first command runs under a login bash, in the working directory of the
+    chat's accepted session (slice 19, below: that first command is the
+    session's own start). The driver and the command travel as base64, and
+    `bash` is named, so the user's login shell does not matter.
+  - The driver's lines, each with a random token made for the run:
+    `__ATHENA_<token>__:begin` before the command (a profile's greeting comes
+    before it and is dropped) and `__ATHENA_<token>__:<exit code>` after it, so
+    a background child that holds the output open does not hold the call. In
+    place of the exit code, `nodir` (the start folder cannot be entered) and
+    `nostate` (the state folder cannot be made). On the channel's input the
+    lines `INT`, `TERM` and `KILL` signal the command's group; the end of the
+    input (the channel closed, the connection dropped, the app quit) hangs it
+    up.
+  - The output (`hpc-shell-output.ts`): standard output and standard error as
+    one stream, read as UTF-8 in bounded memory. The first and the last
+    32 KiB are passed on, with a line between them that says how many bytes
+    were left out; output with a NUL byte is binary and not passed on. Before
+    that, every copy of the HPC password is replaced by `[removed by Athena]`
+    (`hpc-scrub.ts`, made only by `HpcSignIn.scrubber`): on the bytes as they
+    arrive, holding back an end that could be the start of the password, so a
+    copy in two pieces or one a size limit would cut is found whole.
+  - `run` takes `{ action?, command?, chat?, wait_seconds? }` and answers
+    `{ status, exit_code, output, truncated, dropped_bytes, binary, shell }`
+    with `status` `done`, `running` (with `elapsed_seconds`), `interrupted`
+    or `cut_off` (the connection dropped while it ran: it may or may not have
+    finished); or only a `status`: the words of `status` for a cluster that
+    is not set up, signed in or reachable (main signs in by itself as there),
+    `busy` (one command per chat at a time), `no_command`, `too_many` (the
+    login host refused one more channel; OpenSSH allows 10 a connection),
+    `connection_lost`, `start_folder_missing` (with `working_directory`),
+    `failed_to_start`, `refused` with a `code` and a `message`, and, since
+    slice 19, `session_required` and `session_setup_failed` (with
+    `exit_code` and `output`).
+  - Long commands (slice 18): a request cannot wait for ever (hermes ends a
+    tool call at 420 s, the socket a request at 360 s). `action: "run"` (the
+    default; a command of at most 64 KiB) waits `wait_seconds` (default 120,
+    at most 300) and then answers `running` with the output so far. The
+    command goes on, on its open channel, and its output is still collected,
+    to the same limit. `action: "wait"` waits again and answers with what came
+    since the last answer, or with how the command ended; how it ended is told
+    once, and kept 15 minutes for a `wait` that never comes (the chat's next
+    `run` drops it). `action: "interrupt"` writes `INT` to the driver, `TERM`
+    2 s later if the command is still there, `KILL` 3 s after that, closes the
+    channel 5 s after that, and answers `interrupted` with the exit code (130
+    after INT; null if not even KILL brought an end). Like Ctrl-C, it leaves
+    alone what the command had put in the background. The state is as before
+    the command, with what the command had changed when it was stopped.
+  - What ends a command, and what does not: the plugin closing its connection
+    (hermes cancelled the tool call) and the socket's deadline end the waiting
+    only (`HpcSocketCall.signal` means "nobody waits for the answer"). A
+    command is ended by `interrupt`, by the SSH connection dropping, and by
+    `HpcShell.stop`: on `will-quit` and when row `F19` goes off, every channel
+    is closed and the driver hangs its command up. A command that must
+    outlive Athena belongs in a Slurm job, `nohup` or `tmux`; the tool's
+    description says so.
+  - Seams, none used yet: every command passes `HpcRunOptions.check` before
+    it runs (today every command is allowed: the rules of later slices go
+    there); `record` is told of each request and how it went, never its
+    output (the activity list and the audit log); `cpuSeconds` and `nice`
+    reach the driver (`ulimit -t` per process, lowest priority) and are
+    passed as "no limit" and "no" until slice 26.
+  - Tests: `electron/athena/hpc-shell-output.test.ts` (the reader, the
+    collector, the scrubber), `hpc-shell.test.ts` and `hpc-run.test.ts`, on a
+    login node that runs each command with a real bash in a throwaway home
+    (`hpc-standin-node.ts`, started by `hpc-shell.test-helper.ts`; skipped
+    on Windows), with the leak sweep
+    over a command that prints the password and the real plugin's `hpc_run`.
+    **Never run on the cluster:** bash 4 or 5, a login shell that is not
+    bash, Lmod and conda state through the state file, sshd's `MaxSessions`
+    and what sshd does to a command when the connection drops.
+  - To try the tools by hand without the cluster, a developer runs the same
+    node in a terminal: `node electron/athena/dev/hpc-standin.ts` (from
+    `apps/desktop`; `--help`). It listens on `127.0.0.1` only (port 2222),
+    takes one user's password, keeps everything in `/tmp/athena-f19-hpc`,
+    and writes the two files a build that is not a managed release reads
+    with `ATHENA_DEV_OVERRIDES=1`: `dev-overrides.json`
+    (`hpc.login_host`, `hpc.login_port`, for `ATHENA_DEV_OVERRIDES_FILE`)
+    and `host-keys.json` (for `ATHENA_HPC_BRIDGE_HOST_KEYS_FILE`). No Slurm
+    and no modules. It is never part of the app. Test:
+    `hpc-standin.test.ts`. The steps are in the athena repo,
+    `docs/f19/try-it/README.md`.
+- The session (slice 19): `electron/athena/hpc-agent-session.ts`. Before the
+  agent acts on the cluster in a chat, the user accepts the chat's session:
+  the working directory, the default Slurm account and partition, and an
+  environment setup (`HpcSessionValues`, `hpc-agent-session-types.ts`). The
+  agent proposes one with the `hpc_session` tool, the socket's `session`
+  operation; main shows it in a dialog in the Athena window
+  (`src/athena/managed/hpc-session-dialog.tsx`, mounted in
+  `src/app/contrib/wiring.tsx`) with the four values in editable fields,
+  Accept and Cancel. It is not a hermes approval card (slice 06 found why
+  not: no fields, three settings skip it, and main gets no proof).
+  - **Only the window accepts.** A session takes effect on
+    `athena:hpc:session:answer` and nowhere else: an Electron IPC call that
+    must come from the main frame of one of the app's own windows and name
+    the id main made for the open request (`HpcAgentSessions.answer`). The
+    socket has no operation and no argument that accepts one: `session`
+    takes `{ chat?, working_directory?, account?, partition?,
+    environment_setup? }`, and any other argument is a `bad_request`. Main
+    checks what comes back from the dialog again with the same rules
+    (`checkHpcSessionValues`): the working directory passes the project
+    folder's rules, the account and the partition are Slurm names, the setup
+    is text of at most 4096 bytes with no control character but newline and
+    tab. A value that holds the HPC password is refused, from the agent and
+    from the dialog.
+  - What the proposal leaves out is filled from the session last accepted
+    in its working directory (slice 20, below), else from the saved settings
+    (`hpc.json`): the project folder, the account, the partition; no setup.
+    An empty string is a proposal ("none"). A proposal main refuses is
+    answered `invalid` with `problems` by field, and no dialog opens.
+  - IPC, under row `F19` (`ipc:athena:hpc:*`): `athena:hpc:session:pending`
+    (the open requests, for a window that opened later),
+    `athena:hpc:session:answer` (`{ id, action: "accept" | "cancel",
+    values }` → `{ ok: true }`, `{ ok: false, problems }` with the request
+    still open, or `{ ok: false, reason: "gone" }`), and
+    `athena:hpc:session:changed` (main → every window: the open requests).
+    Preload: `window.athenaDesktop.hpcSession`. A request is `{ id, values,
+    sameAsLast }`.
+    The dialog shows one at a time, the oldest first. Cancel, Escape and the
+    X answer Cancel; a click outside answers nothing.
+  - The wait is inside the tool call. `session` waits 300 s for the user
+    (the operation's deadline is 345 s) and then answers `waiting`; the
+    dialog stays open, as it does when the plugin leaves, and once the user
+    accepts, `status` reports the session. A second proposal for a chat
+    whose dialog is open joins that dialog (its own values are not shown).
+    With no window open the answer is `no_window` and nothing is kept. A new
+    request bounces the Dock icon or flashes the taskbar button when no
+    Athena window is in front (`hpcSessionAttention`); no window is raised
+    and the focus is not taken. At most 8 dialogs are open at once
+    (`too_many_dialogs`).
+  - The answers of `session`: `accepted` with `session` (the values in
+    effect), `changed` (the names of the values the user changed), `shell`
+    and `environment` (`applied`; `failed` with `exit_code` and `output`;
+    `not_applied` with `reason`); `waiting`; `cancelled`; `closed` (the
+    settings were deleted under the dialog); `no_window`;
+    `too_many_dialogs`; `invalid`; and the words of `status` for a cluster
+    that is not set up, signed in or reachable (no dialog opens then).
+  - Accepted sessions are in main's memory, one per chat, under the key of
+    the chat's shell (`hpcChatKey`); a request with no chat id has the one
+    session of the Profile. They are gone when the app quits. Before one is
+    accepted `run` answers `session_required` and nothing reaches the
+    cluster (`HpcRunSessions` in `hpc-run.ts`; `status` needs none).
+  - On Accept the chat's shell is started from the session
+    (`HpcShell.reset`, then one command through the driver): the chat's
+    state on the cluster is removed, and a login bash in the working
+    directory exports `SBATCH_ACCOUNT`, `SALLOC_ACCOUNT`, `SLURM_ACCOUNT`
+    and the same three for the partition (what sbatch, salloc and srun
+    read), then runs the environment setup. The driver keeps what that
+    leaves, so the setup runs once. A session accepted for a chat that had
+    one resets the chat's shell the same way; while a command of the chat
+    still runs, the reset waits for the chat's next `run`.
+  - A setup that fails (its last command's exit code is not 0, or it runs
+    longer than 120 s and is interrupted) is not passed over: the `session`
+    answer says `environment: "failed"` with the output, so does `status`,
+    and a chat that was told by neither is answered `session_setup_failed`
+    by its next `run`, once, before anything runs. A working directory that
+    cannot be entered is `not_applied` / `start_folder_missing` until it can.
+  - Dropped: row `F19` going off and the HPC settings being deleted
+    (`HpcCluster.onReset`) close the open dialogs and drop every accepted
+    session; so does quitting. A session is also over once the HPC user
+    name is not the one it was accepted under. Signing out keeps the
+    sessions.
+  - The log says that a session was proposed, accepted or cancelled, and no
+    value of one.
+  - Tests: `electron/athena/hpc-agent-session.test.ts` (the rules; the
+    sessions on the login node that runs real commands; the socket and the
+    IPC channels as main installs them, with a stand-in window,
+    `hpc-agent-session.test-helper.ts`; a claim of acceptance on the socket;
+    the real plugin's `hpc_session`), `hpc-run.test.ts`, and
+    `src/athena/managed/hpc-session-dialog.test.tsx`. **Not seen in a
+    running Desktop:** the dialog itself, the bounce and the flash.
+  - How the dialog reads (slice 47): one sentence at the top says what
+    Athena asks for. The fields are `HpcField`s (`hpc-field.tsx`, the layout
+    of the settings form) in the groups "Where it works" (working directory),
+    "Slurm defaults" (account and partition side by side), "Environment"
+    (the setup) and "Folders" (write folders). Above the groups, the first
+    thing in the dialog's body in both its forms, is the callout that what
+    the agent reads goes to the model (slice 48; until then it was under the
+    read folders). The dialog is 42rem wide at
+    most; the fields scroll inside it and the buttons stay in view under
+    them, the main one (Accept, Use) filled and the other (Cancel, Edit)
+    outlined. An Accept that is refused puts the cursor in the first field
+    with a problem. "Same as last time" shows the saved session as a short
+    list, one value a line (`hpcSessionSummaryRows`); the one-sentence
+    summary (`hpcSessionSummary`) stays for a screen reader. What the dialog
+    sends and when is unchanged.
+- The session of a working directory, remembered (slice 20):
+  `electron/athena/hpc-saved-sessions.ts`. Every Accept saves the session
+  for its working directory, in place of the one saved there before.
+  - The file: `$HERMES_HOME/athena/hpc-saved-sessions.json`, beside
+    `hpc.json`, mode 0600, written whole and renamed: `{"v": 1, "sessions":
+    [{"workingDirectory": …, "account": …, "partition": …,
+    "environmentSetup": …}, …]}`, the newest first, one per working
+    directory, at most 32 (the oldest goes). No user name, no password, no
+    chat. It is read with the rules an accepted session passes: an entry
+    that does not pass is left out, and another version reads as empty.
+  - "Same as last time": when a chat that has no session yet proposes for
+    a working directory with a saved session, and nothing it proposes
+    differs from it (what it leaves out is taken from the saved session),
+    the request says `sameAsLast: true` and the dialog opens as one line,
+    "Same as last time" with a summary, and the buttons Use and Edit. Use
+    sends the values back as they are; Edit shows the fields, and the
+    dialog is the full one from there. Main treats both as any other
+    Accept: the values are checked again, and saved.
+  - The full dialog opens for a proposal that differs in any value, for
+    another working directory, and for a chat that changes the session it
+    already has.
+  - Deleting the HPC settings removes the file (`HpcCluster.delete`).
+    Signing out keeps it.
+  - Tests: `electron/athena/hpc-saved-sessions.test.ts` (the file),
+    `hpc-agent-session.test.ts` ("the session of a working directory,
+    remembered"), `src/athena/managed/hpc-session-dialog.test.tsx` ("same as
+    last time").
+- The commands main refuses (slice 21): `electron/athena/hpc-deny-list.ts`,
+  pure. Every command of `hpc_run` passes `hpcCommandCheck` in main before
+  anything else is done with it (`HpcRunOptions.check`), so a request written
+  straight to the socket is refused the same. A command the rules do not
+  recognise runs.
+  - The built-in list, which only a build changes: `sudo` and `su`
+    (`denied_program`); another user named in `scancel`, `scontrol` or
+    `squeue` (`other_user`: `-u`, `--user`, and for `scontrol` `--uid` and
+    `user=`, `users=`, `userid=`, `uid=`; the user's own name, `$USER`,
+    `$LOGNAME`, `$(whoami)` and `$(id -un)` are the user); a write to a
+    shell startup file, `HPC_SHELL_CONFIG_FILES` (`shell_config_write`: a
+    redirection to one, and `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `ln`,
+    `install`, `rsync`, `scp`, `rm`, `unlink`, `truncate`, `shred`, `dd of=`
+    and the editors given one). Reading one runs.
+  - The admin's list: `hpc.denied_commands` of the signed client config
+    (`hpcDeniedCommands(snapshot)` in `hpc-cluster-config.ts`), at most 64
+    bare program names, refused wherever one starts a part of a command line
+    (`denied_by_admin`). It is read from the snapshot for every command, so
+    a config sync takes effect with no build and no restart. It only adds:
+    no value of it is read as taking a built-in entry off. An entry that is
+    not a program name is dropped. The console control is a later slice.
+  - Where a program is looked for: at the start, after `;`, `&&`, `||`,
+    `|`, `&` and a new line, inside `$( )`, backticks, `( )`, `{ }` and
+    `<( )`, after an assignment and a shell keyword, behind `env`, `nohup`,
+    `time`, `nice`, `xargs`, `exec`, `command`, `builtin`, `timeout`,
+    `stdbuf`, `setsid` and `ionice`, after `find -exec`, with a folder
+    before it, in quotes, in the string of `bash -c`, `sh -c` and `eval`,
+    and in a here document or here string given to a shell.
+  - **It reads text and can be got around** (a variable that holds the
+    program, a script written a moment ago, a command piped into a shell or
+    given to `ssh` or `srun`, a file a program opens by itself, `conda
+    init`). `hpc-deny-list.test.ts` lists what it is known to miss. It stops
+    mistakes; it is not a sandbox.
+  - The answer: `{ status: "refused", code, program, message }`, the
+    message one sentence that names what was refused and says that asking
+    again will not help. Nothing is sent to the login node. `HpcRunOptions
+    .record` is told `refused:<code>`.
+  - Recorded as a policy decision (`hpc-refusal-record.ts`), where the
+    Guard's refusals are: a line in `policy-decisions.jsonl` with `kind:
+    "tool"`, `id: "hpc_run"`, `action: "refused"`, `mode: "enforce"`,
+    `surface: "hpc"` and `target: "<code>:<program or startup file>"`, never
+    the command. As in the Guard's lines, the same decision is written once
+    in ten minutes.
+  - A session's environment setup passes the same check
+    (`HpcAgentSessionsOptions.refuses`): a setup that holds a refused
+    command is the problem `not_allowed`, from the agent (`invalid`, no
+    dialog) and from the dialog (the request stays open). It is recorded
+    with `id: "hpc_session"`.
+  - Tests: `electron/athena/hpc-deny-list.test.ts` (the table of command
+    lines), `hpc-deny.test.ts` (over the socket on the login node that runs
+    real commands, the config's list, the session's setup, the record).
+- Pause cluster access (slice 36): one switch on the "HPC cluster" page
+  (`hpc-settings.tsx`) that stops the agent's cluster access at once.
+  - The switch is main's: `HpcCluster.setPaused` (`hpc-cluster.ts`), over
+    `athena:hpc:pause` (`{ paused }`, row `F19`), preload
+    `hpcCluster.pause(paused)`. The state every window is pushed
+    (`athena:hpc:changed`) carries `paused: true` while it is on.
+  - The stopping is in the local socket (`hpc-socket.ts`).
+    `HpcSocketServer.admit` answers every request with the error `paused`
+    while the switch is on, before the operation is looked up: `status`
+    too, and a request written straight to the socket. When the switch is
+    turned on, the requests being worked on are answered `paused`
+    (`HpcSocketServer.pause`), the agent's running commands are hung up
+    (`HpcShell.stop`), and its open session dialogs are closed
+    (`HpcAgentSessions.closeDialogs`). While it is on the shell starts
+    nothing and no session dialog opens or is answered, for a request that
+    was past `admit` when the switch was turned.
+  - Not touched: jobs and other processes already on the cluster, the
+    sign-in and the connection, "Test connection", and the local models
+    (the bridge holds the same connection and is told nothing).
+  - Kept, so that turning the switch back goes on where it was: the
+    sessions the user accepted, and each chat's shell state on the cluster.
+    A command that was cut off saved what it had changed, as after any
+    hang-up. The next request works with no new sign-in.
+  - The switch is kept in `hpc.json` as `"paused": true` (left out while
+    off), so it is still on after a restart. Saving the form keeps it.
+    Delete removes the settings and keeps the pause (the file is then
+    `{"v": 1, "paused": true}`): only the switch turns it off.
+  - The plugin answers `paused` with one fixed text of its own in every
+    tool (athena `PAUSED_TEXT`).
+  - Tests: `electron/athena/hpc-pause.test.ts` (on the login node that runs
+    real commands, with the real plugin when an athena checkout is there),
+    `src/athena/managed/hpc-settings.test.tsx`. **Not seen in a running
+    Desktop:** the switch itself.
+- The session's folders and the file tool (slice 22, and slice 48): `hpc_files`
+  lists and reads files on the cluster anywhere the user's account may, and
+  writes and deletes them only inside the folders of the chat's accepted
+  session.
+  - **Reads go anywhere the account may (slice 48, the owner's decision of
+    2026-12-07).** The cluster already controls access, so it is not the
+    agent's job to limit what it reads: the read folders of slice 22 are
+    gone, from the settings form ("More read folders"), the session dialog,
+    the session (`readFolders`, `hpcReadFolders`, `read_folders` on the
+    socket and in `status`) and the file tool and the transfer
+    (`outside_read_folders`). What stays: the write folders and every rule
+    about them, the refusal of `..`, and the administrator's denied folders
+    (`hpc.denied_paths`), which refuse every operation, a read, a listing
+    and a download too, on the path the login node resolves. What the agent
+    reads goes to the model, so the settings page and the session dialog say
+    at their top: "What the agent reads goes to the model. Ensure you are
+    using a local model."
+  - Older files and plugins: an `hpc.json` or a remembered-sessions file
+    saved with read folders still loads, the old value is ignored, and the
+    next save leaves it out (the sessions file stays version 2). The
+    `session` operation takes a `read_folders` argument from an older
+    plugin and ignores it (`RETIRED_ARGUMENTS` in `hpc-agent-session.ts`)
+    instead of answering `bad_request`.
+  - The folders are one more value of a session
+    (`hpc-agent-session-types.ts`): `writeFolders`, a list of at most 16
+    folders under the rules of the working directory (`folderList`,
+    `hpc-cluster-types.ts`). The agent may write in the working directory
+    and the write folders (`hpcWriteFolders`). On the socket they are
+    `write_folders`; `status` reports them.
+  - A proposal that names none is shown with the user's `/scratch` folder
+    and the form's "More write folders" to write to (`defaultScratchFolder`:
+    **a cluster fact the plan still has open**, kept in one place). The
+    settings form saves the extra list in `hpc.json`; the state carries it
+    as text, one folder per line. The session dialog has a field for it.
+  - Folders take effect on Accept, like every value: a proposal that waits
+    in the dialog changes nothing (`HpcAgentSessions.folders`). A change of
+    folders is a changed session, so it gets the full dialog.
+  - The remembered sessions file is version 2 and holds the folders. A
+    version 1 file is still read; its sessions have no accepted folders, so
+    each gets the full dialog once.
+  - The `files` operation (`hpc-files.ts`) is enforced in main. The login
+    node works out where the path, each write folder and each denied folder
+    really are, every link followed, in one `exec` of a fixed `sh` script
+    (`hpc-files-node.ts`, script and arguments as base64); main compares, and
+    refuses a write outside the write folders (`refused`, with
+    `outside_write_folders` and one sentence) and anything under a denied
+    folder (`denied_path`). `..` in a path is refused, not worked out. Nothing is
+    written inside a write folder's `.athena` folder (`athena_folder`).
+  - A refusal is a line in `policy-decisions.jsonl` (`hpc-refusal-record.ts`):
+    `id` `hpc_files`, `target` the rule and the action, never the path. The
+    same decision is written once in ten minutes, as for a command.
+  - Bounds: a read answers at most 256 KiB from `offset` (64 KiB when not
+    said) and says the file's size; a file with a NUL byte or that is not
+    UTF-8 is `binary` and not returned; a write takes at most 1 MiB and
+    replaces a file only with `overwrite`; a listing is `ls -lA`, cut at
+    64 KiB. The HPC password is taken out of the content and the listing.
+  - **The race main cannot close.** Between main's check and the step that
+    acts, something on the cluster can swap a folder of the path for a link.
+    The step resolves the path again and does nothing when it changed
+    (`changed`), and a new file is made with `noclobber`. What is left is
+    the moment between the step's own check and its act.
+  - **The folders do not fence the shell.** `hpc_run` can read and write
+    whatever the user's account can. The one text check added here:
+    `chmod`, `chown` and `setfacl` on a path outside the write folders are
+    refused (`outside_write_folders`, `hpc-deny-list.ts`). It judges only a
+    path the text says in full, starting with `/`. Known to run: a relative
+    path after `cd`, `~/…`, `$HOME/…`, any variable, a link inside a write
+    folder that points outside, `find -exec chmod {}`, `xargs chmod`,
+    `chgrp`, and a program that changes permissions itself.
+  - Seams: `HpcFilesOptions.record` (what was asked and how it went, never
+    content: slices 37 and 44); `writeRefusal` and the two folder checks in
+    `hpc-files.ts` are where slice 25's denied paths went, and
+    `HpcDenyOptions` where its text check went; slice 38's transfer checks
+    its cluster path with `hpcResolve` in `hpc-files.ts` the same way; slice
+    24's ask-first cards are `before_call` in the plugin.
+  - Tests: `electron/athena/hpc-files.test.ts` (on the login node that runs
+    real commands, over the socket with a stand-in window, and with the real
+    plugin when an athena checkout is there), `hpc-deny-list.test.ts` (the
+    table for `chmod`, with what it misses),
+    `src/athena/managed/hpc-session-dialog.test.tsx`,
+    `hpc-settings.test.tsx`. **Not seen in a running Desktop:** the two
+    fields. **Not run on the cluster:** `sh`, `base64`, `readlink`, `stat`
+    and `tail -c` as the script uses them.
+- The trash (slice 23): `hpc_files` `delete` moves a file or a folder to
+  the trash, and `restore` puts it back.
+  - Where: `<write folder>/.athena/trash/<UTC time>-<random>/<name>`, in the
+    write folder the item is in (the deepest one), with `.athena-origin`
+    beside it holding the path it came from. One folder per delete, so two
+    deletes of one name never meet. The move never leaves the write folder.
+    When the item is on another file system than its write folder (a mount
+    inside it), nothing is deleted (`other_filesystem`): the trash never
+    copies. With a link in place of `.athena` or of the trash, there is no
+    trash: a delete does nothing (`failed`), and nothing is listed or
+    emptied through the link.
+  - A delete does not follow the last name: a link goes to the trash, not
+    what it points at. A folder of the session itself is not deleted
+    (`session_folder`), and nothing inside `.athena` (`athena_folder`).
+  - `restore` takes the `trash_path` a delete answered. It puts the item
+    back where `.athena-origin` says, when that is inside the same write
+    folder, and never over something that is there (`exists`: the item
+    stays in the trash). What `.athena-origin` says is checked like any
+    path: it is a file on the cluster.
+  - `trash` lists the items (at most 200) and the size; `empty_trash`
+    removes the trash of every write folder of the session for good. The
+    agent's `empty_trash` asks the user first on a hermes approval card:
+    the plugin's `pre_tool_call` hook, with a rule key of its own per call.
+    **Main cannot tell whether the card was shown**, so a request written
+    straight to the socket empties the trash; the card guards against a
+    mistake (slice 06 says what skips a card).
+  - Nothing is removed from the trash by age. It counts against the quota
+    until it is emptied.
+  - The settings page: "Trash" on the "HPC cluster" page shows the size
+    and has "Empty trash", which asks once more. `hpc-trash.ts`, over
+    `athena:hpc:trash` (`{ action: 'size' | 'empty' }`, row `F19`), preload
+    `hpcCluster.trash(action)`. It covers the trash of the project folder,
+    the `/scratch` folder, the form's extra write folders and the working
+    directory and write folders of each remembered session. It is the
+    user's own act: it works while cluster access is paused.
+  - Tests: `electron/athena/hpc-trash.test.ts`,
+    `src/athena/managed/hpc-settings.test.tsx`. **Not tested:** a delete
+    across two real file systems (the test computer has one), and the card
+    in a running hermes.
+- The folders the lab has denied (slice 25): `hpc.denied_paths` of the
+  signed client config, at most 32 full paths of folders on the cluster
+  (`hpcDeniedPaths(snapshot)` in `hpc-cluster-config.ts`; an entry that is
+  not a full path as athena's schema takes one is dropped). It is read from
+  the snapshot each time it is needed, so a config sync takes effect with no
+  build and no restart. The bundled default names none: with no verified
+  config, or an empty list, nothing changes. The console control is a later
+  slice.
+  - The rule is `deniedFolderOf` (`hpc-cluster-types.ts`): a folder is
+    denied when it is one of the list or inside one. A folder above a denied
+    one is not: it can be a session's folder, and what is under the denied
+    one is still refused by the file tool.
+  - The settings form: `HpcCluster.save` passes the list to
+    `checkHpcSettings`, which refuses the project folder and each write
+    folder that is denied, with the problem `denied_path`. The form
+    shows the reason on the field. Only main holds the list; the form
+    learns of it from main's answer.
+  - The session dialog: `HpcAgentSessions.check` refuses a working
+    directory and a write folder the same way. From the
+    agent the proposal is answered `invalid` and nothing is shown; from the
+    dialog the request stays open and the field says why. A session
+    accepted, or remembered, before a folder was denied keeps its values:
+    the file tool is what holds then. A remembered session, or saved
+    settings, that name a folder denied since are refused when they are
+    proposed again, so the agent has to name the folders itself.
+  - `hpc_files`: the node resolves each denied folder in the same step as
+    the path and the session's folders (`hpcResolve`), and main refuses a
+    path that ends in one, or inside one, with `denied_path`: for `list`,
+    `read`, `write`, `delete` and `restore`, whatever the session says, also
+    through a link, and also when the config names the folder by a link.
+    Recorded as `denied_path:<action>`, never the path.
+  - `hpc_run`: a command whose text names a denied folder is refused
+    (`denied_path` in `hpc-deny-list.ts`), and so is a session's
+    environment setup that does (`not_allowed`). The folder, or a path under
+    it, is looked for in every word of a command, in the target of a
+    redirection either way, and in a here document or here string; `//` and
+    `/./` are read as a shell reads them, and `..` is worked out in a word
+    that is a full path. Recorded as `denied_path:<the folder as the config
+    names it>`, never the command.
+  - **The check on `hpc_run` reads text.** Known to run: a relative path
+    after `cd` to the folder above, a path put together from a variable or a
+    command, a pattern that finds the folder (`/hpf/pat*`), a link that
+    leads there, a name that is encoded or read from a file, an array
+    assignment, a script, and a command on a folder above (`ls -R /hpf`).
+    Known to be refused though harmless: a command that only mentions the
+    path (`echo`, a commit message). It stops a mistake, not a determined
+    model; `hpc-deny-list.test.ts` pins both lists.
+  - The command line of the resolve step grows with the list, which is why
+    the schema bounds it (32 folders of at most 512 characters): with the
+    session's folders it stays under the 128 KiB one argument may have on
+    Linux.
+  - Tests: `electron/athena/hpc-denied-paths.test.ts` (the list, the form's
+    rules and `HpcCluster.save`, and over the socket on the login node that
+    runs real commands: the dialog, the file tool through a link, the
+    command, the record, an empty list, a list that changes),
+    `hpc-deny-list.test.ts` (the table), `hpc-settings.test.tsx`,
+    `hpc-session-dialog.test.tsx`. **Not exercised:** a signed sync into a
+    running Desktop (the tests change what the snapshot returns), and the
+    real cluster.
+- Ask before destructive commands (slice 24): `electron/athena/hpc-ask-first.ts`.
+  A command of `hpc_run` that is destructive in a way the trash does not undo
+  shows the user a hermes approval card before it runs. Everything else runs
+  with no card.
+  - The kinds, in the Desktop's code (`HPC_ASK_FIRST_KINDS`):
+    `rm-recursive` (`rm` with `-r`, `-R` or `--recursive`); `find-delete`
+    (`find … -delete`); `mv-bulk` (`mv` of two or more sources, or of a
+    source that is a pattern); `overwrite` (a redirection that empties its
+    target: `>`, `>|`, `&>`; not `>>`, and not to `/dev/…`);
+    `write-outside` (the target of a redirection, or what `cp`, `mv`, `rm`,
+    `tee`, `ln`, `install`, `rsync`, `scp`, `truncate`, `shred`, `unlink`,
+    an editor, `sed -i`, `perl -i`, `dd of=`, `touch`, `mkdir` or `rmdir`
+    changes, when it is a full path outside the write folders of the chat's
+    session and not under `/dev/`).
+  - The admin's list: `hpc.ask_first_commands` of the signed client config
+    (`hpcAskFirstCommands(snapshot)`), at most 64 bare program names; a
+    command that starts one is of the kind `admin:<program>`. Read from the
+    snapshot for every request, so a config sync takes effect with no build
+    and no restart. It only adds. The deny list is looked at first, so a
+    program on both admin lists is refused, not asked.
+  - Who decides and who asks. The list and the matching are in main. The
+    `athena_hpc` plugin holds neither: its `pre_tool_call` hook asks main
+    over the socket before hermes runs an `hpc_run` call, and for a command
+    of the list answers hermes `approve` with the card's text (the whole
+    command, and one sentence per kind) and a rule key.
+  - The socket's `ask_first` operation: `{ command, chat? }` →
+    `{ status: "ask", kinds: [...] }`, `{ status: "run" }` or
+    `{ status: "refused", code }` (the deny list's word; `run` is what
+    refuses and records). It needs no sign-in, sends nothing to the cluster
+    and records nothing. A chat with no accepted session is answered `run`:
+    its command will be answered `session_required`. Its deadline is 5 s;
+    the plugin waits less than that, since hermes gives a hook 30 s.
+  - The rule key is `hpc:<kinds>`: the kinds of the command, sorted and
+    joined by `+` (`hpc:rm-recursive`, `hpc:overwrite+rm-recursive`,
+    `hpc:admin:sbcast`). Hermes remembers "Allow this session" under that
+    key, per chat and in memory, so it covers that kind of command, or that
+    combination, in that chat only.
+  - When main cannot be asked. No Desktop, cluster access paused, or the
+    tools off: no card, since nothing can run and `hpc_run` says why. Main
+    is there and gives no usable answer (an older Desktop without the
+    operation, no answer in time): a card each time, with a rule key of its
+    own, that says Athena could not check the command.
+  - The reader is the deny list's (`walkHpcCommand` in `hpc-deny-list.ts`):
+    the two lists find a program in the same places and miss the same
+    things.
+  - `HERMES_YOLO_MODE`: hermes reads it when the backend starts and then
+    shows no approval card at all. `athenaBackendParentEnv`
+    (`backend-approval-env.ts`) takes it out of the environment `main.ts`
+    starts a local backend with, while row `F19` is on in an Athena build;
+    with the row off, and in a stock build, the environment is handed on as
+    it is. **Not covered:** a backend that was already running when the
+    Desktop started, a `HERMES_YOLO_MODE` line in the Profile's own `.env`,
+    `approvals.mode: off` (possible once row S44 is on) and cron's approve
+    mode. The per-chat switch (`/yolo`) is row S118b, which is not in an
+    Athena build.
+  - **What it is worth.** The card is hermes's, and main never hears of it:
+    main cannot tell a command the user accepted from one that never had a
+    card, and a request written straight to the socket runs with no card.
+    The check reads text (`hpc-ask-first.test.ts` lists what it is known to
+    miss: a program in a variable, a script, `git clean`, `rsync --delete`,
+    `find -exec rm`, `mv $FILES`, an overwrite by `cp`, a relative path
+    after `cd`). So the ask-first list guards against the model's mistakes
+    and is not a boundary. The deny list and the folder checks of the file
+    tool are what main enforces whatever a card did.
+  - **Noisy on purpose, for the owner to weigh:** every `>` to a file asks,
+    because the text does not say whether the file exists. "Allow this
+    session" on the first such card ends it for the chat.
+  - "Always allow…" in the card's menu is hermes's and is not hidden: that
+    needs a change in an upstream file. In Athena it is not saved while row
+    S46 is off.
+  - Tests: `electron/athena/hpc-ask-first.test.ts` (the table; the admin's
+    list; the operation over the socket on the login node that runs real
+    commands; the real plugin's hook when an athena checkout is there),
+    `backend-approval-env.test.ts` (the environment, and that `main.ts`
+    uses it for each backend start). **Not run:** the card in a running
+    hermes or Desktop (Run, Reject, "Allow this session" across two chats),
+    and a Desktop really started with `HERMES_YOLO_MODE=1`.
+- Copy a file between this computer and the cluster (slice 38):
+  `electron/athena/hpc-transfer.ts`, the socket's `transfer` operation, which
+  is what the `hpc_transfer` tool does. One file per request, at most
+  `HPC_TRANSFER_MAX_BYTES` (100 MB, the plan's open question 9). Folders
+  are not copied.
+  - The request: `{ direction: "upload" | "download", local_folder,
+    local_path, cluster_path, overwrite?, chat? }`; any other argument is a
+    `bad_request`. The answer: `{ status: "uploaded" | "downloaded", bytes,
+    cluster_path, local_path, replaced }` (the two paths as they really
+    are); `{ status: "refused", code, message }`; `{ status: "too_large",
+    size, limit_bytes }`; or only a status (`session_required`, the words
+    of `status` for a cluster that is not reachable, and the problems
+    listed in `HpcTransferProblem`).
+  - The cluster side is checked as the file tool checks, with `hpcResolve`
+    on the path the login node resolves: an upload must end inside a write
+    folder and outside its `.athena` folder (`outside_write_folders`,
+    `athena_folder`), a download may come from anywhere the user's account
+    may read (slice 48; until then from a read folder), and neither may be
+    under a folder of `hpc.denied_paths` (`denied_path`). It needs an accepted session.
+  - **The side on this computer** (`hpcLocalFile`). The file must be inside
+    `local_folder`, the chat's working folder, where both really are
+    (`realpath`, every link followed): `outside_local_folder`. Whatever the
+    folder, main refuses a path with a part that starts with a dot below
+    the folder (`.ssh`, `.env`, `.git`), and anything inside the Profile
+    (`$HERMES_HOME`), `~/Library`, `~/Applications`, `~/AppData` or
+    `~/.ssh`: `protected_local_path`. And main does not take as the folder
+    the file system's root, the home folder or a folder above it, or a
+    folder inside a protected one: `local_folder_too_wide`. A download goes
+    into a folder that is there; none is made.
+  - **Who says which folder is the chat's:** the plugin, which reads it
+    from hermes at call time (the folder the Desktop opened the chat in:
+    `host_workspace` or `cwd` of hermes's record for the chat, else the
+    Profile's configured working folder), never from the tool's arguments
+    and never from the shell's current directory. Main cannot check that
+    the folder is the chat's: any program of the user's can send another
+    one over the socket. So the folder keeps the model to the chat's own
+    files, and the rules of the paragraph above are what main holds
+    whatever folder it is told. **Decided here, for the owner to confirm:**
+    a chat whose working folder is the home folder can transfer nothing.
+  - Size: an upload over the limit is refused when the file is measured on
+    this computer, before anything is sent to the login node; a download
+    when the node says the file's size, before it sends a byte of it.
+  - Nothing is replaced unless the request says `overwrite`: an upload
+    answers `exists`, a download `local_exists`. With it, only a plain file
+    is replaced, never a folder or a link.
+  - The cards are the plugin's (`pre_tool_call`, athena `transfer_card`):
+    before every download, because it takes data off the cluster, and
+    before a call with `overwrite`; each with a rule key of its own, so
+    each time is asked. **Main cannot tell whether a card was shown**: a
+    request written straight to the socket transfers with no card (slice
+    06). The size limit and the folder rules on both sides are main's,
+    whatever a card did.
+  - How the bytes travel: on an `exec` channel of the connection main
+    holds, through two steps of the file script (`hpc-files-node.ts`): `put`
+    reads the file on its input, writes it beside the target
+    (`<name>.athena-part.<pid>`) and moves it into place when every byte
+    arrived (`mv -n` unless it replaces); `get` answers the size and then
+    the file's bytes as they are. A download is written to
+    `<name>.athena-part-<random>` beside its place (mode 0600) and linked
+    or renamed into place when whole. What is cut off (a time limit of
+    300 s, a dropped connection, whoever asked leaving) is removed. **Not
+    SFTP**, though the plan names it: the login node's SFTP server would
+    resolve paths apart from the one script that checks every other file
+    request, and the tests' login node has none.
+  - A file's bytes are not text: they are not scrubbed and not returned.
+    The answer holds paths and sizes. Slice 39 owns the leak sweep of this
+    path.
+  - A refusal is a line in `policy-decisions.jsonl` with `id`
+    `hpc_transfer` and `target` the rule and the direction, never a path.
+    `HpcTransferOptions.record` is told of each request (the two paths as
+    asked, the size, how it went) for slices 37 and 44; nothing reads it
+    yet.
+  - Tests: `electron/athena/hpc-transfer.test.ts` (on the login node that
+    runs real commands, between two throwaway folders: 3 MB of binary there
+    and back, the limit, the folders on both sides, links, the protected
+    places, overwrite, nothing left half; over the socket with the policy
+    decisions; the real plugin's tool and its cards when an athena checkout
+    is there). **Not run:** a 100 MB file over a real link (the time limit
+    may be short for a slow one), Windows paths, hermes's record of a
+    chat's folder in a running Desktop, and the cards in a running hermes.

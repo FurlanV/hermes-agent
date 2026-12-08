@@ -1,5 +1,6 @@
 // Athena HPC bridge: what main tells the renderer about it (F05 slices 06 and 07). No runtime imports, so the
-// renderer and the sandboxed preload can use these.
+// renderer and the sandboxed preload can use these. The rule for an HPC user name is here for the same reason: the
+// HPC cluster settings form checks with it (F19 slice 13).
 
 /**
  * - `off`: the bridge is not wanted. `reason`: `feature_off` (row F05), `switch_off` (`local_models.enabled`),
@@ -41,15 +42,51 @@ export interface HpcBridgeServerStatus {
  */
 export type HpcBridgeCredential = 'key' | 'none' | 'password'
 
-/** What the sign-in dialog sends, once: the HPC user name and password. Main keeps the password in memory only. */
+/** A POSIX-style account name, as an HPC login is: letters, digits, `.`, `_`, `-`; never starting with `-`. */
+const USERNAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/
+
+/** The user name as the login host takes it, or null when it is not one. */
+export function hpcUsername(value: unknown): null | string {
+  const name = typeof value === 'string' ? value.trim() : ''
+
+  return USERNAME.test(name) ? name : null
+}
+
+/**
+ * Why "Save on this computer" is not offered (F19 slice 15): `no_secret_store` (Linux with no secret service: what
+ * would encrypt the password protects nothing), `unavailable` (the system's secret store could not encrypt when a
+ * password was to be saved).
+ */
+export type HpcSaveBlocked = 'no_secret_store' | 'unavailable'
+
+/** Saving the password on this computer (F19 slice 15, hpc-credential.ts), as main says it. Never the password. */
+export interface HpcPasswordSaving {
+  /** Whether the sign-in dialog may offer "Save on this computer". */
+  canSave: boolean
+  /** Why not, when it may not. */
+  reason?: HpcSaveBlocked
+  /** Whether a password is saved on this computer now. */
+  saved: boolean
+}
+
+/**
+ * What the sign-in dialog sends, once: the HPC user name and password. Main keeps the password in memory only,
+ * unless `save` is true: then it also saves it on this computer once a login host has accepted it.
+ */
 export interface HpcBridgeSignIn {
   password: string
+  save?: boolean
   username: string
 }
 
 export interface HpcBridgeStatus {
   /** What main holds to sign in with (absent from builds before slice 07: read as `none` unless connected). */
   credential?: HpcBridgeCredential
+  /**
+   * Whether the password can be, and is, saved on this computer. Absent while that is not offered: feature row F19
+   * is off, or the build is from before F19 slice 15.
+   */
+  passwordSaving?: HpcPasswordSaving
   /** The default model server's forward (its loopback port), while connected and that server is up. */
   port?: number
   /** A stable word for why (see `HpcBridgeState`); absent when the state says it all. */
@@ -77,7 +114,7 @@ export interface AthenaHpcBridgeApi {
    * (`connected`, or why not).
    */
   connect: (signIn?: HpcBridgeSignIn) => Promise<HpcBridgeStatus>
-  /** Close the bridge and forget the password. */
+  /** Close the bridge and forget the password, a saved one too. */
   disconnect: () => Promise<HpcBridgeStatus>
   /** Forget the remembered user name (and so the sign-in: the bridge closes and the password is forgotten). */
   forgetUser: () => Promise<HpcBridgeStatus>

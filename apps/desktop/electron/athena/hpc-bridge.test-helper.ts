@@ -15,27 +15,9 @@ import {
 
 import { type AuthenticationType, type Connection, Server as SshServer, utils } from 'ssh2'
 
-export interface KeyPair {
-  private: string
-  public: string
-}
+import { type KeyPair, newKeyPair } from './hpc-standin-node'
 
-/**
- * A fresh ed25519 key pair. ssh2's own generator now and then (about 1 in 250) writes a pair that ssh2 cannot parse
- * back ("Malformed OpenSSH private key"), so a pair is only handed out once both halves parse.
- */
-export function newKeyPair(): KeyPair {
-  for (;;) {
-    const pair = utils.generateKeyPairSync('ed25519')
-
-    if (!(utils.parseKey(pair.private) instanceof Error) && !(utils.parseKey(pair.public) instanceof Error)) {
-      return pair
-    }
-  }
-}
-
-/** The key line of a public key as `known_hosts` has it, without a comment: `ssh-ed25519 AAAA…`. */
-export const keyLine = (publicKey: string): string => publicKey.trim().split(/\s+/).slice(0, 2).join(' ')
+export { keyLine, type KeyPair, newKeyPair } from './hpc-standin-node'
 
 function parsed(publicKey: string) {
   const key = utils.parseKey(publicKey)

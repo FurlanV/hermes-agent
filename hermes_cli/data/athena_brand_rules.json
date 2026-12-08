@@ -1,0 +1,82 @@
+{
+  "about": "F14: the one table of naming rules for the Athena build. The engine (hermes_cli/athena_brand.py) reads this file; the Desktop (apps/desktop/electron/athena/hermes-names.ts) holds the same values and a test on each side fails when they differ. Patterns are regular expressions that mean the same in JavaScript (with the u flag) and in Python.",
+  "name": "Hermes",
+  "product": "Athena",
+  "replacements": [
+    {
+      "from": "You are Hermes Agent, built by Nous Research.",
+      "to": "You are Athena, an AI assistant for researchers at SickKids.",
+      "why": "the agent's identity (owner, 2026-12-07)"
+    },
+    {
+      "from": "You are Hermes Agent, an intelligent AI assistant created by Nous Research.",
+      "to": "You are Athena, an AI assistant for researchers at SickKids.",
+      "why": "the identity sentence of older default SOUL.md files"
+    },
+    {
+      "from": "You are Hermes, a helpful AI assistant.",
+      "to": "You are Athena, an AI assistant for researchers at SickKids.",
+      "why": "the identity sentence of the SOUL.md that doctor --fix writes"
+    }
+  ],
+  "keep": [
+    { "pattern": "Hermes Agent v?[0-9]", "why": "the engine's version label" },
+    { "pattern": "Hermes Agent version", "why": "the engine's version label" },
+    { "pattern": "(?:fork of|built on|based on|powered by) Hermes Agent", "why": "the credit to the upstream project" },
+    { "pattern": "Hermes Agent \\(https?://", "why": "the credit to the upstream project, with its link" },
+    { "pattern": "Hey Hermes", "why": "the wake phrase a user says aloud" },
+    { "pattern": "Nous Hermes", "why": "a Nous model family" },
+    { "pattern": "Hermes[- ][0-9]", "why": "a Nous model name (Hermes 4, Hermes-3-Llama)" },
+    { "pattern": "X-Hermes-[A-Za-z-]+", "why": "a protocol header" },
+    { "pattern": "Hermes-(?:Agent|Desktop)\\b", "why": "a user-agent or package identifier" },
+    { "pattern": "Hermes(?:[/\\\\@=_]|\\.[A-Za-z])", "why": "part of a path, address or identifier" },
+    { "pattern": "[/\\\\@=_.]Hermes", "why": "part of a path, address or identifier" }
+  ],
+  "protect": [
+    { "pattern": "```[\\s\\S]*?(?:```|$)", "why": "a fenced code block: what the model or the user types" },
+    { "pattern": "~~~[\\s\\S]*?(?:~~~|$)", "why": "a fenced code block" },
+    { "pattern": "`[^`\\n]*`", "why": "inline code: a command, a path, a key" },
+    { "pattern": "[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9._~%+@$=&?#:;,!*{}\\\\/-]+", "why": "a URL" },
+    { "pattern": "(?:~|\\$[A-Za-z_]+|%[A-Za-z_]+%|[A-Za-z]:)?[/\\\\][A-Za-z0-9._~%+@${}\\\\/-]*", "why": "a file path" }
+  ],
+  "examples": [
+    { "in": "Hermes is working", "out": "Athena is working" },
+    { "in": "Restart Hermes Desktop to save images", "out": "Restart Athena to save images" },
+    { "in": "Connect to a Hermes gateway. A Hermes install", "out": "Connect to an Athena gateway. An Athena install" },
+    { "in": "Part of Hermes' installation; Hermes’s own memory", "out": "Part of Athena's installation; Athena’s own memory" },
+    { "in": "The app called 'Hermes', and more", "out": "The app called 'Athena', and more" },
+    { "in": "Sign in to Hermes Cloud, then Hermes connects", "out": "Sign in to Athena Cloud, then Athena connects" },
+    { "in": "Switch the active Hermes profile", "out": "Switch the active Athena profile" },
+    { "in": "Could not load the Hermes plugin catalog.", "out": "Could not load the Athena plugin catalog." },
+    { "in": "Classic Hermes", "out": "Classic Athena" },
+    { "in": "Hermes HUD", "out": "Athena HUD" },
+    { "in": "Hermes skin", "out": "Athena skin" },
+    { "in": "You are Hermes Agent, built by Nous Research. Be direct: match the length", "out": "You are Athena, an AI assistant for researchers at SickKids. Be direct: match the length" },
+    { "in": "For help with Hermes Agent itself — configuring, setting up", "out": "For help with Athena itself — configuring, setting up" },
+    { "in": "Setting up Hermes Agent", "out": "Setting up Athena" },
+    { "in": "Hermes Agent's own files", "out": "Athena's own files" },
+    { "in": "You are Hermes, a calm and friendly voice assistant.", "out": "You are Athena, a calm and friendly voice assistant." },
+    { "in": "Create or restore state snapshots of Hermes config/state", "out": "Create or restore state snapshots of Athena config/state" },
+    { "in": "Run `hermes gateway setup`, then Hermes connects", "out": "Run `hermes gateway setup`, then Athena connects" },
+    { "in": "Run `Hermes setup` so Hermes can start", "out": "Run `Hermes setup` so Athena can start" },
+    { "in": "Run hermes gateway setup to let Hermes answer", "out": "Run hermes gateway setup to let Athena answer" },
+    { "in": "Hermes reads ~/.hermes/config.yaml and ~/Library/Application Support/Hermes/state.db", "out": "Athena reads ~/.hermes/config.yaml and ~/Library/Application Support/Hermes/state.db" },
+    { "in": "Set HERMES_HOME so Hermes finds %LOCALAPPDATA%\\Hermes\\logs", "out": "Set HERMES_HOME so Athena finds %LOCALAPPDATA%\\Hermes\\logs" },
+    { "in": "pip install hermes-agent installs Hermes", "out": "pip install hermes-agent installs Athena" },
+    { "in": "Hermes Agent v0.23.4", "out": "Hermes Agent v0.23.4" },
+    { "in": "Show Hermes Agent version", "out": "Show Hermes Agent version" },
+    { "in": "Athena is a fork of Hermes Agent by Nous Research.", "out": "Athena is a fork of Hermes Agent by Nous Research." },
+    { "in": "See https://github.com/NousResearch/Hermes-Function-Calling and https://hermes-agent.nousresearch.com/docs/Hermes for Hermes docs", "out": "See https://github.com/NousResearch/Hermes-Function-Calling and https://hermes-agent.nousresearch.com/docs/Hermes for Athena docs" },
+    { "in": "Open hermes://settings in Hermes", "out": "Open hermes://settings in Athena" },
+    { "in": "Hermes runs this:\n```bash\necho Hermes > ~/.hermes/note\n```\nthen Hermes reports", "out": "Athena runs this:\n```bash\necho Hermes > ~/.hermes/note\n```\nthen Athena reports" },
+    { "in": "Toggle the 'Hey Hermes' wake word listener", "out": "Toggle the 'Hey Hermes' wake word listener" },
+    { "in": "Hermes 4 and Hermes-3-Llama-3.1 are Nous Hermes models; Hermes can call them", "out": "Hermes 4 and Hermes-3-Llama-3.1 are Nous Hermes models; Athena can call them" },
+    { "in": "Send the X-Hermes-Session-Token header and the Hermes-Agent/1.0 user agent to Hermes", "out": "Send the X-Hermes-Session-Token header and the Hermes-Agent/1.0 user agent to Athena" },
+    { "in": "HermesGateway, HERMES_HOME, hermes gateway setup", "out": "HermesGateway, HERMES_HOME, hermes gateway setup" },
+    { "in": "Hermes が自動で再試行します", "out": "Athena が自動で再試行します", "locale": "ja" },
+    { "in": "a Hermes", "out": "a Athena", "locale": "es" },
+    { "in": "Hermes’ eigener Speicher", "out": "Athenas eigener Speicher", "locale": "de" },
+    { "in": "la version de Hermes", "out": "la version d’Athena", "locale": "fr" },
+    { "in": "这会将模式加入永久允许列表 (~/.hermes/config.yaml)。Hermes 对类似命令将不再询问。", "out": "这会将模式加入永久允许列表 (~/.hermes/config.yaml)。Athena 对类似命令将不再询问。", "locale": "zh" }
+  ]
+}

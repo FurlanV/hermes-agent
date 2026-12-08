@@ -7,8 +7,9 @@
  * - `kind` and `why`: what the text is;
  * - `action`: `replace`, `keep` or `flag` (F14 decision 3, `electron/athena/hermes-names.ts`);
  * - `route`: how a `replace` row reaches Athena: `direct` (the line itself is wrapped in `brandText`),
- *   `error` (an error message, branded where the app shows errors), `plugin` (a plugin's translations, branded
- *   by the plugin i18n pass) or `deferred` (Bot Mode code, left as written for now: see the F14 open questions).
+ *   `error` (an error message, branded where the app shows errors) or `plugin` (a plugin's translations, branded
+ *   by the plugin i18n pass). Bot Mode code is `direct` too: it wraps with `brandText` from its own `brand.ts`,
+ *   which takes the name from the plugin SDK. `deferred` is a route no rule uses any more.
  * - `done`: a `direct` row whose line calls `brandText(`, or follows a line ending in `brandText(`.
  */
 import { execFileSync } from 'node:child_process'
@@ -102,8 +103,8 @@ const RULES: Rule[] = [
     null,
     'Bot Mode code',
     'auto',
-    'deferred',
-    'Bot Mode (off in Athena, row S123) can import only the plugin SDK, and its tests mock the SDK without brandText'
+    'direct',
+    'Bot Mode (off in Athena, row S123) can import only the plugin SDK: it wraps with brandText from its brand.ts'
   ],
   [
     /^src\/plugins\/[^/]+\/(i18n|[\w-]*-locales|group-surface-[\w-]+)\.ts$/,
@@ -176,7 +177,10 @@ function classify(file: string, code: string): Omit<SourceRow, 'done' | 'file' |
         action: named,
         kind,
         route: '-',
-        why: named === 'flag' ? 'a pending name: the owner decides (F14 slice 07)' : 'names the engine (Hermes Agent)'
+        why:
+          named === 'flag'
+            ? 'a pending name: the owner decides'
+            : 'the engine version label, the upstream credit, or part of a command, path or identifier'
       }
     }
   }

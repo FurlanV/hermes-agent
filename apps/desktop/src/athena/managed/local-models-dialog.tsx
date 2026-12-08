@@ -5,15 +5,26 @@
  * the connection is for, asks for the HPC user name and password, and says the password is kept only while Athena
  * is open and is never saved.
  *
+ * Where main offers it (F19 slice 15: `passwordSaving` of the status, absent while feature row F19 is off), the
+ * dialog has a "Save on this computer" checkbox, not ticked. It then says instead that the password is kept in
+ * memory unless the box is ticked, how a saved one is protected and removed, and what that protection is worth.
+ * Main decides whether saving is possible: where it is not, the box is disabled and the reason is shown. The
+ * choice goes to main with the password; this window saves nothing.
+ *
  * The password lives in this component's state only while the dialog is open. On Connect it is taken out of the
  * field and handed to main once (`signInToLocalModels`); the field is empty from that moment, whatever main
  * answers. Closing the dialog unmounts the form. Nothing here writes it to a store, to storage or to a log.
+ *
+ * The HPC cluster's connection test asks with the same dialog (F19 slice 14, `purpose: 'cluster'`): the user name is
+ * the one saved in the HPC cluster settings, and Connect hands the password to main with the test
+ * (`testHpcCluster`). It is one sign-in: whichever asked, the other is signed in too.
  */
 
 import { useStore } from '@nanostores/react'
 import { type FormEvent, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -25,6 +36,10 @@ import {
 import { Input } from '@/components/ui/input'
 import { notify } from '@/store/notifications'
 
+import type { HpcSaveBlocked } from '../../../electron/athena/hpc-bridge-types'
+import { HPC_TEST_FAILURES } from '../../../electron/athena/hpc-cluster-types'
+
+import { $hpcCluster, testHpcCluster } from './hpc-cluster'
 import {
   $hpcBridge,
   $localModelsDialog,
@@ -33,6 +48,15 @@ import {
   type HpcBridgeStatus,
   signInToLocalModels
 } from './local-models'
+
+/** What the dialog says when the HPC cluster's connection test asks for the sign-in. */
+export const HPC_CLUSTER_DIALOG = {
+  connect: 'Sign in',
+  connecting: 'Signing in…',
+  intro: 'To test the connection, Athena signs in to the HPC cluster from this computer with your HPC account.',
+  title: 'Sign in to the HPC cluster',
+  usernameHint: 'Change the username in Settings › HPC cluster.'
+} as const
 
 export const LOCAL_MODELS_DIALOG = {
   cancel: 'Cancel',
@@ -44,6 +68,19 @@ export const LOCAL_MODELS_DIALOG = {
   passwordKept: 'Your password is kept only while Athena is open and is never saved.',
   title: 'Connect to local models',
   username: 'HPC username'
+} as const
+
+/** What the dialog says where the password can be saved on this computer (F19 slice 15). */
+export const SAVE_PASSWORD = {
+  blocked: {
+    no_secret_store:
+      'This computer has no secret store (GNOME Keyring or KWallet) to encrypt the password with, so Athena cannot save it.',
+    unavailable: "This computer's secret store is not available, so Athena cannot save the password."
+  } satisfies Record<HpcSaveBlocked, string>,
+  kept: 'Your password is kept only in memory, while Athena is open, unless you tick "Save on this computer". A saved password is encrypted with this computer\'s secret store, and you can remove it with Forget in Settings › HPC cluster.',
+  save: 'Save on this computer',
+  worth:
+    'Saving protects the password from a copied disk and from other users of this computer, not from programs running as you.'
 } as const
 
 /** What the dialog says when a sign-in did not go through, by main's reason. */
@@ -74,8 +111,14 @@ export function signInError(status: HpcBridgeStatus | null): null | string {
 }
 
 function SignInForm() {
-  const remembered = useStore($hpcBridge)?.username ?? ''
-  const [username, setUsername] = useState(remembered)
+  const cluster = useStore($localModelsDialog).purpose === 'cluster'
+  const clusterState = useStore($hpcCluster)
+  const bridge = useStore($hpcBridge)
+  const [username, setUsername] = useState((cluster ? clusterState?.settings.username : bridge?.username) ?? '')
+  // Main says whether the password can be saved on this computer; it says nothing while row F19 is off.
+  const saving = (cluster ? clusterState : bridge)?.passwordSaving
+  const [save, setSave] = useState(false)
+  const words = cluster ? { ...LOCAL_MODELS_DIALOG, ...HPC_CLUSTER_DIALOG } : LOCAL_MODELS_DIALOG
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<null | string>(null)
@@ -90,10 +133,26 @@ function SignInForm() {
     }
 
     // The password leaves the field now and goes to main once; nothing in this window keeps it.
-    const signIn = { password, username: username.trim() }
+    const signIn = { password, save: save && saving?.canSave === true, username: username.trim() }
     setPassword('')
     setBusy(true)
     setError(null)
+
+    if (cluster) {
+      const result = await testHpcCluster(signIn.password, signIn.save)
+      signIn.password = ''
+
+      // Signed in: the section says how the rest of the test went. Else the dialog says why, and asks again.
+      if (result?.state.signedIn) {
+        closeLocalModelsDialog()
+      } else {
+        setBusy(false)
+        setError(result?.failure ? HPC_TEST_FAILURES[result.failure] : SIGN_IN_FAILED)
+        passwordRef.current?.focus()
+      }
+
+      return
+    }
 
     const status = await signInToLocalModels(signIn)
     signIn.password = ''
@@ -122,18 +181,20 @@ function SignInForm() {
   return (
     <form className="grid gap-4" data-testid="athena-local-models-form" onSubmit={event => void submit(event)}>
       <DialogHeader>
-        <DialogTitle>{LOCAL_MODELS_DIALOG.title}</DialogTitle>
-        <DialogDescription>{LOCAL_MODELS_DIALOG.intro}</DialogDescription>
+        <DialogTitle>{words.title}</DialogTitle>
+        <DialogDescription>{words.intro}</DialogDescription>
       </DialogHeader>
       <label className="grid gap-1 text-xs text-(--ui-text-secondary)">
         {LOCAL_MODELS_DIALOG.username}
         <Input
           autoComplete="off"
-          disabled={busy}
+          // For the cluster the user name is a saved setting, not something this dialog changes.
+          disabled={busy || cluster}
           name="athena-hpc-username"
           onChange={event => setUsername(event.target.value)}
           value={username}
         />
+        {cluster ? <span className="text-(--ui-text-tertiary)">{HPC_CLUSTER_DIALOG.usernameHint}</span> : null}
       </label>
       <label className="grid gap-1 text-xs text-(--ui-text-secondary)">
         {LOCAL_MODELS_DIALOG.password}
@@ -150,7 +211,24 @@ function SignInForm() {
           value={password}
         />
       </label>
-      <p className="text-xs text-(--ui-text-tertiary)">{LOCAL_MODELS_DIALOG.passwordKept}</p>
+      {saving ? (
+        <div className="grid gap-1 text-xs text-(--ui-text-tertiary)">
+          <label className="flex items-center gap-2 text-(--ui-text-secondary)">
+            <Checkbox
+              checked={save && saving.canSave}
+              data-testid="athena-hpc-save-password"
+              disabled={busy || !saving.canSave}
+              onCheckedChange={checked => setSave(checked === true)}
+            />
+            {SAVE_PASSWORD.save}
+          </label>
+          {saving.reason ? <p data-testid="athena-hpc-save-blocked">{SAVE_PASSWORD.blocked[saving.reason]}</p> : null}
+          <p>{SAVE_PASSWORD.kept}</p>
+          <p>{SAVE_PASSWORD.worth}</p>
+        </div>
+      ) : (
+        <p className="text-xs text-(--ui-text-tertiary)">{LOCAL_MODELS_DIALOG.passwordKept}</p>
+      )}
       {error ? (
         <p className="text-xs text-destructive" data-testid="athena-local-models-error" role="alert">
           {error}
@@ -166,7 +244,7 @@ function SignInForm() {
           {LOCAL_MODELS_DIALOG.cancel}
         </Button>
         <Button disabled={!ready} type="submit">
-          {busy ? LOCAL_MODELS_DIALOG.connecting : LOCAL_MODELS_DIALOG.connect}
+          {busy ? words.connecting : words.connect}
         </Button>
       </DialogFooter>
     </form>
@@ -185,9 +263,10 @@ export function AthenaLocalModelsDialog() {
           data-testid="athena-local-models-dialog"
           // With a remembered user name the cursor starts in the password field (else in the first field).
           onOpenAutoFocus={event => {
-            const field = $hpcBridge.get()?.username
-              ? document.querySelector<HTMLInputElement>('input[name="athena-hpc-password"]')
-              : null
+            const field =
+              $localModelsDialog.get().purpose === 'cluster' || $hpcBridge.get()?.username
+                ? document.querySelector<HTMLInputElement>('input[name="athena-hpc-password"]')
+                : null
 
             if (field) {
               event.preventDefault()

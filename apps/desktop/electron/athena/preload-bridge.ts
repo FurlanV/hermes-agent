@@ -29,6 +29,20 @@ const HPC_BRIDGE_CONNECT = 'athena:hpc-bridge:connect'
 const HPC_BRIDGE_DISCONNECT = 'athena:hpc-bridge:disconnect'
 const HPC_BRIDGE_FORGET_USER = 'athena:hpc-bridge:forget-user'
 const HPC_BRIDGE_CHANGED = 'athena:hpc-bridge:changed'
+// Mirrors HPC_CLUSTER_CHANNELS in hpc-cluster-types.ts (F19 slices 13 and 14: the HPC cluster settings, and the
+// connection test).
+const HPC_CLUSTER_STATUS = 'athena:hpc:status'
+const HPC_CLUSTER_SAVE = 'athena:hpc:save'
+const HPC_CLUSTER_DELETE = 'athena:hpc:delete'
+const HPC_CLUSTER_TEST = 'athena:hpc:test'
+const HPC_CLUSTER_SIGN_OUT = 'athena:hpc:sign-out'
+const HPC_CLUSTER_PAUSE = 'athena:hpc:pause'
+const HPC_CLUSTER_TRASH = 'athena:hpc:trash'
+const HPC_CLUSTER_CHANGED = 'athena:hpc:changed'
+// Mirrors HPC_SESSION_CHANNELS in hpc-agent-session-types.ts (F19 slice 19: the session the agent proposes).
+const HPC_SESSION_PENDING = 'athena:hpc:session:pending'
+const HPC_SESSION_ANSWER = 'athena:hpc:session:answer'
+const HPC_SESSION_CHANGED = 'athena:hpc:session:changed'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -79,6 +93,43 @@ export function exposeAthenaBridge(): void {
 
         return () => {
           ipcRenderer.removeListener(HPC_BRIDGE_CHANGED, listener)
+        }
+      }
+    },
+    // F19 slices 13 and 14: the HPC cluster settings and the connection test. The calls reject while feature row
+    // F19 is off. `test` may carry the sign-in dialog's password: handed to main once, kept nowhere here.
+    hpcCluster: {
+      status: () => ipcRenderer.invoke(HPC_CLUSTER_STATUS),
+      save: (settings: unknown) => ipcRenderer.invoke(HPC_CLUSTER_SAVE, settings),
+      delete: () => ipcRenderer.invoke(HPC_CLUSTER_DELETE),
+      test: (signIn?: { password: string }) =>
+        signIn ? ipcRenderer.invoke(HPC_CLUSTER_TEST, signIn) : ipcRenderer.invoke(HPC_CLUSTER_TEST),
+      signOut: () => ipcRenderer.invoke(HPC_CLUSTER_SIGN_OUT),
+      // Slice 36: the "Pause cluster access" switch.
+      pause: (paused: boolean) => ipcRenderer.invoke(HPC_CLUSTER_PAUSE, { paused: paused === true }),
+      // Slice 23: the size of the trash of the agent's deletes, and "Empty trash".
+      trash: (action: 'empty' | 'size') =>
+        ipcRenderer.invoke(HPC_CLUSTER_TRASH, { action: action === 'empty' ? 'empty' : 'size' }),
+      onChanged: (callback: (state: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(HPC_CLUSTER_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_CLUSTER_CHANGED, listener)
+        }
+      }
+    },
+    // F19 slice 19: the session the agent proposes for a chat. `answer` is the user's Accept or Cancel in the
+    // dialog: the only way a session is accepted. The calls reject while feature row F19 is off.
+    hpcSession: {
+      pending: () => ipcRenderer.invoke(HPC_SESSION_PENDING),
+      answer: (answer: unknown) => ipcRenderer.invoke(HPC_SESSION_ANSWER, answer),
+      onChanged: (callback: (requests: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(HPC_SESSION_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_SESSION_CHANGED, listener)
         }
       }
     },

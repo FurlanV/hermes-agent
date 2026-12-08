@@ -25,6 +25,7 @@ from tools.registry import _MAX_TOOL_ERROR_CHARS as _TOOL_ERROR_MAX_LEN
 from toolsets import resolve_toolset, validate_toolset
 from tools.arg_coercion import coerce_tool_args
 from tools.todo_tool import TODO_LEGACY_ALIASES, TODO_SCHEMA
+from hermes_cli import athena_brand
 
 logger = logging.getLogger(__name__)
 
@@ -222,6 +223,7 @@ def _live_tool_defs_entry(cache_key: tuple) -> Optional[list[dict[str, Any]]]:
     return cached
 
 
+@athena_brand.branded_tools
 def get_tool_definitions(enabled_toolsets: Optional[list[str]] = None, disabled_toolsets: Optional[list[str]] = None,
                          quiet_mode: bool = False, skip_tool_search_assembly: bool = False) -> list[dict[str, Any]]:
     """Tool definitions for model API calls, filtered by toolset.

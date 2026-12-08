@@ -34,6 +34,10 @@ export const BUNDLED_DEFAULT_CONFIG = {
     "remote": false
   },
   "features": {},
+  "hpc": {
+    "login_host": "slogin.ccm.sickkids.ca",
+    "login_port": 22
+  },
   "managed": {
     "features": "enforce",
     "models": "enforce",

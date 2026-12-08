@@ -3228,6 +3228,8 @@ def main():
     _set_process_title()
     _warn_if_unsupervised_pid1()
     _advertise_agent_env()
+    from hermes_cli import athena_brand
+    athena_brand.install_cli()
 
     # Force UTF-8 stdio on Windows before anything prints.  No-op elsewhere.
     try:

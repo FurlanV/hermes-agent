@@ -6,7 +6,8 @@
  *   `AthenaLocalModelStatus`.
  * - Settings › Model, "Local models" (`AthenaLocalModelsSettings`): the connection's status in full, each local
  *   model's status, Connect or Disconnect (which also forgets the password), and the remembered user name with
- *   Forget.
+ *   Forget. While the HPC cluster is on, a link opens Settings › HPC cluster (F19 slice 45): the user name is the
+ *   same one there.
  *
  * Everything is read from main's bridge status (`$hpcBridge`) and the role's list; main pushes each change, so the
  * words follow the bridge as it goes down and comes back. Nothing shows while local models are off.
@@ -22,6 +23,8 @@ import { Network } from '@/lib/icons'
 import type { AthenaHpcBridgeApi, HpcBridgeStatus } from '../../../electron/athena/hpc-bridge-types'
 import { findModelEntry } from '../../../electron/athena/model-policy'
 
+import { $hpcClusterOn } from './hpc-cluster'
+import { openHpcSettings } from './hpc-settings-page'
 import { $hpcBridge, offerConnect } from './local-models'
 import {
   bridgeStatus,
@@ -61,8 +64,15 @@ export const LOCAL_MODELS_SETTINGS = {
   connection: 'Connection to the HPC',
   disconnect: 'Disconnect',
   forget: 'Forget',
+  /** The link to Settings › HPC cluster, shown while the HPC cluster is on (F19 slice 45). */
+  hpcSettings: 'HPC cluster settings',
   intro:
     'Local models run on the HPC. Athena connects to them from this computer while it is open. Disconnecting also forgets your password; Athena never saves it.',
+  /** Added while the HPC cluster settings are there (F19 slice 14): it is one sign-in for both. */
+  introCluster: 'It also signs you out of the HPC cluster.',
+  /** Said instead of `intro` where the password can be saved on this computer (F19 slice 15). */
+  introSaving:
+    'Local models run on the HPC. Athena connects to them from this computer while it is open. Disconnecting also forgets your password, and removes it from this computer if you saved it there.',
   title: 'Local models',
   username: 'Remembered HPC username',
   usernameHint: 'Filled in for you the next time you connect. Forgetting it also disconnects.'
@@ -75,6 +85,7 @@ const bridgeApi = (): AthenaHpcBridgeApi | undefined =>
 export function AthenaLocalModelsSettings() {
   const status = useStore($hpcBridge)
   const models = enforcedModels(useStore($managedModels))
+  const cluster = useStore($hpcClusterOn)
   const [busy, setBusy] = useState(false)
 
   if (!models || !models.localModels.on || models.localModels.configured.length === 0) {
@@ -103,7 +114,10 @@ export function AthenaLocalModelsSettings() {
   return (
     <section data-testid="athena-local-models-settings">
       <SectionHeading icon={Network} title={LOCAL_MODELS_SETTINGS.title} />
-      <p className="mb-3 text-xs text-muted-foreground">{LOCAL_MODELS_SETTINGS.intro}</p>
+      <p className="mb-3 text-xs text-muted-foreground">
+        {status?.passwordSaving ? LOCAL_MODELS_SETTINGS.introSaving : LOCAL_MODELS_SETTINGS.intro}
+        {cluster ? ` ${LOCAL_MODELS_SETTINGS.introCluster}` : null}
+      </p>
       <div className="grid gap-1">
         <ListRow
           action={
@@ -157,6 +171,11 @@ export function AthenaLocalModelsSettings() {
           />
         ) : null}
       </div>
+      {cluster ? (
+        <Button data-testid="athena-local-models-hpc-settings" onClick={openHpcSettings} size="inline" variant="link">
+          {LOCAL_MODELS_SETTINGS.hpcSettings}
+        </Button>
+      ) : null}
     </section>
   )
 }

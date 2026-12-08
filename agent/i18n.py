@@ -25,6 +25,7 @@ from typing import Any
 
 from agent import i18n_layers
 from agent.i18n_languages import language_options
+from hermes_cli import athena_brand
 
 logger = logging.getLogger(__name__)
 
@@ -259,6 +260,7 @@ def t(key: str, lang: str | None = None, **format_kwargs: Any) -> str:
     if value is None:
         logger.debug("i18n miss: key=%r lang=%r", key, target)
         value = key
+    value = athena_brand.brand(value, target)
     if not format_kwargs:
         return value
     try:

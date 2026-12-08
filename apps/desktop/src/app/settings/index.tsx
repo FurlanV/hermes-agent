@@ -3,6 +3,12 @@ import { type ComponentType, useCallback, useEffect, useMemo, useRef } from 'rea
 import { Navigate, useLocation, useNavigate } from 'react-router'
 
 import { useFeatureEntry, useFeatureFilter } from '@/athena/managed/features'
+import {
+  AthenaHpcSettingsPage,
+  hpcSettingsNavGroup,
+  useHpcSettingsListed,
+  useHpcSettingsStockFallback
+} from '@/athena/managed/hpc-settings-page'
 import { filterSettingsNav } from '@/athena/managed/settings-entries'
 import { useSettingsRouteGuard } from '@/athena/managed/settings-route-guard'
 import { codiconIcon } from '@/components/ui/codicon'
@@ -93,7 +99,9 @@ const SETTINGS_VIEWS: readonly SettingsViewId[] = [
   'sessions',
   'backup',
   'plugins',
-  'about'
+  'about',
+  // Athena (F19 slice 45): Settings › HPC cluster.
+  'hpc'
 ]
 
 // Pages that take nothing but the resolved sub-page.
@@ -104,6 +112,7 @@ const SUBPAGE_VIEWS: Partial<Record<SettingsViewId, ComponentType<{ subpage?: st
   // redirect lands doesn't flash the fallback view.
   connections: GatewaySettings,
   gateway: GatewaySettings,
+  hpc: AthenaHpcSettingsPage,
   keybinds: KeybindSettings,
   notifications: NotificationsSettings
 }
@@ -263,6 +272,8 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
   }, [activeView, setActiveView, webAccessAvailable])
 
   const featureFilter = useFeatureFilter()
+  // Athena (F19 slice 45): the "HPC cluster" entry, listed after "Model" while the HPC cluster is on.
+  const hpcListed = useHpcSettingsListed()
 
   const registeredNavGroups: OverlayNavGroup[] = useMemo(
     () =>
@@ -292,6 +303,10 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
                   onSelect: () => setActiveView('vault')
                 }
               ]
+            }
+
+            if (s.id === 'model' && hpcListed) {
+              return [entry, hpcSettingsNavGroup(activeView === 'hpc', () => setActiveView('hpc'))]
             }
 
             return [entry]
@@ -480,6 +495,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
       billingView,
       canViewPlans,
       featureFilter,
+      hpcListed,
       keysView,
       plugins,
       providerView,
@@ -505,6 +521,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
   )
 
   useSettingsRouteGuard({ filter: featureFilter, navGroups, openHome: openSettingsHome, search })
+  useHpcSettingsStockFallback(activeView === 'hpc', openSettingsHome)
 
   const activeGroup = navGroups.find(group => group.active)
   const activeChild = activeGroup?.children?.find(child => child.active)

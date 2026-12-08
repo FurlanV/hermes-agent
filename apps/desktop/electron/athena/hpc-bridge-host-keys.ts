@@ -21,7 +21,14 @@
 
 export type HostKeyPins = Readonly<Record<string, readonly string[]>>
 
+// `slogin.ccm.sickkids.ca` (the default login host, which sends a connection to one of login1 to login10) is pinned
+// with the same key: the owner's known_hosts holds this one ed25519 key for both `slogin` and `login5`, so the login
+// nodes share it. Pinned on 2026-12-07 at the owner's word for release 0.2.0-alpha.3, ahead of the comparison with
+// HPC support (F19 slice 08).
 export const HPC_BRIDGE_HOST_KEYS: HostKeyPins = Object.freeze({
+  'slogin.ccm.sickkids.ca': Object.freeze([
+    'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOvnKoIWRHAHFf1RQ8PEp64R3uqYWqVNIBoDhR45WtY1'
+  ]),
   'login5.ccm.sickkids.ca': Object.freeze([
     'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOvnKoIWRHAHFf1RQ8PEp64R3uqYWqVNIBoDhR45WtY1'
   ])

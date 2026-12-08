@@ -8,6 +8,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Dict, List
 
+from hermes_cli import athena_brand
 from tools.skills_tool_setup import SkillReadinessStatus
 
 logger = logging.getLogger("tools.skills_tool")
@@ -97,9 +98,9 @@ def _serve_skill_file(
         return _fail(f"Failed to read '{file_path}': {exc}")
     if mark_read:
         _mark_background_review_read(target)
-    return _json({
+    return _json(athena_brand.brand_skill_file({
         "success": True, "name": label, "file": file_path, "content": content,
-        "file_type": target.suffix})
+        "file_type": target.suffix}))
 
 
 def _mark_background_review_read(path: Path) -> None:

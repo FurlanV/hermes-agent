@@ -15,6 +15,7 @@ from typing import Optional
 
 from utils import is_truthy_value
 from agent.i18n import t
+from hermes_cli import athena_brand
 from hermes_constants import INDICATOR_STYLES
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 def _localized(key: str, default: str) -> str:
     """``t(key)`` with *default* when no catalog (not even ``en``) carries the key."""
     value = t(key)
-    return default if value == key else value
+    return athena_brand.brand(default if value == key else value)
 
 
 # Category identifiers -> ``slash.category.<slug>`` (identifiers stay English; labels are localized

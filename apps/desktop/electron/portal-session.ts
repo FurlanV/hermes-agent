@@ -1,5 +1,6 @@
 import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'electron'
 
+import { brandText } from './athena/brand-text'
 import { isExpectedOauthNavigationAbort } from './oauth-navigation'
 import { cookiesHavePortalSession, portalAccessCookies, type PortalCookie } from './portal-cookies'
 import { installWindowRendererLifecycle } from './window-renderer-lifecycle'
@@ -233,7 +234,7 @@ export function createPortalSession({
       // hang the discovery call behind an invisible window.
       const outcome = await driveCookieWindow(sess, previous, {
         kind: 'portal-renew',
-        title: 'Renewing Hermes Cloud session…',
+        title: brandText('Renewing Hermes Cloud session…'),
         show: false,
         pollMs: 500,
         deadlineMs: 12_000
@@ -270,7 +271,7 @@ export function createPortalSession({
 
     const outcome = await driveCookieWindow(sess, await readAccessCookies(), {
       kind: 'portal',
-      title: 'Sign in to Hermes Cloud',
+      title: brandText('Sign in to Hermes Cloud'),
       show: true,
       pollMs: 750
     })

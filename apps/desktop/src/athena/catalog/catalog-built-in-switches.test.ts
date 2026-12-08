@@ -28,7 +28,7 @@ describe('built-in switches', () => {
     }
 
     const cards = catalogCards(config(SEED)).filter(card => card.entry.category === 'built-in')
-    expect(cards).toHaveLength(13)
+    expect(cards).toHaveLength(14)
     expect(cards.filter(card => !card.on || card.managed)).toEqual([])
   })
 

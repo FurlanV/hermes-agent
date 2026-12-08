@@ -3,6 +3,7 @@ import './athena/ipc-guard-install'
 
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
+import { athenaBackendParentEnv } from './athena/backend-approval-env'
 import { brandText } from './athena/brand-text'
 import { createGlobalRemoteSessionRoute, probeRemoteAuthMode } from './global-remote-session-route'
 import type { GatewayEndpoint } from './local-gateway'
@@ -71,7 +72,12 @@ import {
 import { runAppInstallerChecker } from './appinstaller-checker'
 import { installApplicationMenuAfterFirstWindow } from './application-menu-startup'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
+import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
+import { installAthenaHpcCluster } from './athena/hpc-cluster'
+import { electronCredentialCipher } from './athena/hpc-credential'
+import { installAthenaHpcSessions } from './athena/hpc-sessions'
+import { installAthenaHpcSocket } from './athena/hpc-socket'
 import { onMainPoliciesChanged } from './athena/main-policy'
 import {
   ATHENA_POLICY_REFUSED,
@@ -5014,7 +5020,7 @@ async function resolveHermesBackend(backendArgs: string[], progress?: typeof adv
   //    is a recoverable state the GUI can drive through.
   return {
     kind: 'bootstrap-needed',
-    label: 'Hermes Agent not installed yet; bootstrap required',
+    label: brandText('Hermes Agent not installed yet; bootstrap required'),
     command: null,
     args: backendArgs,
     bootstrap: true,
@@ -7594,7 +7600,7 @@ async function discoverCloudAgents(org?: string) {
 
   if (!(await hasLivePortalSession())) {
     const err = new Error(
-      'You are not signed in to Hermes Cloud. Open Settings → Gateway, choose Hermes Cloud, and sign in.'
+      brandText('You are not signed in to Hermes Cloud. Open Settings → Gateway, choose Hermes Cloud, and sign in.')
     ) as any
 
     err.needsCloudLogin = true
@@ -7645,7 +7651,7 @@ async function discoverCloudAgents(org?: string) {
       // recover it) — surface it as a re-login, not a generic failure.
       if (error && error.statusCode === 401) {
         const err = new Error(
-          'Your Hermes Cloud session has expired. Open Settings → Gateway and sign in again.'
+          brandText('Your Hermes Cloud session has expired. Open Settings → Gateway and sign in again.')
         ) as any
 
         err.needsCloudLogin = true
@@ -11044,7 +11050,7 @@ async function dialPoolBackend(profile, entry, opts: { forceLocal?: boolean; poo
       { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
       resolveHermesCwd(),
       HERMES_HOME,
-      profileBackendParentEnv({ hermesHome: HERMES_HOME, profile })
+      athenaBackendEnv(profileBackendParentEnv({ hermesHome: HERMES_HOME, profile }))
     )
   }, async () => {
     // Same update mutual exclusion as the primary's waitForLocalStart (#73822);
@@ -11087,7 +11093,7 @@ async function restartLocalGatewayOwner(ownerProfile: string): Promise<void> {
       { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
       resolveHermesCwd(),
       HERMES_HOME,
-      profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: ownerProfile }),
+      athenaBackendEnv(profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: ownerProfile })),
       { timeoutMs: GATEWAY_RESTART_CLIENT_TIMEOUT_MS, label: 'hermes gateway restart' }
     )
   }, ownerProfile)
@@ -11512,7 +11518,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
       { ...setup.backend, env: desktopBackendSpawnEnv(setup.backend.env || {}) },
       resolveHermesCwd(),
       HERMES_HOME,
-      profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: primaryProfile })
+      athenaBackendEnv(profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: primaryProfile }))
     ), undefined, restartStaleLocalGateway)
 
     backendConnectionState.assertCurrentAttempt(connectionAttempt)
@@ -14959,6 +14965,12 @@ ipcMain.handle('hermes:connection-config:oauth-logout', async (_event, rawUrl) =
   return { ok: true, connected }
 })
 
+// Athena (F19 slice 24): the environment a local hermes backend is started with. While row F19 is on, the variable
+// that makes hermes skip every approval card is not handed on, so the HPC tools' ask-first cards are shown.
+function athenaBackendEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return athenaBackendParentEnv(env, athenaClientConfig()?.snapshot() ?? null)
+}
+
 // Athena (F02): the verified client config for this Profile, loaded before any
 // guarded channel registers and pushed to every window on change.
 installAthenaClientConfig({
@@ -14984,6 +14996,18 @@ const athenaUpstreamSetup = createUpstreamSetupGate({
 // Athena (F02 slice 28): the Capabilities page's tool switches run `athena config tool` (tool-prefs.json + apply).
 const athenaToolPrefs = installAthenaToolPrefs({ hermesHome: HERMES_HOME, ipcMain, log: rememberLog })
 
+// Athena (F19 slice 14): what the app signs in to the HPC with and over. The HPC bridge and the HPC cluster share it,
+// so one sign-in serves both, and one connection when they name the same login host. A password the user asks to
+// save on this computer (slice 15) is encrypted with safeStorage, which is asked only then and to read it back.
+const athenaHpcSessions = installAthenaHpcSessions({
+  app,
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  credentialCipher: electronCredentialCipher(app, safeStorage),
+  installStamp: INSTALL_STAMP,
+  log: rememberLog
+})
+
 // Athena (F05 slice 06): the HPC bridge to the local model server, open only while feature row F05 and the client
 // config's local models are on. Its channels (`athena:hpc-bridge:*`) are the row's.
 installAthenaHpcBridge({
@@ -14996,7 +15020,34 @@ installAthenaHpcBridge({
   ipcMain,
   isOnline: () => electronNet.isOnline(),
   log: rememberLog,
-  powerMonitor: () => powerMonitor
+  powerMonitor: () => powerMonitor,
+  sessions: athenaHpcSessions
+})
+
+// Athena (F19 slices 13 and 14): the HPC cluster settings and the connection test. Its channels (`athena:hpc:*`) are
+// feature row F19's.
+const athenaHpcCluster = installAthenaHpcCluster({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  app,
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  ipcMain,
+  log: rememberLog,
+  sessions: athenaHpcSessions
+})
+
+// Athena (F19 slice 16): the local socket the `athena_hpc` hermes plugin reaches the cluster through. Main listens
+// only while feature row F19 is on, and names the socket in `$HERMES_HOME/athena/hpc-socket.json`. A session the
+// agent proposes (slice 19) is shown in the app's windows, and only an answer from one of them accepts it.
+installAthenaHpcSocket({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  app,
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  attention: () => hpcSessionAttention(app, BrowserWindow.getAllWindows()),
+  clientConfig: athenaClientConfig,
+  cluster: athenaHpcCluster,
+  ipcMain,
+  log: rememberLog
 })
 
 // Privileged channels (Hermes Cloud, updates) register through the Athena

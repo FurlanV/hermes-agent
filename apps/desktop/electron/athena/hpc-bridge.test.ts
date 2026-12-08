@@ -359,9 +359,12 @@ describe('the pinned host key', () => {
     }
   })
 
-  test('the build pins one key for the real login host, as a public key line', () => {
+  test('the build pins one key for the real login hosts, as a public key line', () => {
     // Read from the table only: no test contacts that host (every bridge here is given its own pins).
-    expect(Object.keys(HPC_BRIDGE_HOST_KEYS)).toEqual(['login5.ccm.sickkids.ca'])
+    // `slogin` (the default host) and `login5` share one key (F19, release 0.2.0-alpha.3).
+    expect(Object.keys(HPC_BRIDGE_HOST_KEYS)).toEqual(['slogin.ccm.sickkids.ca', 'login5.ccm.sickkids.ca'])
+    expect(HPC_BRIDGE_HOST_KEYS['slogin.ccm.sickkids.ca']).toEqual(HPC_BRIDGE_HOST_KEYS['login5.ccm.sickkids.ca'])
+    expect(Object.isFrozen(HPC_BRIDGE_HOST_KEYS['slogin.ccm.sickkids.ca'])).toBe(true)
 
     const pinned = pinnedHostKeys(HPC_BRIDGE_HOST_KEYS, 'Login5.CCM.sickkids.ca', 22)
 
