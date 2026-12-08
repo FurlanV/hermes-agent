@@ -312,6 +312,30 @@ describe('the Capabilities page', { timeout: 30_000 }, () => {
     expect($toolPrefs.get()).toEqual({ 'literature-search': false })
   })
 
+  test('turning a plugin package on says a restart may be needed; turning it off does not', async () => {
+    const bridge = fakeBridge()
+    await renderPage(config({ ...RESEARCHER_TOOLS, available: [...RESEARCHER_TOOLS.available, 'hpc-cluster'] }))
+    const hpc = card('hpc-cluster')!
+
+    await act(async () => {
+      fireEvent.click(within(hpc).getByRole('switch', { name: 'HPC cluster' }))
+    })
+
+    expect(bridge.set).toHaveBeenCalledWith('hpc-cluster', true)
+    await waitFor(() =>
+      expect(within(hpc).getByRole('status').textContent).toBe(
+        'Applies to new chats. If a new chat does not have its tools, quit Athena and open it again.'
+      )
+    )
+
+    await act(async () => {
+      fireEvent.click(within(hpc).getByRole('switch', { name: 'HPC cluster' }))
+    })
+
+    expect(bridge.set).toHaveBeenCalledWith('hpc-cluster', false)
+    await waitFor(() => expect(within(hpc).getByRole('status').textContent).toBe('Applies to new chats'))
+  })
+
   test('with Files off, the cards that need it say "Works best with Files" and Files stays off', async () => {
     fakeBridge({ files: false })
     await renderPage(config({ ...RESEARCHER_TOOLS, locked_on: [] }))
