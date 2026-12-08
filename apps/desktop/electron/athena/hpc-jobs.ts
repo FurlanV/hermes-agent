@@ -59,6 +59,7 @@ import {
   hpcJobTexts,
   hpcJobTotalsText,
   type HpcJobValues,
+  hpcJobWithin,
   hpcSbatchFlags,
   sameHpcJobField
 } from './hpc-job-types'
@@ -141,6 +142,8 @@ export type HpcJobScriptProblem = 'denied_path' | 'not_a_file' | 'outside_write_
 /** The `result` of a `submit` request. */
 export type HpcSubmitResult =
   | {
+      /** Whether the user was asked: false when "Do not ask again" covered the job (slice 33). */
+      asked: boolean
       changed: string[]
       job_id: string
       script: string
@@ -179,6 +182,8 @@ export interface HpcJobSessions extends HpcRunSessions {
 
 /** A job Athena submitted, as it is kept. */
 export interface HpcKeptJob {
+  /** Whether the user was asked in a dialog: false when "Do not ask again" covered it. */
+  asked: boolean
   /** The key of the chat's shell (a hash; never the chat's id). */
   chat: string
   id: string
@@ -187,7 +192,7 @@ export interface HpcKeptJob {
   values: HpcWireJob
 }
 
-type Settled = { closed: 'closed' | 'declined' } | { values: HpcJobValues }
+type Settled = { closed: 'closed' | 'declined' } | { dontAskAgain: boolean; values: HpcJobValues }
 
 interface Open extends HpcJobRequest {
   key: string
@@ -318,6 +323,11 @@ export class HpcJobs {
   private readonly timings: HpcJobsTimings
   /** The requests waiting for the user, by their id. */
   private readonly open = new Map<string, Open>()
+  /**
+   * What the user allowed with "Do not ask again", by the key of the chat (slice 33). In memory only: it ends when
+   * the app quits, when row F19 goes off and when the HPC settings are deleted.
+   */
+  private readonly allowed = new Map<string, HpcJobValues>()
 
   constructor(private readonly options: HpcJobsOptions) {
     this.log = options.log ?? (() => {})
@@ -351,7 +361,13 @@ export class HpcJobs {
    * checked again: what the dialog sent is not trusted more than what the agent proposed.
    */
   answer(input: unknown): HpcJobAnswerResult {
-    const given = (input && typeof input === 'object' ? input : {}) as { action?: unknown; id?: unknown; values?: unknown }
+    const given = (input && typeof input === 'object' ? input : {}) as {
+      action?: unknown
+      dontAskAgain?: unknown
+      id?: unknown
+      values?: unknown
+    }
+
     const request = this.options.paused?.() || typeof given.id !== 'string' ? undefined : this.open.get(given.id)
 
     if (!request || (given.action !== 'submit' && given.action !== 'decline')) {
@@ -371,7 +387,13 @@ export class HpcJobs {
       return { ok: false, problems: checked.problems }
     }
 
-    this.close(request, { values: checked.values })
+    const dontAskAgain = given.dontAskAgain === true
+
+    if (dontAskAgain) {
+      this.allowed.set(request.key, checked.values)
+    }
+
+    this.close(request, { dontAskAgain, values: checked.values })
 
     return { ok: true }
   }
@@ -379,6 +401,7 @@ export class HpcJobs {
   /** Row F19 went off, or the HPC settings were deleted: the open dialogs are closed. */
   drop(): void {
     this.closeDialogs()
+    this.allowed.clear()
   }
 
   /** Close the open dialogs, each answered `closed`. Nothing is submitted. */
@@ -617,6 +640,15 @@ export class HpcJobs {
         return { status: test.status === 'no_command' ? 'failed_to_start' : test.status }
     }
 
+    // "Do not ask again" (slice 33): a job at or under what the user allowed in this chat goes without a dialog.
+    const allowed = this.allowed.get(key)
+
+    if (allowed && hpcJobWithin(checked.values, allowed)) {
+      this.log('[athena] hpc job: within what the user allowed in this chat; no dialog')
+
+      return this.submit(key, { proposed: checked.values, script: script.path }, checked.values, false)
+    }
+
     const request = this.ask(key, proposal, script.path, checked.values, estimatedStart, folders.workingDirectory)
 
     if ('status' in request) {
@@ -644,11 +676,19 @@ export class HpcJobs {
       return { status: settled.closed }
     }
 
-    return this.submit(key, request, settled.values)
+    return this.submit(key, { proposed: request.values, script: request.script }, settled.values, true)
   }
 
-  /** Submit an approved job in the chat's shell. Main's own wait: nobody can call it off half way. */
-  private async submit(key: string, request: Open, values: HpcJobValues): Promise<HpcSubmitResult> {
+  /**
+   * Submit an approved job in the chat's shell. Main's own wait: nobody can call it off half way. `asked`: whether
+   * the user approved it in a dialog, or "Do not ask again" covered it.
+   */
+  private async submit(
+    key: string,
+    job: { proposed: HpcJobValues; script: string },
+    values: HpcJobValues,
+    asked: boolean
+  ): Promise<HpcSubmitResult> {
     const second = await this.ready(key)
 
     if ('status' in second) {
@@ -661,7 +701,7 @@ export class HpcJobs {
 
     const outcome = await this.options.shell.run({
       client: second.client,
-      command: hpcSbatchCommand(values, request.script, ['--parsable', `--comment=${hpcJobTag(key)}`]),
+      command: hpcSbatchCommand(values, job.script, ['--parsable', `--comment=${hpcJobTag(key)}`]),
       cpuSeconds: 0,
       key,
       nice: false,
@@ -696,9 +736,10 @@ export class HpcJobs {
 
     try {
       keepHpcJob(this.options.athenaDir, {
+        asked,
         chat: key,
         id,
-        script: request.script,
+        script: job.script,
         submittedAt: new Date().toISOString(),
         values: wire(values)
       })
@@ -706,12 +747,13 @@ export class HpcJobs {
       this.log(`[athena] hpc job: ${id} not kept: ${error instanceof Error ? error.message : String(error)}`)
     }
 
-    this.log(`[athena] hpc job: submitted ${id}`)
+    this.log(`[athena] hpc job: submitted ${id}${asked ? '' : ' with no dialog'}`)
 
     return {
-      changed: HPC_JOB_FIELDS.filter(field => !sameHpcJobField(values, request.values, field)).map(field => WIRE[field]),
+      asked,
+      changed: HPC_JOB_FIELDS.filter(field => !sameHpcJobField(values, job.proposed, field)).map(field => WIRE[field]),
       job_id: id,
-      script: request.script,
+      script: job.script,
       status: 'submitted',
       totals: hpcJobTotalsText(values),
       values: wire(values)

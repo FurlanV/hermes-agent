@@ -84,7 +84,18 @@ export interface HpcJobRequest {
 export type HpcJobTexts = { [Field in HpcJobField]?: null | number | string }
 
 /** What the window sends back. On `submit`, the values as the user left them. */
-export type HpcJobAnswer = { action: 'decline'; id: string } | { action: 'submit'; id: string; values: HpcJobTexts }
+export type HpcJobAnswer =
+  | { action: 'decline'; id: string }
+  | {
+      action: 'submit'
+      /**
+       * Slice 33: "Do not ask again in this chat for jobs of this size or smaller". Later jobs of that chat at or
+       * under these numbers, with the same account and partition, are submitted with no dialog.
+       */
+      dontAskAgain?: boolean
+      id: string
+      values: HpcJobTexts
+    }
 
 /**
  * What main says of an answer: taken; refused with what is wrong with each field (the request stays open); or `gone`
@@ -418,4 +429,26 @@ export function hpcSbatchFlags(values: HpcJobValues): string[] {
     ...(values.account === null ? [] : [`--account=${values.account}`]),
     ...(values.partition === null ? [] : [`--partition=${values.partition}`])
   ]
+}
+
+/**
+ * Whether a job is at or under what the user allowed with "Do not ask again" (slice 33): every number at or below,
+ * an array of no more tasks and no more at once, and the same account and partition. Job by job: nothing is added
+ * up across the queue (the Slurm account does that).
+ */
+export function hpcJobWithin(values: HpcJobValues, allowed: HpcJobValues): boolean {
+  const job = hpcJobTotals(values)
+  const limit = hpcJobTotals(allowed)
+
+  return (
+    values.tasks <= allowed.tasks &&
+    values.cpusPerTask <= allowed.cpusPerTask &&
+    values.memoryMb <= allowed.memoryMb &&
+    values.gpus <= allowed.gpus &&
+    values.timeSeconds <= allowed.timeSeconds &&
+    job.arrayTasks <= limit.arrayTasks &&
+    job.atOnce <= limit.atOnce &&
+    values.account === allowed.account &&
+    values.partition === allowed.partition
+  )
 }

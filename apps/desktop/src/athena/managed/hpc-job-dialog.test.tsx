@@ -203,11 +203,29 @@ describe('the HPC job dialog', () => {
     expect(main.answers).toEqual([
       {
         action: 'submit',
+        dontAskAgain: false,
         id: 'j1',
         values: expect.objectContaining({ cpusPerTask: '2', memory: '12G', time: '02:00:00' })
       }
     ])
     expect(main.submitted).toEqual([{ ...VALUES, cpusPerTask: 2, memoryMb: 12 * 1024 }])
+  })
+
+  test('"Do not ask again" is not ticked; ticked, it goes with the answer', async () => {
+    const main = fakeMain([request('j1'), request('j2')])
+
+    open(main)
+    await shown()
+    expect(screen.getByText(HPC_JOB_DIALOG.dontAskAgain)).toBeTruthy()
+    submit()
+    await waitFor(() => expect(main.answers).toHaveLength(1))
+    expect(main.answers[0]).toMatchObject({ action: 'submit', dontAskAgain: false, id: 'j1' })
+
+    await waitFor(() => expect(screen.getByTestId('athena-hpc-job-script')).toBeTruthy())
+    fireEvent.click(screen.getByTestId('athena-hpc-job-dont-ask'))
+    submit()
+    await waitFor(() => expect(main.answers).toHaveLength(2))
+    expect(main.answers[1]).toMatchObject({ action: 'submit', dontAskAgain: true, id: 'j2' })
   })
 
   test('a value the dialog`s own rules refuse is said at its field, and nothing is sent', async () => {

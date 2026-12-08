@@ -15,6 +15,7 @@ import {
   hpcJobTotals,
   hpcJobTotalsText,
   type HpcJobValues,
+  hpcJobWithin,
   hpcSbatchFlags
 } from './hpc-job-types'
 
@@ -249,3 +250,32 @@ describe('the sbatch flags', () => {
     }
   })
 })
+
+describe('"Do not ask again": a job within what the user allowed (slice 33)', () => {
+  const allowed: HpcJobValues = { ...ONE, account: 'lab_a', array: '0-99', arrayParallel: 10, gpus: 1, partition: 'short' }
+
+  test('the same job, and one smaller in every way, is within', () => {
+    expect(hpcJobWithin(allowed, allowed)).toBe(true)
+    expect(
+      hpcJobWithin({ ...allowed, array: '0-9', arrayParallel: 5, cpusPerTask: 1, gpus: 0, memoryMb: 1024, timeSeconds: 60 }, allowed)
+    ).toBe(true)
+    // One job is fewer tasks than the array that was allowed.
+    expect(hpcJobWithin({ ...allowed, array: null, arrayParallel: null }, allowed)).toBe(true)
+  })
+
+  test.each([
+    ['more tasks', { tasks: 2 }],
+    ['more CPUs', { cpusPerTask: 5 }],
+    ['more memory', { memoryMb: 16 * 1024 + 1 }],
+    ['more GPUs', { gpus: 2 }],
+    ['more time', { timeSeconds: 2 * 3600 + 1 }],
+    ['a longer array', { array: '0-100' }],
+    ['more at once', { arrayParallel: 11 }],
+    ['no limit at once', { arrayParallel: null }],
+    ['another account', { account: 'lab_b' }],
+    ['the session`s partition instead', { partition: null }]
+  ] as const)('%s is not within', (_what, change) => {
+    expect(hpcJobWithin({ ...allowed, ...change }, allowed)).toBe(false)
+  })
+})
+

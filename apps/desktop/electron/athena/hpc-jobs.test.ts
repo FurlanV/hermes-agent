@@ -15,7 +15,13 @@ import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
 import type { HpcSessionValues } from './hpc-agent-session-types'
 import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper'
-import { HPC_JOB_CHANNELS, type HpcJobAnswer, type HpcJobAnswerResult, type HpcJobRequest } from './hpc-job-types'
+import {
+  HPC_JOB_CHANNELS,
+  type HpcJobAnswer,
+  type HpcJobAnswerResult,
+  type HpcJobRequest,
+  hpcJobTexts
+} from './hpc-job-types'
 import {
   HPC_JOBS_FILE,
   HpcJobs,
@@ -236,6 +242,7 @@ describe.skipIf(!posix)('`submit`: the user approves a job`s resources, and main
     const result = await asked
 
     expect(result).toEqual({
+      asked: true,
       changed: ['cpus_per_task'],
       job_id: '1001',
       script: file,
@@ -462,6 +469,92 @@ describe.skipIf(!posix)('`submit`: the user approves a job`s resources, and main
     expect(await jobsOn(h, { window: false }).propose({ script: 'job.sh', ...RESOURCES })).toEqual({
       status: 'no_window'
     })
+  })
+})
+
+describe.skipIf(!posix)('"Do not ask again" in a chat (slice 33)', () => {
+  /** Propose a job and Submit it in the dialog, with "Do not ask again" as given. */
+  async function approve(app: ReturnType<typeof jobsOn>, args: Record<string, unknown>, dontAskAgain: boolean) {
+    const asked = app.propose(args)
+    const shown = await app.waitForJob()
+
+    expect(
+      app.answer({ action: 'submit', dontAskAgain, id: shown.id, values: hpcJobTexts(shown.values) })
+    ).toEqual({ ok: true })
+
+    return asked
+  }
+
+  test('a later job of the same size or smaller goes with no dialog; a larger one asks', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    script(h)
+    expect(await approve(app, { script: 'job.sh', ...RESOURCES, array: '0-9', array_parallel: 5 }, true)).toMatchObject({
+      asked: true,
+      job_id: '1001',
+      status: 'submitted'
+    })
+
+    // Smaller in every number, fewer tasks: submitted with no dialog, and said so.
+    const smaller = await app.propose({ script: 'job.sh', cpus_per_task: 2, memory: '8G', time: '1:00:00', array: '0-4' })
+
+    expect(smaller).toMatchObject({ asked: false, changed: [], job_id: '1002', status: 'submitted' })
+    expect(readHpcKeptJobs(h.athenaDir)[0]).toMatchObject({ asked: false, id: '1002' })
+    expect(h.log.join('\n')).toContain('submitted 1002 with no dialog')
+    // The cluster was still asked first.
+    expect(sbatchCalls(h).map(call => call.args[0])).toEqual(['--test-only', '--parsable', '--test-only', '--parsable'])
+
+    // More memory than allowed: the dialog again.
+    const larger = app.propose({ script: 'job.sh', ...RESOURCES, memory: '32G' })
+    const shown = await app.waitForJob()
+
+    expect(shown.values.memoryMb).toBe(32 * 1024)
+    app.answer({ action: 'decline', id: shown.id })
+    expect(await larger).toEqual({ status: 'declined' })
+  })
+
+  test('it holds for one chat, the same account and partition, and only while the app runs', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    script(h)
+    await approve(app, { script: 'job.sh', ...RESOURCES }, true)
+
+    for (const args of [
+      { chat: 'chat-2', script: 'job.sh', ...RESOURCES },
+      { script: 'job.sh', ...RESOURCES, partition: 'long' },
+      { script: 'job.sh', ...RESOURCES, array: '0-1' }
+    ]) {
+      const asked = app.propose(args)
+      const shown = await app.waitForJob()
+
+      app.answer({ action: 'decline', id: shown.id })
+      expect(await asked, JSON.stringify(args)).toEqual({ status: 'declined' })
+    }
+
+    // Row F19 off, the settings deleted: what was allowed is gone.
+    app.jobs.drop()
+
+    const again = app.propose({ script: 'job.sh', ...RESOURCES })
+    const shown = await app.waitForJob()
+
+    app.answer({ action: 'decline', id: shown.id })
+    expect(await again).toEqual({ status: 'declined' })
+  })
+
+  test('without the box ticked, every job asks', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    script(h)
+    await approve(app, { script: 'job.sh', ...RESOURCES }, false)
+
+    const again = app.propose({ script: 'job.sh', ...RESOURCES })
+    const shown = await app.waitForJob()
+
+    app.answer({ action: 'decline', id: shown.id })
+    expect(await again).toEqual({ status: 'declined' })
   })
 })
 

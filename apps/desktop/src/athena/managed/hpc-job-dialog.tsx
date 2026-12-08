@@ -14,6 +14,9 @@
  *   time.
  * - It shows one request at a time, the oldest first, and says how many more are waiting.
  * - Nothing here is a credential, and the dialog has no password field.
+ * - "Do not ask again in this chat for jobs of this size or smaller" (slice 33), not ticked: with it ticked, main
+ *   submits later jobs of the same chat at or under these numbers, with the same account and partition, with no
+ *   dialog, until the app quits.
  * - The layout is the session dialog's (hpc-field.tsx).
  */
 
@@ -21,6 +24,7 @@ import { useStore } from '@nanostores/react'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -51,6 +55,8 @@ export const HPC_JOB_DIALOG = {
   arrayParallelHint: 'How many array tasks may run at the same time. Leave empty for no limit.',
   cpusPerTask: 'CPUs per task',
   decline: 'Decline',
+  dontAskAgain: 'Do not ask again in this chat for jobs of this size or smaller',
+  dontAskAgainHint: 'Until you quit Athena. A larger job, or one in another chat, still asks.',
   failed: 'Athena could not take your answer. Try again.',
   gpus: 'GPUs per node',
   groupArray: 'Array',
@@ -91,6 +97,7 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
   const [problems, setProblems] = useState<HpcJobProblems>({})
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [dontAskAgain, setDontAskAgain] = useState(false)
   const form = useRef<HTMLFormElement>(null)
   const [refused, setRefused] = useState(0)
 
@@ -143,7 +150,7 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
     setFailed(false)
 
     // The values as typed: main is the one that checks them and submits the job with them.
-    const result = await answerHpcJob({ action: 'submit', id: request.id, values })
+    const result = await answerHpcJob({ action: 'submit', dontAskAgain, id: request.id, values })
 
     setBusy(false)
 
@@ -248,6 +255,18 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
             {request.estimatedStart ? HPC_JOB_DIALOG.start(request.estimatedStart) : HPC_JOB_DIALOG.noStart}
           </p>
         </div>
+        <label className="flex items-start gap-2 text-xs text-foreground">
+          <Checkbox
+            checked={dontAskAgain}
+            data-testid="athena-hpc-job-dont-ask"
+            disabled={busy}
+            onCheckedChange={value => setDontAskAgain(value === true)}
+          />
+          <span className="grid gap-0.5">
+            {HPC_JOB_DIALOG.dontAskAgain}
+            <span className="text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.dontAskAgainHint}</span>
+          </span>
+        </label>
       </div>
       <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
         {failed ? (
