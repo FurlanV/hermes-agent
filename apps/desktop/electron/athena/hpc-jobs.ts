@@ -24,7 +24,9 @@
 //    and runs the real `sbatch --parsable` in the chat's shell, with the approved numbers as flags and the Athena tag
 //    as the job's comment. The socket has no operation and no argument that approves a job.
 // 6. Main keeps the id of every job it submitted in `$HERMES_HOME/athena/hpc-jobs.json` (0600, the newest
-//    `HPC_JOBS_KEPT`), so later work knows Athena's jobs even if the cluster drops comments.
+//    `HPC_JOBS_KEPT`), so later work knows Athena's jobs: the cluster's accounting keeps no comment (slice 07). With
+//    it, the chat's id in hermes and the output file Slurm names (`scontrol show job`), so the chat can be told when
+//    the job ends (slice 31, hpc-job-watch.ts), and how and whether it was told.
 //
 // Why the chat's shell: `sbatch` gives the job the environment and the folder it is run from (Slurm's default
 // `--export=ALL`), so a job submitted there starts where the agent's commands run, with the session's environment
@@ -75,6 +77,7 @@ import {
   type HpcWorkflowRun,
   sameHpcJobField
 } from './hpc-job-types'
+import { hpcJobOutputFile } from './hpc-queue'
 import { HPC_RUN_MAX_COMMAND_BYTES, hpcChatKey, type HpcCommandCheck, type HpcRunSessions, type HpcShellReady } from './hpc-run'
 import type { HpcShell } from './hpc-shell'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
@@ -118,6 +121,9 @@ const RESOLVE_MS = 20_000
 
 /** The longest job script whose `#SBATCH` lines main reads: longer ones are refused. */
 const SCRIPT_MAX_BYTES = 256 * 1024
+
+/** How long main waits for Slurm to say where a submitted job's output goes. */
+const OUTPUT_FILE_MS = 8000
 
 /** The jobs Athena submitted, kept on this computer. */
 export const HPC_JOBS_FILE = 'hpc-jobs.json'
@@ -224,10 +230,31 @@ export interface HpcKeptJob {
   asked: boolean
   /** The key of the chat's shell (a hash; never the chat's id). */
   chat: string
+  /**
+   * Hermes's id of the chat that submitted it, so the chat can be told when the job ends (slice 31). On this
+   * computer only: the tag on the cluster carries a piece of `chat`, never this.
+   */
+  session?: null | string
   id: string
   script: string
   submittedAt: string
   values: HpcWireJob
+  /** Where the job writes its output, as Slurm said just after the submission; null when it did not say. */
+  output?: null | string
+  /** When main saw that the job ended, and how (slice 31). Absent while it is queued or running. */
+  ended?: HpcJobEnd
+  /** Whether the end was told: to the chat, or in the answer of `hpc_jobs`. */
+  told?: boolean
+}
+
+/** How a job ended, as the accounting says it. */
+export interface HpcJobEnd {
+  /** When main saw it. */
+  at: string
+  /** Slurm's exit code, `0:0`; empty when the accounting did not say. */
+  exitCode: string
+  /** `COMPLETED`, `FAILED`, `CANCELLED`, `TIMEOUT`…; for an array, the count of its tasks by state. Empty: unknown. */
+  state: string
 }
 
 type Settled = { closed: 'closed' | 'declined' } | { dontAskAgain: boolean; values: HpcJobValues }
@@ -338,9 +365,22 @@ export function readHpcKeptJobs(athenaDir: string): HpcKeptJob[] {
 
 /** Keep a job Athena submitted: the newest first, `HPC_JOBS_KEPT` at most. */
 export function keepHpcJob(athenaDir: string, job: HpcKeptJob): void {
+  writeHpcKeptJobs(athenaDir, [job, ...readHpcKeptJobs(athenaDir).filter(known => known.id !== job.id)])
+}
+
+/** Change the kept jobs: `change` answers the list to keep. Written only when it changed something. */
+export function updateHpcKeptJobs(athenaDir: string, change: (jobs: HpcKeptJob[]) => HpcKeptJob[] | null): void {
+  const next = change(readHpcKeptJobs(athenaDir))
+
+  if (next) {
+    writeHpcKeptJobs(athenaDir, next)
+  }
+}
+
+function writeHpcKeptJobs(athenaDir: string, all: readonly HpcKeptJob[]): void {
   const file = path.join(athenaDir, HPC_JOBS_FILE)
   const tmp = `${file}.${process.pid}.tmp`
-  const jobs = [job, ...readHpcKeptJobs(athenaDir).filter(known => known.id !== job.id)].slice(0, HPC_JOBS_KEPT)
+  const jobs = all.slice(0, HPC_JOBS_KEPT)
 
   mkdirSync(athenaDir, { recursive: true })
   writeFileSync(tmp, `${JSON.stringify({ v: 1, jobs }, null, 2)}\n`, { mode: 0o600 })
@@ -788,7 +828,7 @@ export class HpcJobs {
     if (allowed && hpcJobWithin(checked.values, allowed)) {
       this.log('[athena] hpc job: within what the user allowed in this chat; no dialog')
 
-      return this.submit(key, { proposed: checked.values, script: script.path }, checked.values, false)
+      return this.submit(key, proposal.chat, { proposed: checked.values, script: script.path }, checked.values, false)
     }
 
     const request = this.ask(key, proposal, script.path, checked.values, folders.workingDirectory, null)
@@ -803,7 +843,7 @@ export class HpcJobs {
       return settled
     }
 
-    return this.submit(key, { proposed: request.values, script: request.script }, settled.values, true)
+    return this.submit(key, proposal.chat, { proposed: request.values, script: request.script }, settled.values, true)
   }
 
   /** The user's answer to an open request, or the answer when there is none: declined, closed, or not in time. */
@@ -922,6 +962,7 @@ export class HpcJobs {
    */
   private async submit(
     key: string,
+    chat: null | string,
     job: { proposed: HpcJobValues; script: string },
     values: HpcJobValues,
     asked: boolean
@@ -981,12 +1022,17 @@ export class HpcJobs {
         : { exit_code: outcome.exitCode, message: clusterText(outcome.output), status: 'submit_failed' }
     }
 
+    // Where its output goes, for the notice when it ends (slice 31): Slurm's word, asked once, not waited on long.
+    const output = await hpcJobOutputFile(second.client, id, OUTPUT_FILE_MS)
+
     try {
       keepHpcJob(this.options.athenaDir, {
         asked,
         chat: key,
         id,
+        output: output === null ? null : this.options.cluster.scrubber().text(output),
         script: job.script,
+        session: chat,
         submittedAt: new Date().toISOString(),
         values: wire(values)
       })

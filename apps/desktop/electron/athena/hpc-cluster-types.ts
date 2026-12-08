@@ -22,7 +22,9 @@ export const HPC_CLUSTER_CHANNELS = Object.freeze({
   status: 'athena:hpc:status',
   test: 'athena:hpc:test',
   /** renderer → main: `{ action: 'size' | 'empty' }`, the trash of the agent's deletes (slice 23). */
-  trash: 'athena:hpc:trash'
+  trash: 'athena:hpc:trash',
+  /** renderer → main: `{ action: 'count' | 'cancel' }`, "Cancel all Athena jobs" (slice 30). */
+  jobs: 'athena:hpc:jobs'
 } as const)
 
 export type HpcSettingsField = 'account' | 'partition' | 'projectFolder' | 'username' | 'writeFolders'
@@ -162,6 +164,14 @@ export type HpcTrashResult =
   | { emptied: boolean; folders: number; kilobytes: number; ok: true }
   | { failure: 'failed' | 'not_configured' | 'not_signed_in'; ok: false }
 
+/**
+ * What main says of Athena's jobs in the user's queue (slice 30): how many there are (after cancelling them, when
+ * that was asked: those left), and how many it cancelled. Or why it could not look, as for the trash.
+ */
+export type HpcAthenaJobsResult =
+  | { cancelled: number; count: number; ok: true }
+  | { failure: 'failed' | 'not_configured' | 'not_signed_in'; ok: false }
+
 /** `window.athenaDesktop.hpcCluster` (preload-bridge.ts). Every call is refused while feature row F19 is off. */
 export interface AthenaHpcClusterApi {
   /** Remove the saved settings, and forget the user name and the sign-in with them, a saved password too. */
@@ -182,6 +192,11 @@ export interface AthenaHpcClusterApi {
    * answer what is left. It covers the trash of every folder the settings and the remembered sessions name.
    */
   trash: (action: 'empty' | 'size') => Promise<HpcTrashResult>
+  /**
+   * The jobs Athena submitted that are in the user's queue (slice 30): how many (`count`), or cancel them all
+   * (`cancel`) and answer how many it cancelled and how many are left. No other job of the user's is touched.
+   */
+  jobs: (action: 'cancel' | 'count') => Promise<HpcAthenaJobsResult>
   /**
    * Test the connection with the saved settings. With a sign-in (the dialog's password, sent once): main keeps it
    * in memory and signs in with it, and with `save` saves it on this computer once the cluster has accepted it.

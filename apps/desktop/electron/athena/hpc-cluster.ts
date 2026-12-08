@@ -38,7 +38,8 @@
 //   accepted already.
 // - The trash of the agent's deletes (slice 23): its size, and "Empty trash", are hpc-trash.ts, over
 //   `athena:hpc:trash`.
-// - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out|pause|trash`, pushed on `athena:hpc:changed`). The channels
+// - "Cancel all Athena jobs" (slice 30) is hpc-job-list.ts, over `athena:hpc:jobs`.
+// - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out|pause|trash|jobs`, pushed on `athena:hpc:changed`). The channels
 //   are feature row F19's: they are not registered while the row is off, and each call asks the row again.
 
 import type { BrowserWindow, IpcMain } from 'electron'
@@ -59,6 +60,7 @@ import {
   type HpcTestFailure,
   type HpcTestResult
 } from './hpc-cluster-types'
+import { hpcAthenaJobs } from './hpc-job-list'
 import { removeHpcSavedSessions } from './hpc-saved-sessions'
 import type { HpcScrubber } from './hpc-scrub'
 import type { HpcSessionUser } from './hpc-session'
@@ -572,6 +574,13 @@ export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcC
     HPC_CLUSTER_CHANNELS.trash,
     // The user's own act: it is not the agent's, so the pause switch does not stop it.
     guarded(HPC_CLUSTER_CHANNELS.trash, payload => hpcTrash(cluster, payload, { athenaDir: options.athenaDir }))
+  )
+  options.ipcMain.handle(
+    HPC_CLUSTER_CHANNELS.jobs,
+    // "Cancel all Athena jobs" (slice 30): the user's own act, so the pause switch does not stop it either.
+    guarded(HPC_CLUSTER_CHANNELS.jobs, payload =>
+      hpcAthenaJobs(cluster, payload, { athenaDir: options.athenaDir, log: options.log })
+    )
   )
   options.ipcMain.handle(
     HPC_CLUSTER_CHANNELS.signOut,

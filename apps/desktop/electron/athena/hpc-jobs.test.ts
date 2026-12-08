@@ -307,7 +307,9 @@ describe.skipIf(!posix)('`submit`: the user approves a job`s resources, and main
 
     // The job is kept on this computer, readable by the user only; the dialog is gone.
     expect(readHpcKeptJobs(h.athenaDir)).toEqual([
-      expect.objectContaining({ chat: hpcChatKey(h.athenaDir, 'chat-1'), id: '1001', script: file })
+      // With hermes's id of the chat, to tell it when the job ends (slice 31); this node has no `scontrol`, so
+      // Slurm named no output file.
+      expect.objectContaining({ chat: hpcChatKey(h.athenaDir, 'chat-1'), id: '1001', output: null, script: file, session: 'chat-1' })
     ])
     expect(statSync(path.join(h.athenaDir, HPC_JOBS_FILE)).mode & 0o777).toBe(0o600)
     expect(app.shown()).toEqual([])

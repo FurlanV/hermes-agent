@@ -14,6 +14,8 @@
  *   may offer it and whether one is saved. "Forget" in the form is the sign-out, which removes it.
  * - The trash of the agent's deletes (slice 23) is on the cluster: `hpcClusterTrash` asks main for its size, or to
  *   empty it. Nothing of it is kept here.
+ * - "Cancel all Athena jobs" (slice 30) is main's: `hpcClusterJobs` asks it how many of the jobs Athena submitted
+ *   are queued, or to cancel them. Nothing of them is kept here.
  * - "Pause cluster access" (slice 36) is main's too: `pauseHpcCluster` asks main to turn the switch, and the state's
  *   `paused` is what main says. Nothing here stops the agent.
  */
@@ -24,6 +26,7 @@ import { featureStates } from '../../../electron/athena/feature-registry'
 import {
   type AthenaHpcClusterApi,
   HPC_CLUSTER_FEATURE,
+  type HpcAthenaJobsResult,
   type HpcClusterSaveResult,
   type HpcClusterState,
   type HpcSettingsField,
@@ -170,6 +173,18 @@ export async function pauseHpcCluster(paused: boolean): Promise<boolean> {
 export async function hpcClusterTrash(action: 'empty' | 'size'): Promise<HpcTrashResult | null> {
   try {
     return (await clusterApi()?.trash(action)) ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The jobs Athena submitted that are in the user's queue (slice 30): ask main how many, or to cancel them all.
+ * Answers what main said; null when main did not answer.
+ */
+export async function hpcClusterJobs(action: 'cancel' | 'count'): Promise<HpcAthenaJobsResult | null> {
+  try {
+    return (await clusterApi()?.jobs(action)) ?? null
   } catch {
     return null
   }
