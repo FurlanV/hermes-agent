@@ -1,0 +1,822 @@
+// Athena HPC cluster (F19 slice 27, "Job resources"): the jobs the agent submits, each with resources the user
+// approved in the Athena window.
+//
+// The agent asks with the `hpc_submit` tool, which is the `submit` operation of the local socket (hpc-socket.ts): a
+// job script, the resources the job needs (hpc-job-types.ts) and a reason. Then:
+//
+// 1. The chat must have an accepted session (hpc-agent-session.ts), as for `run`. The account and the partition the
+//    agent leaves out are the session's.
+// 2. The script must be a file inside the session's write folders, outside the denied folders, on the path the
+//    cluster resolves, every link followed (hpc-files.ts `hpcResolve`). The job is submitted by that path.
+// 3. Main runs `sbatch --test-only` with the numbers, in the chat's shell. It submits nothing. A job the cluster would
+//    refuse goes back to the agent with the cluster's words (`refused_by_cluster`), and the user is not asked. A
+//    check that takes too long is stopped, and the dialog opens without a start time.
+// 4. Main asks every Athena window to show a dialog: the script, the reason, each number in a field the user can
+//    change, and what the job holds at most. The wait is inside the tool call, as for a session; a dialog nobody
+//    answers in `waitMs` is closed and the answer is `timed_out`. Nothing is submitted then: a job that starts when
+//    nobody is there to hear of it is worse than asking again.
+// 5. **Only the Athena window submits a job.** On Submit, which comes over Electron IPC (`athena:hpc:job:answer`)
+//    from the main frame of one of the app's own windows and names the id main made, main checks the values again
+//    and runs the real `sbatch --parsable` in the chat's shell, with the approved numbers as flags and the Athena tag
+//    as the job's comment. The socket has no operation and no argument that approves a job.
+// 6. Main keeps the id of every job it submitted in `$HERMES_HOME/athena/hpc-jobs.json` (0600, the newest
+//    `HPC_JOBS_KEPT`), so later work knows Athena's jobs even if the cluster drops comments.
+//
+// Why the chat's shell: `sbatch` gives the job the environment and the folder it is run from (Slurm's default
+// `--export=ALL`), so a job submitted there starts where the agent's commands run, with the session's environment
+// setup in place, as it would from the user's own terminal. Main writes the command line itself, every word quoted.
+//
+// `sbatch`, `srun` and `salloc` typed in `hpc_run` are refused (hpc-deny-list.ts `use_hpc_submit`), so a submission
+// does not skip the dialog by habit. That check reads text; see "What the limits are worth" in the plan.
+//
+// - Row F19 going off and the HPC settings being deleted close the open dialogs (`drop`); so does pausing the agent's
+//   cluster access (`closeDialogs`), and no new one opens while it is paused.
+// - The log says that a job was proposed, submitted or declined, with its id once submitted; never a value.
+// - The HPC password is in none of this: a reason or a script path that holds it is refused.
+
+import { randomBytes } from 'node:crypto'
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
+import type { BrowserWindow, IpcMain } from 'electron'
+import type { Client } from 'ssh2'
+
+import type { AthenaClientConfig } from './client-config'
+import { type HpcSessionFolders, hpcWindowChannel } from './hpc-agent-session'
+import type { HpcSessionValues } from './hpc-agent-session-types'
+import type { HpcCluster } from './hpc-cluster'
+import { deniedFolderOf, insideFolder } from './hpc-cluster-types'
+import { shellQuote } from './hpc-exec'
+import { hpcFilePath, hpcResolve } from './hpc-files'
+import {
+  checkHpcJobValues,
+  HPC_JOB_CHANNELS,
+  HPC_JOB_FIELDS,
+  type HpcJobAnswerResult,
+  type HpcJobField,
+  type HpcJobProblems,
+  type HpcJobRequest,
+  hpcJobTexts,
+  hpcJobTotalsText,
+  type HpcJobValues,
+  hpcSbatchFlags,
+  sameHpcJobField
+} from './hpc-job-types'
+import { hpcChatKey, type HpcRunSessions, type HpcShellReady } from './hpc-run'
+import type { HpcShell } from './hpc-shell'
+import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
+import { type HpcStatusWord, statusOf } from './hpc-status'
+
+export interface HpcJobsTimings {
+  /** How long `sbatch --test-only` may take before the dialog opens without a start time. */
+  testMs: number
+  /** How long the real `sbatch` may take. Past it the agent is told to look in the queue: the job may be there. */
+  submitMs: number
+  /** How long the operation waits for the user's answer before it closes the dialog. */
+  waitMs: number
+}
+
+// The waits stay under the socket's 360 s for a request, which is under hermes's 420 s.
+export const HPC_JOBS_TIMINGS: HpcJobsTimings = Object.freeze({ submitMs: 30_000, testMs: 15_000, waitMs: 240_000 })
+
+/** Room in the request's deadline beside the waits: the sign-in, the path check, the answer. */
+const DEADLINE_ROOM_MS = 40_000
+
+/** More dialogs than any use opens at once: past it a job is not shown. */
+const MAX_OPEN_REQUESTS = 8
+
+const MAX_CHAT_LENGTH = 256
+
+/** The longest reason taken: a few sentences. */
+export const HPC_JOB_MAX_REASON_CHARS = 2000
+
+/** The longest text of the cluster's that is passed on to the agent. */
+const MAX_CLUSTER_TEXT = 2000
+
+/** How long the path check may take. */
+const RESOLVE_MS = 20_000
+
+/** The jobs Athena submitted, kept on this computer. */
+export const HPC_JOBS_FILE = 'hpc-jobs.json'
+export const HPC_JOBS_KEPT = 500
+
+/** The names of a job's values on the socket. */
+const WIRE: Readonly<Record<HpcJobField, string>> = {
+  account: 'account',
+  array: 'array',
+  arrayParallel: 'array_parallel',
+  cpusPerTask: 'cpus_per_task',
+  gpus: 'gpus',
+  memory: 'memory',
+  partition: 'partition',
+  tasks: 'tasks',
+  time: 'time'
+}
+
+/** Everything a `submit` request may carry. Nothing here says "approved". */
+const ARGUMENTS: readonly string[] = ['chat', 'script', 'reason', ...Object.values(WIRE)]
+
+/** A job's values on the socket: as the dialog shows them. */
+export type HpcWireJob = Record<string, null | number | string>
+
+const wire = (values: HpcJobValues): HpcWireJob => {
+  const texts = hpcJobTexts(values)
+
+  return {
+    account: values.account,
+    array: values.array,
+    array_parallel: values.arrayParallel,
+    cpus_per_task: values.cpusPerTask,
+    gpus: values.gpus,
+    memory: texts.memory,
+    partition: values.partition,
+    tasks: values.tasks,
+    time: texts.time
+  }
+}
+
+/** Why a script is not submitted. */
+export type HpcJobScriptProblem = 'denied_path' | 'not_a_file' | 'outside_write_folders' | 'unresolvable'
+
+/** The `result` of a `submit` request. */
+export type HpcSubmitResult =
+  | {
+      changed: string[]
+      job_id: string
+      script: string
+      status: 'submitted'
+      totals: string
+      values: HpcWireJob
+    }
+  | { exit_code: null | number; message: string; status: 'refused_by_cluster' | 'submit_failed' }
+  | { exit_code: null | number; output: string; status: 'session_setup_failed' }
+  | { problem: HpcJobScriptProblem; script: string; status: 'script_refused' }
+  | { problems: Record<string, string>; status: 'invalid' }
+  | {
+      status:
+        | 'busy'
+        | 'closed'
+        | 'connection_lost'
+        | 'declined'
+        | 'failed_to_start'
+        | 'no_window'
+        | 'session_required'
+        | 'submit_unknown'
+        | 'timed_out'
+        | 'too_many'
+        | 'too_many_dialogs'
+    }
+  | { status: 'start_folder_missing'; working_directory: string }
+  | { status: Exclude<HpcStatusWord, 'connected'> }
+
+/** The sessions the user accepted, as the `submit` operation asks them. */
+export interface HpcJobSessions extends HpcRunSessions {
+  /** The folders of the chat's accepted session; null when it has none. */
+  folders: (key: string) => HpcSessionFolders | null
+  /** The values of the chat's accepted session; null when it has none. */
+  values: (key: string) => HpcSessionValues | null
+}
+
+/** A job Athena submitted, as it is kept. */
+export interface HpcKeptJob {
+  /** The key of the chat's shell (a hash; never the chat's id). */
+  chat: string
+  id: string
+  script: string
+  submittedAt: string
+  values: HpcWireJob
+}
+
+type Settled = { closed: 'closed' | 'declined' } | { values: HpcJobValues }
+
+interface Open extends HpcJobRequest {
+  key: string
+  settle: (how: Settled) => void
+  settled: Promise<Settled>
+}
+
+export interface HpcJobsOptions {
+  /** `$HERMES_HOME/athena`: names the Profile, and holds the kept jobs. */
+  athenaDir: string
+  /** Draw the user's eye to the Athena window without taking the focus (a new request opened). */
+  attention?: () => void
+  cluster: Pick<HpcCluster, 'client' | 'scrubber' | 'signInQuietly'>
+  /** `hpc.denied_paths` as the signed client config says now. */
+  deniedPaths?: () => readonly string[]
+  /** Whether an Athena window is there to show a dialog in. */
+  hasWindow: () => boolean
+  log?: (line: string) => void
+  /** Called with the open requests after each change: main sends them to every window. */
+  onChange?: (requests: HpcJobRequest[]) => void
+  /** Whether the user has paused the agent's cluster access (default: never). */
+  paused?: () => boolean
+  sessions: HpcJobSessions
+  shell: Pick<HpcShell, 'interrupt' | 'run'>
+  timings?: Partial<HpcJobsTimings>
+}
+
+/** Resolves after `ms`, or at once when the signal aborts. Answers whether the time passed. */
+const pause = (ms: number, signal: AbortSignal): Promise<boolean> =>
+  new Promise(resolve => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', left)
+      resolve(true)
+    }, ms)
+
+    const left = () => {
+      clearTimeout(timer)
+      resolve(false)
+    }
+
+    signal.addEventListener('abort', left, { once: true })
+
+    if (signal.aborted) {
+      left()
+    }
+  })
+
+/** The last part of what the cluster said, without the blank lines around it. */
+const clusterText = (output: string): string => {
+  const text = output.trim()
+
+  return text.length > MAX_CLUSTER_TEXT ? `…${text.slice(-MAX_CLUSTER_TEXT)}` : text
+}
+
+/** When `sbatch --test-only` expects the job to start ("… to start at 2026-12-08T10:00:00 using …"). */
+export function hpcTestOnlyStart(output: string): null | string {
+  return /\bto start at (\S+)/.exec(output)?.[1] ?? null
+}
+
+/** The job id of `sbatch --parsable`'s answer: its last line that is one (`<id>` or `<id>;<cluster>`). */
+export function hpcParsableJobId(output: string): null | string {
+  const lines = output.split('\n').map(line => line.trim())
+
+  for (const line of lines.reverse()) {
+    const match = /^(\d+)(?:;\S+)?$/.exec(line)
+
+    if (match) {
+      return match[1]!
+    }
+  }
+
+  return null
+}
+
+/** The Athena tag of a chat's jobs: the job's Slurm comment. Never the chat's id: a piece of its shell's key. */
+export const hpcJobTag = (key: string): string => `athena:${key.slice(0, 12)}`
+
+/** The command line main runs in the chat's shell: `sbatch`, the given words, the flags, then the script. */
+export function hpcSbatchCommand(values: HpcJobValues, script: string, extra: readonly string[]): string {
+  return ['sbatch', ...extra, ...hpcSbatchFlags(values), script].map(shellQuote).join(' ')
+}
+
+/** The jobs Athena submitted, newest first. Empty when there is no file, or none this build can read. */
+export function readHpcKeptJobs(athenaDir: string): HpcKeptJob[] {
+  try {
+    const data = JSON.parse(readFileSync(path.join(athenaDir, HPC_JOBS_FILE), 'utf8')) as { jobs?: unknown; v?: unknown }
+
+    if (data.v !== 1 || !Array.isArray(data.jobs)) {
+      return []
+    }
+
+    return data.jobs.filter(
+      (job): job is HpcKeptJob =>
+        Boolean(job) && typeof job === 'object' && typeof (job as HpcKeptJob).id === 'string'
+    )
+  } catch {
+    return []
+  }
+}
+
+/** Keep a job Athena submitted: the newest first, `HPC_JOBS_KEPT` at most. */
+export function keepHpcJob(athenaDir: string, job: HpcKeptJob): void {
+  const file = path.join(athenaDir, HPC_JOBS_FILE)
+  const tmp = `${file}.${process.pid}.tmp`
+  const jobs = [job, ...readHpcKeptJobs(athenaDir).filter(known => known.id !== job.id)].slice(0, HPC_JOBS_KEPT)
+
+  mkdirSync(athenaDir, { recursive: true })
+  writeFileSync(tmp, `${JSON.stringify({ v: 1, jobs }, null, 2)}\n`, { mode: 0o600 })
+
+  try {
+    chmodSync(tmp, 0o600)
+  } catch {
+    // Windows has no mode bits; the file is in the user's own profile.
+  }
+
+  renameSync(tmp, file)
+}
+
+interface Proposal {
+  chat: null | string
+  given: Partial<Record<HpcJobField, number | string>>
+  reason: string
+  script: string
+}
+
+export class HpcJobs {
+  private readonly log: (line: string) => void
+  private readonly timings: HpcJobsTimings
+  /** The requests waiting for the user, by their id. */
+  private readonly open = new Map<string, Open>()
+
+  constructor(private readonly options: HpcJobsOptions) {
+    this.log = options.log ?? (() => {})
+    this.timings = { ...HPC_JOBS_TIMINGS, ...options.timings }
+  }
+
+  /** The `submit` operation of the socket: propose a job, wait for the user's answer, and submit it on Submit. */
+  op(): HpcSocketOp {
+    const { submitMs, testMs, waitMs } = this.timings
+
+    return {
+      deadlineMs: testMs + waitMs + submitMs + DEADLINE_ROOM_MS,
+      run: (args, { signal }) => this.propose(args, signal)
+    }
+  }
+
+  /** The requests waiting for the user, as the windows are told them. */
+  requests(): HpcJobRequest[] {
+    return [...this.open.values()].map(({ estimatedStart, id, reason, script, values, workingDirectory }) => ({
+      estimatedStart,
+      id,
+      reason,
+      script,
+      values,
+      workingDirectory
+    }))
+  }
+
+  /**
+   * The user's answer to an open request, from the Athena window. The one place a job is approved. The values are
+   * checked again: what the dialog sent is not trusted more than what the agent proposed.
+   */
+  answer(input: unknown): HpcJobAnswerResult {
+    const given = (input && typeof input === 'object' ? input : {}) as { action?: unknown; id?: unknown; values?: unknown }
+    const request = this.options.paused?.() || typeof given.id !== 'string' ? undefined : this.open.get(given.id)
+
+    if (!request || (given.action !== 'submit' && given.action !== 'decline')) {
+      return { ok: false, reason: 'gone' }
+    }
+
+    if (given.action === 'decline') {
+      this.close(request, { closed: 'declined' })
+      this.log('[athena] hpc job: declined in the Athena window')
+
+      return { ok: true }
+    }
+
+    const checked = checkHpcJobValues(given.values)
+
+    if ('problems' in checked) {
+      return { ok: false, problems: checked.problems }
+    }
+
+    this.close(request, { values: checked.values })
+
+    return { ok: true }
+  }
+
+  /** Row F19 went off, or the HPC settings were deleted: the open dialogs are closed. */
+  drop(): void {
+    this.closeDialogs()
+  }
+
+  /** Close the open dialogs, each answered `closed`. Nothing is submitted. */
+  closeDialogs(): void {
+    const had = this.open.size > 0
+
+    for (const request of [...this.open.values()]) {
+      this.open.delete(request.id)
+      request.settle({ closed: 'closed' })
+    }
+
+    if (had) {
+      this.changed()
+    }
+  }
+
+  private changed(): void {
+    this.options.onChange?.(this.requests())
+  }
+
+  private close(request: Open, how: Settled): void {
+    if (this.open.delete(request.id)) {
+      request.settle(how)
+      this.changed()
+    }
+  }
+
+  /** What a request proposes, or the refusal of arguments that are not a proposal. */
+  private readArgs(args: Record<string, unknown>): Proposal {
+    const { chat = null, reason, script } = args
+
+    let usable =
+      Object.keys(args).every(name => ARGUMENTS.includes(name)) &&
+      (chat === null || (typeof chat === 'string' && chat.length <= MAX_CHAT_LENGTH)) &&
+      typeof script === 'string' &&
+      typeof reason === 'string' &&
+      script.length <= 8192 &&
+      reason.length <= 4 * HPC_JOB_MAX_REASON_CHARS
+
+    const given: Proposal['given'] = {}
+
+    for (const field of HPC_JOB_FIELDS) {
+      const value = args[WIRE[field]]
+
+      if (typeof value === 'string' ? value.length <= 8192 : typeof value === 'number' && Number.isFinite(value)) {
+        given[field] = value as number | string
+      } else if (value !== undefined && value !== null) {
+        usable = false
+      }
+    }
+
+    if (!usable) {
+      throw new HpcSocketError('bad_request')
+    }
+
+    return {
+      chat: typeof chat === 'string' && chat !== '' ? chat : null,
+      given,
+      reason: (reason as string).replace(/\r\n?/g, '\n').trim(),
+      script: script as string
+    }
+  }
+
+  /** What is wrong with the reason, and with the values the agent proposed; or the values with the session's filled in. */
+  private check(proposal: Proposal, session: HpcSessionValues): { problems: Record<string, string> } | { values: HpcJobValues } {
+    const problems: Record<string, string> = {}
+    const scrubber = this.options.cluster.scrubber()
+    const { reason, script } = proposal
+
+    if (reason === '') {
+      problems.reason = 'required'
+    } else if (
+      reason.length > HPC_JOB_MAX_REASON_CHARS ||
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u0009\u000b-\u001f\u007f]/.test(reason) ||
+      scrubber.text(reason) !== reason
+    ) {
+      problems.reason = 'invalid'
+    }
+
+    if (script.trim() === '' || scrubber.text(script) !== script) {
+      problems.script = script.trim() === '' ? 'required' : 'invalid'
+    }
+
+    const checked = checkHpcJobValues({
+      ...proposal.given,
+      account: proposal.given.account ?? session.account,
+      partition: proposal.given.partition ?? session.partition
+    })
+
+    if ('problems' in checked) {
+      for (const [field, problem] of Object.entries(checked.problems)) {
+        problems[WIRE[field as HpcJobField]] = problem
+      }
+    }
+
+    return Object.keys(problems).length > 0 || 'problems' in checked ? { problems } : checked
+  }
+
+  /** The script as the cluster resolves it, once it passed the rules; or why it does not. */
+  private async script(
+    client: Client,
+    given: string,
+    folders: HpcSessionFolders
+  ): Promise<HpcSubmitResult | { path: string }> {
+    const asked = hpcFilePath(given, folders.workingDirectory)
+
+    if (asked === null) {
+      return { problems: { script: 'invalid' }, status: 'invalid' }
+    }
+
+    const denied = this.options.deniedPaths?.() ?? []
+    const resolved = await hpcResolve(client, 'follow', asked, folders, RESOLVE_MS, denied)
+
+    if ('failure' in resolved) {
+      return { status: 'connection_lost' }
+    }
+
+    const refused = (problem: HpcJobScriptProblem): HpcSubmitResult => ({ problem, script: asked, status: 'script_refused' })
+
+    if (resolved.path === null) {
+      return refused('unresolvable')
+    }
+
+    if (deniedFolderOf(resolved.path, resolved.denied) || deniedFolderOf(asked, denied)) {
+      return refused('denied_path')
+    }
+
+    if (!resolved.write.some(folder => insideFolder(resolved.path!, folder))) {
+      return refused('outside_write_folders')
+    }
+
+    return resolved.kind === 'file' ? { path: resolved.path } : refused('not_a_file')
+  }
+
+  /** The chat's shell, ready; or the answer instead. Signs in quietly first. */
+  private async ready(key: string): Promise<{ client: Client; ready: HpcShellReady } | HpcSubmitResult> {
+    const failure = await this.options.cluster.signInQuietly()
+    const client = this.options.cluster.client
+
+    if (failure === 'not_configured') {
+      return { status: 'not_configured' }
+    }
+
+    if (!this.options.sessions.accepted(key)) {
+      return { status: 'session_required' }
+    }
+
+    if (failure || !client) {
+      return { status: statusOf(failure ?? 'unreachable') }
+    }
+
+    return { client, ready: await this.options.sessions.prepare(key, client) }
+  }
+
+  private async propose(args: Record<string, unknown>, signal: AbortSignal): Promise<HpcSubmitResult> {
+    const proposal = this.readArgs(args)
+    const key = hpcChatKey(this.options.athenaDir, proposal.chat)
+    const first = await this.ready(key)
+
+    if ('status' in first) {
+      return first
+    }
+
+    if (!('start' in first.ready)) {
+      return first.ready
+    }
+
+    // Asked again after the sign-in: the switch may have been turned meanwhile.
+    if (this.options.paused?.()) {
+      throw new HpcSocketError('paused')
+    }
+
+    const folders = this.options.sessions.folders(key)
+    const session = this.options.sessions.values(key)
+
+    if (!folders || !session) {
+      return { status: 'session_required' }
+    }
+
+    const checked = this.check(proposal, session)
+
+    if ('problems' in checked) {
+      return { problems: checked.problems, status: 'invalid' }
+    }
+
+    const script = await this.script(first.client, proposal.script, folders)
+
+    if (!('path' in script)) {
+      return script
+    }
+
+    // The cluster's own check, before the user is asked: it submits nothing.
+    const test = await this.options.shell.run({
+      client: first.client,
+      command: hpcSbatchCommand(checked.values, script.path, ['--test-only']),
+      cpuSeconds: 0,
+      key,
+      nice: false,
+      signal: new AbortController().signal,
+      start: first.ready.start,
+      waitMs: this.timings.testMs
+    })
+
+    let estimatedStart: null | string = null
+
+    switch (test.status) {
+      case 'done':
+        if (test.exitCode !== 0) {
+          return { exit_code: test.exitCode, message: clusterText(test.output), status: 'refused_by_cluster' }
+        }
+
+        estimatedStart = hpcTestOnlyStart(test.output)
+
+        break
+
+      case 'running':
+        // Too slow to wait for: the user is asked without a start time.
+        await this.options.shell.interrupt(key, new AbortController().signal)
+
+        break
+
+      case 'cut_off':
+
+      case 'interrupted':
+        break
+
+      case 'left':
+        throw new HpcSocketError('timeout')
+
+      case 'start_folder_missing':
+        return { status: 'start_folder_missing', working_directory: first.ready.start.folder }
+
+      default:
+        // `no_command` cannot happen: main always sends one.
+        return { status: test.status === 'no_command' ? 'failed_to_start' : test.status }
+    }
+
+    const request = this.ask(key, proposal, script.path, checked.values, estimatedStart, folders.workingDirectory)
+
+    if ('status' in request) {
+      return request
+    }
+
+    const settled = await Promise.race([
+      request.settled,
+      pause(this.timings.waitMs, signal).then(passed => (passed ? ('timed_out' as const) : ('left' as const)))
+    ])
+
+    if (settled === 'left' || settled === 'timed_out') {
+      // Nothing is submitted for a job nobody will hear of.
+      this.close(request, { closed: 'closed' })
+      this.log(`[athena] hpc job: ${settled === 'left' ? 'the agent left' : 'not answered in time'}; dialog closed`)
+
+      if (settled === 'left') {
+        throw new HpcSocketError('timeout')
+      }
+
+      return { status: 'timed_out' }
+    }
+
+    if ('closed' in settled) {
+      return { status: settled.closed }
+    }
+
+    return this.submit(key, request, settled.values)
+  }
+
+  /** Submit an approved job in the chat's shell. Main's own wait: nobody can call it off half way. */
+  private async submit(key: string, request: Open, values: HpcJobValues): Promise<HpcSubmitResult> {
+    const second = await this.ready(key)
+
+    if ('status' in second) {
+      return second
+    }
+
+    if (!('start' in second.ready)) {
+      return second.ready
+    }
+
+    const outcome = await this.options.shell.run({
+      client: second.client,
+      command: hpcSbatchCommand(values, request.script, ['--parsable', `--comment=${hpcJobTag(key)}`]),
+      cpuSeconds: 0,
+      key,
+      nice: false,
+      signal: new AbortController().signal,
+      start: second.ready.start,
+      waitMs: this.timings.submitMs
+    })
+
+    if (outcome.status === 'running') {
+      // Not stopped: the job may be in the queue already.
+      this.log('[athena] hpc job: sbatch did not answer in time')
+
+      return { status: 'submit_unknown' }
+    }
+
+    if (outcome.status !== 'done') {
+      return outcome.status === 'cut_off' || outcome.status === 'interrupted' || outcome.status === 'left'
+        ? { status: 'submit_unknown' }
+        : outcome.status === 'start_folder_missing'
+          ? { status: 'start_folder_missing', working_directory: second.ready.start.folder }
+          : { status: outcome.status === 'no_command' ? 'failed_to_start' : outcome.status }
+    }
+
+    const id = outcome.exitCode === 0 ? hpcParsableJobId(outcome.output) : null
+
+    if (id === null) {
+      // An answer of 0 with no id in it: the job may be in the queue all the same.
+      return outcome.exitCode === 0
+        ? { status: 'submit_unknown' }
+        : { exit_code: outcome.exitCode, message: clusterText(outcome.output), status: 'submit_failed' }
+    }
+
+    try {
+      keepHpcJob(this.options.athenaDir, {
+        chat: key,
+        id,
+        script: request.script,
+        submittedAt: new Date().toISOString(),
+        values: wire(values)
+      })
+    } catch (error) {
+      this.log(`[athena] hpc job: ${id} not kept: ${error instanceof Error ? error.message : String(error)}`)
+    }
+
+    this.log(`[athena] hpc job: submitted ${id}`)
+
+    return {
+      changed: HPC_JOB_FIELDS.filter(field => !sameHpcJobField(values, request.values, field)).map(field => WIRE[field]),
+      job_id: id,
+      script: request.script,
+      status: 'submitted',
+      totals: hpcJobTotalsText(values),
+      values: wire(values)
+    }
+  }
+
+  /** Open a request for the user. */
+  private ask(
+    key: string,
+    proposal: Proposal,
+    script: string,
+    values: HpcJobValues,
+    estimatedStart: null | string,
+    workingDirectory: string
+  ): HpcSubmitResult | Open {
+    if (!this.options.hasWindow()) {
+      return { status: 'no_window' }
+    }
+
+    if (this.open.size >= MAX_OPEN_REQUESTS) {
+      return { status: 'too_many_dialogs' }
+    }
+
+    let settle!: (how: Settled) => void
+
+    const settled = new Promise<Settled>(resolve => {
+      settle = resolve
+    })
+
+    const request: Open = {
+      estimatedStart,
+      id: randomBytes(16).toString('hex'),
+      key,
+      reason: proposal.reason,
+      script,
+      settle,
+      settled,
+      values,
+      workingDirectory
+    }
+
+    this.open.set(request.id, request)
+    this.log('[athena] hpc job: proposed, waiting in the Athena window')
+    this.changed()
+    this.options.attention?.()
+
+    return request
+  }
+}
+
+// ── Installing it in main ───────────────────────────────────────────────────
+
+type Window = Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
+
+export interface InstallHpcJobsOptions {
+  allWindows: () => readonly Window[]
+  athenaDir: string
+  attention?: () => void
+  clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
+  cluster: HpcCluster
+  deniedPaths?: () => readonly string[]
+  ipcMain: Pick<IpcMain, 'handle'>
+  log: (line: string) => void
+  sessions: HpcJobSessions
+  shell: HpcShell
+  timings?: Partial<HpcJobsTimings>
+}
+
+export function installAthenaHpcJobs(options: InstallHpcJobsOptions): HpcJobs {
+  const live = () => options.allWindows().filter(win => !win.isDestroyed() && !win.webContents.isDestroyed())
+
+  const jobs = new HpcJobs({
+    athenaDir: options.athenaDir,
+    attention: options.attention,
+    cluster: options.cluster,
+    deniedPaths: options.deniedPaths,
+    hasWindow: () => live().length > 0,
+    log: options.log,
+    onChange: requests => {
+      for (const win of live()) {
+        win.webContents.send(HPC_JOB_CHANNELS.changed, requests)
+      }
+    },
+    paused: () => options.cluster.paused,
+    sessions: options.sessions,
+    shell: options.shell,
+    timings: options.timings
+  })
+
+  // The settings were deleted: nothing proposed under them is submitted.
+  options.cluster.onReset(() => jobs.drop())
+
+  // Row F19's channels, and only from the main frame of one of the app's own windows: the only way a job is approved.
+  const guarded = hpcWindowChannel(options.clientConfig, live)
+
+  options.ipcMain.handle(
+    HPC_JOB_CHANNELS.pending,
+    guarded(HPC_JOB_CHANNELS.pending, () => jobs.requests())
+  )
+  options.ipcMain.handle(
+    HPC_JOB_CHANNELS.answer,
+    guarded(HPC_JOB_CHANNELS.answer, payload => jobs.answer(payload))
+  )
+
+  return jobs
+}
+
+export type { HpcJobProblems }

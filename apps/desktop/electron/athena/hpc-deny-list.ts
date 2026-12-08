@@ -4,6 +4,9 @@
 // anything is sent to the login node, because it reaches other people or the cluster itself:
 //
 // - `sudo` and `su` (`denied_program`);
+// - `sbatch`, `srun` and `salloc` (`use_hpc_submit`, slice 27): a job is submitted with `hpc_submit`, which shows the
+//   user what the job asks for first (hpc-jobs.ts). Main's own `sbatch` for an approved job is not checked here;
+//   only the agent's commands and a session's environment setup are;
 // - another user named in `scancel`, `scontrol` or `squeue` (`other_user`): `-u`/`--user` with a name that is not
 //   the signed-in user's, and for `scontrol` also `--uid` and a `user=`, `users=`, `userid=` or `uid=` argument.
 //   The user's own name, `$USER`, `$LOGNAME`, `$(whoami)` and `$(id -un)` are the user. A name the text does not
@@ -57,6 +60,12 @@ import type { HpcCommandCheck } from './hpc-run'
 
 /** Refused whatever their arguments: they act as another user, or as the administrator. */
 export const HPC_DENIED_PROGRAMS: readonly string[] = ['sudo', 'su']
+
+/**
+ * Refused whatever their arguments (slice 27): they ask the cluster for resources, which the user approves first in
+ * the job dialog that `hpc_submit` opens.
+ */
+export const HPC_SUBMIT_PROGRAMS: readonly string[] = ['sbatch', 'srun', 'salloc']
 
 /** Refused when they name a user who is not the signed-in one. */
 export const HPC_OWN_USER_PROGRAMS: readonly string[] = ['scancel', 'scontrol', 'squeue']
@@ -113,10 +122,17 @@ export const HPC_MAX_DENIED_COMMANDS = 64
  * - `other_user`: `scancel`, `scontrol` or `squeue` naming another user;
  * - `shell_config_write`: a write to a shell startup file;
  * - `outside_write_folders`: `chmod`, `chown` or `setfacl` on a path outside the session's write folders;
- * - `denied_path`: the command's text names a folder of `hpc.denied_paths`.
+ * - `denied_path`: the command's text names a folder of `hpc.denied_paths`;
+ * - `use_hpc_submit`: `sbatch`, `srun` or `salloc`, which go through `hpc_submit`.
  */
 export type HpcRefusalCode =
-  'denied_by_admin' | 'denied_path' | 'denied_program' | 'other_user' | 'outside_write_folders' | 'shell_config_write'
+  | 'denied_by_admin'
+  | 'denied_path'
+  | 'denied_program'
+  | 'other_user'
+  | 'outside_write_folders'
+  | 'shell_config_write'
+  | 'use_hpc_submit'
 
 /** Refused on a path outside the session's write folders: they change who may reach a file. */
 export const HPC_PERMISSION_PROGRAMS: readonly string[] = ['chmod', 'chown', 'setfacl']
@@ -827,6 +843,10 @@ function programRefusal(name: string, args: readonly Word[], context: Context): 
     return { code: 'denied_by_admin', program: name, subject: name }
   }
 
+  if (HPC_SUBMIT_PROGRAMS.includes(name)) {
+    return { code: 'use_hpc_submit', program: name, subject: name }
+  }
+
   if (HPC_OWN_USER_PROGRAMS.includes(name)) {
     const users = namedUsers(args, name === 'scontrol' ? ['--uid', '--user'] : ['--user'])
 
@@ -1076,6 +1096,9 @@ export function hpcRefusalMessage(refusal: HpcCommandRefusal): string {
 
     case 'shell_config_write':
       return `Athena did not run this: it would change the shell startup file "${refusal.subject}", and Athena never changes those on the HPC cluster. ${AGAIN} The user can make this change themselves.`
+
+    case 'use_hpc_submit':
+      return `Athena did not run this: "${refusal.subject}" asks the cluster for resources, and Athena submits jobs only with the hpc_submit tool, which shows the user what the job asks for first. Write a job script and call hpc_submit with it and the resources it needs. ${AGAIN}`
   }
 }
 

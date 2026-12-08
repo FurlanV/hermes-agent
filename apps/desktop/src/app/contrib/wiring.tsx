@@ -14,6 +14,7 @@ import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEff
 import { useLocation, useNavigate } from 'react-router'
 
 import { isFeatureAllowed, useFeatureEntry } from '@/athena/managed/features'
+import { AthenaHpcJobDialog } from '@/athena/managed/hpc-job-dialog'
 import { AthenaHpcSessionDialog } from '@/athena/managed/hpc-session-dialog'
 import { AthenaLocalModelsDialog } from '@/athena/managed/local-models-dialog'
 import { useManagedReasoningReset } from '@/athena/managed/model-reasoning-reset'
@@ -1324,6 +1325,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       <AthenaLocalModelsDialog />
       {/* Athena (F19 slice 19): the session the agent proposes on the HPC cluster; only this dialog accepts one. */}
       <AthenaHpcSessionDialog />
+      {/* Athena (F19 slice 27): a job the agent proposes, with its resources; only this dialog submits one. */}
+      <AthenaHpcJobDialog />
       <ModelPickerOverlay
         gateway={gateway || undefined}
         onSelect={selectModel}

@@ -43,6 +43,10 @@ const HPC_CLUSTER_CHANGED = 'athena:hpc:changed'
 const HPC_SESSION_PENDING = 'athena:hpc:session:pending'
 const HPC_SESSION_ANSWER = 'athena:hpc:session:answer'
 const HPC_SESSION_CHANGED = 'athena:hpc:session:changed'
+// Mirrors HPC_JOB_CHANNELS in hpc-job-types.ts (F19 slice 27: a job's resources, approved by the user).
+const HPC_JOB_PENDING = 'athena:hpc:job:pending'
+const HPC_JOB_ANSWER = 'athena:hpc:job:answer'
+const HPC_JOB_CHANGED = 'athena:hpc:job:changed'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -130,6 +134,20 @@ export function exposeAthenaBridge(): void {
 
         return () => {
           ipcRenderer.removeListener(HPC_SESSION_CHANGED, listener)
+        }
+      }
+    },
+    // F19 slice 27: a job the agent proposes, with the resources it needs. `answer` is the user's Submit or Decline in
+    // the dialog: the only way a job is submitted. The calls reject while feature row F19 is off.
+    hpcJob: {
+      pending: () => ipcRenderer.invoke(HPC_JOB_PENDING),
+      answer: (answer: unknown) => ipcRenderer.invoke(HPC_JOB_ANSWER, answer),
+      onChanged: (callback: (requests: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(HPC_JOB_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_JOB_CHANGED, listener)
         }
       }
     },

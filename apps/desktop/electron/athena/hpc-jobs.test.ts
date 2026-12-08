@@ -1,0 +1,556 @@
+// F19 slice 27: a job the agent proposes with its resources, approved in the Athena window and submitted by main.
+// Main asks the cluster first (`sbatch --test-only`) and a job it would refuse goes back to the agent with no dialog;
+// the dialog shows the agent's numbers, with the account and the partition of the session; what the user changed is
+// what the job is submitted with, as flags, with the Athena tag; Decline, a dialog nobody answers and an agent that
+// left submit nothing; the script must be a file inside the session's write folders on the path the cluster
+// resolves; the job's id is kept on this computer; and nothing on the socket can approve a job, only the window.
+// The login node runs real commands in a throwaway home (hpc-shell.test-helper.ts), with a stand-in `sbatch` on its
+// PATH that writes down how it was called; the window is a stand-in (hpc-agent-session.test-helper.ts).
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+
+import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
+import { AthenaClientConfig } from './client-config'
+import type { HpcSessionValues } from './hpc-agent-session-types'
+import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper'
+import { HPC_JOB_CHANNELS, type HpcJobAnswer, type HpcJobAnswerResult, type HpcJobRequest } from './hpc-job-types'
+import {
+  HPC_JOBS_FILE,
+  HpcJobs,
+  type HpcJobsTimings,
+  hpcJobTag,
+  hpcParsableJobId,
+  hpcTestOnlyStart,
+  readHpcKeptJobs
+} from './hpc-jobs'
+import { hpcChatKey } from './hpc-run'
+import { realHomeTouched, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
+import { installAthenaHpcSocket } from './hpc-socket'
+import { HpcSocketError } from './hpc-socket-types'
+import { readPointer, request } from './hpc-socket.test-helper'
+import { applyMainPolicies } from './main-policy'
+import { setMainPolicySeams } from './policy-seams'
+
+const posix = process.platform !== 'win32'
+const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
+
+/**
+ * A stand-in `sbatch`. `--test-only` answers as Slurm does, on standard error, and refuses a wall time of days; a
+ * submission answers a new job id, or fails while `sbatch.fail` is there. Each call is a line of `sbatch.log`: the
+ * folder it ran in, then its arguments, one per line.
+ */
+const SBATCH = String.raw`#!/bin/bash
+{ echo "--- $PWD"; printf '%s\n' "$@"; } >> "$HOME/sbatch.log"
+for a in "$@"; do
+  case $a in
+    --test-only) test=1 ;;
+    --time=*-*) long=1 ;;
+  esac
+done
+if [ -n "$long" ]; then
+  echo "sbatch: error: Batch job submission failed: Requested time limit is invalid (missing or exceeds some limit)" >&2
+  exit 1
+fi
+if [ -n "$test" ]; then
+  echo "sbatch: Job 4242 to start at 2026-12-09T03:00:00 using 4 processors on nodes n1 in partition short" >&2
+  exit 0
+fi
+if [ -e "$HOME/sbatch.fail" ]; then
+  echo "sbatch: error: Batch job submission failed: Invalid account or account/partition combination specified" >&2
+  exit 1
+fi
+n=$(( $(cat "$HOME/sbatch.n" 2>/dev/null || echo 1000) + 1 ))
+echo "$n" > "$HOME/sbatch.n"
+echo "$n"
+`
+
+const PROFILE = 'export PATH="$HOME/bin:$PATH"\n'
+
+let open: ShellHarness[] = []
+let closers: (() => unknown)[] = []
+let touchedBefore = false
+
+beforeAll(() => {
+  touchedBefore = realHomeTouched()
+})
+
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) {
+    await close()
+  }
+
+  setMainPolicySeams(null)
+
+  for (const h of open.splice(0).reverse()) {
+    await h.close()
+  }
+})
+
+afterAll(() => {
+  expect(realHomeTouched()).toBe(touchedBefore)
+})
+
+/** A node with the stand-in `sbatch`, signed in. */
+async function node(): Promise<ShellHarness> {
+  const h = await startShellHarness({ profile: PROFILE })
+
+  open.push(h)
+  mkdirSync(path.join(h.clusterHome, 'bin'))
+  writeFileSync(path.join(h.clusterHome, 'bin', 'sbatch'), SBATCH)
+  chmodSync(path.join(h.clusterHome, 'bin', 'sbatch'), 0o755)
+  h.setUp()
+
+  return h
+}
+
+/** The calls of `sbatch`, each as the folder it ran in and its arguments. */
+function sbatchCalls(h: ShellHarness): { args: string[]; folder: string }[] {
+  const file = path.join(h.clusterHome, 'sbatch.log')
+
+  if (!existsSync(file)) {
+    return []
+  }
+
+  return readFileSync(file, 'utf8')
+    .split('--- ')
+    .filter(Boolean)
+    .map(block => {
+      const [folder = '', ...args] = block.trimEnd().split('\n')
+
+      return { args, folder }
+    })
+}
+
+interface Setup {
+  accepted?: boolean
+  denied?: string[]
+  timings?: Partial<HpcJobsTimings>
+  window?: boolean
+}
+
+/** `HpcJobs` over the node, with a session accepted for every chat (unless `accepted: false`). */
+function jobsOn(h: ShellHarness, setup: Setup = {}) {
+  const requests: HpcJobRequest[][] = []
+  const accepted = setup.accepted ?? true
+  let paused = false
+
+  const session: HpcSessionValues = {
+    account: 'lab_a',
+    environmentSetup: '',
+    partition: 'short',
+    workingDirectory: h.project,
+    writeFolders: []
+  }
+
+  const jobs = new HpcJobs({
+    athenaDir: h.athenaDir,
+    cluster: h.cluster,
+    deniedPaths: () => setup.denied ?? [],
+    hasWindow: () => setup.window ?? true,
+    log: line => h.log.push(line),
+    onChange: next => requests.push(next),
+    paused: () => paused,
+    sessions: {
+      accepted: () => accepted,
+      folders: () => (accepted ? { workingDirectory: h.project, write: [h.project] } : null),
+      prepare: async () => ({ start: { folder: h.project } }),
+      values: () => (accepted ? session : null)
+    },
+    shell: h.shell,
+    timings: { submitMs: 10_000, testMs: 10_000, waitMs: 10_000, ...setup.timings }
+  })
+
+  const shown = () => requests.at(-1) ?? []
+
+  return {
+    answer: (answer: HpcJobAnswer): HpcJobAnswerResult => jobs.answer(answer),
+    jobs,
+    pause: () => {
+      paused = true
+    },
+    propose: (args: Record<string, unknown>, signal = new AbortController().signal) =>
+      jobs.op().run({ chat: 'chat-1', reason: 'Aligns 10 samples; 4 threads each, as bwa is run.', ...args }, { signal }),
+    shown,
+    waitForJob: async (): Promise<HpcJobRequest> => {
+      await vi.waitFor(() => expect(shown().length).toBeGreaterThan(0), { timeout: 15_000 })
+
+      return shown()[0]!
+    }
+  }
+}
+
+/** A job script in the project folder; answers its path as the cluster resolves it. */
+function script(h: ShellHarness, name = 'job.sh'): string {
+  const file = path.join(h.project, name)
+
+  writeFileSync(file, '#!/bin/bash\n#SBATCH --cpus-per-task=1\n#SBATCH --mem=100M\nsrun ./align.sh\n')
+
+  return realpathSync(file)
+}
+
+const RESOURCES = { cpus_per_task: 4, memory: '16G', time: '2:00:00' }
+
+describe('reading what sbatch says', () => {
+  test('the start time of --test-only, and the job id of --parsable', () => {
+    expect(
+      hpcTestOnlyStart('sbatch: Job 4242 to start at 2026-12-09T03:00:00 using 4 processors on nodes n1 in partition short')
+    ).toBe('2026-12-09T03:00:00')
+    expect(hpcTestOnlyStart('sbatch: error: something')).toBeNull()
+    expect(hpcParsableJobId('1234\n')).toBe('1234')
+    expect(hpcParsableJobId('a greeting\n1234;cluster1\n')).toBe('1234')
+    expect(hpcParsableJobId('sbatch: error: no\n')).toBeNull()
+  })
+
+  test('the tag names a piece of the chat`s key, never the chat', () => {
+    const key = hpcChatKey('/x/athena', 'chat-1')
+
+    expect(hpcJobTag(key)).toBe(`athena:${key.slice(0, 12)}`)
+    expect(hpcJobTag(key)).not.toContain('chat-1')
+  })
+})
+
+describe.skipIf(!posix)('`submit`: the user approves a job`s resources, and main submits it', () => {
+  test('the cluster is asked first; the dialog shows the numbers; the job is submitted with what the user approved', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+    const file = script(h)
+    const asked = app.propose({ script: 'job.sh', ...RESOURCES, array: '0-9', array_parallel: 2 })
+    const shown = await app.waitForJob()
+
+    // The session's account and partition, the cluster's start time, the script by the path the cluster resolves.
+    expect(shown).toMatchObject({
+      estimatedStart: '2026-12-09T03:00:00',
+      reason: 'Aligns 10 samples; 4 threads each, as bwa is run.',
+      script: file,
+      values: { account: 'lab_a', array: '0-9', arrayParallel: 2, cpusPerTask: 4, memoryMb: 16_384, partition: 'short' },
+      workingDirectory: h.project
+    })
+
+    // Only the check so far: nothing is submitted before the user answers.
+    expect(sbatchCalls(h).map(call => call.args[0])).toEqual(['--test-only'])
+
+    expect(app.answer({ action: 'submit', id: shown.id, values: { cpusPerTask: '2', memory: '16G', time: '2:00:00', array: '0-9', arrayParallel: '2', account: 'lab_a', partition: 'short' } })).toEqual({ ok: true })
+
+    const result = await asked
+
+    expect(result).toEqual({
+      changed: ['cpus_per_task'],
+      job_id: '1001',
+      script: file,
+      status: 'submitted',
+      totals: '10 tasks, 2 at once: up to 4 CPUs, 32G of memory at the same time, at most 40 CPU-hours.',
+      values: {
+        account: 'lab_a',
+        array: '0-9',
+        array_parallel: 2,
+        cpus_per_task: 2,
+        gpus: 0,
+        memory: '16G',
+        partition: 'short',
+        tasks: 1,
+        time: '02:00:00'
+      }
+    })
+
+    // The approved numbers as flags, above the script's own #SBATCH lines; the tag as the comment; from the
+    // session's working directory.
+    const submitted = sbatchCalls(h)[1]!
+
+    // `$PWD`: the folder as the session names it.
+    expect(submitted.folder).toBe(h.project)
+    expect(submitted.args).toEqual([
+      '--parsable',
+      `--comment=${hpcJobTag(hpcChatKey(h.athenaDir, 'chat-1'))}`,
+      '--ntasks=1',
+      '--cpus-per-task=2',
+      '--mem=16G',
+      '--time=02:00:00',
+      '--array=0-9%2',
+      '--account=lab_a',
+      '--partition=short',
+      file
+    ])
+    expect(sbatchCalls(h)[0]!.args).toContain('--cpus-per-task=4')
+
+    // The job is kept on this computer, readable by the user only; the dialog is gone.
+    expect(readHpcKeptJobs(h.athenaDir)).toEqual([
+      expect.objectContaining({ chat: hpcChatKey(h.athenaDir, 'chat-1'), id: '1001', script: file })
+    ])
+    expect(statSync(path.join(h.athenaDir, HPC_JOBS_FILE)).mode & 0o777).toBe(0o600)
+    expect(app.shown()).toEqual([])
+    expect(h.log.join('\n')).toContain('submitted 1001')
+    expect(h.log.join('\n')).not.toContain('bwa')
+  })
+
+  test('Decline submits nothing, and the agent is told', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    script(h)
+
+    const asked = app.propose({ script: 'job.sh', ...RESOURCES })
+    const shown = await app.waitForJob()
+
+    expect(app.answer({ action: 'decline', id: shown.id })).toEqual({ ok: true })
+    expect(await asked).toEqual({ status: 'declined' })
+    expect(sbatchCalls(h).map(call => call.args[0])).toEqual(['--test-only'])
+    expect(readHpcKeptJobs(h.athenaDir)).toEqual([])
+    // Answered: a second answer finds nothing.
+    expect(app.answer({ action: 'submit', id: shown.id, values: {} })).toEqual({ ok: false, reason: 'gone' })
+  })
+
+  test('a job the cluster would refuse goes back with the cluster`s words, and the user is not asked', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    script(h)
+
+    const result = await app.propose({ script: 'job.sh', ...RESOURCES, time: '3-00:00:00' })
+
+    expect(result).toEqual({
+      exit_code: 1,
+      message: expect.stringContaining('Requested time limit is invalid'),
+      status: 'refused_by_cluster'
+    })
+    expect(app.shown()).toEqual([])
+    expect(sbatchCalls(h)).toHaveLength(1)
+  })
+
+  test('a submission the cluster refuses after Submit is told as failed, with its words', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    script(h)
+    writeFileSync(path.join(h.clusterHome, 'sbatch.fail'), '')
+
+    const asked = app.propose({ script: 'job.sh', ...RESOURCES })
+    const shown = await app.waitForJob()
+
+    app.answer({ action: 'submit', id: shown.id, values: { cpusPerTask: '4', memory: '16G', time: '2:00:00' } })
+
+    expect(await asked).toEqual({
+      exit_code: 1,
+      message: expect.stringContaining('Invalid account'),
+      status: 'submit_failed'
+    })
+    expect(readHpcKeptJobs(h.athenaDir)).toEqual([])
+  })
+
+  test('a value the window sends that main does not take is refused by field, and the dialog stays', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    script(h)
+
+    const asked = app.propose({ script: 'job.sh', ...RESOURCES })
+    const shown = await app.waitForJob()
+
+    expect(app.answer({ action: 'submit', id: shown.id, values: { cpusPerTask: 'lots', memory: '', time: '2:00:00' } })).toEqual({
+      ok: false,
+      problems: { cpusPerTask: 'invalid', memory: 'required' }
+    })
+    expect(app.shown()).toHaveLength(1)
+    expect(app.answer({ action: 'decline', id: shown.id })).toEqual({ ok: true })
+    expect(await asked).toEqual({ status: 'declined' })
+  })
+
+  test('a dialog nobody answers in time is closed, and nothing is submitted', async () => {
+    const h = await node()
+    const app = jobsOn(h, { timings: { waitMs: 300 } })
+
+    script(h)
+
+    const asked = app.propose({ script: 'job.sh', ...RESOURCES })
+
+    await app.waitForJob()
+    expect(await asked).toEqual({ status: 'timed_out' })
+    expect(app.shown()).toEqual([])
+    expect(sbatchCalls(h).map(call => call.args[0])).toEqual(['--test-only'])
+  })
+
+  test('an agent that left closes the dialog: nobody would hear of the job', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+    const left = new AbortController()
+
+    script(h)
+
+    const asked = app.propose({ script: 'job.sh', ...RESOURCES }, left.signal)
+
+    await app.waitForJob()
+    left.abort()
+    await expect(asked).rejects.toEqual(new HpcSocketError('timeout'))
+    expect(app.shown()).toEqual([])
+  })
+
+  test('pausing cluster access closes the dialog and takes no answer', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    script(h)
+
+    const asked = app.propose({ script: 'job.sh', ...RESOURCES })
+    const shown = await app.waitForJob()
+
+    app.pause()
+    app.jobs.closeDialogs()
+    expect(await asked).toEqual({ status: 'closed' })
+    expect(app.answer({ action: 'submit', id: shown.id, values: {} })).toEqual({ ok: false, reason: 'gone' })
+  })
+
+  test('the script must be a file inside the session`s write folders, on the path the cluster resolves', async () => {
+    const h = await node()
+    const denied = realpathSync(h.project) + '/secret'
+    const app = jobsOn(h, { denied: [denied] })
+    const outside = path.join(h.clusterHome, 'job.sh')
+
+    writeFileSync(outside, '#!/bin/bash\n')
+    mkdirSync(path.join(h.project, 'folder'))
+    mkdirSync(denied)
+    writeFileSync(path.join(denied, 'job.sh'), '#!/bin/bash\n')
+    symlinkSync(outside, path.join(h.project, 'link.sh'))
+
+    const refused = async (given: string) => app.propose({ script: given, ...RESOURCES })
+
+    expect(await refused(outside)).toMatchObject({ problem: 'outside_write_folders', status: 'script_refused' })
+    // A link inside that leads outside is judged by where it leads.
+    expect(await refused('link.sh')).toMatchObject({ problem: 'outside_write_folders', status: 'script_refused' })
+    expect(await refused('missing.sh')).toMatchObject({ problem: 'not_a_file', status: 'script_refused' })
+    expect(await refused('folder')).toMatchObject({ problem: 'not_a_file', status: 'script_refused' })
+    expect(await refused(`${denied}/job.sh`)).toMatchObject({ problem: 'denied_path', status: 'script_refused' })
+    expect(await refused('../x/job.sh')).toEqual({ problems: { script: 'invalid' }, status: 'invalid' })
+    // Nothing reached sbatch, and no dialog opened.
+    expect(sbatchCalls(h)).toEqual([])
+    expect(app.shown()).toEqual([])
+  })
+
+  test('wrong values and a missing reason are refused by name before anything runs', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    script(h)
+
+    expect(await app.propose({ script: 'job.sh', reason: ' ', cpus_per_task: 0, time: '2:00:00' })).toEqual({
+      problems: { cpus_per_task: 'invalid', memory: 'required', reason: 'required' },
+      status: 'invalid'
+    })
+    expect(sbatchCalls(h)).toEqual([])
+  })
+
+  test('nothing on the socket approves a job: an unknown argument is not a proposal', async () => {
+    const h = await node()
+    const app = jobsOn(h)
+
+    await expect(app.propose({ approved: true, script: 'job.sh', ...RESOURCES })).rejects.toEqual(
+      new HpcSocketError('bad_request')
+    )
+    await expect(app.propose({ script: 'job.sh', ...RESOURCES, cpus_per_task: [4] })).rejects.toEqual(
+      new HpcSocketError('bad_request')
+    )
+  })
+
+  test('with no session there is nothing to submit under; with no window, nobody to ask', async () => {
+    const h = await node()
+
+    script(h)
+
+    expect(await jobsOn(h, { accepted: false }).propose({ script: 'job.sh', ...RESOURCES })).toEqual({
+      status: 'session_required'
+    })
+    expect(await jobsOn(h, { window: false }).propose({ script: 'job.sh', ...RESOURCES })).toEqual({
+      status: 'no_window'
+    })
+  })
+})
+
+describe.skipIf(!posix)('`submit` on the socket in main, and the window`s answer over IPC', () => {
+  test('a session and a job, each approved only in the window; sbatch in the shell is sent to hpc_submit', async () => {
+    const h = await node()
+
+    const config = {
+      ...bundled,
+      features: { ...(bundled.features as object), F19: 'on' },
+      hpc: { login_host: '127.0.0.1', login_port: h.node.port },
+      managed: { ...(bundled.managed as object), features: 'enforce' }
+    }
+
+    const source = new AthenaClientConfig({
+      athenaDir: h.athenaDir,
+      bundledDefault: config,
+      onChange: snapshot => applyMainPolicies(snapshot)
+    })
+
+    const quit: (() => void)[] = []
+    const window = fakeAthenaWindow()
+
+    applyMainPolicies(source.snapshot())
+
+    const server = installAthenaHpcSocket({
+      allWindows: window.allWindows,
+      app: { on: (_event, listener) => quit.push(listener) },
+      athenaDir: h.athenaDir,
+      clientConfig: () => ({ snapshot: () => ({ ...source.snapshot(), config }) }),
+      cluster: h.cluster,
+      ipcMain: window.ipcMain,
+      jobTimings: { waitMs: 10_000 },
+      log: () => {},
+      sessionTimings: { waitMs: 10_000 },
+      timings: { handshakeMs: 500, pingMs: 20 }
+    })
+
+    closers.push(() => quit.forEach(listener => listener()))
+    await vi.waitFor(() => expect(server.listening).toBe(true))
+
+    const pointer = readPointer(h.athenaDir)
+
+    await acceptSession(pointer, window, { chat: 'chat-1', account: 'lab_a' })
+
+    // Typed in the shell, sbatch is refused and the agent is pointed to hpc_submit.
+    const typed = (await request(pointer, 'run', { chat: 'chat-1', command: 'sbatch job.sh' })).result?.result
+
+    expect(typed).toMatchObject({ code: 'use_hpc_submit', program: 'sbatch', status: 'refused' })
+    expect((typed as { message: string }).message).toContain('hpc_submit')
+
+    const file = script(h)
+    const asked = request(pointer, 'submit', { chat: 'chat-1', reason: 'One test task first.', script: 'job.sh', ...RESOURCES })
+
+    let shown: HpcJobRequest | undefined
+
+    await vi.waitFor(
+      () => {
+        shown = (
+          window.sent.filter(message => message.channel === HPC_JOB_CHANNELS.changed).at(-1)?.payload as
+            | HpcJobRequest[]
+            | undefined
+        )?.[0]
+        expect(shown).toBeDefined()
+      },
+      { timeout: 15_000 }
+    )
+
+    expect(window.invoke(HPC_JOB_CHANNELS.pending)).toEqual([shown])
+
+    // Only the window's own main frame answers.
+    expect(() =>
+      window.invoke(HPC_JOB_CHANNELS.answer, { action: 'submit', id: shown!.id, values: {} }, { sender: {}, senderFrame: {} })
+    ).toThrow()
+
+    expect(
+      window.invoke(HPC_JOB_CHANNELS.answer, {
+        action: 'submit',
+        id: shown!.id,
+        values: { cpusPerTask: '4', memory: '8G', time: '1:00:00', account: 'lab_a' }
+      })
+    ).toEqual({ ok: true })
+
+    expect((await asked).result?.result).toMatchObject({
+      changed: ['memory', 'time'],
+      job_id: '1001',
+      script: file,
+      status: 'submitted'
+    })
+    expect(sbatchCalls(h).at(-1)!.args).toEqual(expect.arrayContaining(['--mem=8G', '--time=01:00:00', '--account=lab_a']))
+  })
+})

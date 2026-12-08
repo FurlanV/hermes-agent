@@ -24,7 +24,7 @@
  *   and "Folders"; the note that what the agent reads goes to the model is a callout above them. The fields scroll inside the dialog, and the buttons stay in view under them: the main one (Accept, Use) filled, the
  *   other (Cancel, Edit) outlined. "Same as last time" shows the saved session as a short list, one value a line.
  *
- * Later slices add to the session (the budget, the trust level): a new value is a row in `FIELDS`.
+ * A session holds no resource numbers: each job's are approved in the job dialog (slice 27, hpc-job-dialog.tsx).
  */
 
 import { useStore } from '@nanostores/react'

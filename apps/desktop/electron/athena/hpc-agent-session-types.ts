@@ -13,8 +13,9 @@
 // gone). Only the folders the administrator denies (`hpc.denied_paths`) are refused to every operation. The folders
 // do not fence the shell (`hpc_run`): see hpc-files.ts for what they are worth.
 //
-// A session object is these values and nothing else. Later slices add to it (the budget, the trust level): a new
-// value is a new field here, a new rule in `checkHpcSessionValues`, and a new row in the dialog.
+// A session object is these values and nothing else. A new value is a new field here, a new rule in
+// `checkHpcSessionValues`, and a new row in the dialog. It holds no resource numbers: each job's are approved when it
+// is submitted (slice 27, hpc-job-types.ts).
 
 import { folderList, type HpcSettingsProblem, projectFolder, slurmName } from './hpc-cluster-types'
 

@@ -39,6 +39,7 @@ import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths } from './hpc-cl
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
 import { hpcFilesOp } from './hpc-files'
+import { type HpcJobsTimings, installAthenaHpcJobs } from './hpc-jobs'
 import { hpcRefusalRecorder } from './hpc-refusal-record'
 import { hpcChatKey, hpcRunOp } from './hpc-run'
 import { HpcShell } from './hpc-shell'
@@ -452,12 +453,14 @@ export interface InstallHpcSocketOptions {
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   /** The HPC cluster (`installAthenaHpcCluster`): the operations work over its session. */
   cluster: HpcCluster
-  /** The session dialog's channels (`athena:hpc:session:*`) are registered here. */
+  /** The session and job dialogs' channels (`athena:hpc:session:*`, `athena:hpc:job:*`) are registered here. */
   ipcMain: Pick<IpcMain, 'handle'>
   log: (line: string) => void
   platform?: NodeJS.Platform
   runtimeDir?: string
   sessionTimings?: Partial<HpcAgentSessionTimings>
+  /** The job dialog's waits (tests). */
+  jobTimings?: Partial<HpcJobsTimings>
   timings?: Partial<HpcSocketTimings>
 }
 
@@ -511,6 +514,22 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     timings: options.sessionTimings
   })
 
+  // The jobs the agent submits (slice 27): proposed over the socket with their resources, approved only in a window,
+  // and submitted by main with the approved numbers.
+  const jobs = installAthenaHpcJobs({
+    allWindows: options.allWindows,
+    athenaDir: options.athenaDir,
+    attention: options.attention,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    deniedPaths,
+    ipcMain: options.ipcMain,
+    log: options.log,
+    sessions,
+    shell,
+    timings: options.jobTimings
+  })
+
   /** The write folders of a chat's accepted session; null when it has none. */
   const writeFolders = (chat: null | string) => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
 
@@ -553,6 +572,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         sessions
       }),
       session: sessions.op(),
+      // A job with the resources the user approved (slice 27).
+      submit: jobs.op(),
       status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) }),
       // One file between this computer and the cluster (slice 38): the cluster side inside the session's folders,
       // the side on this computer inside the chat's working folder and never in a protected place.
@@ -577,6 +598,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       server.pause()
       shell.stop()
       sessions.closeDialogs()
+      jobs.closeDialogs()
     }
   })
 
@@ -589,6 +611,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       shell.stop()
       // And what the user agreed to was for the tools that are now off.
       sessions.drop()
+      jobs.drop()
     }
   }
 
@@ -601,8 +624,9 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     server.stop()
     // A command that is still running is hung up: nothing of the agent's outlives the app on the login node.
     shell.stop()
-    // A tool call that waits for the dialog is answered, not left to its deadline.
+    // A tool call that waits for a dialog is answered, not left to its deadline.
     sessions.drop()
+    jobs.drop()
   }
 
   reconcile()
