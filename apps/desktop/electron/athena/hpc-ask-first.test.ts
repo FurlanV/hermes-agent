@@ -368,9 +368,12 @@ describe.skipIf(!posix)('`ask_first` on the socket in main', () => {
     })
     expect(await ask(`cp results.csv ${h.project}/copy.csv`)).toEqual({ status: 'run' })
 
-    for (const command of ['ls -la', 'squeue', 'echo hi >> notes.txt', 'rm notes.txt', 'mv a b', 'sbatch job.sh']) {
+    for (const command of ['ls -la', 'squeue', 'echo hi >> notes.txt', 'rm notes.txt', 'mv a b', 'sacct -j 1']) {
       expect(await ask(command), command).toEqual({ status: 'run' })
     }
+
+    // A job goes through hpc_submit (slice 27): refused, so no card is shown for it.
+    expect(await ask('sbatch job.sh')).toEqual({ code: 'use_hpc_submit', status: 'refused' })
 
     // Asking is answered from what main holds: nothing was sent to the login node.
     expect(h.node.commands.length).toBe(sent)

@@ -827,14 +827,14 @@ describe.skipIf(!posix)('the load on the login node', () => {
     )
   })
 
-  test('the CPU limit and the low priority reach the command and what it starts', async () => {
+  test('the CPU limit, with no core file, and the low priority reach the command and what it starts', async () => {
     const h = await ready({ cpuSeconds: 1, nice: true })
 
     expect(
       await h.run(
-        'ulimit -S -t; ulimit -H -t; ps -o nice= -p $$ | tr -d " "; bash -c "ps -o nice= -p \\$\\$" | tr -d " "; export KEPT=1'
+        'ulimit -S -t; ulimit -H -t; ulimit -S -c; ps -o nice= -p $$ | tr -d " "; bash -c "ps -o nice= -p \\$\\$" | tr -d " "; export KEPT=1'
       )
-    ).toEqual(done('1\n6\n19\n19\n'))
+    ).toEqual(done('1\n6\n0\n19\n19\n'))
     // The command cannot lift the limit, and a computation is ended by the kernel.
     expect(
       await h.run('ulimit -H -t 600 2>/dev/null; ulimit -H -t; bash -c "while :; do :; done"; echo "ended: $?"')

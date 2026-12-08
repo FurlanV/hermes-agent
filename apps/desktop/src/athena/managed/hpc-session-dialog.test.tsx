@@ -198,6 +198,8 @@ describe('the HPC session dialog', () => {
       {
         action: 'accept',
         id: 'r1',
+        // Not ticked unless the user ticks it (slice 31).
+        jobNotices: false,
         values: {
           account: 'lab_a',
           environmentSetup: 'module load R/4.3',
@@ -475,8 +477,31 @@ describe('the HPC session dialog, same as last time', () => {
     await shown()
     fireEvent.click(screen.getByText(HPC_SESSION_DIALOG.use))
     await gone()
-    expect(main.answers).toEqual([{ action: 'accept', id: 'r1', values: VALUES }])
+    expect(main.answers).toEqual([{ action: 'accept', id: 'r1', jobNotices: false, values: VALUES }])
     expect(main.accepted).toEqual([VALUES])
+  })
+
+  test('"Let the agent go on when a job ends" is in both forms, not ticked, and kept across Edit (slice 31)', async () => {
+    const main = fakeMain([request('r1', {}, true)])
+
+    open(main)
+    await shown()
+
+    const box = () => screen.getByTestId('athena-hpc-session-job-notices')
+
+    expect(box().getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText(HPC_SESSION_DIALOG.jobNotices)).toBeTruthy()
+    expect(HPC_SESSION_DIALOG.jobNoticesHint).toContain('uses the model and is captured')
+    expect(HPC_SESSION_DIALOG.jobNoticesHint).toContain('you get a notification')
+
+    fireEvent.click(box())
+    fireEvent.click(screen.getByText(HPC_SESSION_DIALOG.edit))
+    expect(await screen.findByTestId('athena-hpc-session-form')).toBeTruthy()
+    expect(box().getAttribute('aria-checked')).toBe('true')
+
+    accept()
+    await gone()
+    expect(main.answers).toEqual([expect.objectContaining({ action: 'accept', id: 'r1', jobNotices: true })])
   })
 
   test('Edit leads to the full dialog, and what is accepted there is what was edited', async () => {

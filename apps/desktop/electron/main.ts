@@ -37,6 +37,7 @@ import {
   Menu,
   type MenuItemConstructorOptions,
   nativeTheme,
+  Notification,
   powerMonitor,
   powerSaveBlocker,
   protocol,
@@ -15047,7 +15048,13 @@ installAthenaHpcSocket({
   clientConfig: athenaClientConfig,
   cluster: athenaHpcCluster,
   ipcMain,
-  log: rememberLog
+  log: rememberLog,
+  // Slice 31: a job Athena submitted ended. The chat is told through the plugin; the user sees this in any app.
+  notify: ({ jobId, state }) => {
+    if (Notification.isSupported()) {
+      new Notification({ body: `Job ${jobId} ${state ? `ended: ${state}` : 'ended'}.`, title: 'HPC cluster' }).show()
+    }
+  }
 })
 
 // Privileged channels (Hermes Cloud, updates) register through the Athena

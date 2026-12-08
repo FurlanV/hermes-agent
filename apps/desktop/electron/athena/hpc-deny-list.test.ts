@@ -7,6 +7,7 @@ import {
   HPC_DENIED_PROGRAMS,
   HPC_OWN_USER_PROGRAMS,
   HPC_SHELL_CONFIG_FILES,
+  HPC_SUBMIT_PROGRAMS,
   hpcCommandCheck,
   type HpcRefusalCode,
   hpcRefusalMessage
@@ -19,6 +20,24 @@ const check = (command: string, denied: readonly string[] = []) => checkHpcComma
 type Refused = [command: string, code: HpcRefusalCode, program: null | string, subject?: string]
 
 const REFUSED: Refused[] = [
+  // a job asks the cluster for resources: it goes through hpc_submit and its dialog (slice 27)
+  ['sbatch job.sh', 'use_hpc_submit', 'sbatch'],
+  ['sbatch --array=0-99 --wrap="python run.py"', 'use_hpc_submit', 'sbatch'],
+  ['cd results && sbatch ../job.sh', 'use_hpc_submit', 'sbatch'],
+  ['JOB=$(sbatch --parsable job.sh)', 'use_hpc_submit', 'sbatch'],
+  ['/opt/slurm/bin/sbatch job.sh', 'use_hpc_submit', 'sbatch'],
+  ['env SBATCH_PARTITION=gpu sbatch job.sh', 'use_hpc_submit', 'sbatch'],
+  ['srun -n 4 hostname', 'use_hpc_submit', 'srun'],
+  ['srun sudo ls', 'use_hpc_submit', 'srun'],
+  ['salloc -c 8 --time=1:00:00', 'use_hpc_submit', 'salloc'],
+  ['for f in *.sh; do sbatch $f; done', 'use_hpc_submit', 'sbatch'],
+  // a workflow manager's run submits jobs of its own (slice 28)
+  ['snakemake --profile slurm -j 50', 'use_hpc_submit', 'snakemake'],
+  ['snakemake', 'use_hpc_submit', 'snakemake'],
+  ['cd pipeline && snakemake --cores 4 all', 'use_hpc_submit', 'snakemake'],
+  ['nohup snakemake --executor slurm &', 'use_hpc_submit', 'snakemake'],
+  ['nextflow run main.nf -profile slurm', 'use_hpc_submit', 'nextflow'],
+  ['nextflow -log x.log run nf-core/rnaseq -r 3.14', 'use_hpc_submit', 'nextflow'],
   // sudo and su, wherever a shell would start them
   ['sudo ls', 'denied_program', 'sudo'],
   ['su', 'denied_program', 'su'],
@@ -150,7 +169,23 @@ const RUNS: string[] = [
   // ordinary work
   'ls -la',
   'cd /hpf/projects && ls | head -3',
-  'sbatch job.sh',
+  // the queue and the accounting, read; the user's own job cancelled (submitting goes through hpc_submit)
+  'sacct -j 123 --format=JobID,State,MaxRSS',
+  'scancel 123',
+  'echo sbatch',
+  'cat run.sbatch',
+  // a workflow manager that only looks: a dry run, a listing, a graph, the other nextflow commands
+  'snakemake -n',
+  'snakemake -np --profile slurm',
+  'snakemake --dry-run all',
+  'snakemake --dag | dot -Tsvg > dag.svg',
+  'snakemake --unlock',
+  'snakemake --lint',
+  'nextflow run main.nf -preview',
+  'nextflow log',
+  'nextflow clean -f',
+  'nextflow pull nf-core/rnaseq',
+  'nextflow -version',
   'module load R/4.2 && Rscript run.R > out.txt 2>&1',
   'for i in 1 2 3; do echo $i; done',
   'squeue',
@@ -255,7 +290,7 @@ const MISSED: string[] = [
   'echo "sudo ls" | bash',
   'echo sudo ls > run.sh; bash run.sh',
   'ssh login5 sudo ls',
-  'srun sudo ls',
+  'parallel sudo ls ::: a',
   'python -c \'open(".bashrc", "a").write("x")\'',
   'conda init bash',
   '$(which sudo) ls',
@@ -263,8 +298,9 @@ const MISSED: string[] = [
 ]
 
 describe('the built-in list', () => {
-  test('is the plan`s: sudo and su, another user in three Slurm programs, the shell startup files', () => {
+  test('is the plan`s: sudo and su, the three submitting programs, another user in three Slurm programs, the shell startup files', () => {
     expect(HPC_DENIED_PROGRAMS).toEqual(['sudo', 'su'])
+    expect(HPC_SUBMIT_PROGRAMS).toEqual(['sbatch', 'srun', 'salloc'])
     expect(HPC_OWN_USER_PROGRAMS).toEqual(['scancel', 'scontrol', 'squeue'])
     expect(HPC_SHELL_CONFIG_FILES).toEqual(expect.arrayContaining(['.bashrc', '.bash_profile', '.profile']))
   })
@@ -504,7 +540,7 @@ const PATH_REFUSED: [command: string, program: null | string, folder?: string][]
   ['rsync -a /hpf/patients/ backup/', 'rsync'],
   ['find /hpf/patients -name "*.csv"', 'find'],
   ['tar czf out.tgz /hpf/patients', 'tar'],
-  ['sbatch --chdir=/hpf/patients job.sh', 'sbatch'],
+  ['tail -f /hpf/patients/job.out', 'tail'],
   ['python analyse.py --input=/hpf/patients/a.csv', 'python'],
   ['dd if=/hpf/patients/a of=b', 'dd'],
   ['ln -s /hpf/patients data', 'ln'],
@@ -558,7 +594,7 @@ const PATH_REFUSED: [command: string, program: null | string, folder?: string][]
   ['python -c "open(\'/hpf/patients/a\')"', 'python'],
   ['find . -exec cp {} /hpf/patients/ \\;', 'find'],
   ['ssh login2 cat /hpf/patients/a', 'ssh'],
-  ['srun cat /hpf/patients/a', 'srun'],
+  ['parallel cat ::: /hpf/patients/a', 'parallel'],
   // a pattern below the folder
   ['cat /hpf/patients/*.csv', 'cat'],
   ['ls /hpf/patients*', 'ls']
@@ -738,3 +774,43 @@ describe('what the agent is told', () => {
     ])
   })
 })
+
+describe('submitting a job from the shell (slice 27)', () => {
+  test('the agent is told to use hpc_submit, which asks the user, and that rewording will not help', () => {
+    const message = hpcRefusalMessage(check('sbatch job.sh')!)
+
+    expect(message).toContain('hpc_submit')
+    expect(message).toContain('shows the user what the job asks for')
+    expect(message).toContain('will not help')
+  })
+
+  test('a session`s environment setup that submits is refused too: it is checked as a command', () => {
+    expect(check('module load R\nsbatch nightly.sh')?.code).toBe('use_hpc_submit')
+  })
+
+  test('the word in an argument, a file name or a string that is not run is not a submission', () => {
+    for (const command of ['echo sbatch job.sh', 'grep srun notes.txt', 'ls sbatch/', 'cat salloc.log', 'vim job.sbatch']) {
+      expect(check(command), command).toBeNull()
+    }
+  })
+})
+
+describe('starting a workflow run from the shell (slice 28)', () => {
+  test('the agent is told to start it with hpc_submit and what to declare; a dry run runs here', () => {
+    const message = hpcRefusalMessage(check('snakemake --profile slurm')!)
+
+    expect(message).toContain('submits jobs of its own')
+    expect(message).toContain('max_jobs')
+    expect(message).toContain('A dry run runs here')
+  })
+
+  test('main`s own start of an approved run lets the workflow manager through, and nothing else', () => {
+    const run = (command: string) => checkHpcCommand(command, { username: USER, workflow: true })
+
+    expect(run('snakemake --profile slurm -j 50')).toBeNull()
+    expect(run('nextflow run main.nf -profile slurm')).toBeNull()
+    expect(run('snakemake -j 4 && sbatch after.sh')?.code).toBe('use_hpc_submit')
+    expect(run('snakemake; sudo ls')?.code).toBe('denied_program')
+  })
+})
+

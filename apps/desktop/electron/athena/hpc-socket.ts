@@ -39,6 +39,9 @@ import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths } from './hpc-cl
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
 import { hpcFilesOp } from './hpc-files'
+import { hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
+import { HpcJobWatch, type HpcJobWatchOptions } from './hpc-job-watch'
+import { type HpcJobsTimings, installAthenaHpcJobs } from './hpc-jobs'
 import { hpcRefusalRecorder } from './hpc-refusal-record'
 import { hpcChatKey, hpcRunOp } from './hpc-run'
 import { HpcShell } from './hpc-shell'
@@ -452,12 +455,18 @@ export interface InstallHpcSocketOptions {
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   /** The HPC cluster (`installAthenaHpcCluster`): the operations work over its session. */
   cluster: HpcCluster
-  /** The session dialog's channels (`athena:hpc:session:*`) are registered here. */
+  /** The session and job dialogs' channels (`athena:hpc:session:*`, `athena:hpc:job:*`) are registered here. */
   ipcMain: Pick<IpcMain, 'handle'>
   log: (line: string) => void
   platform?: NodeJS.Platform
   runtimeDir?: string
   sessionTimings?: Partial<HpcAgentSessionTimings>
+  /** The job dialog's waits (tests). */
+  jobTimings?: Partial<HpcJobsTimings>
+  /** A notification of the system's when a job Athena submitted ends (slice 31). */
+  notify?: HpcJobWatchOptions['notify']
+  /** The watch of Athena's jobs: its pace and waits (tests). */
+  watchTimings?: Pick<HpcJobWatchOptions, 'eventsWaitMs' | 'paceMs' | 'readTimeoutMs'>
   timings?: Partial<HpcSocketTimings>
 }
 
@@ -511,8 +520,44 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     timings: options.sessionTimings
   })
 
+  // The jobs the agent submits (slice 27): proposed over the socket with their resources, approved only in a window,
+  // and submitted by main with the approved numbers.
+  const jobs = installAthenaHpcJobs({
+    allWindows: options.allWindows,
+    athenaDir: options.athenaDir,
+    attention: options.attention,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    deniedPaths,
+    ipcMain: options.ipcMain,
+    log: options.log,
+    sessions,
+    // A workflow run's command (slice 28) passes the deny list as an hpc_run command does, with the workflow
+    // managers let through; a refusal is recorded the same way.
+    workflowCheck: hpcCommandCheck({
+      denied,
+      deniedPaths,
+      onRefused: refusal => recordRefusal('hpc_submit', refusal),
+      username,
+      workflow: true,
+      writeFolders: chat => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
+    }),
+    shell,
+    timings: options.jobTimings
+  })
+
   /** The write folders of a chat's accepted session; null when it has none. */
   const writeFolders = (chat: null | string) => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
+
+  // A second look at Athena's jobs (slice 31): main notices when one ends, and the plugin tells the chat.
+  const watch = new HpcJobWatch({
+    athenaDir: options.athenaDir,
+    cluster: options.cluster,
+    enabled,
+    log: options.log,
+    notify: options.notify,
+    ...options.watchTimings
+  })
 
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
@@ -553,6 +598,19 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         sessions
       }),
       session: sessions.op(),
+      // A job with the resources the user approved (slice 27).
+      submit: jobs.op(),
+      // The user's jobs (slice 29): listed, and cancelled by id, never another user's.
+      jobs: hpcJobsOp(options.cluster, { athenaDir: options.athenaDir, watch }),
+      cancel: hpcCancelOp(options.cluster, {
+        athenaDir: options.athenaDir,
+        log: options.log,
+        onRefused: (tool, refusal) => recordRefusal(tool, refusal)
+      }),
+      // Whether a job is one Athena submitted: the plugin's hook asks, to cancel it with no card (slice 29).
+      cancel_ask: hpcCancelAskOp({ athenaDir: options.athenaDir }),
+      // The ends of Athena's jobs, for the plugin to tell their chats (slice 31).
+      job_events: watch.eventsOp(),
       status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) }),
       // One file between this computer and the cluster (slice 38): the cluster side inside the session's folders,
       // the side on this computer inside the chat's working folder and never in a protected place.
@@ -577,18 +635,22 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       server.pause()
       shell.stop()
       sessions.closeDialogs()
+      jobs.closeDialogs()
     }
   })
 
   const reconcile = () => {
     if (enabled()) {
       void server.start()
+      watch.start()
     } else {
       server.stop()
+      watch.stop()
       // With the row off nobody can ask about a command any more, or stop it.
       shell.stop()
       // And what the user agreed to was for the tools that are now off.
       sessions.drop()
+      jobs.drop()
     }
   }
 
@@ -599,10 +661,12 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     unsubscribe()
     unpause()
     server.stop()
+    watch.stop()
     // A command that is still running is hung up: nothing of the agent's outlives the app on the login node.
     shell.stop()
-    // A tool call that waits for the dialog is answered, not left to its deadline.
+    // A tool call that waits for a dialog is answered, not left to its deadline.
     sessions.drop()
+    jobs.drop()
   }
 
   reconcile()

@@ -395,6 +395,7 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
     app.sessions.answer({ action: 'accept', id: shown.id, values: shown.values })
     expect(await asked).toEqual({
       changed: [],
+      job_notices: false,
       environment: 'applied',
       session: {
         account: 'lab_b',
@@ -427,6 +428,7 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
 
     expect(await accept(app, { chat: 'chat-1', ...session })).toEqual({
       changed: [],
+      job_notices: false,
       environment: 'applied',
       session,
       shell: 'chat',
@@ -476,6 +478,7 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
 
     expect(result).toEqual({
       changed: ['working_directory', 'account', 'partition', 'environment_setup'],
+      job_notices: false,
       environment: 'applied',
       session,
       shell: 'chat',
@@ -485,6 +488,32 @@ describe.skipIf(!posix)('a session, proposed and answered', () => {
     expect(await app.h.run('pwd; echo "$WHO|$SBATCH_ACCOUNT|${SBATCH_PARTITION-unset}"')).toEqual(
       done(`${work}\nuser|lab_b|unset\n`)
     )
+  })
+
+  test('"Let the agent go on when a job ends" is the window`s alone: off unless ticked there, and never from the agent', async () => {
+    const app = await launch()
+
+    // Not ticked: off.
+    expect(await accept(app, { chat: 'chat-1' })).toMatchObject({ job_notices: false, status: 'accepted' })
+    expect(app.sessions.jobNotices(hpcChatKey(app.h.athenaDir, 'chat-1'))).toBe(false)
+
+    // Ticked in the window: on, for that chat only.
+    const asked = app.propose({ chat: 'chat-2' })
+    const shown = await app.untilShown()
+
+    expect(app.sessions.answer({ action: 'accept', id: shown.id, jobNotices: true, values: shown.values })).toEqual({
+      ok: true
+    })
+    expect(await asked).toMatchObject({ job_notices: true, status: 'accepted' })
+    expect(app.sessions.jobNotices(hpcChatKey(app.h.athenaDir, 'chat-2'))).toBe(true)
+    expect(app.sessions.jobNotices(hpcChatKey(app.h.athenaDir, 'chat-1'))).toBe(false)
+    // Only `true` ticks it.
+    expect(app.sessions.jobNotices(hpcChatKey(app.h.athenaDir, 'chat-3'))).toBe(false)
+
+    // The agent cannot propose it.
+    for (const name of ['job_notices', 'jobNotices']) {
+      await expect(app.propose({ chat: 'chat-3', [name]: true })).rejects.toEqual(new HpcSocketError('bad_request'))
+    }
   })
 
   test('a dialog nobody answers in the wait time is answered `waiting`; accepted later, `status` reports the session', async () => {
@@ -1197,6 +1226,7 @@ describe.skipIf(!posix)('`session` on the socket in main, and the window`s answe
       ok: true,
       result: {
         changed: ['account'],
+        job_notices: false,
         environment: 'applied',
         session: {
           account: 'lab_z',

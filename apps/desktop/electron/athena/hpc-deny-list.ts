@@ -4,6 +4,14 @@
 // anything is sent to the login node, because it reaches other people or the cluster itself:
 //
 // - `sudo` and `su` (`denied_program`);
+// - `sbatch`, `srun` and `salloc` (`use_hpc_submit`, slice 27): a job is submitted with `hpc_submit`, which shows the
+//   user what the job asks for first (hpc-jobs.ts). Main's own `sbatch` for an approved job is not checked here;
+//   only the agent's commands and a session's environment setup are;
+// - `snakemake`, and `nextflow run`, unless they only look (`use_hpc_submit`, slice 28): a workflow manager submits
+//   jobs of its own, so a run is started with `hpc_submit`'s workflow form and its dialog. A dry run (`snakemake -n`,
+//   `nextflow run -preview`), a listing, a lint, a graph, `--unlock`, `--version` and `--help` run, and so do the other
+//   `nextflow` commands (`log`, `clean`, `pull`, `config`, …). Main's own start of an approved run is checked with
+//   these two allowed (`HpcDenyOptions.workflow`);
 // - another user named in `scancel`, `scontrol` or `squeue` (`other_user`): `-u`/`--user` with a name that is not
 //   the signed-in user's, and for `scontrol` also `--uid` and a `user=`, `users=`, `userid=` or `uid=` argument.
 //   The user's own name, `$USER`, `$LOGNAME`, `$(whoami)` and `$(id -un)` are the user. A name the text does not
@@ -57,6 +65,55 @@ import type { HpcCommandCheck } from './hpc-run'
 
 /** Refused whatever their arguments: they act as another user, or as the administrator. */
 export const HPC_DENIED_PROGRAMS: readonly string[] = ['sudo', 'su']
+
+/**
+ * Refused whatever their arguments (slice 27): they ask the cluster for resources, which the user approves first in
+ * the job dialog that `hpc_submit` opens.
+ */
+export const HPC_SUBMIT_PROGRAMS: readonly string[] = ['sbatch', 'srun', 'salloc']
+
+/** Workflow managers, which submit jobs of their own (slice 28): a run goes through `hpc_submit` too. */
+export const HPC_WORKFLOW_PROGRAMS: readonly string[] = ['snakemake', 'nextflow']
+
+/** What `snakemake` may be given and only look: a dry run (`-n`, also in a cluster such as `-np`), a listing, a graph. */
+const SNAKEMAKE_LOOKS =
+  /^(-[A-Za-z]*n[A-Za-z]*|--dry-?run|--dry_run|--list|--list-rules|--list-target-rules|-l|--lint|--summary|-S|--detailed-summary|-D|--dag|--rulegraph|--filegraph|--unlock|--version|-v|--help|-h)$/
+
+/** nextflow's commands: `run` and `kuberun` start a run, the others look or tidy. */
+const NEXTFLOW_COMMANDS = new Set([
+  'clean',
+  'clone',
+  'config',
+  'console',
+  'drop',
+  'fs',
+  'help',
+  'info',
+  'inspect',
+  'kuberun',
+  'lint',
+  'list',
+  'log',
+  'node',
+  'plugin',
+  'pull',
+  'run',
+  'secrets',
+  'self-update',
+  'view'
+])
+
+/** Whether a workflow manager's words start a run: `snakemake` that does more than look, `nextflow run` with no `-preview`. */
+function startsWorkflow(name: string, args: readonly Word[]): boolean {
+  if (name === 'snakemake') {
+    return !args.some(arg => SNAKEMAKE_LOOKS.test(arg.text))
+  }
+
+  // The first word that is one of nextflow's commands: an option's value (`-log x.log`) is not one.
+  const sub = args.find(arg => NEXTFLOW_COMMANDS.has(arg.text))
+
+  return (sub?.text === 'run' || sub?.text === 'kuberun') && !args.some(arg => arg.text === '-preview')
+}
 
 /** Refused when they name a user who is not the signed-in one. */
 export const HPC_OWN_USER_PROGRAMS: readonly string[] = ['scancel', 'scontrol', 'squeue']
@@ -113,10 +170,17 @@ export const HPC_MAX_DENIED_COMMANDS = 64
  * - `other_user`: `scancel`, `scontrol` or `squeue` naming another user;
  * - `shell_config_write`: a write to a shell startup file;
  * - `outside_write_folders`: `chmod`, `chown` or `setfacl` on a path outside the session's write folders;
- * - `denied_path`: the command's text names a folder of `hpc.denied_paths`.
+ * - `denied_path`: the command's text names a folder of `hpc.denied_paths`;
+ * - `use_hpc_submit`: `sbatch`, `srun` or `salloc`, which go through `hpc_submit`.
  */
 export type HpcRefusalCode =
-  'denied_by_admin' | 'denied_path' | 'denied_program' | 'other_user' | 'outside_write_folders' | 'shell_config_write'
+  | 'denied_by_admin'
+  | 'denied_path'
+  | 'denied_program'
+  | 'other_user'
+  | 'outside_write_folders'
+  | 'shell_config_write'
+  | 'use_hpc_submit'
 
 /** Refused on a path outside the session's write folders: they change who may reach a file. */
 export const HPC_PERMISSION_PROGRAMS: readonly string[] = ['chmod', 'chown', 'setfacl']
@@ -139,6 +203,11 @@ export interface HpcDenyOptions {
   deniedPaths?: readonly string[]
   /** The signed-in HPC user: the one `scancel`, `scontrol` and `squeue` may name. */
   username: null | string
+  /**
+   * Main's own start of a workflow run the user approved (slice 28): `snakemake` and `nextflow run` are let through.
+   * `sbatch`, `srun` and `salloc` are not: a run that holds one goes to `hpc_submit`'s script form.
+   */
+  workflow?: boolean
   /**
    * The write folders of the chat's session (the working directory among them): `chmod`, `chown` and `setfacl`
    * are refused on a path outside them. Null or left out: there is no session to judge by, and the rule is off.
@@ -644,6 +713,8 @@ interface Context {
   username: null | string
   /** Told of what the reader finds (`walkHpcCommand`). */
   visit?: HpcCommandVisitor
+  /** Whether a workflow manager may start a run: main's own start of a run the user approved (slice 28). */
+  workflow?: boolean
   writeFolders: null | readonly string[]
 }
 
@@ -825,6 +896,14 @@ function programRefusal(name: string, args: readonly Word[], context: Context): 
 
   if (context.denied.has(name)) {
     return { code: 'denied_by_admin', program: name, subject: name }
+  }
+
+  if (HPC_SUBMIT_PROGRAMS.includes(name)) {
+    return { code: 'use_hpc_submit', program: name, subject: name }
+  }
+
+  if (HPC_WORKFLOW_PROGRAMS.includes(name) && !context.workflow && startsWorkflow(name, args)) {
+    return { code: 'use_hpc_submit', program: name, subject: name }
   }
 
   if (HPC_OWN_USER_PROGRAMS.includes(name)) {
@@ -1027,6 +1106,7 @@ export function checkHpcCommand(command: string, options: HpcDenyOptions): HpcCo
       deniedPaths: options.deniedPaths ?? [],
       depth: 0,
       username: options.username,
+      workflow: options.workflow === true,
       writeFolders: options.writeFolders ?? null
     })
   } catch {
@@ -1076,6 +1156,11 @@ export function hpcRefusalMessage(refusal: HpcCommandRefusal): string {
 
     case 'shell_config_write':
       return `Athena did not run this: it would change the shell startup file "${refusal.subject}", and Athena never changes those on the HPC cluster. ${AGAIN} The user can make this change themselves.`
+
+    case 'use_hpc_submit':
+      return HPC_WORKFLOW_PROGRAMS.includes(refusal.subject)
+        ? `Athena did not run this: a "${refusal.subject}" run submits jobs of its own, and Athena starts one only with the hpc_submit tool, which shows the user what the run will ask for first. Call hpc_submit with this command and what the run will submit at most (max_jobs and the largest job's resources). A dry run runs here. ${AGAIN}`
+        : `Athena did not run this: "${refusal.subject}" asks the cluster for resources, and Athena submits jobs only with the hpc_submit tool, which shows the user what the job asks for first. Write a job script and call hpc_submit with it and the resources it needs. ${AGAIN}`
   }
 }
 
@@ -1088,6 +1173,8 @@ export interface HpcCommandCheckOptions {
   onRefused?: (refusal: HpcCommandRefusal) => void
   /** The HPC user name main is signed in under, now. */
   username: () => null | string
+  /** Main's own start of a workflow run the user approved (slice 28): the workflow managers are let through. */
+  workflow?: boolean
   /** The write folders of a chat's session, now; null when the chat has none (default: no chat has any). */
   writeFolders?: (chat: null | string) => null | readonly string[]
 }
@@ -1099,6 +1186,7 @@ export function hpcCommandCheck(options: HpcCommandCheckOptions): HpcCommandChec
       denied: options.denied(),
       deniedPaths: options.deniedPaths?.() ?? [],
       username: options.username(),
+      workflow: options.workflow,
       writeFolders: options.writeFolders?.(chat) ?? null
     })
 
@@ -1111,3 +1199,20 @@ export function hpcCommandCheck(options: HpcCommandCheckOptions): HpcCommandChec
     return { allow: false, code: refusal.code, message: hpcRefusalMessage(refusal), program: refusal.program }
   }
 }
+
+/**
+ * Whether a command starts a workflow run (slice 28): `snakemake` that does more than look, or `nextflow run`,
+ * wherever a shell would start one. Read as the rules read: a run hidden in a script is not seen.
+ */
+export function hpcStartsWorkflow(command: string): boolean {
+  let starts = false
+
+  walkHpcCommand(command, {
+    program: (name, args) => {
+      starts ||= HPC_WORKFLOW_PROGRAMS.includes(name) && startsWorkflow(name, args)
+    }
+  })
+
+  return starts
+}
+

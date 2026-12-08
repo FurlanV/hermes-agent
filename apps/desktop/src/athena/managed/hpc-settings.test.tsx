@@ -6,6 +6,8 @@
 // Slice 15: where main offers it, the sign-in dialog has a "Save on this computer" checkbox, not ticked, and says
 // what saving is worth; where main cannot save, the box is disabled with the reason; a saved password shows in the
 // form with "Forget". Where main offers nothing, the dialog is as it was.
+// Slice 30: "Cancel all Athena jobs" shows how many of Athena's jobs main counts, asks once more, and has main cancel
+// them; not signed in it says so and does nothing.
 // Slice 36: the "Pause cluster access" switch asks main, shows what main says, and says what the pause leaves alone.
 // Slice 46: how the form reads. Each field has its label above it, an example while it is empty, "Optional" as a
 // tag, its problem directly under it; the fields are in the groups Account and Folders, the pause and the trash in
@@ -22,6 +24,7 @@ import {
   checkHpcSettings,
   HPC_TEST_FAILURES,
   HPC_TEST_PASSED,
+  type HpcAthenaJobsResult,
   type HpcClusterState,
   type HpcTestFailure,
   type HpcTrashResult
@@ -62,6 +65,10 @@ interface FakeMain {
   state: () => HpcClusterState
   /** The size of the trash on the cluster, in kilobytes (slice 23); null: main cannot look at it. */
   trash: null | number
+  /** The jobs Athena submitted in the user's queue (slice 30); null: main cannot read the queue. */
+  athenaJobs: null | number
+  /** The user's other jobs in the queue: never touched. */
+  otherJobs: number
 }
 
 /** The outcomes of a test that end before, or at, the sign-in: main is not signed in after them. */
@@ -151,6 +158,21 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
         }
 
         return { emptied: action === 'empty', folders: main.trash > 0 ? 1 : 0, kilobytes: main.trash, ok: true }
+      }),
+      jobs: vi.fn(async (action: 'cancel' | 'count'): Promise<HpcAthenaJobsResult> => {
+        if (!main.signedIn) {
+          return { failure: 'not_signed_in', ok: false }
+        }
+
+        if (main.athenaJobs === null) {
+          return { failure: 'failed', ok: false }
+        }
+
+        const cancelled = action === 'cancel' ? main.athenaJobs : 0
+
+        main.athenaJobs -= cancelled
+
+        return { cancelled, count: main.athenaJobs, ok: true }
       })
     },
     outcomes: [],
@@ -166,7 +188,9 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
       settings: main.settings,
       signedIn: main.signedIn
     }),
-    trash: 0
+    trash: 0,
+    athenaJobs: 0,
+    otherJobs: 0
   }
 
   return main
@@ -863,6 +887,89 @@ describe('Settings › HPC cluster: more write folders, and no read folders (sli
 
     expect((await screen.findByTestId(`athena-hpc-problem-${name}`)).textContent).toBe(reason)
     expect(main.api.save).not.toHaveBeenCalled()
+  })
+})
+
+describe('Settings › HPC cluster: Cancel all Athena jobs (slice 30)', () => {
+  const SAVED = { account: null, partition: null, projectFolder: FOLDER, username: USER }
+  const said = () => screen.findByTestId('athena-hpc-jobs-count')
+  const cancel = () => screen.getByTestId<HTMLButtonElement>('athena-hpc-jobs-cancel')
+
+  test('saved and not signed in, the row says so and the button does nothing; with nothing saved there is no row', async () => {
+    const main = fakeMain()
+
+    open(main)
+    await shown()
+    expect(screen.queryByText(HPC_SETTINGS.jobs)).toBeNull()
+    cleanup()
+
+    const saved = fakeMain(SAVED)
+
+    open(saved)
+
+    const section = await shown()
+
+    expect(section.textContent).toContain(HPC_SETTINGS.jobsHint)
+    expect((await said()).textContent).toBe(HPC_SETTINGS.jobsSignIn)
+    expect(cancel().disabled).toBe(true)
+    fireEvent.click(cancel())
+    expect(screen.queryByTestId('athena-hpc-jobs-confirm')).toBeNull()
+    expect(saved.api.jobs).not.toHaveBeenCalled()
+    // It says what it does not cover.
+    expect(HPC_SETTINGS.jobsHint).toContain('none of your other jobs')
+    expect(HPC_SETTINGS.jobsHint).toContain('Snakemake or Nextflow run submitted itself are not covered')
+  })
+
+  test('signed in, the count is shown; the button asks once more, then main cancels Athena`s jobs only', async () => {
+    const main = fakeMain(SAVED)
+
+    main.signedIn = true
+    main.athenaJobs = 3
+    main.otherJobs = 2
+    open(main)
+    await shown()
+
+    await waitFor(async () => expect((await said()).textContent).toBe('3 jobs Athena submitted are in your queue.'))
+    expect(main.api.jobs.mock.calls).toEqual([['count']])
+
+    // The first press only asks; "Keep them" changes nothing.
+    fireEvent.click(cancel())
+    expect(screen.getByTestId('athena-hpc-jobs-confirm').textContent).toBe('Cancel 3 jobs')
+    fireEvent.click(screen.getByText(HPC_SETTINGS.cancelJobsKeep))
+    expect(screen.queryByTestId('athena-hpc-jobs-confirm')).toBeNull()
+    expect(main.api.jobs.mock.calls).toEqual([['count']])
+
+    fireEvent.click(cancel())
+    fireEvent.click(screen.getByTestId('athena-hpc-jobs-confirm'))
+    await waitFor(async () => expect((await said()).textContent).toBe('Cancelled 3 jobs.'))
+    expect(main.api.jobs.mock.calls).toEqual([['count'], ['cancel']])
+    expect([main.athenaJobs, main.otherJobs]).toEqual([0, 2])
+    expect(cancel().disabled).toBe(true)
+  })
+
+  test('the words for one job, none, jobs left, and a queue main cannot read', async () => {
+    expect(HPC_SETTINGS.jobsCount(0)).toBe('No job Athena submitted is in your queue.')
+    expect(HPC_SETTINGS.jobsCount(1)).toBe('1 job Athena submitted is in your queue.')
+    expect(HPC_SETTINGS.cancelJobsConfirm(1)).toBe('Cancel the job')
+    expect(HPC_SETTINGS.jobsCancelled(2, 1)).toBe('Cancelled 2 jobs. 1 job is still in the queue.')
+
+    const main = fakeMain(SAVED)
+
+    main.signedIn = true
+    main.athenaJobs = null
+    open(main)
+    await shown()
+
+    const row = await said()
+
+    await waitFor(() => expect(row.textContent).toBe(HPC_SETTINGS.jobsFailed))
+    expect(row.getAttribute('role')).toBe('alert')
+  })
+
+  test('the row is in Access, under the trash', async () => {
+    open(fakeMain(SAVED))
+    await shown()
+    expect(screen.getByTestId('athena-hpc-group-access').contains(cancel())).toBe(true)
   })
 })
 

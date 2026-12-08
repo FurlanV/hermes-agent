@@ -191,6 +191,8 @@ export type HpcSessionResult =
   | ({
       /** The values the user changed in the dialog, by their names here. */
       changed: string[]
+      /** Whether the chat is told, with a turn, when a job it submitted ends (slice 31). */
+      job_notices: boolean
       session: HpcWireSession
       shell: 'chat' | 'profile'
       status: 'accepted'
@@ -215,6 +217,8 @@ type SetupState =
 interface Accepted {
   /** The start of the chat's shell from this session that is under way. */
   applying: null | Promise<void>
+  /** Whether the user ticked "Let the agent go on when a job ends" (slice 31). */
+  jobNotices: boolean
   setup: SetupState
   shell: 'chat' | 'profile'
   /** The HPC user name the session was accepted under. */
@@ -349,6 +353,7 @@ export class HpcAgentSessions implements HpcRunSessions {
     const given = (input && typeof input === 'object' ? input : {}) as {
       action?: unknown
       id?: unknown
+      jobNotices?: unknown
       values?: unknown
     }
 
@@ -373,6 +378,8 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     const accepted: Accepted = {
       applying: null,
+      // Off unless the window says true: a turn nobody asked for costs tokens and is captured.
+      jobNotices: given.jobNotices === true,
       setup: { state: 'pending', why: 'not_signed_in' },
       shell: request.shell,
       username: this.options.cluster.state().settings.username,
@@ -425,6 +432,19 @@ export class HpcAgentSessions implements HpcRunSessions {
           write: hpcWriteFolders(session.values)
         }
       : null
+  }
+
+  /** The values of the chat's accepted session; null when it has none. */
+  values(key: string): HpcSessionValues | null {
+    return this.of(key)?.values ?? null
+  }
+
+  /**
+   * Whether the user let the agent go on when a job of this chat ends (slice 31): the box of the session dialog. False
+   * when the chat has no session.
+   */
+  jobNotices(key: string): boolean {
+    return this.of(key)?.jobNotices ?? false
   }
 
   /** The chat's session; null when it has none, or had one under another HPC user name. */
@@ -748,6 +768,7 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     return {
       changed,
+      job_notices: accepted.jobNotices,
       session: wire(accepted.values),
       shell: accepted.shell,
       status: 'accepted',
@@ -878,6 +899,36 @@ export function hpcSessionAttention(
   })
 }
 
+/**
+ * A handler for one of the channels a window answers a dialog on (a session here, a job in hpc-jobs.ts). The
+ * channels are row F19's (`ipc:athena:hpc:*`): the IPC guard registers them only while the row lets it, and each
+ * call asks the row again. And each call must come from the main frame of one of the app's own windows.
+ */
+export function hpcWindowChannel(
+  clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>,
+  live: () => readonly Window[]
+) {
+  return <T>(channel: string, run: (payload: unknown) => T) =>
+    (event?: unknown, payload?: unknown): T => {
+      const current = clientConfig()?.snapshot() ?? null
+      const from = event as { sender?: { mainFrame?: unknown }; senderFrame?: unknown } | undefined
+      const window = from?.sender ? live().find(win => win.webContents === from.sender) : undefined
+
+      if (
+        !current ||
+        current.variant === 'stock' ||
+        !featureStates(current.config).flag(HPC_CLUSTER_FEATURE) ||
+        !window ||
+        !from?.senderFrame ||
+        from.senderFrame !== from.sender?.mainFrame
+      ) {
+        throw new Error(policyRefusalMessage('ipc', channel))
+      }
+
+      return run(payload)
+    }
+}
+
 export function installAthenaHpcAgentSessions(options: InstallHpcAgentSessionsOptions): HpcAgentSessions {
   const live = () => options.allWindows().filter(win => !win.isDestroyed() && !win.webContents.isDestroyed())
 
@@ -902,29 +953,8 @@ export function installAthenaHpcAgentSessions(options: InstallHpcAgentSessionsOp
   // The settings were deleted: what was agreed under them is over.
   options.cluster.onReset(() => sessions.drop())
 
-  // The channels are row F19's (`ipc:athena:hpc:*`): the IPC guard registers them only while the row lets it, and
-  // each call asks the row again. And each call must come from the main frame of one of the app's own windows:
-  // these channels are the only way a session is accepted.
-  const guarded =
-    <T>(channel: string, run: (payload: unknown) => T) =>
-    (event?: unknown, payload?: unknown): T => {
-      const current = options.clientConfig()?.snapshot() ?? null
-      const from = event as { sender?: { mainFrame?: unknown }; senderFrame?: unknown } | undefined
-      const window = from?.sender ? live().find(win => win.webContents === from.sender) : undefined
-
-      if (
-        !current ||
-        current.variant === 'stock' ||
-        !featureStates(current.config).flag(HPC_CLUSTER_FEATURE) ||
-        !window ||
-        !from?.senderFrame ||
-        from.senderFrame !== from.sender?.mainFrame
-      ) {
-        throw new Error(policyRefusalMessage('ipc', channel))
-      }
-
-      return run(payload)
-    }
+  // These channels are the only way a session is accepted.
+  const guarded = hpcWindowChannel(options.clientConfig, live)
 
   options.ipcMain.handle(
     HPC_SESSION_CHANNELS.pending,

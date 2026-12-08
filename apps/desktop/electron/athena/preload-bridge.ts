@@ -38,11 +38,16 @@ const HPC_CLUSTER_TEST = 'athena:hpc:test'
 const HPC_CLUSTER_SIGN_OUT = 'athena:hpc:sign-out'
 const HPC_CLUSTER_PAUSE = 'athena:hpc:pause'
 const HPC_CLUSTER_TRASH = 'athena:hpc:trash'
+const HPC_CLUSTER_JOBS = 'athena:hpc:jobs'
 const HPC_CLUSTER_CHANGED = 'athena:hpc:changed'
 // Mirrors HPC_SESSION_CHANNELS in hpc-agent-session-types.ts (F19 slice 19: the session the agent proposes).
 const HPC_SESSION_PENDING = 'athena:hpc:session:pending'
 const HPC_SESSION_ANSWER = 'athena:hpc:session:answer'
 const HPC_SESSION_CHANGED = 'athena:hpc:session:changed'
+// Mirrors HPC_JOB_CHANNELS in hpc-job-types.ts (F19 slice 27: a job's resources, approved by the user).
+const HPC_JOB_PENDING = 'athena:hpc:job:pending'
+const HPC_JOB_ANSWER = 'athena:hpc:job:answer'
+const HPC_JOB_CHANGED = 'athena:hpc:job:changed'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -110,6 +115,9 @@ export function exposeAthenaBridge(): void {
       // Slice 23: the size of the trash of the agent's deletes, and "Empty trash".
       trash: (action: 'empty' | 'size') =>
         ipcRenderer.invoke(HPC_CLUSTER_TRASH, { action: action === 'empty' ? 'empty' : 'size' }),
+      // Slice 30: how many jobs Athena submitted are queued, and "Cancel all Athena jobs".
+      jobs: (action: 'cancel' | 'count') =>
+        ipcRenderer.invoke(HPC_CLUSTER_JOBS, { action: action === 'cancel' ? 'cancel' : 'count' }),
       onChanged: (callback: (state: unknown) => void) => {
         const listener = (_event: unknown, next: unknown) => callback(next)
         ipcRenderer.on(HPC_CLUSTER_CHANGED, listener)
@@ -130,6 +138,20 @@ export function exposeAthenaBridge(): void {
 
         return () => {
           ipcRenderer.removeListener(HPC_SESSION_CHANGED, listener)
+        }
+      }
+    },
+    // F19 slice 27: a job the agent proposes, with the resources it needs. `answer` is the user's Submit or Decline in
+    // the dialog: the only way a job is submitted. The calls reject while feature row F19 is off.
+    hpcJob: {
+      pending: () => ipcRenderer.invoke(HPC_JOB_PENDING),
+      answer: (answer: unknown) => ipcRenderer.invoke(HPC_JOB_ANSWER, answer),
+      onChanged: (callback: (requests: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(HPC_JOB_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_JOB_CHANGED, listener)
         }
       }
     },

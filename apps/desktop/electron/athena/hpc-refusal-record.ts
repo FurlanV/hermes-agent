@@ -16,6 +16,8 @@
 //   and `target` the rule and the direction (`outside_write_folders:upload`). Never a path, on either side.
 // - As in the Guard's lines (athena_guard/record.py), the same decision (tool, rule, subject) is written once in
 //   ten minutes: an agent that tries `sudo` five times leaves one line, not five.
+// - A cancel of another user's job (slice 29, hpc-job-list.ts) is written with `id` `hpc_cancel` and `target`
+//   `other_user:job`. Never the job's id.
 // - The deny list cannot be turned off, so `mode` is always `enforce`.
 
 import path from 'node:path'
@@ -31,7 +33,7 @@ export interface HpcRecordedRefusal {
 }
 
 /** The agent's tools a refusal is recorded for: a command, a session's environment setup, a file, and a transfer. */
-export type HpcRefusedTool = 'hpc_files' | 'hpc_run' | 'hpc_session' | 'hpc_transfer'
+export type HpcRefusedTool = 'hpc_cancel' | 'hpc_files' | 'hpc_run' | 'hpc_session' | 'hpc_submit' | 'hpc_transfer'
 
 export type HpcRefusalRecorder = (tool: HpcRefusedTool, refusal: HpcRecordedRefusal) => void
 

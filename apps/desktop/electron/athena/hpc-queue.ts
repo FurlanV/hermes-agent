@@ -1,0 +1,471 @@
+// Athena HPC cluster (F19 slices 29, 30 and 31): the user's jobs in Slurm, as main reads and cancels them.
+//
+// Each step is one `exec` on main's own channel of the cluster's connection, never the agent's shell: an alias or a
+// function of the agent's (`squeue() { …; }`) cannot change what main reads or cancels. The script runs under a
+// login bash (`bash -lc`), as the connection test's `sinfo` does, so Slurm is on the PATH the profile gives.
+//
+// - **Whose jobs.** Always the account that is signed in: the script asks `id -un` on the cluster, and every line
+//   whose user is another is dropped in main as well as filtered by Slurm (`-u`). No argument names a user.
+// - **The lines.** `squeue` and `sacct` print their fields with the ASCII unit separator between them (a job's name
+//   may hold a `|`), each line marked with a word made for the run, so what the login profile prints is not read
+//   as a job. The name is the last field.
+// - **What a job is.** A job of an array is one job, by the array's id (`%A` in `squeue`, the part before `_` in
+//   `sacct`): cancelling `1234` cancels every task of it.
+// - Text from the cluster (a job's name, a pending reason, an output path) is the user's data: it passes the
+//   password scrubber (hpc-scrub.ts) where it leaves main, and is cut to a length here.
+
+import { randomBytes } from 'node:crypto'
+
+import type { Client } from 'ssh2'
+
+import { hpcExec, type HpcExecResult, shellQuote } from './hpc-exec'
+
+/** The field separator of the lines the cluster prints. */
+const SEP = '\u001f'
+
+/** The longest field kept. */
+const MAX_FIELD = 512
+
+/** The most jobs of each list kept: the newest. */
+export const HPC_QUEUE_MAX_JOBS = 200
+
+/** The most job ids one step takes. */
+export const HPC_QUEUE_MAX_IDS = 500
+
+/** A Slurm job id, or one task of an array (`1234_5`). */
+export const HPC_JOB_ID = /^[1-9]\d{0,9}(?:_\d{1,7})?$/
+
+/** A job in the queue (`squeue`). */
+export interface HpcQueuedJob {
+  /** The array's id, or the job's: what cancels it. */
+  jobId: string
+  /** As Slurm lists it: `1234`, `1234_5`, or `1234_[6-9]` for tasks still waiting. */
+  id: string
+  state: string
+  partition: string
+  /** How long it has run. */
+  elapsed: string
+  timeLimit: string
+  cpus: string
+  memory: string
+  /** Why it waits, or the nodes it runs on. */
+  reason: string
+  /** The job's comment: the Athena tag for a job Athena submitted. */
+  comment: string
+  name: string
+}
+
+/** A job in the accounting (`sacct`): one line per job, or per task of an array. */
+export interface HpcAccountedJob {
+  jobId: string
+  /** `1234`, or `1234_5` for a task of an array. */
+  id: string
+  /** The first word: `CANCELLED by 123` is `CANCELLED`. */
+  state: string
+  exitCode: string
+  elapsed: string
+  timeLimit: string
+  cpus: string
+  /** The memory it asked for. */
+  memory: string
+  /** The most memory one of its steps used, as Slurm writes it (`1.2G`); empty when no step said. */
+  maxMemory: string
+  /** The CPU time its steps used. */
+  cpuTime: string
+  partition: string
+  start: string
+  end: string
+  name: string
+}
+
+export interface HpcJobsRead {
+  /** The account that is signed in, as the cluster names it. */
+  user: string
+  /** Null: `squeue` did not answer. */
+  queue: HpcQueuedJob[] | null
+  /** Null: `sacct` did not answer, or was not asked. */
+  accounting: HpcAccountedJob[] | null
+}
+
+export type HpcQueueFailure = 'failed' | 'unreachable'
+
+export interface HpcJobsAsk {
+  /** Read the accounting too: of the last `days` days, or of these job ids. */
+  accounting?: { days: number } | { jobIds: readonly string[] }
+  timeoutMs: number
+}
+
+const field = (value: string | undefined): string => (value ?? '').trim().slice(0, MAX_FIELD)
+
+/** The lines a run printed under its mark, without the mark. */
+function marked(result: HpcExecResult, mark: string): string[] {
+  return result.stdout
+    .split('\n')
+    .map(line => line.replace(/\r$/, ''))
+    .filter(line => line.startsWith(`${mark}:`))
+    .map(line => line.slice(mark.length + 1))
+}
+
+/**
+ * Run a script under a login bash with these arguments (`$1`…), each a job id, a word of ours or empty. The script
+ * travels as base64, as the shell's driver does (hpc-shell-driver.ts): no quoting rule of the user's login shell
+ * (bash, zsh or tcsh) can change it.
+ */
+async function runScript(
+  client: Client,
+  script: string,
+  args: readonly string[],
+  timeoutMs: number
+): Promise<HpcExecResult | null> {
+  const encoded = Buffer.from(script, 'utf8').toString('base64')
+  const words = args.map(arg => (arg === '' ? "''" : arg))
+
+  try {
+    return await hpcExec(client, [`bash -lc 'eval "$(echo ${encoded} | base64 -d)"' athena`, ...words].join(' '), {
+      maxBytes: 2 * 1024 * 1024,
+      timeoutMs
+    })
+  } catch {
+    // The command could not be started: the connection went.
+    return null
+  }
+}
+
+const QUEUE_FORMAT = ['%A', '%i', '%u', '%T', '%P', '%M', '%l', '%C', '%m', '%R', '%k', '%j'].join(SEP)
+
+const ACCOUNTING_FIELDS =
+  'JobID,User,State,ExitCode,Elapsed,Timelimit,ReqCPUS,ReqMem,MaxRSS,TotalCPU,Partition,Start,End,JobName'
+
+/** `1.5G` and the like, in bytes, to compare; 0 when it is not one. */
+function memoryBytes(text: string): number {
+  const match = /^(\d+(?:\.\d+)?)([KMGTP]?)/i.exec(text.trim())
+
+  if (!match) {
+    return 0
+  }
+
+  const power = ' KMGTP'.indexOf((match[2] || ' ').toUpperCase())
+
+  return Number(match[1]) * 1024 ** Math.max(power, 0)
+}
+
+function queueLine(line: string, user: string): HpcQueuedJob | null {
+  const parts = line.split(SEP)
+
+  if (parts.length < 12 || parts[2] !== user || !/^\d+$/.test(parts[0]!)) {
+    return null
+  }
+
+  const [jobId, id, , state, partition, elapsed, timeLimit, cpus, memory, reason, comment] = parts
+
+  return {
+    comment: field(comment) === '(null)' ? '' : field(comment),
+    cpus: field(cpus),
+    elapsed: field(elapsed),
+    id: field(id),
+    jobId: jobId!,
+    memory: field(memory),
+    name: field(parts.slice(11).join(SEP)),
+    partition: field(partition),
+    reason: field(reason),
+    state: field(state),
+    timeLimit: field(timeLimit)
+  }
+}
+
+/** The accounting's lines, a job and its steps, as one entry per job (or task), newest first. */
+function accountingLines(lines: readonly string[], user: string): HpcAccountedJob[] {
+  const jobs = new Map<string, HpcAccountedJob>()
+  const steps: [string, string][] = []
+
+  for (const line of lines) {
+    const parts = line.split(SEP)
+
+    if (parts.length < 14) {
+      continue
+    }
+
+    const [
+      id = '',
+      owner,
+      state,
+      exitCode,
+      elapsed,
+      timeLimit,
+      cpus,
+      memory,
+      maxMemory,
+      cpuTime,
+      partition,
+      start,
+      end
+    ] = parts
+
+    const dot = id.indexOf('.')
+
+    if (dot > 0) {
+      // A step (`1234.batch`): its user is empty; what it used is the job's.
+      steps.push([id.slice(0, dot), field(maxMemory)])
+
+      continue
+    }
+
+    if (owner !== user || !HPC_JOB_ID.test(id)) {
+      continue
+    }
+
+    jobs.set(id, {
+      cpuTime: field(cpuTime),
+      cpus: field(cpus),
+      elapsed: field(elapsed),
+      end: field(end),
+      exitCode: field(exitCode),
+      id,
+      jobId: id.split('_')[0]!,
+      maxMemory: field(maxMemory),
+      memory: field(memory),
+      name: field(parts.slice(13).join(SEP)),
+      partition: field(partition),
+      start: field(start),
+      state: field(state).split(' ')[0] ?? '',
+      timeLimit: field(timeLimit)
+    })
+  }
+
+  for (const [id, used] of steps) {
+    const job = jobs.get(id)
+
+    if (job && memoryBytes(used) > memoryBytes(job.maxMemory)) {
+      job.maxMemory = used
+    }
+  }
+
+  return [...jobs.values()].reverse().slice(0, HPC_QUEUE_MAX_JOBS)
+}
+
+/**
+ * The signed-in user's jobs in the queue and, when asked, in the accounting. Never another user's: the cluster
+ * names the user (`id -un`), Slurm filters by it, and main drops any line of another.
+ */
+export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJobsRead | HpcQueueFailure> {
+  const mark = `athena-${randomBytes(8).toString('hex')}`
+  const accounting = ask.accounting
+  const ids = accounting && 'jobIds' in accounting ? accounting.jobIds.filter(id => HPC_JOB_ID.test(id)) : []
+
+  if (ids.length > HPC_QUEUE_MAX_IDS) {
+    return 'failed'
+  }
+
+  // `$1` is the accounting's window (`now-7days`) or empty; the job ids follow.
+  const script = [
+    `S=$(printf '\\037')`,
+    `me=$(id -un) || exit 0`,
+    `echo "${mark}:me:$me"`,
+    `if q=$(squeue -h -u "$me" -o ${shellQuote(QUEUE_FORMAT)} 2>/dev/null); then`,
+    `  echo ${mark}:queue:up; [ -z "$q" ] || printf '%s\\n' "$q" | sed 's/^/${mark}:q:/'`,
+    `else echo ${mark}:queue:down; fi`,
+    ...(accounting
+      ? [
+          `w=$1; shift`,
+          `if [ -n "$w" ]; then set -- -S "$w"; else j=$(printf '%s,' "$@"); set -- -j "\${j%,}"; fi`,
+          `if a=$(sacct -n -P --delimiter="$S" -u "$me" "$@" -o ${ACCOUNTING_FIELDS} 2>/dev/null); then`,
+          `  echo ${mark}:acct:up; [ -z "$a" ] || printf '%s\\n' "$a" | sed 's/^/${mark}:a:/'`,
+          `else echo ${mark}:acct:down; fi`
+        ]
+      : [])
+  ].join('\n')
+
+  const args = accounting ? ('days' in accounting ? [`now-${Math.round(accounting.days)}days`] : ['', ...ids]) : []
+
+  if (accounting && 'jobIds' in accounting && ids.length === 0) {
+    // Nothing to ask the accounting about: the queue only.
+    return readHpcJobs(client, { timeoutMs: ask.timeoutMs }).then(read =>
+      typeof read === 'string' ? read : { ...read, accounting: [] }
+    )
+  }
+
+  const result = await runScript(client, script, args, ask.timeoutMs)
+
+  if (!result) {
+    return 'unreachable'
+  }
+
+  const lines = marked(result, mark)
+  const user = lines.find(line => line.startsWith('me:'))?.slice(3) ?? ''
+
+  if (user === '' || result.timedOut) {
+    return 'failed'
+  }
+
+  const queue = lines.includes('queue:up')
+    ? lines
+        .filter(line => line.startsWith('q:'))
+        .map(line => queueLine(line.slice(2), user))
+        .filter((job): job is HpcQueuedJob => job !== null)
+        .slice(0, HPC_QUEUE_MAX_JOBS)
+    : null
+
+  const accounted =
+    accounting && lines.includes('acct:up')
+      ? accountingLines(
+          lines.filter(line => line.startsWith('a:')).map(line => line.slice(2)),
+          user
+        )
+      : null
+
+  return { accounting: accounted, queue, user }
+}
+
+/** How one cancel went. */
+export type HpcCancelOutcome =
+  | { outcome: 'cancelled' }
+  /** Slurm refused: its words. */
+  | { message: string; outcome: 'failed' }
+  /** No longer in the queue: it ended, in this state (empty when the accounting did not say). */
+  | { outcome: 'ended'; state: string }
+  /** Neither in the queue nor in the accounting. */
+  | { outcome: 'not_found' }
+  /** The job is another user's. Nothing was done. */
+  | { outcome: 'other_user' }
+  | { outcome: 'slurm_unavailable' }
+
+/**
+ * Cancel one job of the signed-in user's: `scancel` runs only when every line the queue has for the id is the
+ * user's. A job that is no longer queued is looked up in the accounting, to say whose it was and how it ended.
+ */
+export async function cancelHpcJob(
+  client: Client,
+  jobId: string,
+  timeoutMs: number
+): Promise<HpcCancelOutcome | HpcQueueFailure> {
+  if (!HPC_JOB_ID.test(jobId)) {
+    return 'failed'
+  }
+
+  const mark = `athena-${randomBytes(8).toString('hex')}`
+
+  const script = [
+    `S=$(printf '\\037')`,
+    `me=$(id -un) || exit 0`,
+    `echo ${mark}:me`,
+    `command -v squeue >/dev/null 2>&1 || { echo ${mark}:down; exit 0; }`,
+    `q=$(squeue -h -j "$1" -o "%u" 2>/dev/null)`,
+    `if [ -n "$q" ]; then`,
+    `  if printf '%s\\n' "$q" | grep -qvxF -- "$me"; then echo ${mark}:other; exit 0; fi`,
+    `  if out=$(scancel -- "$1" 2>&1); then echo ${mark}:cancelled; else echo ${mark}:failed`,
+    `    printf '%s\\n' "$out" | sed 's/^/${mark}:said:/'; fi`,
+    `  exit 0`,
+    `fi`,
+    `a=$(sacct -n -X -P --delimiter="$S" -j "$1" -o User,State 2>/dev/null | head -n 1)`,
+    `[ -n "$a" ] || { echo ${mark}:unknown; exit 0; }`,
+    `[ "\${a%%"$S"*}" = "$me" ] || { echo ${mark}:other; exit 0; }`,
+    `echo "${mark}:ended:\${a#*"$S"}"`
+  ].join('\n')
+
+  const result = await runScript(client, script, [jobId], timeoutMs)
+
+  if (!result) {
+    return 'unreachable'
+  }
+
+  const lines = marked(result, mark)
+
+  if (!lines.includes('me') || result.timedOut) {
+    return 'failed'
+  }
+
+  if (lines.includes('down')) {
+    return { outcome: 'slurm_unavailable' }
+  }
+
+  if (lines.includes('other')) {
+    return { outcome: 'other_user' }
+  }
+
+  if (lines.includes('cancelled')) {
+    return { outcome: 'cancelled' }
+  }
+
+  if (lines.includes('failed')) {
+    const said = lines
+      .filter(line => line.startsWith('said:'))
+      .map(line => line.slice(5))
+      .join('\n')
+      .trim()
+
+    return { message: said.slice(0, 2000), outcome: 'failed' }
+  }
+
+  const ended = lines.find(line => line.startsWith('ended:'))
+
+  if (ended !== undefined) {
+    return { outcome: 'ended', state: field(ended.slice(6)).split(' ')[0] ?? '' }
+  }
+
+  return lines.includes('unknown') ? { outcome: 'not_found' } : 'failed'
+}
+
+/**
+ * Cancel these jobs of the signed-in user's, each as `cancelHpcJob` would, in one step: answers the ids Slurm
+ * cancelled. An id whose queue lines are not all the user's is not cancelled.
+ */
+export async function cancelHpcJobs(
+  client: Client,
+  jobIds: readonly string[],
+  timeoutMs: number
+): Promise<HpcQueueFailure | { cancelled: string[]; failed: string[] }> {
+  const ids = [...new Set(jobIds)].filter(id => HPC_JOB_ID.test(id))
+
+  if (ids.length === 0) {
+    return { cancelled: [], failed: [] }
+  }
+
+  if (ids.length > HPC_QUEUE_MAX_IDS) {
+    return 'failed'
+  }
+
+  const mark = `athena-${randomBytes(8).toString('hex')}`
+
+  const script = [
+    `me=$(id -un) || exit 0`,
+    `echo ${mark}:me`,
+    `for id; do`,
+    `  q=$(squeue -h -j "$id" -o "%u" 2>/dev/null)`,
+    `  if [ -z "$q" ] || printf '%s\\n' "$q" | grep -qvxF -- "$me"; then echo "${mark}:fail:$id"; continue; fi`,
+    `  if scancel -- "$id" >/dev/null 2>&1; then echo "${mark}:ok:$id"; else echo "${mark}:fail:$id"; fi`,
+    `done`
+  ].join('\n')
+
+  const result = await runScript(client, script, ids, timeoutMs)
+
+  if (!result) {
+    return 'unreachable'
+  }
+
+  const lines = marked(result, mark)
+
+  if (!lines.includes('me')) {
+    return 'failed'
+  }
+
+  const cancelled = lines.filter(line => line.startsWith('ok:')).map(line => line.slice(3))
+
+  return { cancelled, failed: ids.filter(id => !cancelled.includes(id)) }
+}
+
+/** The file a job writes its output to, as Slurm says it (`scontrol show job`); null when it did not say. */
+export async function hpcJobOutputFile(client: Client, jobId: string, timeoutMs: number): Promise<null | string> {
+  if (!HPC_JOB_ID.test(jobId)) {
+    return null
+  }
+
+  const mark = `athena-${randomBytes(8).toString('hex')}`
+  const script = `o=$(scontrol show job -o "$1" 2>/dev/null) && printf '%s\\n' "$o" | sed 's/^/${mark}:/'`
+  const result = await runScript(client, script, [jobId], timeoutMs)
+  const line = result ? marked(result, mark)[0] : undefined
+  // `StdOut=` runs to the next ` Name=` of the one-line form, so a path with a space is read whole.
+  const match = line ? / StdOut=(.+?)(?= [A-Za-z]+=|$)/.exec(` ${line}`) : null
+  const output = match?.[1]?.trim() ?? ''
+
+  return output.startsWith('/') && output.length <= 4096 ? output : null
+}

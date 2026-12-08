@@ -1,0 +1,482 @@
+/**
+ * The job dialog of the HPC cluster (F19 slice 27, "Job resources").
+ *
+ * The agent proposes a job with what it needs and why, and Electron main asks this window to show it: the script,
+ * where it runs, the agent's reason, and each number in a field the user can change, with Submit and Decline.
+ *
+ * - Submit sends the values as the user left them to main (`answerHpcJob`), which checks them again and submits the
+ *   job with them. Decline, Escape and the dialog's X all answer Decline: nothing is submitted. A click outside the
+ *   dialog does nothing, so a job is not turned down by accident.
+ * - The dialog checks with main's own rules (`checkHpcJobValues`) only to say sooner what main would refuse, and to
+ *   show what the numbers add up to as the user types: for an array, the tasks, how many at once, what they hold at
+ *   the same time and the most CPU-hours.
+ * - It gives no start time: the cluster's guess (`sbatch --test-only`) named months ahead for a ten-minute job on the
+ *   real cluster (slice 07).
+ * - It shows one request at a time, the oldest first, and says how many more are waiting.
+ * - Nothing here is a credential, and the dialog has no password field.
+ * - "Do not ask again in this chat for jobs of this size or smaller" (slice 33), not ticked: with it ticked, main
+ *   submits later jobs of the same chat at or under these numbers, with the same account and partition, with no
+ *   dialog, until the app quits.
+ * - A workflow run (slice 28) is shown as its command, the file where the workflow sets its jobs' resources, and what
+ *   the agent declared the run will submit at most: those numbers are not fields, because they live in the
+ *   workflow's own files. It says that Athena does not check each job of the run, and has Submit and Decline only.
+ * - The layout is the session dialog's (hpc-field.tsx).
+ */
+
+import { useStore } from '@nanostores/react'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog'
+
+import {
+  checkHpcJobValues,
+  type HpcJobField,
+  hpcJobMemoryText,
+  type HpcJobProblem,
+  type HpcJobProblems,
+  hpcJobTexts,
+  hpcJobTimeText,
+  hpcJobTotalsText,
+  hpcWorkflowTotalsText
+} from '../../../electron/athena/hpc-job-types'
+
+import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
+import { $hpcJobRequests, answerHpcJob, connectHpcJobs, type HpcJobRequest } from './hpc-job'
+
+export const HPC_JOB_DIALOG = {
+  account: 'Slurm account',
+  accountHint: 'Leave empty for the session’s.',
+  array: 'Array tasks',
+  arrayHint: 'Slurm’s list, such as 0-99 or 1,3,5. Leave empty for one job.',
+  arrayParallel: 'At once',
+  arrayParallelHint: 'How many array tasks may run at the same time. Leave empty for no limit.',
+  cpusPerTask: 'CPUs per task',
+  decline: 'Decline',
+  dontAskAgain: 'Do not ask again in this chat for jobs of this size or smaller',
+  dontAskAgainHint: 'Until you quit Athena. A larger job, or one in another chat, still asks.',
+  failed: 'Athena could not take your answer. Try again.',
+  gpus: 'GPUs per node',
+  groupArray: 'Array',
+  groupResources: 'Resources',
+  groupSlurm: 'Slurm',
+  intro: 'Athena wants to submit this job on the HPC cluster.',
+  introNote: 'Change any number that is not right. Nothing is submitted until you press Submit.',
+  memory: 'Memory per node',
+  memoryHint: 'Such as 16G or 500M.',
+  more: (count: number) => (count === 1 ? '1 more job is waiting.' : `${count} more jobs are waiting.`),
+  partition: 'Slurm partition',
+  partitionHint: 'Leave empty for the session’s.',
+  reason: 'Why these numbers',
+  script: 'Job script',
+  startsIn: 'Runs from',
+  submit: 'Submit',
+  tasks: 'Tasks',
+  time: 'Wall time',
+  timeHint: 'Such as 2:00:00 or 1-12:00:00 (days-hours:minutes:seconds).',
+  title: 'Submit a job on the HPC cluster',
+  workflowCommand: 'Command',
+  workflowConfig: 'Job settings in',
+  workflowConfigNone: 'Not named by the agent',
+  workflowDeclared: 'What the run will submit at most, as the agent declared it',
+  workflowIntro: 'Athena wants to start a workflow run on the HPC cluster. The run submits jobs of its own.',
+  workflowLargest: 'Largest job',
+  workflowMaxJobs: 'Jobs at once',
+  workflowNote:
+    'Athena shows what the agent declared. It does not check each job of this run: the workflow’s settings and your Slurm account’s limits do. To change the numbers, decline and ask the agent to change the workflow’s settings. To stop the run later, ask the agent to interrupt it, then cancel its jobs.',
+  workflowTitle: 'Start a workflow run on the HPC cluster',
+  totals: 'In all',
+  totalsUnknown: 'Correct the numbers to see what the job holds.'
+} as const
+
+/** What the dialog says of a value main would refuse. */
+export const HPC_JOB_PROBLEMS: Readonly<Record<HpcJobProblem, string>> = {
+  invalid: 'That is not a value Slurm takes here.',
+  required: 'Enter a value.',
+  too_large: 'That is far more than any job here can have.'
+}
+
+type Values = Record<HpcJobField, string>
+
+function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number }) {
+  const [values, setValues] = useState<Values>(() => hpcJobTexts(request.values))
+  const [problems, setProblems] = useState<HpcJobProblems>({})
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [dontAskAgain, setDontAskAgain] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
+  const [refused, setRefused] = useState(0)
+
+  // After a Submit that was refused, bring the first field with a problem into view and put the cursor in it.
+  useEffect(() => {
+    if (refused === 0) {
+      return
+    }
+
+    const first = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+
+    first?.scrollIntoView?.({ block: 'center' })
+    first?.focus()
+  }, [refused])
+
+  // What the numbers add up to, as they stand in the fields.
+  const totals = useMemo(() => {
+    const checked = checkHpcJobValues(values)
+
+    return 'values' in checked ? hpcJobTotalsText(checked.values) : null
+  }, [values])
+
+  const refuse = (found: HpcJobProblems) => {
+    setProblems(found)
+    setRefused(count => count + 1)
+  }
+
+  const change = (field: HpcJobField, value: string) => {
+    setFailed(false)
+    setProblems(current => ({ ...current, [field]: undefined }))
+    setValues(current => ({ ...current, [field]: value }))
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+
+    if (busy) {
+      return
+    }
+
+    const checked = checkHpcJobValues(values)
+
+    if ('problems' in checked) {
+      refuse(checked.problems)
+
+      return
+    }
+
+    setBusy(true)
+    setFailed(false)
+
+    // The values as typed: main is the one that checks them and submits the job with them.
+    const result = await answerHpcJob({ action: 'submit', dontAskAgain, id: request.id, values })
+
+    setBusy(false)
+
+    if (!result) {
+      setFailed(true)
+    } else if (!result.ok && 'problems' in result) {
+      refuse(result.problems)
+    }
+  }
+
+  const field = (name: HpcJobField) => ({
+    disabled: busy,
+    name: `athena-hpc-job-${name}`,
+    onChange: (value: string) => change(name, value),
+    problem: problems[name] && HPC_JOB_PROBLEMS[problems[name]],
+    problemTestId: `athena-hpc-job-problem-${name}`,
+    value: values[name]
+  })
+
+  const facts = [
+    { label: HPC_JOB_DIALOG.script, mono: true, testId: 'athena-hpc-job-script', value: request.script },
+    { label: HPC_JOB_DIALOG.startsIn, mono: true, testId: 'athena-hpc-job-folder', value: request.workingDirectory },
+    { label: HPC_JOB_DIALOG.reason, mono: false, testId: 'athena-hpc-job-reason', value: request.reason }
+  ]
+
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      data-testid="athena-hpc-job-form"
+      noValidate
+      onSubmit={event => void submit(event)}
+      ref={form}
+    >
+      <DialogHeader className="px-5 pb-4 pr-10 pt-4">
+        <DialogTitle>{HPC_JOB_DIALOG.title}</DialogTitle>
+        <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
+          {HPC_JOB_DIALOG.intro}
+          <span className="block text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.introNote}</span>
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 pb-4" data-testid="athena-hpc-job-body">
+        <dl className="grid">
+          {facts.map(({ label, mono, testId, value }) => (
+            <div
+              className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
+              key={label}
+            >
+              <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{label}</dt>
+              <dd
+                className={
+                  mono
+                    ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
+                    : 'min-w-0 whitespace-pre-wrap text-xs text-foreground'
+                }
+                data-testid={testId}
+              >
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <HpcFieldGroup title={HPC_JOB_DIALOG.groupResources}>
+          <HpcFieldRow>
+            <HpcField {...field('tasks')} label={HPC_JOB_DIALOG.tasks} width="name" />
+            <HpcField {...field('cpusPerTask')} label={HPC_JOB_DIALOG.cpusPerTask} width="name" />
+          </HpcFieldRow>
+          <HpcFieldRow>
+            <HpcField {...field('memory')} hint={HPC_JOB_DIALOG.memoryHint} label={HPC_JOB_DIALOG.memory} width="name" />
+            <HpcField {...field('gpus')} label={HPC_JOB_DIALOG.gpus} width="name" />
+          </HpcFieldRow>
+          <HpcField {...field('time')} hint={HPC_JOB_DIALOG.timeHint} label={HPC_JOB_DIALOG.time} mono width="name" />
+        </HpcFieldGroup>
+        <HpcFieldGroup title={HPC_JOB_DIALOG.groupArray}>
+          <HpcFieldRow>
+            <HpcField {...field('array')} hint={HPC_JOB_DIALOG.arrayHint} label={HPC_JOB_DIALOG.array} mono optional width="name" />
+            <HpcField
+              {...field('arrayParallel')}
+              hint={HPC_JOB_DIALOG.arrayParallelHint}
+              label={HPC_JOB_DIALOG.arrayParallel}
+              optional
+              width="name"
+            />
+          </HpcFieldRow>
+        </HpcFieldGroup>
+        <HpcFieldGroup title={HPC_JOB_DIALOG.groupSlurm}>
+          <HpcFieldRow>
+            <HpcField {...field('account')} hint={HPC_JOB_DIALOG.accountHint} label={HPC_JOB_DIALOG.account} optional width="name" />
+            <HpcField
+              {...field('partition')}
+              hint={HPC_JOB_DIALOG.partitionHint}
+              label={HPC_JOB_DIALOG.partition}
+              optional
+              width="name"
+            />
+          </HpcFieldRow>
+        </HpcFieldGroup>
+        <div className="grid gap-1 text-xs" data-testid="athena-hpc-job-totals">
+          <p className="font-medium text-foreground">
+            {HPC_JOB_DIALOG.totals}: <span className="font-normal">{totals ?? HPC_JOB_DIALOG.totalsUnknown}</span>
+          </p>
+        </div>
+        <label className="flex items-start gap-2 text-xs text-foreground">
+          <Checkbox
+            checked={dontAskAgain}
+            data-testid="athena-hpc-job-dont-ask"
+            disabled={busy}
+            onCheckedChange={value => setDontAskAgain(value === true)}
+          />
+          <span className="grid gap-0.5">
+            {HPC_JOB_DIALOG.dontAskAgain}
+            <span className="text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.dontAskAgainHint}</span>
+          </span>
+        </label>
+      </div>
+      <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
+        {failed ? (
+          <p className="text-xs text-destructive" data-testid="athena-hpc-job-error" role="alert">
+            {HPC_JOB_DIALOG.failed}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p
+            className="min-w-0 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+            data-testid={waiting > 0 ? 'athena-hpc-job-more' : undefined}
+          >
+            {waiting > 0 ? HPC_JOB_DIALOG.more(waiting) : null}
+          </p>
+          <DialogFooter className="flex-row justify-end">
+            <Button
+              disabled={busy}
+              onClick={() => void answerHpcJob({ action: 'decline', id: request.id })}
+              type="button"
+              variant="outline"
+            >
+              {HPC_JOB_DIALOG.decline}
+            </Button>
+            <Button disabled={busy} type="submit">
+              {HPC_JOB_DIALOG.submit}
+            </Button>
+          </DialogFooter>
+        </div>
+      </div>
+    </form>
+  )
+}
+
+/** A workflow run (slice 28): what the agent declared, read-only, with Submit and Decline. */
+function WorkflowForm({ request, waiting }: { request: HpcJobRequest; waiting: number }) {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const run = request.workflow!
+  const { values } = request
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+
+    if (busy) {
+      return
+    }
+
+    setBusy(true)
+    setFailed(false)
+
+    const result = await answerHpcJob({ action: 'submit', id: request.id, values: hpcJobTexts(values) })
+
+    setBusy(false)
+
+    if (!result) {
+      setFailed(true)
+    }
+  }
+
+  const largest = [
+    `${values.tasks * values.cpusPerTask} CPU${values.tasks * values.cpusPerTask === 1 ? '' : 's'}`,
+    `${hpcJobMemoryText(values.memoryMb)} of memory`,
+    ...(values.gpus > 0 ? [`${values.gpus} GPU${values.gpus === 1 ? '' : 's'}`] : []),
+    `up to ${hpcJobTimeText(values.timeSeconds)}`
+  ].join(', ')
+
+  const facts = [
+    { label: HPC_JOB_DIALOG.workflowCommand, mono: true, testId: 'athena-hpc-job-command', value: run.command },
+    { label: HPC_JOB_DIALOG.startsIn, mono: true, testId: 'athena-hpc-job-folder', value: request.workingDirectory },
+    {
+      label: HPC_JOB_DIALOG.workflowConfig,
+      mono: run.configFile !== null,
+      testId: 'athena-hpc-job-config',
+      value: run.configFile ?? HPC_JOB_DIALOG.workflowConfigNone
+    },
+    { label: HPC_JOB_DIALOG.reason, mono: false, testId: 'athena-hpc-job-reason', value: request.reason }
+  ]
+
+  const declared = [
+    { label: HPC_JOB_DIALOG.workflowMaxJobs, testId: 'athena-hpc-job-max-jobs', value: String(run.maxJobs) },
+    { label: HPC_JOB_DIALOG.workflowLargest, testId: 'athena-hpc-job-largest', value: largest },
+    ...(values.account ? [{ label: HPC_JOB_DIALOG.account, testId: 'athena-hpc-job-account', value: values.account }] : []),
+    ...(values.partition
+      ? [{ label: HPC_JOB_DIALOG.partition, testId: 'athena-hpc-job-partition', value: values.partition }]
+      : [])
+  ]
+
+  const rows = (items: { label: string; mono?: boolean; testId: string; value: string }[]) => (
+    <dl className="grid">
+      {items.map(({ label, mono, testId, value }) => (
+        <div
+          className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
+          key={label}
+        >
+          <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{label}</dt>
+          <dd
+            className={
+              mono
+                ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
+                : 'min-w-0 whitespace-pre-wrap text-xs text-foreground'
+            }
+            data-testid={testId}
+          >
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      data-testid="athena-hpc-job-form"
+      noValidate
+      onSubmit={event => void submit(event)}
+    >
+      <DialogHeader className="px-5 pb-4 pr-10 pt-4">
+        <DialogTitle>{HPC_JOB_DIALOG.workflowTitle}</DialogTitle>
+        <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
+          {HPC_JOB_DIALOG.workflowIntro}
+          <span className="block text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.introNote}</span>
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 pb-4" data-testid="athena-hpc-job-body">
+        {rows(facts)}
+        <HpcFieldGroup title={HPC_JOB_DIALOG.workflowDeclared}>{rows(declared)}</HpcFieldGroup>
+        <div className="grid gap-1 text-xs" data-testid="athena-hpc-job-totals">
+          <p className="font-medium text-foreground">
+            {HPC_JOB_DIALOG.totals}: <span className="font-normal">{hpcWorkflowTotalsText(values, run.maxJobs)}</span>
+          </p>
+        </div>
+        <HpcCallout data-testid="athena-hpc-job-workflow-note">{HPC_JOB_DIALOG.workflowNote}</HpcCallout>
+      </div>
+      <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
+        {failed ? (
+          <p className="text-xs text-destructive" data-testid="athena-hpc-job-error" role="alert">
+            {HPC_JOB_DIALOG.failed}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p
+            className="min-w-0 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+            data-testid={waiting > 0 ? 'athena-hpc-job-more' : undefined}
+          >
+            {waiting > 0 ? HPC_JOB_DIALOG.more(waiting) : null}
+          </p>
+          <DialogFooter className="flex-row justify-end">
+            <Button
+              disabled={busy}
+              onClick={() => void answerHpcJob({ action: 'decline', id: request.id })}
+              type="button"
+              variant="outline"
+            >
+              {HPC_JOB_DIALOG.decline}
+            </Button>
+            <Button disabled={busy} type="submit">
+              {HPC_JOB_DIALOG.submit}
+            </Button>
+          </DialogFooter>
+        </div>
+      </div>
+    </form>
+  )
+}
+
+/** Mounted once per window (src/app/contrib/wiring.tsx). Renders nothing until main has a job to show. */
+export function AthenaHpcJobDialog() {
+  const requests = useStore($hpcJobRequests)
+  const request = requests[0]
+
+  useEffect(() => connectHpcJobs(), [])
+
+  return (
+    <Dialog
+      // Escape and the X: the user declined the job.
+      onOpenChange={next => {
+        if (!next && request) {
+          void answerHpcJob({ action: 'decline', id: request.id })
+        }
+      }}
+      open={Boolean(request)}
+    >
+      {request ? (
+        <DialogContent
+          bodyClassName="flex flex-col gap-0 overflow-hidden p-0"
+          className="max-w-2xl"
+          data-testid="athena-hpc-job-dialog"
+          // A click beside the dialog is not an answer.
+          onInteractOutside={event => event.preventDefault()}
+        >
+          {/* Another request: the dialog starts from its values. */}
+          {request.workflow ? (
+            <WorkflowForm key={request.id} request={request} waiting={requests.length - 1} />
+          ) : (
+            <JobForm key={request.id} request={request} waiting={requests.length - 1} />
+          )}
+        </DialogContent>
+      ) : null}
+    </Dialog>
+  )
+}
