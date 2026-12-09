@@ -1,0 +1,89 @@
+"""Athena folders (F18 slice 10): write a managed folder's ``.hermes.md`` before hermes reads it in a chat.
+
+Hermes reads the working folder's ``.hermes.md`` when a chat builds its system prompt: at the chat's first turn,
+and again when the prompt is rebuilt (a compression, a model or working-folder change). The agent can write the
+file with its tools. So Athena writes it again from the store (``hermes_cli/athena_folder_sync.py``) at these
+hermes hooks, which hermes already fires; no hermes turn code is changed:
+
+- ``on_session_open`` — a chat was created or opened on the gateway (the Desktop's local backend), before its first
+  turn; hermes holds that first turn until the hook is done (``gateway/session_open.py``, bounded wait). The chat's
+  working folder is read from its stored row.
+- ``pre_llm_call`` — every turn, before the turn-start compression and the first model request
+  (``agent/turn_context.py``). It runs *after* the turn restored or rebuilt the system prompt, so a rebuild for a
+  model or working-folder change at that turn reads the file as it was before this hook.
+- ``post_llm_call`` — every turn, once the reply is final (``agent/turn_finalizer.py``): text the agent wrote into
+  the file during the turn is gone before the next turn, a model change or a new chat reads the file.
+
+Each runs in the chat's own context, so the working folder is the one hermes reads the file from. A write that would
+not change the file leaves it untouched (no new time, no prompt change), so a chat whose file nobody touched is not
+affected. Callbacks return ``None``: nothing is added to the user message.
+
+**Where they live.** Not a plugin: :func:`register` is called by hermes's plugin discovery for each profile's
+plugin manager (one line in ``hermes_cli/plugins.py``) and adds the callbacks to that manager's hook table, as the
+config shell hooks are added (``agent/shell_hooks.py``). It adds nothing unless
+:func:`hermes_cli.athena_folder_sync.context_files_on` (an Athena install with row ``F18`` on, from managed scope),
+so a stock hermes runs exactly as before: no callback, no thread, no file. A force reload of plugins clears the
+table and discovery calls :func:`register` again.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Optional
+
+from hermes_cli import athena_folder_sync as sync
+
+logger = logging.getLogger(__name__)
+
+
+def _session_cwd(session_id: Optional[str]) -> Optional[str]:
+    """The stored working folder of ``session_id`` in this profile's chat store."""
+    if not session_id:
+        return None
+    from persistence_assembly import open_persistence, profile_scope
+    with open_persistence(profile_scope()) as store:
+        record = store.sessions.get(str(session_id))
+    cwd = getattr(record, "cwd", None) if record is not None else None
+    return str(cwd) if cwd else None
+
+
+def _turn_cwd() -> Optional[str]:
+    """The folder this turn's prompt reads context files from (``agent.system_prompt._context_files_part``)."""
+    from agent.runtime_cwd import resolve_context_cwd
+    cwd = resolve_context_cwd()
+    return str(cwd) if cwd is not None else None
+
+
+def on_session_open(session_id: Optional[str] = None, **_: Any) -> None:
+    """Before a new or reopened chat's first turn: write its folder's context file."""
+    try:
+        sync.rewrite_for_path(_session_cwd(session_id))
+    except Exception:  # health: allow BLE001 -- fail-open: a chat never fails on the folder's context file
+        logger.warning("Athena folder context not written at session open (%s)", session_id, exc_info=True)
+
+
+def around_turn(**_: Any) -> None:
+    """Before and after each turn (``pre_llm_call``, ``post_llm_call``): write the chat's folder's context file."""
+    try:
+        sync.rewrite_for_path(_turn_cwd())
+    except Exception:  # health: allow BLE001 -- fail-open: a turn never fails on the folder's context file
+        logger.warning("Athena folder context not written around a turn", exc_info=True)
+
+
+CALLBACKS = (("on_session_open", on_session_open), ("pre_llm_call", around_turn), ("post_llm_call", around_turn))
+"""The hooks and what each runs."""
+
+
+def register(manager) -> bool:
+    """Add :data:`CALLBACKS` to ``manager``'s hook table when context files are on; ``True`` when added."""
+    try:
+        if not sync.context_files_on():
+            return False
+    except Exception:  # health: allow BLE001 -- fail-closed: discovery never fails on Athena's switch
+        logger.debug("Athena folder hooks not registered", exc_info=True)
+        return False
+    for name, callback in CALLBACKS:
+        callbacks = manager._hooks.setdefault(name, [])
+        if callback not in callbacks:
+            callbacks.append(callback)
+    return True

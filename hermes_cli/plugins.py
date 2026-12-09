@@ -553,6 +553,10 @@ class PluginManager(PluginLoaderMixin, PluginDispatchMixin, PluginLedgerMixin):
             self._warn_python_dependencies(manifest)
             self._validate_plugin_config_schema(manifest)
             self._load_plugin(manifest)
+        # Athena (F18): a managed folder's context-file hooks; adds nothing unless managed scope turns them on.
+        with suppress(ImportError):
+            from hermes_cli.athena_folder_hooks import register as _register_athena_folder_hooks
+            _register_athena_folder_hooks(self)
         if manifests:
             logger.info("Plugin discovery complete: %d found, %d enabled", len(self._plugins),
                         sum(1 for p in self._plugins.values() if p.enabled))

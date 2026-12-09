@@ -39,6 +39,17 @@ def _folders_method(name: str):
     return decorator
 
 
+def _folders_write_context(conn, project_id: str) -> None:
+    """Write the folder's ``.hermes.md`` again from the store (F18 slice 10); only in an Athena install with row
+    F18 on (``hermes_cli/athena_folder_sync.py``). Never fails the request: the hooks write it again before a chat."""
+    try:
+        from hermes_cli.athena_folder_sync import rewrite_folder
+        rewrite_folder(conn, project_id)
+    except Exception:  # health: allow BLE001 -- the folder change itself succeeded
+        import logging
+        logging.getLogger(__name__).warning("folder context file not written for %s", project_id, exc_info=True)
+
+
 @_folders_method("folders.create")
 def _(params, af, conn) -> dict:
     given = [key for key in _FOLDERS_NOT_MANAGED_PARAMS if params.get(key)]
@@ -48,6 +59,7 @@ def _(params, af, conn) -> dict:
         conn, str(params.get("name") or ""), location=params.get("location") or None,
         description=params.get("description"), icon=params.get("icon"), color=params.get("color"),
         use=bool(params.get("use")))
+    _folders_write_context(conn, folder.project_id)
     return {"project": project.to_dict(), "folder": folder.to_dict()}
 
 
@@ -103,6 +115,7 @@ def _(params, af, conn) -> dict:
     if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
         raise ValueError("paths must be a non-empty list of full paths")
     result = aff.add_files(folder.path, paths)
+    _folders_write_context(conn, folder.project_id)
     return {**_folders_files_payload(folder), **result.to_dict()}
 
 
@@ -111,6 +124,7 @@ def _(params, af, conn) -> dict:
     from hermes_cli import athena_folder_files as aff
     folder = _folders_require(af, conn, params)
     aff.remove_file(folder.path, str(params.get("path") or ""))
+    _folders_write_context(conn, folder.project_id)
     return _folders_files_payload(folder)
 
 

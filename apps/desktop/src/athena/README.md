@@ -2873,6 +2873,27 @@ upstream's "project".
   `folders/folder-delete.test.tsx`, and the fork's
   `tests/hermes_cli/test_athena_folders_delete.py`,
   `tests/tui_gateway/test_folders_delete_rpc.py`.
+- **Tell the agent what a folder holds (slice 10).** Backend only; nothing in
+  the Desktop changes. A managed folder's disk folder holds `.hermes.md`,
+  which hermes loads into a new chat's system prompt: the folder's name and
+  every file under `files/` with its path from there, size and type, never
+  text from inside a file (fork, `hermes_cli/athena_folder_context.py`:
+  `build_context`, `write_context_file`). The file is an output: written from
+  the store after `folders.create`, `folders.files.add|remove`, and by hooks
+  before a new chat's first turn (`on_session_open`) and before and after each
+  turn (`pre_llm_call`, `post_llm_call`) of a chat in the folder
+  (`hermes_cli/athena_folder_hooks.py`, added to each profile's hook table by
+  hermes's plugin discovery). A write that changes nothing leaves the file.
+  Names hermes's context scan would refuse ("check-in with", "Havoc") are
+  shown with a `·` inside a word, and the list is cut at 19,000 characters
+  with the count left out and "list `files/`". Only in an Athena install with
+  row `F18` on: managed scope `athena.brand: true` and no
+  `athena.folders.enabled: false` (athena's applier writes that while row
+  `F18` or `F18p` is off); a stock hermes writes nothing and registers no
+  hook. Tests: the fork's `tests/hermes_cli/test_athena_folder_context.py`,
+  `test_athena_folder_sync.py`, `test_athena_folder_hooks.py` (hermes's real
+  agent loop against a recording stand-in model) and
+  `tests/tui_gateway/test_folders_context_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs

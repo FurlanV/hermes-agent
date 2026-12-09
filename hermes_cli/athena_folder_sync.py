@@ -1,0 +1,119 @@
+"""Athena folders (F18 slice 10): keep each managed folder's ``.hermes.md`` in step with the store.
+
+:mod:`hermes_cli.athena_folder_context` builds the file's text and writes it when it changed. This module reads
+what the text is built from (the project's name in ``projects.db``, the folder's instructions, the files under
+``files/``) and decides whether Athena writes context files at all.
+
+**The switch.** Context files are Athena's, and only for row ``F18``. The backend reads that from managed scope
+(``$HERMES_MANAGED_DIR/config.yaml``, written by ``athena config apply``), never from the Profile's own config:
+
+- ``athena.brand: true`` marks an Athena install (``hermes_cli/athena_brand.py``; set in athena's managed base);
+- ``athena.folders.enabled: false`` is written by athena's applier when row ``F18`` (or ``F18p``, Projects) is off
+  for the role (athena ``client/athena_shipper/src/athena_shipper/folder_pins.py``). Row ``F18`` is on by default,
+  so the key is absent then.
+
+So :func:`context_files_on` is true only in an Athena install with row ``F18`` on. A stock hermes has no managed
+``athena`` section: nothing here writes a file, and no hook is registered (``hermes_cli/athena_folder_hooks.py``).
+
+**When the file is written.** Each one calls :func:`rewrite_folder` or :func:`rewrite_for_path`:
+
+- the ``folders.*`` RPCs, after a folder is made, a file added or removed, the folder renamed, its instructions
+  changed (``tui_gateway/methods_folders.py``);
+- the hooks, before a new chat's first turn and around each turn of a chat in a managed folder
+  (``hermes_cli/athena_folder_hooks.py``).
+
+Only managed folders (``hermes_cli/athena_folders.py``): a project made from an existing disk folder is never
+written into. A disk folder that is gone gets nothing (it is never made again).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
+
+
+def _managed_athena() -> dict[str, Any]:
+    from hermes_cli import managed_scope
+    try:
+        section = managed_scope.load_managed_config().get("athena")
+    except Exception:  # health: allow BLE001 -- fail-closed: an unreadable managed scope turns nothing on
+        logger.debug("managed scope unreadable for Athena folders", exc_info=True)
+        return {}
+    return section if isinstance(section, dict) else {}
+
+
+def context_files_on() -> bool:
+    """Whether this install writes folders' context files: Athena (managed ``athena.brand: true``) with row
+    ``F18`` on (managed ``athena.folders.enabled`` is not ``false``)."""
+    athena = _managed_athena()
+    if athena.get("brand") is not True:
+        return False
+    folders = athena.get("folders")
+    return not (isinstance(folders, dict) and folders.get("enabled") is False)
+
+
+def _instructions(conn, project_id: str) -> str:
+    """The folder's stored instructions (slice 11); ``""`` until a store for them exists."""
+    return ""
+
+
+def folder_context(conn, folder):
+    """The :class:`~hermes_cli.athena_folder_context.ContextText` for a
+    :class:`~hermes_cli.athena_folders.ManagedFolder`; ``None`` when its project or its disk folder is gone."""
+    from hermes_cli import athena_folder_context as afc
+    from hermes_cli import athena_folder_files as aff
+    from hermes_cli import projects_db as pdb
+    project = pdb.get_project(conn, folder.project_id)
+    if project is None or not aff.disk_folder_present(folder.path):
+        return None
+    try:
+        files = aff.list_files(folder.path)
+    except ValueError as exc:  # FolderMissing / FolderFileError: gone or unusable between the checks
+        logger.info("Athena folder context skipped for %s: %s", folder.path, exc)
+        return None
+    return afc.build_context(project.name, _instructions(conn, folder.project_id), afc.entries_from_files(files))
+
+
+def rewrite(conn, folder) -> bool:
+    """Write ``folder``'s context file from the store; ``True`` when the file changed."""
+    from hermes_cli.athena_folder_context import write_context_file
+    built = folder_context(conn, folder)
+    return False if built is None else write_context_file(folder.path, built.text)
+
+
+def rewrite_folder(conn, project_id: str, *, force: bool = False) -> bool:
+    """Write the context file of the managed folder of ``project_id``. Does nothing for another project, and
+    unless :func:`context_files_on` (or ``force``, for tests); ``True`` when the file changed."""
+    if not (force or context_files_on()):
+        return False
+    from hermes_cli import athena_folders as af
+    folder = af.managed_folder(conn, project_id)
+    return False if folder is None else rewrite(conn, folder)
+
+
+def _key(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def folder_at(conn, path: str):
+    """The managed folder whose disk folder is ``path`` (the same directory, links resolved), or ``None``."""
+    from hermes_cli import athena_folders as af
+    key = _key(path)
+    return next((f for f in af.managed_folders(conn) if _key(f.path) == key), None)
+
+
+def rewrite_for_path(path: Optional[str], *, force: bool = False) -> bool:
+    """Write the context file of the managed folder whose disk folder is ``path`` (a chat's working folder).
+    Only that exact folder: hermes reads ``.hermes.md`` from the working folder itself, not from a parent.
+    Never makes ``projects.db``; ``True`` when the file changed."""
+    if not path or not (force or context_files_on()) or not os.path.isdir(path):
+        return False
+    from hermes_cli import projects_db as pdb
+    if not pdb.projects_db_path().exists():
+        return False
+    with pdb.connect_closing() as conn:
+        folder = folder_at(conn, path)
+        return False if folder is None else rewrite(conn, folder)
