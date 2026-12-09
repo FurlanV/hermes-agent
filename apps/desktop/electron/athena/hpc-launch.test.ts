@@ -5,10 +5,11 @@
 // Main is installed as in the app (the sessions, the local-models bridge, the cluster, the local socket) on a
 // throwaway Profile; the login hosts are stand-ins on loopback (hpc-cluster.test-helper.ts) and the secret store is
 // a stand-in (`testCipher`). No real host is contacted and the real secret store is never asked.
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type Server, type Socket, connect as tcpConnect } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { inspect } from 'node:util'
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -34,6 +35,7 @@ import { writeHpcPaused, writeHpcSettingsFile } from './hpc-settings'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HPC_SOCKET_ERRORS } from './hpc-socket-types'
 import { readPointer, request } from './hpc-socket.test-helper'
+import { HPC_VIEW_CHANNELS } from './hpc-view-types'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
 
@@ -109,15 +111,17 @@ function launch(options: Launch = {}) {
 
   applyMainPolicies(source.snapshot())
 
-  const windows = () => [
-    {
-      isDestroyed: () => false,
-      webContents: {
-        isDestroyed: () => false,
-        send: (channel: string, payload: unknown) => sent.push({ channel, payload })
-      }
-    } as never
-  ]
+  // One window of the app: the cluster's channels answer its main frame only.
+  const mainFrame = { name: 'main frame' }
+
+  const webContents = {
+    isDestroyed: () => false,
+    mainFrame,
+    send: (channel: string, payload: unknown) => sent.push({ channel, payload })
+  }
+
+  const event = { sender: webContents, senderFrame: mainFrame }
+  const windows = () => [{ isDestroyed: () => false, webContents } as never]
 
   let nowReady: () => void = () => {}
   const whenReady = new Promise<void>(resolve => (nowReady = resolve))
@@ -202,7 +206,7 @@ function launch(options: Launch = {}) {
       throw new Error(`No handler registered for '${channel}'`)
     }
 
-    return payload === undefined ? handler({}) : handler({}, payload)
+    return payload === undefined ? handler(event) : handler(event, payload)
   }
 
   return {
@@ -438,6 +442,89 @@ describe('with the cluster set up and a password saved on this computer', () => 
     await vi.waitFor(() => expect(node.connections).toBe(2))
     await connectedAtLaunch(app)
     expect(node.passwords).toEqual([PASSWORD, PASSWORD])
+  })
+
+  // The leak sweep of F20 slice 12 for the connection at launch; the view's channels are swept in
+  // hpc-view-sweep.test.ts.
+  test('a saved marker password is in nothing main sends, answers, logs or writes when it connects at launch', async () => {
+    const MARKER = 'M4rk3r-p@ss "w0rd" \\ é 7f3a9c'
+
+    // The five forms of the bridge's sweep (hpc-bridge-password.test.ts).
+    const forms = [
+      MARKER,
+      Buffer.from(MARKER).toString('base64'),
+      Buffer.from(MARKER).toString('hex'),
+      encodeURIComponent(MARKER),
+      JSON.stringify(MARKER).slice(1, -1)
+    ]
+
+    const clean = (what: string, text: string) => {
+      for (const form of forms) {
+        expect(text.includes(form), `${what} holds the password`).toBe(false)
+      }
+    }
+
+    const filesUnder = (root: string): string[] =>
+      readdirSync(root, { withFileTypes: true }).flatMap(entry => {
+        const file = path.join(root, entry.name)
+
+        return entry.isDirectory() ? filesUnder(file) : entry.isFile() ? [file] : []
+      })
+
+    account.password = MARKER
+    savePassword(MARKER)
+
+    // The local models use the same login host: the bridge connects with the same saved password.
+    const app = launch({ localModels: node })
+    const answers: unknown[] = []
+
+    const sweep = async (when: string) => {
+      // What a window reads once it is told: the two states, the view's lists, the trash, and the agent's status.
+      answers.push(
+        app.invoke(HPC_CLUSTER_CHANNELS.status),
+        app.invoke(HPC_BRIDGE_CHANNELS.status),
+        await app.invoke(HPC_VIEW_CHANNELS.sessions),
+        await app.invoke(HPC_VIEW_CHANNELS.jobs, { refresh: true }),
+        await app.invoke(HPC_VIEW_CHANNELS.jobOutput, { id: '1001' }),
+        await app.invoke(HPC_CLUSTER_CHANNELS.trash, { action: 'list' }),
+        (await request(readPointer(athenaDir), 'status', {})).result
+      )
+
+      clean(`${when}: an IPC answer`, JSON.stringify(answers))
+      clean(`${when}: a message to a window`, JSON.stringify(app.sent))
+      clean(`${when}: the log`, app.log.join('\n'))
+      clean(`${when}: the cluster state`, JSON.stringify(app.cluster.state()))
+      clean(`${when}: the cluster, inspected`, inspect(app.cluster, { depth: 8 }))
+      clean(`${when}: a command on the login host`, node.commands.join('\n'))
+
+      const files = filesUnder(home)
+
+      expect(files.map(file => path.basename(file))).toContain(HPC_CREDENTIAL_FILE)
+
+      for (const file of files) {
+        clean(`${when}: ${file}`, readFileSync(file).toString('utf8'))
+        clean(`${when}: ${file} (latin1)`, readFileSync(file).toString('latin1'))
+      }
+    }
+
+    await vi.waitFor(() => expect(app.socket.listening).toBe(true))
+    await sweep('before the app is ready')
+
+    await app.ready()
+    await connectedAtLaunch(app)
+    await vi.waitFor(() => expect(app.bridge.status().state).toBe('connected'))
+    expect(app.clusterChanges().at(-1)).toMatchObject({ signedIn: true })
+    await sweep('connected at launch')
+
+    node.drop()
+    await vi.waitFor(() => expect(node.connections).toBe(2))
+    await connectedAtLaunch(app)
+    await sweep('connected again after a drop')
+
+    // The windows were told, and asked nothing; the marker went to the login host only.
+    nothingAsked(app)
+    expect(new Set(node.passwords)).toEqual(new Set([MARKER]))
+    expect(answers.some(answer => JSON.stringify(answer).includes('"signedIn":true'))).toBe(true)
   })
 })
 

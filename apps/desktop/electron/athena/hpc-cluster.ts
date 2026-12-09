@@ -44,7 +44,8 @@
 //   `athena:hpc:trash`.
 // - "Cancel all Athena jobs" (slice 30) is hpc-job-list.ts, over `athena:hpc:jobs`.
 // - Over guarded IPC (`athena:hpc:status|save|delete|test|sign-out|pause|trash|jobs`, pushed on `athena:hpc:changed`). The channels
-//   are feature row F19's: they are not registered while the row is off, and each call asks the row again.
+//   are feature row F19's: they are not registered while the row is off, and each call asks the row again. Only the
+//   main frame of one of the app's own windows may call them (`hpcWindowChannel`).
 
 import type { BrowserWindow, IpcMain } from 'electron'
 import type { Client } from 'ssh2'
@@ -52,6 +53,7 @@ import type { Client } from 'ssh2'
 import type { AthenaClientConfig } from './client-config'
 import type { ClientConfigSnapshot } from './client-config-types'
 import { featureStates } from './feature-registry'
+import { hpcWindowChannel } from './hpc-agent-session'
 import { bridgePassword } from './hpc-bridge-user'
 import { checkCluster } from './hpc-cluster-checks'
 import { hpcClusterLogin, hpcDeniedPaths } from './hpc-cluster-config'
@@ -78,7 +80,6 @@ import {
 } from './hpc-settings'
 import { hpcTrash } from './hpc-trash'
 import { HPC_VIEW_FEATURE } from './hpc-view-types'
-import { policyRefusalMessage } from './policy-seams'
 
 export interface HpcClusterTimings {
   /** How long each command of the connection test may take on the login host. */
@@ -583,17 +584,10 @@ export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcC
 
   // The channels are row F19's, so the IPC guard registers them only while the row lets it (policy-seams.ts).
   // Under `managed.features: report` it registers them whatever the row says: each call asks the row again.
-  const guarded =
-    <T>(channel: string, run: (payload: unknown) => T) =>
-    (_event?: unknown, payload?: unknown): T => {
-      const current = snapshot()
-
-      if (!current || current.variant === 'stock' || !featureStates(current.config).flag(HPC_CLUSTER_FEATURE)) {
-        throw new Error(policyRefusalMessage('ipc', channel))
-      }
-
-      return run(payload)
-    }
+  // And each call must come from the main frame of one of the app's own windows, as for the dialogs' channels.
+  const guarded = hpcWindowChannel(options.clientConfig, () =>
+    options.allWindows().filter(win => !win.isDestroyed() && !win.webContents.isDestroyed())
+  )
 
   options.ipcMain.handle(
     HPC_CLUSTER_CHANNELS.status,

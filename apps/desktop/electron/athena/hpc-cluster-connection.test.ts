@@ -713,12 +713,11 @@ describe.skipIf(!posix)('in the app: the cluster and the local models', () => {
 
     applyMainPolicies(source.snapshot())
 
-    const windows = () => [
-      {
-        isDestroyed: () => false,
-        webContents: { isDestroyed: () => false, send: (...args: unknown[]) => sent.push(args) }
-      } as never
-    ]
+    // One window of the app: the cluster's channels answer its main frame only.
+    const mainFrame = { name: 'main frame' }
+    const webContents = { isDestroyed: () => false, mainFrame, send: (...args: unknown[]) => sent.push(args) }
+    const event = { sender: webContents, senderFrame: mainFrame }
+    const windows = () => [{ isDestroyed: () => false, webContents } as never]
 
     const app = {
       on: (_event: string, listener: () => void) => quit.push(listener),
@@ -779,7 +778,7 @@ describe.skipIf(!posix)('in the app: the cluster and the local models', () => {
         throw new Error(`No handler registered for '${channel}'`)
       }
 
-      return payload === undefined ? handler({}) : handler({}, payload)
+      return payload === undefined ? handler(event) : handler(event, payload)
     }
 
     const test = (password?: string) =>

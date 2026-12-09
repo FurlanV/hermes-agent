@@ -23,6 +23,9 @@
 //     itself recorded, inside the same folder, under no denied folder, not into `.athena`, never over something.
 //   - Nothing of an item is logged, and a refusal here is the user's own, so it is not recorded as a policy
 //     decision.
+//   - A path passes the password scrubber before it is answered (F20 slice 12): a file named after the HPC
+//     password is listed with the fixed word in its place. `restore` takes such a path back: it stands for the one
+//     item of the trash whose path reads so.
 
 import type { HpcCluster } from './hpc-cluster'
 import {
@@ -37,6 +40,7 @@ import {
 import { hpcFilePath, type HpcFilesResult, hpcResolve, hpcRestoreFromTrash, hpcTrashListing } from './hpc-files'
 import { HPC_TRASH_MAX_ITEMS, hpcFilesStep } from './hpc-files-node'
 import { readHpcSavedSessions } from './hpc-saved-sessions'
+import { HPC_SCRUBBED, type HpcScrubber } from './hpc-scrub'
 
 const STEP_TIMEOUT_MS = 60_000
 
@@ -62,7 +66,7 @@ export interface HpcTrashOptions {
   viewOn?: () => boolean
 }
 
-type TrashCluster = Pick<HpcCluster, 'client' | 'signInQuietly' | 'state'>
+type TrashCluster = Pick<HpcCluster, 'client' | 'scrubber' | 'signInQuietly' | 'state'>
 type TrashAnswer = HpcTrashListResult | HpcTrashRestoreResult | HpcTrashResult
 
 const FAILED = { failure: 'failed', ok: false } as const
@@ -95,11 +99,11 @@ export async function hpcTrash(cluster: TrashCluster, input: unknown, options: H
   const timeoutMs = options.stepTimeoutMs ?? STEP_TIMEOUT_MS
 
   if (action === 'restore') {
-    return restoreItem(client, request.item, folders, timeoutMs, options.deniedPaths?.() ?? [])
+    return restoreItem(client, request.item, folders, timeoutMs, options.deniedPaths?.() ?? [], cluster.scrubber())
   }
 
   if (action === 'list') {
-    return listItems(client, folders, timeoutMs)
+    return listItems(client, folders, timeoutMs, cluster.scrubber())
   }
 
   const answer = await hpcFilesStep(client, action as 'empty' | 'size', folders, { timeoutMs })
@@ -126,17 +130,13 @@ const trashSizes = (lines: readonly string[]): number[] =>
     .map(line => Number(line.slice('size:'.length)))
     .filter(size => Number.isSafeInteger(size) && size >= 0)
 
-/** The items of the trash of each folder, newest first. */
-async function listItems(
-  client: SignedInClient,
-  folders: readonly string[],
-  timeoutMs: number
-): Promise<HpcTrashListResult> {
+/** What the trash of each folder holds, as the login node says it; null when it could not be read. */
+async function readItems(client: SignedInClient, folders: readonly string[], timeoutMs: number) {
   // Where each folder really is, so a folder named twice (once through a link) is listed and counted once.
   const resolved = await hpcResolve(client, 'follow', '/', { workingDirectory: '/', write: [...folders] }, timeoutMs)
 
   if ('failure' in resolved) {
-    return FAILED
+    return null
   }
 
   const answer = await hpcFilesStep(client, 'trash', [String(HPC_TRASH_MAX_ITEMS), ...new Set(resolved.write)], {
@@ -144,17 +144,30 @@ async function listItems(
     timeoutMs
   })
 
-  if ('failure' in answer || !answer.lines.includes('done')) {
+  return 'failure' in answer || !answer.lines.includes('done') ? null : answer
+}
+
+/** The items of the trash of each folder, newest first. */
+async function listItems(
+  client: SignedInClient,
+  folders: readonly string[],
+  timeoutMs: number,
+  scrubber: HpcScrubber
+): Promise<HpcTrashListResult> {
+  const answer = await readItems(client, folders, timeoutMs)
+
+  if (!answer) {
     return FAILED
   }
 
   const items = hpcTrashListing(answer)
     .map(listed => ({
       deletedAt: listed.deleted_at,
-      item: listed.trash_path,
+      // A file can be named after the HPC password: no path leaves main with it.
+      item: scrubber.text(listed.trash_path),
       kilobytes: listed.kilobytes,
       kind: listed.kind,
-      originalPath: listed.original_path
+      originalPath: listed.original_path === null ? null : scrubber.text(listed.original_path)
     }))
     // Newest first; what the trash gives no time for comes last. The sort keeps the node's order among equals.
     .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
@@ -196,13 +209,26 @@ async function restoreItem(
   item: unknown,
   folders: readonly string[],
   timeoutMs: number,
-  denied: readonly string[]
+  denied: readonly string[],
+  scrubber: HpcScrubber
 ): Promise<HpcTrashRestoreResult> {
   // A full path with no `..`, as the list gave it; anything else names no item.
-  const path = typeof item === 'string' && item.startsWith('/') ? hpcFilePath(item, '/') : null
+  let path = typeof item === 'string' && item.startsWith('/') ? hpcFilePath(item, '/') : null
 
   if (!path) {
     return { failure: 'not_in_trash', ok: false }
+  }
+
+  if (path.includes(HPC_SCRUBBED)) {
+    // The list took the HPC password out of this path: it stands for the one item whose path reads so.
+    const answer = await readItems(client, folders, timeoutMs)
+    const named = answer ? hpcTrashListing(answer).filter(listed => scrubber.text(listed.trash_path) === path) : []
+
+    if (named.length > 1) {
+      return { failure: 'not_in_trash', ok: false }
+    }
+
+    path = named[0]?.trash_path ?? path
   }
 
   const result = await hpcRestoreFromTrash(
@@ -212,5 +238,7 @@ async function restoreItem(
     { denied, refused: code => ({ code, message: '', status: 'refused' }), timeoutMs }
   )
 
-  return result.status === 'restored' ? { ok: true, path: result.path } : { failure: restoreFailure(result), ok: false }
+  return result.status === 'restored'
+    ? { ok: true, path: scrubber.text(result.path) }
+    : { failure: restoreFailure(result), ok: false }
 }

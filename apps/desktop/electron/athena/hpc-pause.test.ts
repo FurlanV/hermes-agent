@@ -475,14 +475,20 @@ describe('the switch`s channel is feature row F19`s', () => {
 
     applyMainPolicies(source.snapshot())
 
-    const window = (name: string) =>
-      ({
-        isDestroyed: () => false,
-        webContents: { isDestroyed: () => false, send: (...args: unknown[]) => sent.push([name, ...args]) }
-      }) as never
+    // Two windows of the app: the channels answer the main frame of one of them only.
+    const mainFrame = { name: 'main frame' }
+
+    const contents = (name: string) => ({
+      isDestroyed: () => false,
+      mainFrame,
+      send: (...args: unknown[]) => sent.push([name, ...args])
+    })
+
+    const windows = [contents('one'), contents('two')].map(webContents => ({ isDestroyed: () => false, webContents }))
+    const event = { sender: windows[0]!.webContents, senderFrame: mainFrame }
 
     const cluster = installAthenaHpcCluster({
-      allWindows: () => [window('one'), window('two')],
+      allWindows: () => windows as never,
       app: { on: () => {} },
       athenaDir: h.athenaDir,
       clientConfig: () => source,
@@ -491,7 +497,7 @@ describe('the switch`s channel is feature row F19`s', () => {
       sessions: new HpcSessions({ athenaDir: h.athenaDir, hostKeys: {}, keyProvider: () => null })
     })
 
-    return { cluster, handlers, sent }
+    return { cluster, event, handlers, sent }
   }
 
   test.skipIf(!posix)('with the row on, the switch is turned over IPC and every window is told', async () => {
@@ -504,17 +510,17 @@ describe('the switch`s channel is feature row F19`s', () => {
 
     expect(HPC_CLUSTER_CHANNELS.pause).toBe('athena:hpc:pause')
     expect(isPolicyIpcChannel(HPC_CLUSTER_CHANNELS.pause)).toBe(true)
-    expect(turn({}, { paused: true })).toMatchObject({ paused: true })
+    expect(turn(app.event, { paused: true })).toMatchObject({ paused: true })
     expect(app.cluster.paused).toBe(true)
     expect(app.sent).toEqual([
       ['one', HPC_CLUSTER_CHANNELS.changed, expect.objectContaining({ paused: true })],
       ['two', HPC_CLUSTER_CHANNELS.changed, expect.objectContaining({ paused: true })]
     ])
-    expect(app.handlers.get(HPC_CLUSTER_CHANNELS.status)!({})).toMatchObject({ paused: true })
-    expect(turn({}, { paused: false })).not.toHaveProperty('paused')
+    expect(app.handlers.get(HPC_CLUSTER_CHANNELS.status)!(app.event)).toMatchObject({ paused: true })
+    expect(turn(app.event, { paused: false })).not.toHaveProperty('paused')
     expect(app.sent).toHaveLength(4)
     // What is not a switch position changes nothing, and tells nobody.
-    expect(turn({}, 'on')).not.toHaveProperty('paused')
+    expect(turn(app.event, 'on')).not.toHaveProperty('paused')
     expect(app.sent).toHaveLength(4)
   })
 
@@ -532,7 +538,7 @@ describe('the switch`s channel is feature row F19`s', () => {
 
       const stock = install(h, {}, 'stock')
 
-      expect(() => stock.handlers.get(HPC_CLUSTER_CHANNELS.pause)!({}, { paused: true })).toThrow(
+      expect(() => stock.handlers.get(HPC_CLUSTER_CHANNELS.pause)!(stock.event, { paused: true })).toThrow(
         /refused_by_policy: ipc/
       )
       expect([off.cluster.paused, stock.cluster.paused, existsSync(path.join(h.athenaDir, HPC_SETTINGS_FILE))]).toEqual(

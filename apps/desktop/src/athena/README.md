@@ -2644,3 +2644,44 @@ each handler also asks row F20's flag.
     `hpcFixtureTrashItem`). **Not run:** in a running Desktop, or against
     the real cluster (`du` on a very large deleted folder takes as long
     as it takes there; the step has 60 s).
+- **The sweep, the guard and the rows (slice 12).**
+  - **Leak sweep.** `electron/athena/hpc-view-sweep.test.ts` installs main
+    as the app does (`installAthenaHpcCluster`, then
+    `installAthenaHpcSocket`) on the loopback login node, signs in from the
+    window with a marker password, and looks for it, in the five forms of
+    the bridge's sweep, in every answer of the `athena:hpc:view:*`
+    channels, the answers of `athena:hpc:trash`, everything main sent the
+    window, what the agent's `hpc_run`, `hpc_session` and `hpc_status` were
+    answered, the log, and every file of the Profile's folder. The marker
+    is in a running command's text, a job's name, a job's output file,
+    `scancel`'s message, a deleted file's name and content, and a value
+    typed into the session dialog. The connection at launch is swept in
+    `hpc-launch.test.ts` (a saved marker password; what main sends, logs
+    and writes before the app is ready, once connected, and after a drop).
+  - **What the sweep found.** The trash list named a deleted file by its
+    path as it is: a file named after the HPC password was listed with
+    it. `hpc-trash.ts` now passes `item`, `originalPath` and the restored
+    `path` through the scrubber. `restore` takes a scrubbed `item` back:
+    it stands for the one item of the trash whose path reads so (two such
+    items: `not_in_trash`).
+    - **Not changed (F19):** the answers of the agent's `hpc_files` for
+      `delete`, `trash` and `restore` repeat paths unscrubbed. The agent
+      names the path of a delete itself; the `trash` listing does not go
+      through the scrubber as `list` does.
+  - **One guard for the user's channels.** The channels of
+    `installAthenaHpcCluster` (`athena:hpc:status|save|delete|test|
+    sign-out|pause|trash|jobs`) checked the Athena build and row `F19`,
+    and not who asked. They now use `hpcWindowChannel`, as the dialogs'
+    channels and `hpcViewChannel` do: the sender must be the main frame of
+    one of the app's own windows. A frame in the page, another sender and
+    a call with no sender are refused (`hpc-cluster.test.ts`).
+    - **Not changed (F05):** the bridge's channels
+      (`athena:hpc-bridge:status|connect|disconnect|forget-user`,
+      `hpc-bridge.ts`) still check the build and row `F05` only.
+  - **Rows off, and the pause.** `hpc-view-sweep.test.ts` also holds, on
+    the same whole main: with row `F20` off no view channel answers, the
+    trash knows no `list` or `restore`, nothing of the view is sent, and
+    F19's channels and tools work; with the pause on, the jobs list, a
+    job's output and cancel, Edit, End and the trash's list and restore
+    work while every operation of the socket answers `paused`. Stop then
+    answers `no_command`: the pause already hung up the command.

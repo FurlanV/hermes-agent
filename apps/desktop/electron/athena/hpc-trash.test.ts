@@ -441,8 +441,13 @@ function install(h: ShellHarness, feature: 'off' | 'on' = 'on', more: { denied?:
 
   applyMainPolicies(source.snapshot())
 
+  // One window of the app: the channel answers its main frame only.
+  const mainFrame = { name: 'main frame' }
+  const webContents = { isDestroyed: () => false, mainFrame, send: () => {} }
+  const event = { sender: webContents, senderFrame: mainFrame }
+
   const cluster = installAthenaHpcCluster({
-    allWindows: () => [],
+    allWindows: () => [{ isDestroyed: () => false, webContents } as never],
     app: { on: () => {} },
     athenaDir: h.athenaDir,
     clientConfig: () => source,
@@ -454,15 +459,15 @@ function install(h: ShellHarness, feature: 'off' | 'on' = 'on', more: { denied?:
   closers.push(() => cluster.stop())
 
   const trash = (action: unknown) =>
-    handlers.get(HPC_CLUSTER_CHANNELS.trash)!({}, { action }) as Promise<HpcTrashResult>
+    handlers.get(HPC_CLUSTER_CHANNELS.trash)!(event, { action }) as Promise<HpcTrashResult>
 
   // The two actions of the HPC page (F20 slice 11), as the preload sends them.
-  const list = () => handlers.get(HPC_CLUSTER_CHANNELS.trash)!({}, { action: 'list' }) as Promise<HpcTrashListResult>
+  const list = () => handlers.get(HPC_CLUSTER_CHANNELS.trash)!(event, { action: 'list' }) as Promise<HpcTrashListResult>
 
   const restore = (item: unknown) =>
-    handlers.get(HPC_CLUSTER_CHANNELS.trash)!({}, { action: 'restore', item }) as Promise<HpcTrashRestoreResult>
+    handlers.get(HPC_CLUSTER_CHANNELS.trash)!(event, { action: 'restore', item }) as Promise<HpcTrashRestoreResult>
 
-  return { cluster, handlers, list, restore, trash }
+  return { cluster, event, handlers, list, restore, trash }
 }
 
 /** Something in the trash of a folder, as a delete of the file tool leaves it. */
@@ -847,20 +852,17 @@ describe.skipIf(!posix)('the trash on the HPC page: its items, and one put back'
   })
 
   test('a place sent with the request is ignored: the item goes where the trash recorded', async () => {
-    const { h, handlers, outside } = await page()
+    const { event, h, handlers, outside } = await page()
     const item = fillTrash(h.project, 'a.txt', 10)
 
-    const answer = await (handlers.get(HPC_CLUSTER_CHANNELS.trash)!(
-      {},
-      {
-        action: 'restore',
-        destination: path.join(outside, 'a.txt'),
-        item: real(item),
-        original_path: path.join(outside, 'a.txt'),
-        originalPath: path.join(outside, 'a.txt'),
-        path: path.join(outside, 'a.txt')
-      }
-    ) as Promise<HpcTrashRestoreResult>)
+    const answer = await (handlers.get(HPC_CLUSTER_CHANNELS.trash)!(event, {
+      action: 'restore',
+      destination: path.join(outside, 'a.txt'),
+      item: real(item),
+      original_path: path.join(outside, 'a.txt'),
+      originalPath: path.join(outside, 'a.txt'),
+      path: path.join(outside, 'a.txt')
+    }) as Promise<HpcTrashRestoreResult>)
 
     expect(answer).toEqual({ ok: true, path: real(path.join(h.project, 'a.txt')) })
     expect(readdirSync(outside)).toEqual(['theirs.txt'])
