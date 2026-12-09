@@ -13,6 +13,7 @@ import { installHiddenRowsStyle } from './hidden-rows'
 import { installHpcJobsView } from './hpc-jobs-section'
 import { installHpcPage } from './hpc-page'
 import { installHpcStatusItem } from './hpc-status-item'
+import { connectHpcView } from './hpc-view'
 import { installModelPolicy } from './model-policy'
 import { installToolInstallPolicy } from './tool-installs'
 
@@ -28,6 +29,8 @@ installHpcStatusItem()
 installHpcPage()
 // F20 slice 06: the Jobs section of the page, and the user's jobs in the status item.
 installHpcJobsView()
+// F20 slice 08: the agent's sessions on the cluster, for the sessions panel and the chat's chip.
+connectHpcView()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

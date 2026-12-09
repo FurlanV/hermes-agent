@@ -54,6 +54,11 @@ const HPC_JOB_NOTICE_ACK = 'athena:hpc:job:notice-ack'
 const HPC_VIEW_JOBS = 'athena:hpc:view:jobs'
 const HPC_VIEW_JOB_OUTPUT = 'athena:hpc:view:job-output'
 const HPC_VIEW_JOB_CANCEL = 'athena:hpc:view:job-cancel'
+const HPC_VIEW_SESSIONS = 'athena:hpc:view:sessions'
+const HPC_VIEW_CHANGED = 'athena:hpc:view:changed'
+const HPC_VIEW_INTERRUPT = 'athena:hpc:view:interrupt'
+const HPC_VIEW_END = 'athena:hpc:view:end'
+const HPC_VIEW_EDIT = 'athena:hpc:view:edit'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -179,7 +184,21 @@ export function exposeAthenaBridge(): void {
       // Slice 07: the end of one job's output file, and cancelling one job. Each carries the job's id only: main
       // works out the path and checks the job is the user's.
       jobOutput: (id: string) => ipcRenderer.invoke(HPC_VIEW_JOB_OUTPUT, { id: String(id) }),
-      jobCancel: (id: string) => ipcRenderer.invoke(HPC_VIEW_JOB_CANCEL, { id: String(id) })
+      jobCancel: (id: string) => ipcRenderer.invoke(HPC_VIEW_JOB_CANCEL, { id: String(id) }),
+      // Slice 08: the chats that hold a session and what each is running, and the user's three acts on one. Each
+      // carries the chat's id (null: the Profile's shell) and nothing else: main works out the shell's key.
+      sessions: () => ipcRenderer.invoke(HPC_VIEW_SESSIONS),
+      onChanged: (callback: (sessions: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(HPC_VIEW_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_VIEW_CHANGED, listener)
+        }
+      },
+      interrupt: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_INTERRUPT, { chat }),
+      end: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_END, { chat }),
+      edit: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_EDIT, { chat })
     },
     // A policy decision the renderer made (slices 17 and 19); main stamps and appends it.
     policy: {

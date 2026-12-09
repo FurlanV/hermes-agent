@@ -207,7 +207,7 @@ function fakeView(jobs: HpcViewJob[]) {
       async (_options?: { refresh?: boolean }): Promise<HpcViewJobsResult> =>
         main.answer ?? { accountingRead: true, at: Date.now(), jobs: main.jobs, ok: true, queueRead: true }
     )
-  } satisfies AthenaHpcViewApi
+  } satisfies Pick<AthenaHpcViewApi, 'jobCancel' | 'jobOutput' | 'jobs'>
 
   return { api, main }
 }

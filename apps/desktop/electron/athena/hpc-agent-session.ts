@@ -56,6 +56,14 @@
 //   says so). The list is read when a value is checked, so a config sync takes effect at the next proposal or
 //   answer. A session accepted before a folder was denied keeps its values; the file tool refuses the folder
 //   whatever the session says (hpc-files.ts).
+// - What the windows are shown (F20 slice 08, hpc-view-sessions.ts). Each session and each open request keeps the
+//   chat's id as hermes gave it, in memory only: it is in no file (hpc-saved-sessions.json holds values by working
+//   directory) and is never sent to the cluster. `view` lists them, and `onViewChange` tells when the list changed.
+//   - The user can end a chat's session in the window (`end`). The chat's next request that needs a session is
+//     answered `session_required` with `ended_by: 'user'`, once (`hpcToldEnded`); an accepted session clears that.
+//   - The user can change a chat's session there (`edit`): the dialog opens with the session's values, as a request
+//     main made itself, so no tool call waits on it. Accept replaces the session as an accepted proposal does;
+//     Decline leaves it. It is the user's own request: the pause neither closes it nor refuses its answer.
 // - The log names that a session was proposed, accepted or cancelled; never a value of one.
 
 import { randomBytes } from 'node:crypto'
@@ -217,6 +225,8 @@ type SetupState =
 interface Accepted {
   /** The start of the chat's shell from this session that is under way. */
   applying: null | Promise<void>
+  /** Hermes's id of the chat; null for the Profile's shell. In memory only: it is written to no file. */
+  chat: null | string
   /** Whether the user ticked "Let the agent go on when a job ends" (slice 31). */
   jobNotices: boolean
   setup: SetupState
@@ -229,7 +239,13 @@ interface Accepted {
 type Settled = { accepted: Accepted; changed: string[] } | { closed: 'cancelled' | 'closed' }
 
 interface Open {
+  /** Hermes's id of the chat; null for the Profile's shell. In memory only. */
+  chat: null | string
+  /** The user asked for it in the window (`edit`): no tool call waits on it, and the pause does not close it. */
+  edit: boolean
   id: string
+  /** With `edit`: whether the session's box "Let the agent go on when a job ends" is ticked now. */
+  jobNotices: boolean
   key: string
   sameAsLast: boolean
   /** Resolves with the user's answer, or when the dialog is closed for them. */
@@ -262,6 +278,23 @@ export interface HpcAgentSessionsOptions {
   shell: Pick<HpcShell, 'interrupt' | 'reset' | 'run'>
   timings?: Partial<HpcAgentSessionTimings>
 }
+
+/** One chat's session and open request, as the windows are shown them (`HpcAgentSessions.view`). */
+export interface HpcSessionView {
+  /** Hermes's id of the chat; null for the Profile's shell. */
+  chat: null | string
+  /** Whether a request for this chat waits in a window. */
+  dialogOpen: boolean
+  /** Where the chat's shell stands with its session; null when the chat has no session. */
+  environment: HpcSessionEnvironment['environment'] | null
+  key: string
+  /** The accepted session; null when the chat has only a request that waits. */
+  values: HpcSessionValues | null
+}
+
+/** What `edit` answers: the dialog is open, or why not. */
+export type HpcSessionEditResult =
+  { failure: 'dialog_open' | 'no_session' | 'no_window' | 'too_many_dialogs'; ok: false } | { ok: true }
 
 const wire = (values: HpcSessionValues): HpcWireSession => ({
   account: values.account,
@@ -324,6 +357,10 @@ export class HpcAgentSessions implements HpcRunSessions {
   private readonly sessions = new Map<string, Accepted>()
   /** The requests waiting for the user, by the same key: one per chat. */
   private readonly open = new Map<string, Open>()
+  /** The chats whose session the user ended in the window, until their agent is told or a session is accepted. */
+  private readonly endedByUser = new Set<string>()
+  /** Told when what `view` answers changed. */
+  private readonly viewers = new Set<() => void>()
 
   constructor(private readonly options: HpcAgentSessionsOptions) {
     this.log = options.log ?? (() => {})
@@ -342,7 +379,121 @@ export class HpcAgentSessions implements HpcRunSessions {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcSessionRequest[] {
-    return [...this.open.values()].map(({ id, sameAsLast, values }) => ({ id, sameAsLast, values }))
+    return [...this.open.values()].map(({ edit, id, jobNotices, sameAsLast, values }) => ({
+      id,
+      sameAsLast,
+      values,
+      // Only a request the user made in the window says these: the dialog opens with the session as it is.
+      ...(edit ? { edit: true, jobNotices } : {})
+    }))
+  }
+
+  /**
+   * Every chat that has a session or a request that waits, for the windows. Reading it tells the agent nothing: a
+   * failed setup is still told to the chat's next command.
+   */
+  view(): HpcSessionView[] {
+    const keys = new Set([...this.sessions.keys(), ...this.open.keys()])
+    const views: HpcSessionView[] = []
+
+    for (const key of keys) {
+      const session = this.of(key)
+      const open = this.open.get(key)
+
+      if (session || open) {
+        views.push({
+          chat: session ? session.chat : open!.chat,
+          dialogOpen: Boolean(open),
+          environment: session ? (session.setup.state === 'pending' ? 'not_applied' : session.setup.state) : null,
+          key,
+          values: session?.values ?? null
+        })
+      }
+    }
+
+    return views
+  }
+
+  /** Tell `listener` when what `view` answers changed. Returns the removal. */
+  onViewChange(listener: () => void): () => void {
+    this.viewers.add(listener)
+
+    return () => {
+      this.viewers.delete(listener)
+    }
+  }
+
+  /**
+   * The user ended the chat's session in the Athena window. Answers whether it had one. The chat's shell is the
+   * caller's to stop and reset (hpc-view-sessions.ts).
+   */
+  end(key: string): boolean {
+    if (!this.of(key)) {
+      return false
+    }
+
+    this.sessions.delete(key)
+    this.endedByUser.add(key)
+    this.log('[athena] hpc session: ended in the Athena window')
+    this.viewChanged()
+
+    return true
+  }
+
+  /**
+   * Whether the user ended the chat's session in the window and its agent was not told yet. Asking is telling: the
+   * next answer is false.
+   */
+  toldEnded(key: string): boolean {
+    return this.endedByUser.delete(key)
+  }
+
+  /**
+   * The user asked in the window to change the chat's session: open the dialog with the session's values, as a
+   * request main made itself. No tool call waits on it. The answer comes as for any request (`answer`).
+   */
+  edit(key: string): HpcSessionEditResult {
+    const session = this.of(key)
+
+    if (!session) {
+      return { failure: 'no_session', ok: false }
+    }
+
+    if (this.open.has(key)) {
+      return { failure: 'dialog_open', ok: false }
+    }
+
+    if (!this.options.hasWindow()) {
+      return { failure: 'no_window', ok: false }
+    }
+
+    if (this.open.size >= MAX_OPEN_REQUESTS) {
+      return { failure: 'too_many_dialogs', ok: false }
+    }
+
+    let settle!: (how: Settled) => void
+
+    // Nobody waits for the answer, unless the agent proposes meanwhile: its proposal joins this dialog.
+    const settled = new Promise<Settled>(resolve => {
+      settle = resolve
+    })
+
+    this.open.set(key, {
+      chat: session.chat,
+      edit: true,
+      id: randomBytes(16).toString('hex'),
+      jobNotices: session.jobNotices,
+      key,
+      sameAsLast: false,
+      settle,
+      settled,
+      shell: session.shell,
+      values: session.values
+    })
+    this.log('[athena] hpc session: the user asked to change it in the Athena window')
+    this.changed()
+
+    return { ok: true }
   }
 
   /**
@@ -357,7 +508,9 @@ export class HpcAgentSessions implements HpcRunSessions {
       values?: unknown
     }
 
-    const request = this.options.paused?.() ? undefined : [...this.open.values()].find(open => open.id === given.id)
+    const found = [...this.open.values()].find(open => open.id === given.id)
+    // While access is paused only a request the user made themselves is answered.
+    const request = found && (found.edit || !this.options.paused?.()) ? found : undefined
 
     if (!request || (given.action !== 'accept' && given.action !== 'cancel')) {
       return { ok: false, reason: 'gone' }
@@ -378,6 +531,7 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     const accepted: Accepted = {
       applying: null,
+      chat: request.chat,
       // Off unless the window says true: a turn nobody asked for costs tokens and is captured.
       jobNotices: given.jobNotices === true,
       setup: { state: 'pending', why: 'not_signed_in' },
@@ -387,6 +541,8 @@ export class HpcAgentSessions implements HpcRunSessions {
     }
 
     this.sessions.set(request.key, accepted)
+    // What the user ended is behind them: this chat has a session again.
+    this.endedByUser.delete(request.key)
     this.log('[athena] hpc session: accepted in the Athena window')
 
     try {
@@ -453,6 +609,7 @@ export class HpcAgentSessions implements HpcRunSessions {
 
     if (session && session.username !== this.options.cluster.state().settings.username) {
       this.sessions.delete(key)
+      this.viewChanged()
 
       return null
     }
@@ -506,29 +663,43 @@ export class HpcAgentSessions implements HpcRunSessions {
 
   /** Row F19 went off, or the HPC settings were deleted: the open dialogs are closed and no chat has a session. */
   drop(): void {
-    this.closeDialogs()
+    this.closeDialogs(true)
     this.sessions.clear()
+    this.endedByUser.clear()
+    this.viewChanged()
   }
 
   /**
    * Close the open dialogs, each answered `closed`. The accepted sessions stay: the user paused the agent's cluster
-   * access, which ends nothing they agreed to.
+   * access, which ends nothing they agreed to. A dialog the user opened themselves (`edit`) stays too, unless `all`.
    */
-  closeDialogs(): void {
-    const had = this.open.size > 0
+  closeDialogs(all = false): void {
+    const closing = [...this.open.values()].filter(request => all || !request.edit)
 
-    for (const request of [...this.open.values()]) {
+    for (const request of closing) {
       this.open.delete(request.key)
       request.settle({ closed: 'closed' })
     }
 
-    if (had) {
+    if (closing.length > 0) {
       this.changed()
     }
   }
 
+  /** The open requests changed: the windows are sent them, and the view changed with them. */
   private changed(): void {
     this.options.onChange?.(this.requests())
+    this.viewChanged()
+  }
+
+  private viewChanged(): void {
+    for (const viewer of this.viewers) {
+      try {
+        viewer()
+      } catch {
+        // A viewer's failure is not the session's.
+      }
+    }
   }
 
   private close(request: Open, how: Settled): void {
@@ -603,6 +774,8 @@ export class HpcAgentSessions implements HpcRunSessions {
       })
       .finally(() => {
         session.applying = null
+        // The windows show where the shell stands with its session.
+        this.viewChanged()
       })
 
     return session.applying
@@ -626,6 +799,7 @@ export class HpcAgentSessions implements HpcRunSessions {
     const signal = new AbortController().signal
 
     const outcome = await this.options.shell.run({
+      chat: session.chat,
       client,
       command: hpcSessionStartCommand(session.values),
       cpuSeconds: 0,
@@ -826,7 +1000,10 @@ export class HpcAgentSessions implements HpcRunSessions {
     })
 
     const request: Open = {
+      chat,
+      edit: false,
       id: randomBytes(16).toString('hex'),
+      jobNotices: false,
       key,
       // "Same as last time" is for a chat's first session, when nothing proposed differs from what was accepted.
       sameAsLast: lastFolders !== null && this.of(key) === null && sameHpcSession(checked.values, lastFolders),
@@ -927,6 +1104,31 @@ export function hpcWindowChannel(
 
       return run(payload)
     }
+}
+
+/**
+ * An operation that needs a session (`run`, `files`, `transfer`, `submit`), telling the agent once when the user
+ * ended the chat's session in the Athena window: its `session_required` then carries `ended_by: 'user'`.
+ */
+export function hpcToldEnded(
+  op: HpcSocketOp,
+  sessions: Pick<HpcAgentSessions, 'toldEnded'>,
+  athenaDir: string
+): HpcSocketOp {
+  return {
+    ...op,
+    run: async (args, call) => {
+      const result = await op.run(args, call)
+
+      if (result.status !== 'session_required') {
+        return result
+      }
+
+      const chat = typeof args.chat === 'string' && args.chat !== '' ? args.chat : null
+
+      return sessions.toldEnded(hpcChatKey(athenaDir, chat)) ? { ...result, ended_by: 'user' } : result
+    }
+  }
 }
 
 export function installAthenaHpcAgentSessions(options: InstallHpcAgentSessionsOptions): HpcAgentSessions {

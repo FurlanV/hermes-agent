@@ -2339,3 +2339,69 @@ each handler also asks row F20's flag.
     **Not run:** against real Slurm (whether `scontrol` still names
     `StdOut` for a job that just ended, and `%` patterns in a kept path),
     or in a running Desktop.
+- **The agent's sessions, for the windows (slice 08).** Main and the
+  preload only, with the store later slices build on; no screen yet.
+  - **What main keeps.** `Accepted` and `Open` in `hpc-agent-session.ts`
+    carry `chat`, hermes's id of the chat as the plugin sent it (the same
+    id as `HpcKeptJob.session` and `HpcViewJob.chat`; null for the
+    Profile's shell). In memory only: it is in no file and is never sent
+    to the cluster. `ShellCommand` in `hpc-shell.ts` keeps the command's
+    text, through the password scrubber, and `HpcShell` has
+    `running(key)`, `runningCommands()` and `onChange(listener)`.
+  - **The list.** `electron/athena/hpc-view-sessions.ts`
+    (`HpcViewSessions`), registered by `installAthenaHpcView` behind
+    `hpcViewChannel` when it is given `sessions` and `shell`
+    (`installAthenaHpcSocket` does). `athena:hpc:view:sessions` answers
+    `HpcViewSession[]`: `chat`, `values`, `environment` (`applied`,
+    `failed`, `not_applied`), `dialogOpen`, `command`
+    (`{ text, startedAt }`, the text cut at `HPC_VIEW_COMMAND_CHARS`) and
+    `node`. A chat with only a proposal that waits, or only a running
+    command, is listed with `values: null`. `athena:hpc:view:changed`
+    sends the list to every window after each change (a session accepted,
+    ended, replaced or applied, a dialog opened or closed, a command
+    started or ended), one at a time and only while `hpcViewOn` holds
+    (rows F19 and F20, the Athena build). Reading it tells the agent
+    nothing (a failed setup is still told to the chat's next command), and
+    it never signs in.
+  - **Three acts**, each for `{ chat }` and nothing else
+    (`hpcViewChatOf`; anything else answers `bad_request`). Main makes
+    the key with `hpcChatKey`; a key sent as a chat names no chat main
+    knows. None shows a card, and none is stopped by the pause.
+    - `athena:hpc:view:interrupt`: `HpcShell.interruptByUser`. It takes
+      nothing of the output: the `hpc_run` that waits, or the next `wait`,
+      answers `interrupted` with `by: 'user'`.
+    - `athena:hpc:view:end`: `HpcAgentSessions.end`, then the command is
+      stopped (`interruptByUser`, `idle`) and the shell's state removed
+      (`reset` with `own`, which the pause does not stop; main signs in
+      quietly). The answer says `shellReset`. The chat's next `run`,
+      `files`, `transfer` or `submit` answers `session_required` with
+      `ended_by: 'user'`, once (`toldEnded`, `hpcToldEnded`); an accepted
+      session clears it.
+    - `athena:hpc:view:edit`: `HpcAgentSessions.edit` opens a request with
+      the session's values, marked `edit` with the session's `jobNotices`
+      (`HpcSessionRequest`), which the session dialog shows as any
+      request. No tool call waits on it; a proposal of the agent's made
+      meanwhile joins it. Accept replaces the session as an accepted
+      proposal does. The pause neither closes it nor refuses its answer.
+  - **Preload.** `hpcView.sessions()`, `.onChanged(cb)`,
+    `.interrupt(chat)`, `.end(chat)`, `.edit(chat)`.
+  - **Renderer.** `managed/hpc-view.ts`: `$hpcSessionsView`,
+    `connectHpcView()` (from `boot.ts`: reads once when rows F19 and F20
+    come on, then follows `changed`), `interruptHpcChat`, `endHpcChat`,
+    `editHpcChat`, `hpcSessionOfChat` and `useHpcChatSession(chat)`.
+    `hpc-session-dialog.tsx` starts the box "Let the agent go on when a
+    job ends" from `request.jobNotices`. No upstream file is edited.
+  - **The plugin** (athena `athena_hpc`) says "The user stopped this
+    command in the Athena window; do not run it again unless they ask" and
+    "The user ended this chat's session in the Athena window ... do not
+    propose a session again unless they ask". A plugin from before passes
+    neither field on and gives its usual texts.
+  - **Compression.** Hermes compacts a conversation in place by default
+    (`compression.in_place: true`, which Athena pins with row S59): the
+    chat keeps its id, so its session stays. Only with
+    `compression.in_place: false` does the id rotate; nothing moves a
+    session to the new id then.
+  - Tests: `electron/athena/hpc-view-sessions.test.ts` (the socket, an
+    Athena window and the loopback login node), `managed/hpc-view.test.ts`.
+    **Not run:** in a running Desktop, or on a long chat that hermes
+    compressed.

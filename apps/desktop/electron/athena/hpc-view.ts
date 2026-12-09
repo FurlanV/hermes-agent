@@ -17,20 +17,27 @@
 //   - Text from the cluster passes the password scrubber. No job's name or path is logged.
 // - **One job's output, and cancelling it (slice 07, hpc-view-job.ts).** `athena:hpc:view:job-output` and
 //   `athena:hpc:view:job-cancel`, each for a job id and nothing else. After a cancel the kept read is dropped.
+// - **The agent's sessions (slice 08, hpc-view-sessions.ts).** `athena:hpc:view:sessions` answers the chats that
+//   hold a session and what each is running, and `athena:hpc:view:changed` sends the same list to every window after
+//   each change, only while rows F19 and F20 are on. `athena:hpc:view:interrupt`, `:end` and `:edit` are the user's
+//   acts on one chat's session, each for `{ chat }` and nothing else.
 
 import type { BrowserWindow, IpcMain } from 'electron'
 import type { Client } from 'ssh2'
 
 import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
-import { hpcWindowChannel } from './hpc-agent-session'
+import { type HpcAgentSessions, hpcWindowChannel } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
 import { hpcDeniedPaths } from './hpc-cluster-config'
+import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { athenaQueued } from './hpc-job-list'
 import { hpcEndState } from './hpc-job-watch'
 import { readHpcKeptJobs } from './hpc-jobs'
 import { type HpcAccountedJob, type HpcJobsRead, type HpcQueuedJob, readHpcJobs } from './hpc-queue'
+import type { HpcShell } from './hpc-shell'
 import { hpcViewJobCancel, hpcViewJobOutput } from './hpc-view-job'
+import { HpcViewSessions } from './hpc-view-sessions'
 import {
   HPC_VIEW_CHANNELS,
   HPC_VIEW_FEATURE,
@@ -43,6 +50,7 @@ import {
 import { policyRefusalMessage } from './policy-seams'
 
 type Window = Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
+type Config = () => null | Pick<AthenaClientConfig, 'snapshot'>
 
 const READ_TIMEOUT_MS = 30_000
 
@@ -66,6 +74,19 @@ export function hpcViewChannel(
 
       return run(payload)
     })
+}
+
+/** Whether F20's view is on: the Athena build with rows F19 and F20 on. What main sends unasked waits on it. */
+export function hpcViewOn(clientConfig: Config): boolean {
+  const current = clientConfig()?.snapshot() ?? null
+
+  if (!current || current.variant === 'stock') {
+    return false
+  }
+
+  const rows = featureStates(current.config)
+
+  return rows.flag(HPC_CLUSTER_FEATURE) && rows.flag(HPC_VIEW_FEATURE)
 }
 
 // ── The user's jobs ─────────────────────────────────────────────────────────
@@ -285,10 +306,18 @@ export interface InstallHpcViewOptions {
   log?: (line: string) => void
   now?: () => number
   readTimeoutMs?: number
+  /**
+   * The agent's sessions and its shell (slice 08): with both, the channels of the sessions' list and of the user's
+   * acts on a session are registered too.
+   */
+  sessions?: HpcAgentSessions
+  shell?: HpcShell
 }
 
 export interface HpcView {
   jobs: HpcViewJobs
+  /** Null when the view was installed without the agent's sessions and shell. */
+  sessions: HpcViewSessions | null
 }
 
 /** Register F20's channels. Answers what later pieces of the view build on. */
@@ -330,5 +359,64 @@ export function installAthenaHpcView(options: InstallHpcViewOptions): HpcView {
     )
   )
 
-  return { jobs }
+  return { jobs, sessions: installSessions(options, live, guarded) }
+}
+
+/** The channels of the agent's sessions (slice 08), and the list sent to the windows after each change. */
+function installSessions(
+  options: InstallHpcViewOptions,
+  live: () => readonly Window[],
+  guarded: ReturnType<typeof hpcViewChannel>
+): HpcViewSessions | null {
+  if (!options.sessions || !options.shell) {
+    return null
+  }
+
+  const sessions = new HpcViewSessions({
+    athenaDir: options.athenaDir,
+    cluster: options.cluster,
+    nodeTimeoutMs: options.readTimeoutMs,
+    sessions: options.sessions,
+    shell: options.shell
+  })
+
+  // One list at a time, in the order of the changes: a later list never arrives before an earlier one.
+  let sending: Promise<void> = Promise.resolve()
+
+  sessions.onChange(() => {
+    sending = sending
+      .then(async () => {
+        // Asked for each list: with a row off, or in a stock build, the windows are sent nothing.
+        if (!hpcViewOn(options.clientConfig)) {
+          return
+        }
+
+        const list = await sessions.list()
+
+        for (const win of live()) {
+          win.webContents.send(HPC_VIEW_CHANNELS.changed, list)
+        }
+      })
+      .catch(() => {})
+  })
+
+  options.ipcMain.handle(
+    HPC_VIEW_CHANNELS.sessions,
+    guarded(HPC_VIEW_CHANNELS.sessions, () => sessions.list())
+  )
+  // The user's own acts in the window: no card, and the pause of the agent's access does not stop them.
+  options.ipcMain.handle(
+    HPC_VIEW_CHANNELS.interrupt,
+    guarded(HPC_VIEW_CHANNELS.interrupt, payload => sessions.interrupt(payload))
+  )
+  options.ipcMain.handle(
+    HPC_VIEW_CHANNELS.end,
+    guarded(HPC_VIEW_CHANNELS.end, payload => sessions.end(payload))
+  )
+  options.ipcMain.handle(
+    HPC_VIEW_CHANNELS.edit,
+    guarded(HPC_VIEW_CHANNELS.edit, payload => sessions.edit(payload))
+  )
+
+  return sessions
 }
