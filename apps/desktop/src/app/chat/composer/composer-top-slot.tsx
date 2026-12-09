@@ -9,7 +9,14 @@ import { ComposerSessionProvider } from './scope'
 
 /** The `composer.top` banner seam, told which session's composer it sits in: contributions read
  *  it through `useComposerSession` (the SDK door), the runtime id mapped to its stored id. */
-export function ComposerTopSlot({ sessionId: id }: { sessionId?: null | string }) {
+export function ComposerTopSlot({
+  // Athena (F20 slice 10): `composer.actions` is told its session the same way, for the HPC session chip.
+  area = COMPOSER_AREAS.top,
+  sessionId: id
+}: {
+  area?: string
+  sessionId?: null | string
+}) {
   const sessionId = id ?? null
 
   const storedSessionId = useStoresSelector([$sessionStates], () =>
@@ -20,7 +27,7 @@ export function ComposerTopSlot({ sessionId: id }: { sessionId?: null | string }
 
   return (
     <ComposerSessionProvider value={value}>
-      <ContribSlot area={COMPOSER_AREAS.top} />
+      <ContribSlot area={area} />
     </ComposerSessionProvider>
   )
 }

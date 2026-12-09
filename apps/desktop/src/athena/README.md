@@ -1054,6 +1054,8 @@ override with `ATHENA_F02_BASE`).
 | `electron/main.ts` | Hands `installAthenaHpcSocket` the app's windows, `ipcMain` and `hpcSessionAttention`, for the session dialog (F19 slice 19) |
 | `electron/main.ts` | The three local gateway starts (`hermes gateway ensure` for a pooled profile and for the primary, `gateway restart` for a stale owner) get their parent environment through `athenaBackendEnv`, which is `athenaBackendParentEnv` (`electron/athena/backend-approval-env.ts`) with the current snapshot: while row `F19` is on, `HERMES_YOLO_MODE` is not handed on (F19 slice 24) |
 | `src/app/contrib/wiring.tsx` | Mounts `AthenaHpcSessionDialog`, the dialog a session on the HPC cluster is accepted in (F19 slice 19) |
+| `src/app/chat/composer/composer-top-slot.tsx` | `ComposerTopSlot` takes an optional `area` (default `composer.top`), so another composer slot is told its session the same way (F20 slice 10) |
+| `src/app/chat/composer/index.tsx` | The `composer.actions` slot is rendered through `ComposerTopSlot` with that area, so the HPC session chip reads its chat from `useComposerSession()`. With nothing contributed it renders nothing, as before (F20 slice 10) |
 | `package.json` | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it |
 
 ## Opened without the launcher (R01 slice 26)
@@ -2432,3 +2434,50 @@ each handler also asks row F20's flag.
   - No upstream file is edited. Tests:
     `managed/hpc-sessions-section.test.tsx`, with main's stand-in in
     `managed/hpc-view-fixture.ts`. **Not run:** in a running Desktop.
+- **The session chip in the chat (slice 10).**
+  `managed/hpc-session-chip.tsx`: a contribution to `composer.actions`
+  (id `athena-hpc-session-chip`, source `athena`), registered by
+  `installHpcSessionChip` (from `boot.ts`) while `$hpcPageOn` holds. The
+  slot is before the composer's controls, so the chip is before the model
+  pill.
+  - **Which chat.** `useComposerSession().storedSessionId`, which is the
+    id main lists by (`HpcViewSession.chat`, `HpcViewJob.chat`): hermes
+    hands every tool call the session's durable key as `session_id`
+    (`tui_gateway`: `_make_agent(sid, session["session_key"], …)`), the
+    plugin sends it as `chat`, and the Desktop files the chat under the
+    same id (`stored_session_id`; F19's job notice already resumes a chat
+    by it and compares `storedSessionId`). **Upstream touch point:**
+    `useComposerSession()` was given only to `composer.top`
+    (`ComposerTopSlot`). That component now takes an `area`, and
+    `composer/index.tsx` renders `composer.actions` through it. Two
+    lines; no markup changes while nothing is contributed.
+  - **When.** Only when main lists the chat (`useHpcChatSession`): a
+    session, a proposal that waits, or a running command. A chat with
+    none, a chat not sent yet, the rows off and a stock build render
+    nothing: the composer's markup is the same as without the
+    contribution (tested against the app's own `ChatBar`).
+  - **What it says** (`hpcChipState`, in this order): "HPC not connected"
+    (`$hpcConnection` is not connected or paused; "HPC connecting…" while
+    it connects), "Waiting for your answer", a spinner and the elapsed
+    time while a command runs, "Agent paused", "Setup failed", else the
+    working directory's last folder and the account. It has the model
+    pill's look, may shrink, truncates and is at most 11rem wide.
+  - **The popover** (`Popover`, above the chip): the working directory,
+    account, partition and environment state; the running command with
+    "Stop" (`interruptHpcChat`); this chat's jobs that run or wait
+    (`useHpcChatJobs`: id, name, state, elapsed or reason; the list is
+    read again when the popover opens, and main keeps a read for 30 s);
+    "Edit session" (`editHpcChat`: main opens the session dialog with the
+    current values, and the popover closes), "End session" (one
+    `ConfirmDialog`, then `endHpcChat`), "Pause agent" / "Resume agent"
+    (`pauseHpcAgent`) and "Open HPC" (the page; the popover closes). A
+    refusal is said in words in the popover.
+  - A chat with no session gets no chip: the agent proposes the first
+    session (open question 10 of the plan).
+  - Tests: `managed/hpc-session-chip.test.tsx` (the app's `ChatBar`; main
+    is the stand-in of `hpc-view-fixture.ts`). What Accept does after
+    "Edit session" is main's, tested in
+    `electron/athena/hpc-view-sessions.test.ts`. **Not run:** in a running
+    Desktop (the chip's width beside the model pill in a narrow window
+    and in the floating composer; the popover while the composer takes
+    the caret back).
