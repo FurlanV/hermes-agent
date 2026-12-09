@@ -12,6 +12,7 @@ import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
 import { installHpcJobsView } from './hpc-jobs-section'
 import { installHpcPage } from './hpc-page'
+import { installHpcSessionsSection } from './hpc-sessions-section'
 import { installHpcStatusItem } from './hpc-status-item'
 import { connectHpcView } from './hpc-view'
 import { installModelPolicy } from './model-policy'
@@ -31,6 +32,8 @@ installHpcPage()
 installHpcJobsView()
 // F20 slice 08: the agent's sessions on the cluster, for the sessions panel and the chat's chip.
 connectHpcView()
+// F20 slice 09: the "Agent sessions" section of the page.
+installHpcSessionsSection()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

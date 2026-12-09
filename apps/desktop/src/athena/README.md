@@ -2405,3 +2405,30 @@ each handler also asks row F20's flag.
     Athena window and the loopback login node), `managed/hpc-view.test.ts`.
     **Not run:** in a running Desktop, or on a long chat that hermes
     compressed.
+- **The "Agent sessions" section of the page (slice 09).**
+  `managed/hpc-sessions-section.tsx`, registered with
+  `registerHpcPageSection` (id `sessions`, order 20) by
+  `installHpcSessionsSection` (from `boot.ts`) while `$hpcPageOn` holds.
+  It reads `$hpcSessionsView` and asks the cluster nothing.
+  - One row per entry: the chat's title, the working directory, the
+    account and partition, the environment state in words (applied, setup
+    failed, not applied yet), "Waiting for your answer" while a proposal
+    waits, and the running command on one line (all of it in the tooltip)
+    with its elapsed time, counted each second while the window is
+    visible (`useHpcCommandElapsed`).
+  - The title is the renderer's own: `$sessions` (`src/store/session.ts`,
+    the list the sidebar shows), found with `sessionMatchesStoredId`, so a
+    chat whose id hermes rotated is still found. A chat this window does
+    not know (another profile's, one not listed yet) shows its working
+    directory only. `chat: null` is named "Commands with no chat (the
+    shell every such command shares)".
+  - "Stop" only while a command runs (`interruptHpcChat`); "End" only
+    where a session was accepted, after one `ConfirmDialog`
+    (`endHpcChat`); "Open chat" for an entry with a chat's id
+    (`openHpcJobChat`). The row follows what main sends after. A refusal
+    is said in words (`HPC_SESSION_FAILURES`, `hpcSessionFailure`).
+  - No session: "The agent has no session on the cluster." Not connected:
+    one line, and no Connect button (the page has one).
+  - No upstream file is edited. Tests:
+    `managed/hpc-sessions-section.test.tsx`, with main's stand-in in
+    `managed/hpc-view-fixture.ts`. **Not run:** in a running Desktop.
