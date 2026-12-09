@@ -2717,13 +2717,26 @@ upstream's "project".
 - **Row `F18`, Project folders.** Athena's folders, built on `F18p`. Each
   later slice lists its new entries under it. With it off, or in a stock
   build, the left panel and the new-chat actions are upstream's.
+- **Grouped by folder by default (slice 06).** `folders/default-view.ts`.
+  The one-profile scope's Project flag
+  (`hermes.desktop.agentsGroupedByWorkspace`) is stored as a choice: `true`
+  or `false` once the user picks a grouping, absent until then. With no
+  choice the left panel groups by folder while `$foldersFirst`
+  (`$athenaFoldersOn`) holds, by date otherwise, so a config change flips
+  it live. A stored choice wins (a user who once picked date keeps date),
+  switching to date and back is remembered, and "Reset view" removes the
+  choice, so it goes back to folders and is not offered on a fresh
+  Profile. The all-profiles view keeps upstream's date default. Chats
+  outside any folder stay in upstream's "Home" group (the backend's
+  `__no_project__` bucket). Tests: `folders/default-view.test.ts` (a
+  restart is a fresh load of the store over the same localStorage).
 - **The switches** (`folders/gate.ts`): `$projectTreeOn`,
   `projectDialogAllowed()` / `useProjectDialogAllowed()` (row `F18p`, from
   the live feature filter: always true in a stock build and under the
   `report` and `off` master switches), and `$athenaFoldersOn`,
   `athenaFoldersActive()` / `useAthenaFolders()` (the Athena build, row
   `F18`'s own flag, and Projects on).
-- **Tests.** `electron/athena/feature-registry-f18.test.ts` (the rows and
+- **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
   every check in `folders/upstream-when-off.tsx` with row `F18` off, in a
@@ -2740,7 +2753,7 @@ ones.
 
 | File                                     | Change                                                                                                                                                                      |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01)                                      |
+| `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01). The one-profile Project flag is a stored choice (`STORED_CHOICE`, null until picked); with none `$sidebarAgentsGrouped` reads `$foldersFirst`; `$sidebarViewCustomized` compares with the scope's shipped grouping; "Reset view" clears the choice (F18 slice 06) |
 | `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01) |
 | `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
 | `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |
