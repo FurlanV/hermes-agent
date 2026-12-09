@@ -10,6 +10,7 @@ import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
 import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
+import { installHpcPage } from './hpc-page'
 import { installHpcStatusItem } from './hpc-status-item'
 import { installModelPolicy } from './model-policy'
 import { installToolInstallPolicy } from './tool-installs'
@@ -22,6 +23,8 @@ installModelPolicy()
 installToolInstallPolicy()
 // F20 slice 01: the HPC item in the status bar. It shows nothing until row F20 and the HPC are set up for the user.
 installHpcStatusItem()
+// F20 slice 05: the HPC page and its row in the navigation, while rows F19 and F20 are on.
+installHpcPage()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

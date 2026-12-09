@@ -17,6 +17,7 @@ import { appPathEntries } from '../../../electron/athena/app-locations'
 import { appRouteVerdict } from './entry-points'
 import { decideUse } from './feature-use'
 import { $featureFilter, type FeatureFilter, useFeatureFilter } from './features'
+import { useHpcPageRefused } from './hpc-page'
 import { notifyFeatureUnavailable } from './settings-route-guard'
 
 /** Core sidebar nav rows the registry may hide (`nav:<id>`). */
@@ -67,13 +68,20 @@ export function installEntryPointPolicies(): () => void {
 
   return () => {
     off()
-    registry.register({ area: SIDEBAR_NAV_PREFS_AREA, data: { hide: [] }, id: SIDEBAR_CONTRIBUTION_ID, source: 'athena' })
+    registry.register({
+      area: SIDEBAR_NAV_PREFS_AREA,
+      data: { hide: [] },
+      id: SIDEBAR_CONTRIBUTION_ID,
+      source: 'athena'
+    })
   }
 }
 
 /** App pages outside Settings: a refused one (typed, linked or open when the config changed) goes to a new chat. */
 export function useAppRouteGuard(pathname: string, search: string, goHome: () => void): void {
-  const verdict = appRouteVerdict(pathname, search, useFeatureFilter())
+  const allowed = appRouteVerdict(pathname, search, useFeatureFilter())
+  // The HPC page also needs row F19, which has no entry for it (F20 slice 05).
+  const verdict = useHpcPageRefused(pathname) ? 'home' : allowed
 
   // Opening a page is a use (slice 19): refused pages are recorded under `enforce`, pages a disabled row owns
   // under `report`. Settings has its own guard.

@@ -2142,7 +2142,8 @@ see and steer", keep (on by default), after `F19` in
 `electron/athena/feature-registry.ts` and in athena's copy of
 `features.json`. With the row off, or in a stock build, the Desktop is as
 F19 left it. `electron/athena/hpc-view-types.ts` names the row
-(`HPC_VIEW_FEATURE`) and the status item's id and entry. New channels will
+(`HPC_VIEW_FEATURE`), the status item's id and entry, and the HPC page's
+path and entry. New channels will
 be named `athena:hpc:view:*`: row F19's wildcard lets them register, and
 each handler also asks row F20's flag.
 
@@ -2185,3 +2186,45 @@ each handler also asks row F20's flag.
   - Tests: `electron/athena/feature-registry-f20.test.ts`,
     `managed/hpc-status-item.test.tsx` (main stood in). **Not run:** the
     item in a running Desktop against a real login node.
+- **The HPC page (slice 05).**
+  - A page at `/hpc` (`HPC_PAGE_ROUTE`, `electron/athena/hpc-view-types.ts`)
+    and a row "HPC" in the left navigation, from `managed/hpc-page.tsx`
+    (`installHpcPage`, called in `managed/boot.ts`). They are contributions
+    to `routes` and `sidebar.nav`, with id `athena-hpc-page`; no upstream
+    file is edited. A third contribution, to `sidebarNav.prefs` (`order`,
+    ordered last so a plugin's order wins), puts the row right below
+    Artifacts: contributed rows otherwise go after Scheduled jobs. The
+    sidebar lights the row up at its route, as for every contributed row.
+  - All of it is registered only while `$hpcPageOn` holds: rows F19 and F20
+    on, in the Athena build. The config main verified is in the preload's
+    snapshot, so the route is there before the app renders, and the
+    shell's own restore of the remembered route goes back to `/hpc` after
+    a reload.
+  - The path's entry is `route:/hpc`, on row F20, so the app route guard,
+    in-app open targets and OS deep links (`hermes://open/hpc`) judge it as
+    every other page (`electron/athena/app-locations.ts`). Row F19 has no
+    entry for it: `useAppRouteGuard` (`managed/entry-point-guards.ts`)
+    also asks `useHpcPageRefused`, and goes to the new chat with the usual
+    notice. A stock build is left as it is: no page, no guard.
+  - The header shows `$hpcConnection` as the status item does (the same
+    sentence and dot, `hpcStatusSentence`, `HPC_STATUS_DOT`), the user
+    name, the login host (`$hpcCluster.host`), "Pause agent" / "Resume
+    agent" (`pauseHpcAgent`, only with the cluster set up) and "HPC
+    settings" (`openHpcSettings`).
+  - Not set up (the settings are not saved): a line and "Open HPC
+    settings", and no section. Not connected or connection lost: a line and
+    "Connect" (`connectToHpc`). The page itself asks the cluster nothing.
+  - **Sections.** Later slices add Jobs, Agent sessions and Trash with
+    `registerHpcPageSection({ id, order, title, Section })` (area
+    `athena.hpcPage.sections`), with no edit to the page. The page renders
+    the title and `<Section connected={…} />`, lowest `order` first (Jobs
+    10, Agent sessions 20, Trash 30), while the cluster is set up.
+    `connected` is true while connected, the agent paused or not; a
+    section asks the cluster nothing while it is false.
+  - "Open HPC" in the status item's popover is contributed from the same
+    file to `athena.hpcStatus.actions`: it closes the popover and opens the
+    page. It is there only while the page is.
+  - Tests: `managed/hpc-page.test.tsx` (the app's sidebar, restore, route
+    guard and status bar; main stood in),
+    `electron/athena/feature-registry-f20.test.ts`. **Not run:** the page
+    in a running Desktop.

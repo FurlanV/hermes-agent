@@ -90,7 +90,8 @@ export function hpcStatusSentence(connection: Pick<HpcConnection, 'reason' | 'st
   }
 }
 
-const DOT: Readonly<Record<HpcConnectionState, string>> = {
+/** The colour of the dot for each state: the item's, and the HPC page's. */
+export const HPC_STATUS_DOT: Readonly<Record<HpcConnectionState, string>> = {
   connected: 'bg-emerald-500',
   connecting: 'bg-(--ui-text-quaternary) animate-pulse',
   lost: 'bg-destructive',
@@ -223,7 +224,7 @@ export function HpcStatusItem() {
 
   const content = (
     <>
-      <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', DOT[connection.state])} />
+      <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', HPC_STATUS_DOT[connection.state])} />
       <span className="truncate">
         {HPC_STATUS.name} · {hpcStatusLabel(connection)}
       </span>
