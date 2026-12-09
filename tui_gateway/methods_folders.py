@@ -132,16 +132,20 @@ def _folders_chat_ids(path: str, params: dict) -> list[str]:
 
 
 def _folders_delete_chats(path: str, params: dict) -> list[str]:
-    """Delete the folder's chats through ``session.delete`` itself (its refusal of a live chat included).
-    Stops at the first refusal, so the caller deletes no files after a chat it could not delete."""
+    """Delete the folder's chats. Called only once the directory check passed: each chat still open here is closed
+    first (as onboarding closes the chats it discards), then deleted through ``session.delete`` itself. Stops at the
+    first refusal, so the caller deletes no files after a chat it could not delete."""
     scope = {"profile": params["profile"]} if params.get("profile") else {}
+    ids = _folders_chat_ids(path, params)
+    for live in _live_session_ids(ids):
+        _close_session_by_id(live, end_reason="folder_deleted")
     deleted: list[str] = []
-    for sid in _folders_chat_ids(path, params):
+    for sid in ids:
         resp = _methods["session.delete"](None, {"session_id": sid, **scope})
         error = resp.get("error")
         if error and error.get("code") != 4007:  # 4007: already gone
             raise RuntimeError(f"A chat of the folder could not be deleted ({error.get('message')}). "
-                               "Close it and try again.")
+                               "Try again once its turn has ended.")
         deleted.append(sid)
     return deleted
 
@@ -152,7 +156,7 @@ def _(params, af, conn) -> dict:
     folder = _folders_require(af, conn, params)
     removed, chats = False, []
     if params.get("delete_files"):
-        af.disk_folder_to_remove(folder)  # refuse before any chat is deleted
+        af.disk_folder_to_remove(folder)  # refuse before any chat is closed or deleted
         chats = _folders_delete_chats(folder.path, params)
         removed = af.remove_disk_folder(folder)
     pdb.delete_project(conn, folder.project_id)

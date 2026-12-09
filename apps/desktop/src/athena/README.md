@@ -2858,15 +2858,17 @@ upstream's "project".
   (`folders/folder-delete-dialog.tsx`) with "Also delete its files and chats".
   Unticked: upstream's `projects.delete` (the disk folder and the chats stay;
   the chats are then listed under Home). Ticked: `deleteFolder`
-  (`folders/folder-delete.ts`) first deletes each chat of the folder through
-  the sidebar's own delete (the session tile delegate), then calls
-  `folders.delete` with `delete_files` through upstream's `deleteProject`
-  (new `DeleteProjectOptions`). The backend deletes any chat still stored
-  under the disk folder with `session.delete` itself (a live chat stops the
-  delete before anything is removed), then removes only the directory
-  Athena made: a real directory (not a link) whose parent is the location
-  recorded when it was made, whatever the setting says now
-  (`hermes_cli/athena_folders.py::remove_disk_folder`). A project made from
+  (`folders/folder-delete.ts`) calls `folders.delete` with `delete_files`
+  first, through upstream's `deleteProject` (new `DeleteProjectOptions`).
+  The backend checks the disk folder before it touches any chat: only the
+  directory Athena made, a real directory (not a link) whose parent is the
+  location recorded when it was made, whatever the setting says now
+  (`hermes_cli/athena_folders.py::remove_disk_folder`); anything else is
+  refused and no chat is closed or deleted. Then it closes the folder's open
+  chats, deletes each with `session.delete` itself and removes the
+  directory. Only after that answer does the renderer drop those chats from
+  its caches (tombstones, the listed sessions, their tabs and cached
+  transcripts), as the sidebar's own delete does. A project made from
   an existing disk folder keeps upstream's delete. Tests:
   `folders/folder-delete.test.tsx`, and the fork's
   `tests/hermes_cli/test_athena_folders_delete.py`,

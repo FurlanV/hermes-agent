@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 import pytest
 
@@ -93,16 +94,58 @@ def test_a_project_from_an_existing_disk_folder_is_not_deleted_here(tmp_path, st
     assert [p["id"] for p in _call("projects.list")["projects"]] == [project["id"]]
 
 
-def test_a_live_chat_stops_the_delete_before_any_file_goes(tmp_path, store, monkeypatch):
+def test_an_open_chat_is_closed_then_deleted(tmp_path, store, monkeypatch):
     folder = _folder(tmp_path)
     _chat(store, "live-chat", folder["path"])
     monkeypatch.setitem(server._sessions, "rt-1", {"session_key": "live-chat"})
+    closed: list[str] = []
+
+    def close(sid, **_kwargs):
+        closed.append(sid)
+        server._sessions.pop(sid, None)
+        return True
+
+    monkeypatch.setattr(server, "_close_session_by_id", close)
+
+    done = _call("folders.delete", {"id": folder["project_id"], "delete_files": True})
+
+    assert closed == ["rt-1"] and done["deleted_sessions"] == ["live-chat"]
+    assert _ids(store) == set() and not os.path.exists(folder["path"])
+
+
+def test_a_chat_the_store_refuses_stops_the_delete_before_any_file_goes(tmp_path, store, monkeypatch):
+    folder = _folder(tmp_path)
+    _chat(store, "guarded", folder["path"])
+    monkeypatch.setitem(server._methods, "session.delete",
+                        lambda rid, params: {"error": {"code": 4023, "message": "cannot delete an active session"}})
 
     err = _error("folders.delete", {"id": folder["project_id"], "delete_files": True})
 
     assert err["code"] == 5061
     assert os.path.isdir(folder["path"])
-    assert _ids(store) == {"live-chat"}
+    assert _ids(store) == {"guarded"}
+    assert [f["project_id"] for f in _call("folders.list")["folders"]] == [folder["project_id"]]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_a_link_in_place_of_the_folder_closes_and_deletes_nothing(tmp_path, store, monkeypatch):
+    folder = _folder(tmp_path)
+    precious = tmp_path / "precious"
+    precious.mkdir()
+    (precious / "thesis.docx").write_text("years of work")
+    _chat(store, "in-folder", folder["path"])
+    os.rename(folder["path"], tmp_path / "moved")
+    os.symlink(precious, folder["path"])
+    monkeypatch.setitem(server._sessions, "rt-1", {"session_key": "in-folder"})
+    closed: list[str] = []
+    monkeypatch.setattr(server, "_close_session_by_id", lambda sid, **_kw: closed.append(sid) or True)
+
+    err = _error("folders.delete", {"id": folder["project_id"], "delete_files": True})
+
+    assert err["code"] == 5063 and err["data"]["reason"] == "delete_refused"
+    assert closed == []
+    assert _ids(store) == {"in-folder"}
+    assert (precious / "thesis.docx").read_text() == "years of work"
     assert [f["project_id"] for f in _call("folders.list")["folders"]] == [folder["project_id"]]
 
 

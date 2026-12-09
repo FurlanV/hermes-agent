@@ -168,5 +168,6 @@ class FoldersDeleteResult(ProjectsPayload):
 
 
 method("folders.delete", params=FoldersDeleteParams, result=FoldersDeleteResult,
-       doc="Delete a managed folder. With delete_files, first its chats (as session.delete does, refusing a live "
-           "one) and then its disk folder, only the directory Athena made under the location it was made in.")
+       doc="Delete a managed folder. With delete_files, once its disk folder is checked (only the directory Athena "
+           "made under the location it was made in; anything else is refused before any chat is touched): its chats "
+           "(an open one is closed, then each is deleted as session.delete does), then the disk folder.")

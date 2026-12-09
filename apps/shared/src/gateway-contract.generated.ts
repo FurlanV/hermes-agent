@@ -6621,7 +6621,7 @@ export interface RpcMethods {
   'file.attach': { params: FileAttachParams; result: FileAttachResult }
   /** Make a managed folder: a new directory under the folders location, registered as a project. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name. */
   'folders.create': { params: FoldersCreateParams; result: FoldersCreateResult }
-  /** Delete a managed folder. With delete_files, first its chats (as session.delete does, refusing a live one) and then its disk folder, only the directory Athena made under the location it was made in. */
+  /** Delete a managed folder. With delete_files, once its disk folder is checked (only the directory Athena made under the location it was made in; anything else is refused before any chat is touched): its chats (an open one is closed, then each is deleted as session.delete does), then the disk folder. */
   'folders.delete': { params: FoldersDeleteParams; result: FoldersDeleteResult }
   /** Copy files and directories into a managed folder's files/, never replacing or merging into one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone. */
   'folders.files.add': { params: FoldersFilesAddParams; result: FoldersFilesAddResult }

@@ -1,12 +1,18 @@
-// F18 slice 13: deleting a managed folder asks whether its files and chats go too. Ticked: each chat of the folder goes
-// through the sidebar's own delete (the session tile delegate), then `folders.delete` with `delete_files`. Unticked:
+// F18 slice 13: deleting a managed folder asks whether its files and chats go too. Ticked: `folders.delete` with
+// `delete_files` first (the backend checks the disk folder before it closes or deletes any chat, then deletes them);
+// only after it answered are the folder's chats dropped from the renderer's caches, and a refusal leaves every chat
+// and the folder in place, with the error shown. Unticked:
 // upstream's `projects.delete` (the disk folder and the chats stay; the chats are then listed under Home). A project
 // made from an existing disk folder keeps upstream's delete. With row F18 off, or in a stock build, every delete is
 // upstream's.
+import { JsonRpcGatewayError } from '@hermes/shared'
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { atom } from 'nanostores'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { $notifications } from '@/store/notifications'
+import { $projects } from '@/store/projects'
+import { $sessions } from '@/store/session'
 import { type SessionTileDelegate, setSessionTileDelegate } from '@/store/session-states'
 
 import { FOLDERS_DELETE_RPC } from '../../../electron/athena/project-folders-types'
@@ -52,7 +58,13 @@ const activeGateway = vi.mocked(gw.activeGateway)
 
 let restore: () => void = () => {}
 
-beforeEach(resetFolderTree)
+/** The listed chats: two of the folder's, one outside it. */
+const listed = () => $sessions.get().map(session => session.id)
+
+beforeEach(() => {
+  resetFolderTree()
+  $sessions.set([{ id: 'chat-1' }, { id: 'chat-2' }, { id: 'home-chat' }] as never)
+})
 
 afterEach(() => {
   cleanup()
@@ -72,7 +84,7 @@ describe('row F18 on, Athena build', () => {
     restore = applyFoldersConfig({})
   })
 
-  test('with "Also delete its files and chats": the chats go first, then the folder with its files', async () => {
+  test('with "Also delete its files and chats": the backend deletes the folder and its chats, then the caches drop them', async () => {
     const request = answerFolderRpcs(activeGateway)
     const deleteSession = vi.fn(async (_id: string) => {})
 
@@ -84,12 +96,36 @@ describe('row F18 on, Athena build', () => {
     expect(dialog.textContent).toContain(LAB_PATH)
     fireEvent.click(within(dialog).getByRole('button', { name: DELETE_TEXT.confirm }))
 
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledWith(FOLDERS_DELETE_RPC, { delete_files: true, id: LAB_ID, profile: 'default' })
-    )
-    expect(deleteSession.mock.calls.map(call => call[0])).toEqual(['chat-1', 'chat-2'])
-    expect(request.mock.calls.map(call => call[0])).not.toContain('projects.delete')
     await waitFor(() => expect($managedFolders.get().has(LAB_ID)).toBe(false))
+    expect(request).toHaveBeenCalledWith(FOLDERS_DELETE_RPC, { delete_files: true, id: LAB_ID, profile: 'default' })
+    expect(request.mock.calls.map(call => call[0])).not.toContain('projects.delete')
+    // The backend deleted the chats; the renderer only forgets them, after its answer.
+    expect(deleteSession).not.toHaveBeenCalled()
+    expect(listed()).toEqual(['home-chat'])
+  })
+
+  test('a refused delete (say, a link in place of the disk folder) leaves every chat and the folder, and says why', async () => {
+    const request = answerFolderRpcs(activeGateway)
+    const answer = request.getMockImplementation()!
+    const refusal = "The folder's disk folder was not deleted (it is a link): " + LAB_PATH
+    const deleteSession = vi.fn(async (_id: string) => {})
+
+    request.mockImplementation(async (method, params) =>
+      method === FOLDERS_DELETE_RPC
+        ? Promise.reject(new JsonRpcGatewayError(refusal, { code: 5063, data: { reason: 'delete_refused' } }))
+        : answer(method, params)
+    )
+    setSessionTileDelegate({ deleteSession } as unknown as SessionTileDelegate)
+    const dialog = await openDelete()
+
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: DELETE_TEXT.also }))
+    fireEvent.click(within(dialog).getByRole('button', { name: DELETE_TEXT.confirm }))
+
+    await waitFor(() => expect($notifications.get().map(n => n.message)).toContain(refusal))
+    expect(deleteSession).not.toHaveBeenCalled()
+    expect(listed()).toEqual(['chat-1', 'chat-2', 'home-chat'])
+    expect($managedFolders.get().has(LAB_ID)).toBe(true)
+    expect($projects.get().map(project => project.id)).toContain(LAB_ID)
   })
 
   test('without that choice only the project goes (upstream projects.delete)', async () => {
