@@ -19,6 +19,7 @@ import { TRANSLATIONS } from '@/i18n'
 import { $sidebarGrouping, cycleSidebarGrouping, setSidebarGrouping, SIDEBAR_GROUPING_ORDER } from '@/store/layout'
 import { $projectDialog, openProjectCreate } from '@/store/projects'
 
+import { FOLDER_TEXT } from './folder-create-dialog'
 import { athenaFoldersActive } from './gate'
 
 const en = TRANSLATIONS.en.sidebar
@@ -66,6 +67,16 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
       expect(screen.getByPlaceholderText(en.projects.namePlaceholder)).toBeTruthy()
       expect(screen.getByText(en.projects.foldersLabel)).toBeTruthy()
       expect(screen.getByRole('button', { name: en.projects.addFolder })).toBeTruthy()
+    }
+  },
+  {
+    // Slice 05: Athena's name-only "New folder" dialog and its "Use an existing folder" are not offered.
+    name: 'the create dialog is not the name-only folder dialog',
+    run: () => {
+      openProjectCreate()
+      render(<ProjectDialog />)
+      expect(screen.queryByText(FOLDER_TEXT.title)).toBeNull()
+      expect(screen.queryByRole('button', { name: FOLDER_TEXT.existing })).toBeNull()
     }
   }
 ]

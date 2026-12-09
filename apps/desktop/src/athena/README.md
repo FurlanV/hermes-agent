@@ -2736,6 +2736,26 @@ upstream's "project".
   `report` and `off` master switches), and `$athenaFoldersOn`,
   `athenaFoldersActive()` / `useAthenaFolders()` (the Athena build, row
   `F18`'s own flag, and Projects on).
+- **Create a folder by typing a name (slice 05).** Row `F18` lists
+  `rpc:folders.*`. In the Athena build with the row on, "New project" opens
+  `folders/folder-create-dialog.tsx` ("New folder": a name, Create, and "Use
+  an existing folder"). `ProjectDialog` (upstream) renders it while
+  `useAthenaFolderCreate()`; "Use an existing folder"
+  (`chooseExistingFolder`) hands that open dialog to upstream's project
+  dialog with the typed name, which picks folders on disk as today. Create
+  is `createFolder(name)` (`folders/store.ts`): upstream's `createProject`
+  with `rpcMethod: 'folders.create'`, then `enterProject`, so the folder
+  shows in the left panel and a new chat starts in its disk folder. The
+  backend (fork, `hermes_cli/athena_folders.py` behind
+  `tui_gateway/methods_folders.py`) makes `<location>/<safe name>/` with
+  `files/` inside, never reusing a directory, registers the project with
+  it as primary path and records it in its own table
+  `athena_managed_folders`; `folders.list` answers the managed ones
+  (`$managedFolders`, `refreshManagedFolders()`, `isManagedFolder(id)`).
+  Names: `hermes_cli/athena_folder_names.py`. Tests:
+  `folders/folder-create.test.tsx`, and the fork's
+  `tests/hermes_cli/test_athena_folders.py`,
+  `test_athena_folder_names.py` and `tests/tui_gateway/test_folders_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
@@ -2754,6 +2774,7 @@ ones.
 | File                                     | Change                                                                                                                                                                      |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01). The one-profile Project flag is a stored choice (`STORED_CHOICE`, null until picked); with none `$sidebarAgentsGrouped` reads `$foldersFirst`; `$sidebarViewCustomized` compares with the scope's shipped grouping; "Reset view" clears the choice (F18 slice 06) |
-| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01) |
+| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05) |
+| `src/app/chat/sidebar/project-dialog.tsx` | `ProjectDialog` renders Athena's `FolderCreateDialog` while `useAthenaFolderCreate()`, else upstream's dialog, now `UpstreamProjectDialog` (F18 slice 05) |
 | `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
 | `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |

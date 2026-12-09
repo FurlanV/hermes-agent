@@ -35,3 +35,12 @@ export const PROJECTS_ENTRIES = [
   PROJECTS_PALETTE_ENTRY,
   OPEN_FOLDER_KEYBIND_ENTRY
 ] as const
+
+/** Athena's managed-folder JSON-RPCs (`folders.create`, `folders.list`), refused at the JSON-RPC seam (row F18). */
+export const FOLDERS_RPC_ENTRY = 'rpc:folders.*'
+
+/** The RPC that makes a managed folder from a name (F18 slice 05). */
+export const FOLDERS_CREATE_RPC = 'folders.create'
+
+/** The RPC that lists the managed folders of the profile (F18 slice 05). */
+export const FOLDERS_LIST_RPC = 'folders.list'

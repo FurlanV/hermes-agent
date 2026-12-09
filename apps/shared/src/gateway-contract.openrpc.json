@@ -997,6 +997,42 @@
       }
     },
     {
+      "name": "folders.create",
+      "summary": "Make a managed folder: a new directory under the folders location, registered as a project. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersCreateParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersCreateResult"
+        }
+      }
+    },
+    {
+      "name": "folders.list",
+      "summary": "Every managed folder of the profile (the projects Athena made), oldest first.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/ProfileParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersListResult"
+        }
+      }
+    },
+    {
       "name": "free_tier.ack_notice",
       "summary": "Mark the one-time availability notice as shown on the free-tier identity.",
       "params": [
@@ -19201,6 +19237,171 @@
         "title": "FileAttachResult",
         "type": "object"
       },
+      "FoldersCreateParams": {
+        "additionalProperties": false,
+        "description": "The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one\nfolder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` /\n``board_slug`` are refused (5063). ``location`` overrides where the folder is made, unless an\nadministrator locked it.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Icon"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Color"
+          },
+          "use": {
+            "default": false,
+            "title": "Use",
+            "type": "boolean"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Location"
+          },
+          "folders": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folders"
+          },
+          "primary_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Primary Path"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Slug"
+          },
+          "board_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Board Slug"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FoldersCreateParams",
+        "type": "object"
+      },
+      "FoldersCreateResult": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ProjectInfo"
+          },
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          }
+        },
+        "required": [
+          "project",
+          "folder"
+        ],
+        "title": "FoldersCreateResult",
+        "type": "object"
+      },
+      "FoldersListResult": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedFolderInfo"
+            },
+            "title": "Folders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "FoldersListResult",
+        "type": "object"
+      },
       "ForeignSessionRow": {
         "additionalProperties": false,
         "description": "``hermes_cli/foreign_sessions_browser.py::list_foreign_sessions`` \u2014 ``id`` is an opaque\nhandle, never a path.",
@@ -23737,6 +23938,36 @@
           }
         },
         "title": "MachineInfo",
+        "type": "object"
+      },
+      "ManagedFolderInfo": {
+        "additionalProperties": false,
+        "description": "``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one managed folder.",
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "path",
+          "location",
+          "created_at"
+        ],
+        "title": "ManagedFolderInfo",
         "type": "object"
       },
       "McpCatalogEntry": {

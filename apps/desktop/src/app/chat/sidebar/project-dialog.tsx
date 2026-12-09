@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import { useEffect, useRef, useState } from 'react'
 
 import type { NewSessionPlacement } from '@/app/chat/new-session-drag'
+import { FolderCreateDialog, useAthenaFolderCreate } from '@/athena/folders/folder-create-dialog'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import {
@@ -40,6 +41,11 @@ import { baseName } from './projects/workspace-groups'
 // add-folder flows driven by the $projectDialog atom. Folders are chosen via
 // the native directory picker (reused from the default-project-dir setting).
 export function ProjectDialog() {
+  // Athena (F18 slice 05): with folders on, "New project" asks only for a name.
+  return useAthenaFolderCreate() ? <FolderCreateDialog /> : <UpstreamProjectDialog />
+}
+
+function UpstreamProjectDialog() {
   const { t } = useI18n()
   const p = t.sidebar.projects
   const state = useStore($projectDialog)

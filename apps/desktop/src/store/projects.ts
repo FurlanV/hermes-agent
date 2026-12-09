@@ -1017,6 +1017,8 @@ export interface CreateProjectInput {
    *  edge / pane center). The completion side opens the created project's
    *  fresh session draft exactly there; absent = the plain-click behavior. */
   dropPlacement?: NewSessionPlacement
+  /** Athena (F18 slice 05): the create RPC, `folders.create` for a folder the backend makes; default `projects.create`. */
+  rpcMethod?: string
 }
 
 // Generate a project idea via the stateless llm.oneshot RPC (inherits the live
@@ -1126,7 +1128,7 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectI
 
     res = await gatewayRequestOn<{ project: ProjectInfo | null }>(
       context.gateway,
-      'projects.create',
+      input.rpcMethod ?? 'projects.create',
       projectParams(
         {
           name: input.name,
@@ -1143,7 +1145,7 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectI
       )
     )
   } catch (err) {
-    if (isMissingRpcMethod(err)) {
+    if (isMissingRpcMethod(err) && !input.rpcMethod) {
       if (context && stillOnWritableProjectOwner(context)) {
         $projectsRpcAvailable.set(false)
       }

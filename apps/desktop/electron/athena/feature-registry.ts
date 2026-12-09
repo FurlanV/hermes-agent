@@ -691,7 +691,9 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   ]),
   // F18 is Athena's folders, built on F18p. Each later slice of the plan lists its new entries here. With it off the
   // left panel and the new-chat actions are upstream's.
-  row('F18', 'keep', 'Projects', 'Project folders'),
+  // - `rpc:folders.*` (slice 05): the backend's managed-folder RPCs (`folders.create`, `folders.list`), beside
+  //   `projects.*`; the create dialog that asks only for a name calls them.
+  row('F18', 'keep', 'Projects', 'Project folders', [...rpc('folders.*')]),
   // F19: the HPC cluster skill. The row gates the Settings page "HPC cluster" (`settings:hpc`, slice 45), the
   // settings form on it and the `athena:hpc:*` IPC channels behind it, the session dialog's among them
   // (`athena:hpc:session:*`, slice 19). On by default; an admin can turn it off per role.

@@ -4774,6 +4774,34 @@ export interface PluginCatalogLookupEntry {
   subdir: string
   tier?: string
 }
+/** The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one folder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` / ``board_slug`` are refused (5063). ``location`` overrides where the folder is made, unless an administrator locked it. */
+export interface FoldersCreateParams {
+  profile?: string | null
+  name: string
+  description?: string | null
+  icon?: string | null
+  color?: string | null
+  use?: boolean
+  location?: string | null
+  folders?: string[] | null
+  primary_path?: string | null
+  slug?: string | null
+  board_slug?: string | null
+}
+export interface FoldersCreateResult {
+  project: ProjectInfo
+  folder: ManagedFolderInfo
+}
+/** ``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one managed folder. */
+export interface ManagedFolderInfo {
+  project_id: string
+  path: string
+  location: string
+  created_at: number
+}
+export interface FoldersListResult {
+  folders: ManagedFolderInfo[]
+}
 export interface GroupsAttachmentUploadParams {
   profile?: string | null
   room_id: string
@@ -6520,6 +6548,10 @@ export interface RpcMethods {
   'display.thumbnail': { params: ProfileParams; result: DisplayThumbnailResult }
   /** Stage a non-image file into the session workspace and hand back its @file: ref. */
   'file.attach': { params: FileAttachParams; result: FileAttachResult }
+  /** Make a managed folder: a new directory under the folders location, registered as a project. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name. */
+  'folders.create': { params: FoldersCreateParams; result: FoldersCreateResult }
+  /** Every managed folder of the profile (the projects Athena made), oldest first. */
+  'folders.list': { params: ProfileParams; result: FoldersListResult }
   /** Mark the one-time availability notice as shown on the free-tier identity. */
   'free_tier.ack_notice': { params: ProfileParams; result: FreeTierAckNoticeResult }
   /** Report a browser window outcome for the matching pending attempt; mint remains authoritative. */
@@ -6998,6 +7030,8 @@ export const RPC_METHODS = [
   'display.switchSandboxImage',
   'display.thumbnail',
   'file.attach',
+  'folders.create',
+  'folders.list',
   'free_tier.ack_notice',
   'free_tier.challenge_result',
   'free_tier.claim_nudge',
