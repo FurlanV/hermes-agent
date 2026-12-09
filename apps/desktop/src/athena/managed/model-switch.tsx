@@ -24,6 +24,12 @@
  * model available. Contact your administrator" and cancels sends through a
  * `composer.middleware` contribution (the pattern the Athena desktop plugin's
  * first-run notice uses). Slash commands still go through: they call no model.
+ *
+ * With row F20 on (F20 slice 02), a chat that is stuck on a local model while
+ * the HPC is not connected is told "Connect to the HPC to use <model>" above
+ * its composer (hpc-connect-offers.tsx). The "No model available" notice then
+ * gives way to that line, and a send that is cancelled says the same words
+ * with a Connect button, so the user is told one thing.
  */
 
 import { useStore } from '@nanostores/react'
@@ -39,6 +45,8 @@ import { $sessionStates } from '@/store/session-states'
 
 import { findModelEntry, type ManagedModels } from '../../../electron/athena/model-policy'
 
+import { HPC_CONNECT_OFFER, hpcOfferForChat, useHpcComposerOffer } from './hpc-connect-offers'
+import { connectToHpc } from './hpc-connection'
 import { $hpcBridge, localModelGrace, offlineLocalModel, reconnectSession, setLocalModelSelector } from './local-models'
 import { $managedModels, enforcedModels } from './model-policy'
 
@@ -246,7 +254,21 @@ const middleware: ComposerMiddleware = {
       return draft
     }
 
-    notify({ id: 'athena-no-model', kind: 'warning', message: NO_MODEL_MESSAGE })
+    // F20 slice 02: the chat is on a local model and the HPC is not connected. That is what to say, and to offer.
+    const offer = hpcOfferForChat($activeSessionId.get())
+
+    notify(
+      offer
+        ? {
+            ...(offer.connecting
+              ? {}
+              : { action: { label: HPC_CONNECT_OFFER.connect, onClick: () => connectToHpc() } }),
+            id: 'athena-no-model',
+            kind: 'warning',
+            message: offer.connecting ? HPC_CONNECT_OFFER.connecting : `${HPC_CONNECT_OFFER.forModel(offer.label)}.`
+          }
+        : { id: 'athena-no-model', kind: 'warning', message: NO_MODEL_MESSAGE }
+    )
 
     return null
   }
@@ -254,8 +276,10 @@ const middleware: ComposerMiddleware = {
 
 function NoModelBanner() {
   const blocked = useStore($noModelAvailable)
+  // F20 slice 02: this composer already says "Connect to the HPC to use <model>" (hpc-connect-offers.tsx).
+  const offered = useHpcComposerOffer() !== null
 
-  return blocked ? (
+  return blocked && !offered ? (
     <div
       className="mx-3 mb-1 rounded-md border border-(--ui-border-subtle) px-3 py-2 text-xs text-(--ui-text-secondary)"
       data-testid="athena-no-model"

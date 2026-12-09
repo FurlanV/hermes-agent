@@ -10,6 +10,7 @@ import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
 import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
+import { installHpcConnectOffers } from './hpc-connect-offers'
 import { installHpcJobsView } from './hpc-jobs-section'
 import { installHpcPage } from './hpc-page'
 import { installHpcSessionChip } from './hpc-session-chip'
@@ -40,6 +41,8 @@ installHpcSessionsSection()
 installHpcTrashSection()
 // F20 slice 10: the session chip in the composer of a chat that holds a session.
 installHpcSessionChip()
+// F20 slice 02: Connect on the home page, and above the composer of a chat on a local model.
+installHpcConnectOffers()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

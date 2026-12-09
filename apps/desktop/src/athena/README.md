@@ -2189,6 +2189,45 @@ each handler also asks row F20's flag.
   - Tests: `electron/athena/feature-registry-f20.test.ts`,
     `managed/hpc-status-item.test.tsx` (main stood in). **Not run:** the
     item in a running Desktop against a real login node.
+- **Connect on the home page and in the composer (slice 02).**
+  - `managed/hpc-connect-offers.tsx`, registered at boot
+    (`installHpcConnectOffers`) while row F20 is on in the Athena build.
+    Two contributions with source `athena`; **no upstream file is edited**
+    (the plan's open question 13: the empty chat already has a slot).
+  - **Home page.** A `chat.empty` contribution (`athena-hpc-home-connect`,
+    order -999: right after the splash of `brand-plugin.tsx`, which ends
+    with the tagline). While `$hpcConnection.shown` and the state is not
+    connected: "Not connected to the HPC · Connect"; lost: "Connection to
+    the HPC lost: <reason> · Connect"; connecting: "Connecting to the HPC…"
+    with no link; connected or agent paused: nothing. Connect is
+    `connectToHpc()`.
+  - **Composer.** A `composer.top` contribution
+    (`athena-hpc-composer-connect`). It reads its own chat from
+    `useComposerSession()` and that chat's model as `model-switch.tsx`
+    does (the primary composer: `$currentModel`; a tile:
+    `$sessionStates[id].model`). When the model is one of the role's local
+    models (`localModels.configured`, by id) and the bridge is not up
+    (`bridgeStatus($hpcBridge)`), it says "Connect to the HPC to use
+    <label>" with Connect; while the bridge is connecting, "Connecting to
+    the HPC…" with no button. A hosted model, the bridge connected (even
+    with the model's own server down), or no local models: nothing.
+  - **What was there before, and how the two live together.** A chat on a
+    local model that is not connected is moved to the role's default
+    between turns, with the toast "<model> is not connected. Switched to
+    <default>." and its Connect button (F05 slice 08,
+    `reconcileModelSessions`). That is unchanged, so the composer line
+    shows only while the chat is still on the local model: the up-to-30 s
+    wait while main is on its way, during a turn, when the switch failed,
+    and when the role has no other model. In the last two the composer's
+    "No model available. Contact your administrator." notice and its
+    send-time toast used to show: with row F20 on the notice gives way to
+    the line in that composer, and the cancelled send says "Connect to the
+    HPC to use <label>." with Connect (`hpcOfferForChat`, asked by
+    `model-switch.tsx`). With row F20 off both are as before.
+  - Both follow main with no reload (`$hpcConnection`, `$hpcBridge`).
+  - Tests: `managed/hpc-connect-offers.test.tsx` (the app's
+    `ChatEmptySlot` with the splash, and the app's `ChatBar`; main stood
+    in). **Not run:** in a running Desktop.
 - **Connected at launch (slice 03).**
   - Main only. Once the app is ready (the moment the saved password can be
     read: `HpcSessions.openWithSaved`), in the Athena build with rows F19
