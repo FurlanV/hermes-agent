@@ -1,9 +1,9 @@
 /**
- * F18, project folders: a managed folder's files, as the backend answers them (slice 08).
+ * F18, project folders: a managed folder's files, as the backend answers them (slices 08, 09).
  *
  * The backend copies, lists and removes (`folders.files.*`, `hermes_cli/athena_folder_files.py` in the fork); this
- * file asks and caches. The backend runs on this machine (the Desktop's local gateway), so a file the user picks is
- * sent as its absolute path and the backend reads it there. A remote gateway cannot read this machine's
+ * file asks and caches. The backend runs on this machine (the Desktop's local gateway), so a file the user picks or
+ * drops is sent as its absolute path and the backend reads it there. A remote gateway cannot read this machine's
  * files, so adding is not offered there (`canAddFiles`).
  *
  * - `$folderFiles`: by project id, the last answer: `{ folder, files }`.
@@ -83,7 +83,7 @@ export function canAddFiles(): boolean {
 }
 
 /**
- * Copy `paths` (absolute, on this computer) into the folder's `files/`. Each file that was not
+ * Copy `paths` (absolute, on this computer: files or directories) into the folder's `files/`. Each file that was not
  * added is told by its name. Returns the files added.
  */
 export async function addFilesToFolder(projectId: string, paths: readonly string[]): Promise<FolderFileInfo[]> {

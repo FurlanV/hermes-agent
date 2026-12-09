@@ -58,7 +58,7 @@ export const FOLDERS_SET_LOCATION_RPC = 'folders.set_location'
 /** The RPC that lists a managed folder's files and says whether its disk folder is there (F18 slices 08, 30). */
 export const FOLDERS_FILES_LIST_RPC = 'folders.files.list'
 
-/** The RPC that copies files into a managed folder's `files/` (F18 slice 08). */
+/** The RPC that copies files and directories into a managed folder's `files/` (F18 slices 08, 09). */
 export const FOLDERS_FILES_ADD_RPC = 'folders.files.add'
 
 /** The RPC that deletes one file of a managed folder (F18 slice 08). */

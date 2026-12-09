@@ -122,7 +122,8 @@ method("folders.files.list", params=FoldersFilesParams, result=FoldersFilesResul
 
 
 class FoldersFilesAddParams(FoldersFilesParams):
-    """``paths``: full paths of files on the backend's machine (the Desktop's own: a local gateway)."""
+    """``paths``: full paths on the backend's machine (the Desktop's own: a local gateway). A directory is copied
+    with its sub-folders."""
 
     paths: list[str]
 
@@ -133,8 +134,8 @@ class FoldersFilesAddResult(FoldersFilesResult):
 
 
 method("folders.files.add", params=FoldersFilesAddParams, result=FoldersFilesAddResult,
-       doc="Copy files into a managed folder's files/, never replacing one that is there (a free name is "
-           "picked). A failed copy is listed in failed by name and leaves nothing. "
+       doc="Copy files and directories into a managed folder's files/, never replacing or merging into one that "
+           "is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. "
            "Refused (5063, data.reason folder_missing) when the disk folder is gone.")
 
 

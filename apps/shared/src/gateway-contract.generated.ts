@@ -4833,7 +4833,7 @@ export interface FolderFileInfo {
   size: number
   modified: number
 }
-/** ``paths``: full paths of files on the backend's machine (the Desktop's own: a local gateway). */
+/** ``paths``: full paths on the backend's machine (the Desktop's own: a local gateway). A directory is copied with its sub-folders. */
 export interface FoldersFilesAddParams {
   profile?: string | null
   id: string
@@ -6605,7 +6605,7 @@ export interface RpcMethods {
   'file.attach': { params: FileAttachParams; result: FileAttachResult }
   /** Make a managed folder: a new directory under the folders location, registered as a project. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name. */
   'folders.create': { params: FoldersCreateParams; result: FoldersCreateResult }
-  /** Copy files into a managed folder's files/, never replacing one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone. */
+  /** Copy files and directories into a managed folder's files/, never replacing or merging into one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone. */
   'folders.files.add': { params: FoldersFilesAddParams; result: FoldersFilesAddResult }
   /** A managed folder's files. Refused (5063, data.reason folder_missing) when its disk folder is gone: the backend never makes it again. */
   'folders.files.list': { params: FoldersFilesParams; result: FoldersFilesResult }

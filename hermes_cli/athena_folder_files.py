@@ -1,7 +1,7 @@
 """Athena folders (F18): the files of a managed folder, under its ``files/`` directory.
 
 A managed folder (``hermes_cli/athena_folders.py``) keeps its files in ``<disk folder>/files/``. This module
-lists them, copies files in, and removes one. The gateway's ``folders.files.*`` RPCs
+lists them, copies files and directories in, and removes one. The gateway's ``folders.files.*`` RPCs
 (``tui_gateway/methods_folders.py``) call it, and so do later F18 slices: the folder's context file is built
 from :func:`list_files`, and files the user arranged by hand are found by it.
 
@@ -18,8 +18,9 @@ Rules, for every caller:
   The copy goes to a hidden temporary name in ``files/`` first and is then given its final name, so a
   copy that fails (missing source, full disk) leaves nothing behind and is reported by its name. The
   final name is the source's own name; when that is taken, "name 2.ext", "name 3.ext"... A name is never
-  reused, so nothing is replaced silently. The destination is always a direct child of ``files/``, whatever
-  the source is called.
+  reused, so nothing is replaced or merged silently. A directory is copied with its sub-folders; hidden
+  entries and links inside it are not copied. The destination is always a direct child of ``files/``,
+  whatever the source is called.
 - **Removing** (:func:`remove_file`) deletes one listed file. A path that leaves ``files/``, a hidden
   path, a directory, or a link that leads outside is refused.
 """
@@ -27,6 +28,7 @@ Rules, for every caller:
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import secrets
 import shutil
@@ -37,7 +39,7 @@ from typing import Any, Iterable
 from hermes_cli.athena_folders import FILES_DIR
 
 MAX_NAME_TRIES = 1000
-"""How many numbered names an added file tries before it fails."""
+"""How many numbered names an added file or directory tries before it fails."""
 _TEMP_PREFIX = ".athena-upload-"
 
 
@@ -203,32 +205,64 @@ def _temp_path(root: str) -> str:
 
 
 def _discard(path: str) -> None:
-    with contextlib.suppress(OSError):
-        os.unlink(path)
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
 
 
-def _give_name(temp: str, root: str, name: str) -> str:
-    """Move the finished copy at ``temp`` to the first free name in ``root``; never onto an existing file."""
+def _give_name(temp: str, root: str, name: str, *, directory: bool) -> str:
+    """Move the finished copy at ``temp`` to the first free name in ``root``; never onto an existing entry."""
     for n in range(1, MAX_NAME_TRIES + 1):
         dest = os.path.join(root, _numbered_file(name, n))
         if os.path.dirname(dest) != root:  # a name can only ever be a direct child of files/
             raise _CopyFailed("the name is not a plain file name")
         if os.path.lexists(dest):
             continue
+        if not directory:
+            try:
+                os.link(temp, dest)  # fails, rather than replaces, when dest appeared meanwhile
+            except FileExistsError:
+                continue
+            except OSError:
+                pass  # no hard links on this volume: rename below, after the check above
+            else:
+                os.unlink(temp)
+                return dest
         try:
-            os.link(temp, dest)  # fails, rather than replaces, when dest appeared meanwhile
+            os.rename(temp, dest)
         except FileExistsError:
             continue
-        except OSError:
-            os.rename(temp, dest)  # no hard links on this volume: dest was free just above
-            return dest
-        os.unlink(temp)
+        except OSError as exc:
+            if exc.errno in (errno.EEXIST, errno.ENOTEMPTY):
+                continue
+            raise
         return dest
     raise _CopyFailed(f"no free name for {name!r}")
 
 
-def _check_source(src: str, name: str) -> None:
-    """Raise :class:`_CopyFailed` when ``src`` cannot be added."""
+def _copy_tree(src: str, dest: str) -> None:
+    """Copy directory ``src`` to the new directory ``dest``: sub-folders and files, no hidden entries and no
+    links (a link in a dropped directory could lead anywhere)."""
+    os.mkdir(dest)
+    for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
+        target = os.path.join(dest, os.path.relpath(dirpath, src))
+        keep = []
+        for d in sorted(dirnames):
+            if not _hidden_name(d) and not os.path.islink(os.path.join(dirpath, d)):
+                os.mkdir(os.path.join(target, d))
+                keep.append(d)
+        dirnames[:] = keep
+        for name in sorted(filenames):
+            full = os.path.join(dirpath, name)
+            if _hidden_name(name) or os.path.islink(full) or not os.path.isfile(full):
+                continue
+            shutil.copyfile(full, os.path.join(target, name))
+
+
+def _check_source(src: str, name: str, root: str) -> bool:
+    """Whether ``src`` is a directory; raises :class:`_CopyFailed` when it cannot be added."""
     if not os.path.isabs(src):
         raise _CopyFailed("not a full path")
     if name in ("", ".", "..") or os.sep in name or (os.altsep and os.altsep in name):
@@ -237,28 +271,48 @@ def _check_source(src: str, name: str) -> None:
         raise _CopyFailed("hidden files are not added")
     if not os.path.exists(src):
         raise _CopyFailed("not found")
+    if os.path.isdir(src):
+        if _inside(root, _key(src)):
+            raise _CopyFailed("a folder cannot be added into itself")
+        return True
     if not os.path.isfile(src):
         raise _CopyFailed("not a file")
+    return False
 
 
 def _add_one(root: str, src: str, name: str) -> list[FolderFile]:
-    _check_source(src, name)
+    directory = _check_source(src, name, root)
     temp = _temp_path(root)
     try:
-        shutil.copyfile(src, temp)
-        dest = _give_name(temp, root, name)
+        if directory:
+            _copy_tree(src, temp)
+        else:
+            shutil.copyfile(src, temp)
+        dest = _give_name(temp, root, name, directory=directory)
     except OSError as exc:
         _discard(temp)
         raise _CopyFailed(exc.strerror or type(exc).__name__) from exc
     except BaseException:
         _discard(temp)
         raise
-    entry = _listed(dest, root, _key(root))
-    return [entry] if entry else []
+    root_key = _key(root)
+    if not directory:
+        entry = _listed(dest, root, root_key)
+        return [entry] if entry else []
+    return sorted(_walk_under(dest, root, root_key), key=lambda f: f.path)
+
+
+def _walk_under(top: str, root: str, root_key: str) -> Iterable[FolderFile]:
+    for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not _hidden_name(d)]
+        for name in filenames:
+            if entry := _listed(os.path.join(dirpath, name), root, root_key):
+                yield entry
 
 
 def add_files(folder_path: str, sources: Iterable[str]) -> AddResult:
-    """Copy each source (an absolute path on this machine) into the folder's ``files/``. A source that cannot be copied is reported in ``failed`` by its name and
+    """Copy each source (an absolute path on this machine: a file, or a directory with its sub-folders)
+    into the folder's ``files/``. A source that cannot be copied is reported in ``failed`` by its name and
     leaves nothing behind; the others are still added. Raises :class:`FolderMissing` when the disk folder
     is gone."""
     root = files_root(folder_path)

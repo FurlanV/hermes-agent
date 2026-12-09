@@ -1,6 +1,7 @@
 /**
- * Test fixture for F18's left-panel tests (slice 08 and later): a managed folder "Lab" and a project made from an
- * existing disk folder "Mine", a fake gateway that answers the folder RPCs, and a helper to open a project's menu. Each test file mocks `@/store/gateway` itself (mocks are hoisted per
+ * Test fixture for F18's left-panel tests (slices 08, 09, 13, 30): a managed folder "Lab" and a project made from an
+ * existing disk folder "Mine", a fake gateway that answers the folder RPCs, and helpers to open a project's menu,
+ * render a project row and drag system files. Each test file mocks `@/store/gateway` itself (mocks are hoisted per
  * file) and hands its `activeGateway` mock to `answerFolderRpcs`.
  */
 
@@ -8,6 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { type Mock, vi } from 'vitest'
 
+import { ProjectOverviewRow } from '@/app/chat/sidebar/projects/overview-row'
 import { ProjectMenu } from '@/app/chat/sidebar/projects/project-menu'
 import type { SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import { TRANSLATIONS } from '@/i18n'
@@ -129,4 +131,35 @@ export function openProjectMenu(project: SidebarProjectTree): void {
   fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' })
   fireEvent.pointerUp(trigger, { button: 0, pointerType: 'mouse' })
   fireEvent.click(trigger)
+}
+
+/** Render upstream's overview row for `project`; returns its wrapper (the drop target). */
+export function renderProjectRow(project: SidebarProjectTree): HTMLElement {
+  const { container } = render(
+    <MemoryRouter>
+      <ProjectOverviewRow project={project} />
+    </MemoryRouter>
+  )
+
+  return container.querySelector(`[data-sessions-project="${project.id}"]`) as HTMLElement
+}
+
+/** Let the preload's `getPathForFile` answer the paths `fileDrag` gives its files, as Electron's `webUtils` does. */
+export function installPathForFile(): void {
+  ;(window as { hermesDesktop?: unknown }).hermesDesktop = {
+    ...(window as { hermesDesktop?: object }).hermesDesktop,
+    getPathForFile: (file: File & { testPath?: string }) => file.testPath ?? ''
+  }
+}
+
+/** A drag of system files (or directories) at `paths`. */
+export function fileDrag(paths: string[]) {
+  const files = paths.map(path => Object.assign(new File(['x'], path.split('/').pop()!), { testPath: path }))
+
+  return {
+    dropEffect: 'none',
+    files: Object.assign(files, { item: (i: number) => files[i] }),
+    getData: () => '',
+    types: ['Files']
+  }
 }

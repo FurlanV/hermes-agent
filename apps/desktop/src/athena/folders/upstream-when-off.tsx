@@ -15,6 +15,7 @@ import { MemoryRouter } from 'react-router'
 import { expect } from 'vitest'
 
 import { ProjectDialog } from '@/app/chat/sidebar/project-dialog'
+import { ProjectOverviewRow } from '@/app/chat/sidebar/projects/overview-row'
 import { ProjectMenu } from '@/app/chat/sidebar/projects/project-menu'
 import type { SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import { SidebarBlankState } from '@/app/chat/sidebar/section-states'
@@ -176,6 +177,26 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
         expect(within(dialog).queryByRole('checkbox')).toBeNull()
         expect(dialog.textContent).toContain(en.projects.deleteConfirm)
         expect(screen.queryByRole('menuitem', { name: FOLDER_MENU_TEXT.addFiles })).toBeNull()
+      })
+  },
+  {
+    // Slice 09: a project's row takes no dropped files.
+    name: 'a project row takes no dropped files',
+    run: () =>
+      withManagedFolder(() => {
+        const { container } = render(
+          <MemoryRouter>
+            <ProjectOverviewRow project={managedNode} />
+          </MemoryRouter>
+        )
+
+        const row = container.querySelector(`[data-sessions-project="${MANAGED_ID}"]`) as HTMLElement
+        const drag = { dropEffect: 'none', files: [], getData: () => '', types: ['Files'] }
+
+        fireEvent.dragEnter(row, { dataTransfer: drag })
+        fireEvent.dragOver(row, { dataTransfer: drag })
+        expect(row.getAttribute('data-athena-file-drop')).toBeNull()
+        expect(drag.dropEffect).toBe('none')
       })
   },
   {

@@ -1016,7 +1016,7 @@
     },
     {
       "name": "folders.files.add",
-      "summary": "Copy files into a managed folder's files/, never replacing one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone.",
+      "summary": "Copy files and directories into a managed folder's files/, never replacing or merging into one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone.",
       "params": [
         {
           "name": "params",
@@ -19532,7 +19532,7 @@
       },
       "FoldersFilesAddParams": {
         "additionalProperties": false,
-        "description": "``paths``: full paths of files on the backend's machine (the Desktop's own: a local gateway).",
+        "description": "``paths``: full paths on the backend's machine (the Desktop's own: a local gateway). A directory is copied\nwith its sub-folders.",
         "properties": {
           "profile": {
             "anyOf": [

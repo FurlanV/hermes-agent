@@ -68,7 +68,7 @@ def _(params, af, conn) -> dict:
     return {"folders": [f.to_dict() for f in af.managed_folders(conn)]}
 
 
-# ── a managed folder's files (F18 slice 08) ──────────────────────────
+# ── a managed folder's files (F18 slices 08, 09) ──────────────────────────
 
 
 def _folders_require(af, conn, params: dict):

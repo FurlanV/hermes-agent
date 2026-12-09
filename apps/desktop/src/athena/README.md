@@ -2823,6 +2823,19 @@ upstream's "project".
   `folders/folder-menu.test.tsx` (shared: `folders/folder-tree-fixture.tsx`),
   and the fork's `tests/hermes_cli/test_athena_folder_files.py`,
   `tests/tui_gateway/test_folders_files_rpc.py`.
+- **Drop files on a folder (slice 09).** `useFolderFileDrop(project)`
+  (`folders/folder-drop.ts`) on upstream's project row: files and
+  directories dropped from the system (paths through the preload's
+  `getPathForFile`, as the composer reads a drop, plus the in-app
+  `application/x-hermes-paths` drag) go through `addFilesToFolder`; the row
+  shows `data-athena-file-drop` (the same outline as a chat drop) while files
+  are over it. A directory is copied with its sub-folders, never merged into
+  one with the same name ("Survey 2"); hidden entries and links inside it are
+  not copied. A project made from an existing disk folder takes the drop and
+  says why nothing was added. Dragging a chat onto a folder is upstream's
+  pointer drag and is untouched. Tests: `folders/folder-drop.test.tsx`, and
+  the fork's `tests/hermes_cli/test_athena_folder_files_dirs.py`,
+  `tests/tui_gateway/test_folders_files_drop_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
@@ -2847,4 +2860,5 @@ ones.
 | `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
 | `src/app/chat/sidebar/index.tsx`         | `s` comes from Athena's `useFolderSidebar(t.sidebar, …)` (the projects' words say "folder"), and `onEnterProject` calls `enterFolder(id)` (upstream's `enterProject`, then `openFolderPage`) in place of `enterProject`, whose import goes (F18 slice 08). Net zero lines |
 | `src/app/chat/sidebar/projects/project-menu.tsx` | `useProjectActions` puts `useFolderMenu`'s items ("Add files…") first; `p` is `useFolderProjectText(...)` (F18 slice 08) |
+| `src/app/chat/sidebar/projects/overview-row.tsx` | The row's wrapper spreads `useFolderFileDrop(project)` and adds `FOLDER_DROP_CLASS` (F18 slice 09) |
 | `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |
