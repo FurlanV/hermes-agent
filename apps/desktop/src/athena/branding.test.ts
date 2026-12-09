@@ -62,6 +62,7 @@ describe('branding.json', () => {
       'appIdPrefix',
       'organization',
       'organizationLegal',
+      'team',
       'msixPublisher',
       'msixPublisherDisplayName',
       'tagline',

@@ -1,6 +1,11 @@
+import branding from '../branding.json'
+
 import { managedByLine, useClientConfig } from './client-config'
 
-/** Settings › About: one read-only line naming who manages this app, the role and the config in use. */
+/**
+ * Settings › About: one read-only line naming who manages this app (the team, F14 slice 12), the role and the
+ * config in use.
+ */
 export function AthenaManagedLine() {
   const snapshot = useClientConfig()
 
@@ -10,7 +15,7 @@ export function AthenaManagedLine() {
       data-athena-managed-line=""
       title={snapshot?.error && snapshot.error !== 'missing' ? `Ignored config file: ${snapshot.error}` : undefined}
     >
-      {managedByLine(snapshot)}
+      {managedByLine(snapshot, branding.team)}
     </p>
   )
 }

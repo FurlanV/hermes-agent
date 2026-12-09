@@ -44,18 +44,23 @@ describe('the About line', () => {
     expect(managedByLine(snap)).toBe(line)
   })
 
+  test('names another manager when given one (About passes the team)', () => {
+    expect(managedByLine(snapshot(), 'TCAG')).toBe('Managed by TCAG · role researcher · config v118 (server)')
+    expect(managedByLine(null, 'TCAG')).toBe('Managed by TCAG · config not loaded')
+  })
+
   test('follows main: a pushed config updates the line without a reload', async () => {
     const { bridge, push } = fakeBridge(snapshot())
     const off = connectClientConfig(bridge)
     render(<AthenaManagedLine />)
 
-    expect(screen.getByText('Managed by SickKids · role researcher · config v118 (server)')).toBeTruthy()
+    expect(screen.getByText('Managed by TCAG · role researcher · config v118 (server)')).toBeTruthy()
     act(() => push(snapshot({ configVersion: 119, role: 'clinician' })))
-    expect(screen.getByText('Managed by SickKids · role clinician · config v119 (server)')).toBeTruthy()
+    expect(screen.getByText('Managed by TCAG · role clinician · config v119 (server)')).toBeTruthy()
 
     // Junk from the bridge is ignored.
     act(() => push({ nope: true }))
-    expect(screen.getByText('Managed by SickKids · role clinician · config v119 (server)')).toBeTruthy()
+    expect(screen.getByText('Managed by TCAG · role clinician · config v119 (server)')).toBeTruthy()
     off()
   })
 
