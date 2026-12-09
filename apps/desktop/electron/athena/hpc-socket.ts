@@ -40,6 +40,7 @@ import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
 import { hpcFilesOp } from './hpc-files'
 import { hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
+import { installHpcJobNotices } from './hpc-job-notice'
 import { HpcJobWatch, type HpcJobWatchOptions } from './hpc-job-watch'
 import { type HpcJobsTimings, installAthenaHpcJobs } from './hpc-jobs'
 import { hpcRefusalRecorder } from './hpc-refusal-record'
@@ -465,8 +466,15 @@ export interface InstallHpcSocketOptions {
   jobTimings?: Partial<HpcJobsTimings>
   /** A notification of the system's when a job Athena submitted ends (slice 31). */
   notify?: HpcJobWatchOptions['notify']
+  /**
+   * The primary window, which puts a job-end notice into the chat that submitted the job (slice 31,
+   * hpc-job-notice.ts). Without it no chat is told; the end is in the next `hpc_jobs`.
+   */
+  primaryWindow?: () => null | Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
   /** The watch of Athena's jobs: its pace and waits (tests). */
-  watchTimings?: Pick<HpcJobWatchOptions, 'eventsWaitMs' | 'paceMs' | 'readTimeoutMs'>
+  watchTimings?: Pick<HpcJobWatchOptions, 'paceMs' | 'readTimeoutMs'>
+  /** How long a notice's delivery may take (tests). */
+  noticeTimeoutMs?: number
   timings?: Partial<HpcSocketTimings>
 }
 
@@ -549,10 +557,22 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   /** The write folders of a chat's accepted session; null when it has none. */
   const writeFolders = (chat: null | string) => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
 
-  // A second look at Athena's jobs (slice 31): main notices when one ends, and the plugin tells the chat.
+  // A second look at Athena's jobs (slice 31): main notices when one ends, and the primary window tells the chat.
+  const deliver = options.primaryWindow
+    ? installHpcJobNotices({
+        allWindows: options.allWindows,
+        clientConfig: options.clientConfig,
+        ipcMain: options.ipcMain,
+        log: options.log,
+        primaryWindow: options.primaryWindow,
+        timeoutMs: options.noticeTimeoutMs
+      })
+    : undefined
+
   const watch = new HpcJobWatch({
     athenaDir: options.athenaDir,
     cluster: options.cluster,
+    deliver,
     enabled,
     log: options.log,
     notify: options.notify,
@@ -609,8 +629,6 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       }),
       // Whether a job is one Athena submitted: the plugin's hook asks, to cancel it with no card (slice 29).
       cancel_ask: hpcCancelAskOp({ athenaDir: options.athenaDir }),
-      // The ends of Athena's jobs, for the plugin to tell their chats (slice 31).
-      job_events: watch.eventsOp(),
       status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) }),
       // One file between this computer and the cluster (slice 38): the cluster side inside the session's folders,
       // the side on this computer inside the chat's working folder and never in a protected place.

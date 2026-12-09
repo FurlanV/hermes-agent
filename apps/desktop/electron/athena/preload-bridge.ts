@@ -48,6 +48,8 @@ const HPC_SESSION_CHANGED = 'athena:hpc:session:changed'
 const HPC_JOB_PENDING = 'athena:hpc:job:pending'
 const HPC_JOB_ANSWER = 'athena:hpc:job:answer'
 const HPC_JOB_CHANGED = 'athena:hpc:job:changed'
+const HPC_JOB_NOTICE = 'athena:hpc:job:notice'
+const HPC_JOB_NOTICE_ACK = 'athena:hpc:job:notice-ack'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -153,7 +155,17 @@ export function exposeAthenaBridge(): void {
         return () => {
           ipcRenderer.removeListener(HPC_JOB_CHANGED, listener)
         }
-      }
+      },
+      // Slice 31: a job-end notice for the primary window to put into its chat, and how that went.
+      onNotice: (callback: (notice: unknown) => void) => {
+        const listener = (_event: unknown, notice: unknown) => callback(notice)
+        ipcRenderer.on(HPC_JOB_NOTICE, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_JOB_NOTICE, listener)
+        }
+      },
+      ackNotice: (id: string, outcome: string) => ipcRenderer.invoke(HPC_JOB_NOTICE_ACK, { id, outcome })
     },
     // A policy decision the renderer made (slices 17 and 19); main stamps and appends it.
     policy: {

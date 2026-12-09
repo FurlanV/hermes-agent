@@ -9,23 +9,22 @@
 //   a job, the count of its tasks by state for an array. A job the accounting does not know after a second look is
 //   kept as ended with no state, so it is not looked for again and again. Jobs older than `HPC_WATCH_DAYS` are not
 //   looked for.
-// - **Told.** The end is kept in `hpc-jobs.json` (hpc-jobs.ts), with whether it was told. It is offered to the
-//   `athena_hpc` plugin over the socket (`job_events`, a request that waits for the next end): the plugin puts a
-//   notice into the chat in hermes (`inject_message`), which starts a turn there, and says which notices it put.
-//   **Only for a job whose session had "Let the agent go on when a job ends" ticked** (the session dialog; off by
-//   default, kept with the job as `notify` when it was submitted): a turn nobody asked for costs tokens and is
-//   captured. A chat hermes does not have loaded cannot take one; that notice is offered again at the pace, for a
-//   day. An end that was never told (the app was closed, the chat was never opened) is in the next `hpc_jobs` answer, in any
-//   chat (`takeUntold`), and then counts as told.
+// - **Told.** The end is kept in `hpc-jobs.json` (hpc-jobs.ts), with whether it was told. **Only for a job whose
+//   session had "Let the agent go on when a job ends" ticked** (the session dialog; off by default, kept with the job
+//   as `notify` when it was submitted; a turn nobody asked for costs tokens and is captured), main asks the primary
+//   Athena window to put a notice into the chat that submitted it (`deliver`, hpc-job-notice.ts), which starts a turn
+//   there. The window says whether the chat took it; one that did not is offered again at the pace, for a day. An
+//   end that was never told (the app was closed, the box was not ticked, the chat could not take it) is in the next
+//   `hpc_jobs` answer, in any chat (`takeUntold`), and then counts as told.
 // - Each end also shows a notification of the system's, with the job's id and state: the user sees it in any app.
 // - Nothing here cancels or changes a job. A job that ends while the app is closed is found at the first tick after
 //   the next start (open question 6: no notice while the app is closed).
 
 import type { Client } from 'ssh2'
 
+import type { HpcJobNoticeDeliver } from './hpc-job-notice'
 import { type HpcJobEnd, type HpcKeptJob, readHpcKeptJobs, updateHpcKeptJobs } from './hpc-jobs'
 import { type HpcAccountedJob, type HpcJobsRead, readHpcJobs } from './hpc-queue'
-import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 
 export const HPC_WATCH_PACE_MS = 120_000
 
@@ -35,24 +34,26 @@ export const HPC_WATCH_DAYS = 14
 /** How long an end not yet told is offered again to the chat. */
 const OFFER_FOR_MS = 24 * 3600_000
 
-/** How long a `job_events` request waits for an end before it answers with none. */
-const EVENTS_WAIT_MS = 50_000
-
 const READ_TIMEOUT_MS = 30_000
 
-/** The most events one answer carries. */
-const MAX_EVENTS = 20
+/** The most notices sent in one round. */
+const MAX_NOTICES = 20
 
-/** An end, as the plugin is told it. */
-export interface HpcJobEvent {
-  /** Hermes's id of the chat that submitted the job. */
-  chat: string
-  exit_code: string
-  job_id: string
-  /** Where the job wrote its output, as Slurm said at submission; null when it did not. */
-  output: null | string
-  script: string
-  state: string
+/**
+ * The notice put into the chat: a message of the user's turn, so it says it is not from the user. The job's id,
+ * state, exit code and output file only: no command output.
+ */
+export function hpcJobNoticeText(job: Pick<HpcKeptJob, 'ended' | 'id' | 'output'>): string {
+  const state = job.ended?.state || 'its state is not known'
+  const exit = /^\d+:\d+$/.test(job.ended?.exitCode ?? '') ? `, exit code ${job.ended!.exitCode}` : ''
+  const output = job.output?.startsWith('/') ? `Its output is in ${job.output}. ` : ''
+
+  return (
+    `[Athena notice, not from the user] Slurm job ${job.id} that you submitted from this chat with hpc_submit has ` +
+    `ended: ${state}${exit}. ${output}Tell the user how it ended. If it did not complete, read the end of its ` +
+    `output with hpc_files to say why. Compare what it used with what it asked for (hpc_jobs with job_id ${job.id}) ` +
+    'before you size a job like it.'
+  )
 }
 
 export interface HpcJobWatchOptions {
@@ -61,12 +62,13 @@ export interface HpcJobWatchOptions {
   /** Whether row F19 is on. */
   enabled: () => boolean
   log?: (line: string) => void
+  /** Put a notice into a chat (hpc-job-notice.ts); without it no chat is told, only `hpc_jobs`. */
+  deliver?: HpcJobNoticeDeliver
   /** A notification of the system's, for each end. */
   notify?: (job: { jobId: string; state: string }) => void
   now?: () => number
   paceMs?: number
   readTimeoutMs?: number
-  eventsWaitMs?: number
 }
 
 /** An array's tasks as one state: `COMPLETED`, or `3 COMPLETED, 1 FAILED`. */
@@ -99,10 +101,9 @@ export class HpcJobWatch {
   private ticking: Promise<void> | null = null
   /** Jobs not in the queue that the accounting did not know yet: seen once. */
   private readonly missed = new Set<string>()
-  /** When each end was last offered to the plugin. */
+  /** When each end was last offered to its chat. */
   private readonly offered = new Map<string, number>()
-  /** The `job_events` requests waiting for an end. */
-  private readonly waiting = new Set<() => void>()
+  private flushing: null | Promise<void> = null
 
   constructor(private readonly options: HpcJobWatchOptions) {
     this.now = options.now ?? Date.now
@@ -118,13 +119,12 @@ export class HpcJobWatch {
       clearInterval(this.timer)
       this.timer = null
     }
-
-    this.wake()
   }
 
-  /** One look, unless one is under way. Never rejects. */
+  /** One look, then the notices still owed; unless one is under way. Never rejects. */
   tick(): Promise<void> {
     this.ticking ??= this.look()
+      .then(() => this.flush())
       .catch(error =>
         this.options.log?.(`[athena] hpc jobs: look failed: ${error instanceof Error ? error.message : String(error)}`)
       )
@@ -223,7 +223,8 @@ export class HpcJobWatch {
     }
 
     if (ended.length > 0) {
-      this.wake()
+      // At once, not a pace later.
+      void this.flush()
     }
 
     return ended
@@ -250,8 +251,8 @@ export class HpcJobWatch {
     return untold
   }
 
-  /** Ends that are not told, of a known chat, recent, and not offered in the last pace. */
-  private offers(): HpcJobEvent[] {
+  /** Ends that are not told, of a ticked session's chat, recent, and not offered in the last pace. */
+  private owed(): HpcKeptJob[] {
     const now = this.now()
     const pace = this.options.paceMs ?? HPC_WATCH_PACE_MS
 
@@ -267,28 +268,16 @@ export class HpcJobWatch {
           now - Date.parse(job.ended.at) < OFFER_FOR_MS &&
           now - (this.offered.get(job.id) ?? -Infinity) >= pace
       )
-      .slice(0, MAX_EVENTS)
-      .map(job => ({
-        chat: job.session!,
-        exit_code: job.ended!.exitCode,
-        job_id: job.id,
-        output: job.output ?? null,
-        script: job.script,
-        state: job.ended!.state
-      }))
+      .slice(0, MAX_NOTICES)
   }
 
-  /** The plugin put these notices into their chats: they are told. */
-  private delivered(ids: readonly string[]): void {
-    if (ids.length === 0) {
-      return
-    }
-
+  /** A notice is told: its chat took it, or may have (the answer was lost: never sent twice). */
+  private told(id: string): void {
     updateHpcKeptJobs(this.options.athenaDir, jobs => {
       let changed = false
 
       const next = jobs.map(job => {
-        if (job.ended && job.told === false && ids.includes(job.id)) {
+        if (job.id === id && job.ended && job.told === false) {
           changed = true
 
           return { ...job, told: true }
@@ -301,64 +290,36 @@ export class HpcJobWatch {
     })
   }
 
-  private wake(): void {
-    for (const resolve of [...this.waiting]) {
-      resolve()
+  /** Send the notices owed, one at a time, unless a round is under way. Never rejects. */
+  flush(): Promise<void> {
+    const deliver = this.options.deliver
+
+    if (!deliver || !this.options.enabled() || this.options.cluster.paused) {
+      return Promise.resolve()
     }
-  }
 
-  /**
-   * The `job_events` operation: `{ delivered?: [job ids] }` → `{ events: HpcJobEvent[] }`. It first counts the
-   * notices the plugin put into their chats as told, then answers the ends to tell, waiting up to `eventsWaitMs`
-   * for one when there is none. An end offered and not delivered is offered again a pace later.
-   */
-  eventsOp(): HpcSocketOp {
-    const waitMs = this.options.eventsWaitMs ?? EVENTS_WAIT_MS
+    this.flushing ??= (async () => {
+      for (const job of this.owed()) {
+        this.offered.set(job.id, this.now())
 
-    return {
-      deadlineMs: waitMs + 10_000,
-      run: async (args, { signal }) => {
-        const { delivered = [] } = args
+        const outcome = await deliver({ chat: job.session!, text: hpcJobNoticeText(job) })
 
-        if (
-          Object.keys(args).some(name => name !== 'delivered') ||
-          !Array.isArray(delivered) ||
-          delivered.length > 100 ||
-          !delivered.every(id => typeof id === 'string' && id.length <= 32)
-        ) {
-          throw new HpcSocketError('bad_request')
+        if (outcome !== 'failed') {
+          this.told(job.id)
         }
 
-        this.delivered(delivered as string[])
-
-        let events = this.offers()
-
-        if (events.length === 0) {
-          await new Promise<void>(resolve => {
-            const done = () => {
-              clearTimeout(timer)
-              this.waiting.delete(done)
-              signal.removeEventListener('abort', done)
-              resolve()
-            }
-
-            const timer = setTimeout(done, Math.min(waitMs, this.options.paceMs ?? HPC_WATCH_PACE_MS))
-
-            this.waiting.add(done)
-            signal.addEventListener('abort', done, { once: true })
-          })
-
-          events = signal.aborted ? [] : this.offers()
-        }
-
-        const now = this.now()
-
-        for (const event of events) {
-          this.offered.set(event.job_id, now)
-        }
-
-        return { events }
+        this.options.log?.(`[athena] hpc jobs: notice for ${job.id}: ${outcome}`)
       }
-    }
+    })()
+      .catch(error =>
+        this.options.log?.(
+          `[athena] hpc jobs: notice failed: ${error instanceof Error ? error.message : String(error)}`
+        )
+      )
+      .finally(() => {
+        this.flushing = null
+      })
+
+    return this.flushing
   }
 }
