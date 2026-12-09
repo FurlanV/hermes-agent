@@ -66,6 +66,7 @@ import {
 } from './hpc-socket-types'
 import { hpcStatusOp } from './hpc-status'
 import { hpcTransferOp } from './hpc-transfer'
+import { installAthenaHpcView } from './hpc-view'
 import { onMainPoliciesChanged } from './main-policy'
 
 export interface HpcSocketTimings {
@@ -577,6 +578,16 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     log: options.log,
     notify: options.notify,
     ...options.watchTimings
+  })
+
+  // What the windows are shown of the cluster (F20, hpc-view.ts): the user's jobs. The user's own, so not behind
+  // the socket and not stopped by the pause; each call asks rows F19 and F20.
+  installAthenaHpcView({
+    allWindows: options.allWindows,
+    athenaDir: options.athenaDir,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    ipcMain: options.ipcMain
   })
 
   const server = new HpcSocketServer({

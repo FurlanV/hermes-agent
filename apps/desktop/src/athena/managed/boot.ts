@@ -10,6 +10,7 @@ import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
 import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
+import { installHpcJobsView } from './hpc-jobs-section'
 import { installHpcPage } from './hpc-page'
 import { installHpcStatusItem } from './hpc-status-item'
 import { installModelPolicy } from './model-policy'
@@ -25,6 +26,8 @@ installToolInstallPolicy()
 installHpcStatusItem()
 // F20 slice 05: the HPC page and its row in the navigation, while rows F19 and F20 are on.
 installHpcPage()
+// F20 slice 06: the Jobs section of the page, and the user's jobs in the status item.
+installHpcJobsView()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

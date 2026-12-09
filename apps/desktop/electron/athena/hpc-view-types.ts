@@ -18,3 +18,97 @@ export const HPC_PAGE_ROUTE = '/hpc'
 
 /** The page's entry in the feature registry (row F20): in-app links and OS deep links to it are judged by it. */
 export const HPC_PAGE_ENTRY = `route:${HPC_PAGE_ROUTE}`
+
+// ── The channels ────────────────────────────────────────────────────────────
+
+/**
+ * The channels of F20 (mirrored in preload-bridge.ts). Row F19's wildcard (`athena:hpc:*`) registers them, and each
+ * handler also asks row F20 (hpc-view.ts).
+ */
+export const HPC_VIEW_CHANNELS = Object.freeze({
+  /** The signed-in user's jobs (slice 06). */
+  jobs: 'athena:hpc:view:jobs'
+})
+
+// ── The user's jobs (slice 06) ──────────────────────────────────────────────
+
+/** The days of ended jobs the list covers. */
+export const HPC_VIEW_JOBS_DAYS = 7
+
+/** How long main keeps a list it read, so the page, the status item and the chip share one read. */
+export const HPC_VIEW_JOBS_KEPT_MS = 30_000
+
+/** `running`: in the queue and not waiting. `waiting`: every task waits. `ended`: no longer in the queue. */
+export type HpcViewJobPhase = 'ended' | 'running' | 'waiting'
+
+/** One job of the signed-in user's, or one array (all its tasks). */
+export interface HpcViewJob {
+  /** The job's id, or the array's: what cancels it. */
+  id: string
+  name: string
+  phase: HpcViewJobPhase
+  /** Slurm's word (`RUNNING`, `FAILED`); for an array whose tasks differ, their count by state. */
+  state: string
+  /** Why it waits (`Priority`); empty unless it waits. */
+  reason: string
+  partition: string
+  account: string
+  /** How long it has run, or ran. */
+  elapsed: string
+  timeLimit: string
+  /** How many nodes it has, had or asked for. */
+  nodes: string
+  /** Whether it is an array. */
+  array: boolean
+  /** When it ended, as Slurm writes it (`2026-12-08T10:10:00`); empty while it is in the queue. */
+  ended: string
+  /** Whether Athena submitted it: an id main kept on this computer, or the Athena tag while it is queued. */
+  athena: boolean
+  /** Hermes's id of the chat that submitted it; null when it was not submitted from a chat on this computer. */
+  chat: null | string
+}
+
+/**
+ * Why there is no list:
+ * - `not_configured`: the HPC cluster is not set up;
+ * - `not_signed_in`: main is not connected and holds nothing to sign in with (or the sign-in failed);
+ * - `slurm_unavailable`: Slurm did not answer;
+ * - `bad_request`: the request named something it may not (a user, a path);
+ * - `failed`: the read failed (the connection went, or the cluster did not answer in time).
+ */
+export type HpcViewJobsFailure = 'bad_request' | 'failed' | 'not_configured' | 'not_signed_in' | 'slurm_unavailable'
+
+export type HpcViewJobsResult =
+  | { failure: HpcViewJobsFailure; ok: false }
+  | {
+      /** False: the accounting did not answer, so the ended jobs are missing. */
+      accountingRead: boolean
+      /** When main read the list from the cluster (ms since the epoch). */
+      at: number
+      /** Running and waiting jobs first, then the ended ones, newest first. */
+      jobs: HpcViewJob[]
+      ok: true
+      /** False: the queue did not answer, so the running and waiting jobs are missing. */
+      queueRead: boolean
+    }
+
+/** `window.athenaDesktop.hpcView` (preload-bridge.ts). Every call is refused while row F19 or F20 is off. */
+export interface AthenaHpcViewApi {
+  /**
+   * The signed-in user's jobs: the queue and the jobs that ended in the last 7 days. It names no user. Main answers
+   * a list it read in the last 30 s unless `refresh` is true.
+   */
+  jobs: (options?: { refresh?: boolean }) => Promise<HpcViewJobsResult>
+}
+
+const PHASE_ORDER: Readonly<Record<HpcViewJobPhase, number>> = { ended: 2, running: 0, waiting: 1 }
+
+/** Running jobs, then waiting ones (each newest first), then the ended ones, the last to end first. */
+export function sortHpcViewJobs(jobs: readonly HpcViewJob[]): HpcViewJob[] {
+  return [...jobs].sort(
+    (a, b) =>
+      PHASE_ORDER[a.phase] - PHASE_ORDER[b.phase] ||
+      (a.phase === 'ended' ? b.ended.localeCompare(a.ended) : 0) ||
+      Number(b.id) - Number(a.id)
+  )
+}

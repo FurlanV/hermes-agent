@@ -50,6 +50,8 @@ const HPC_JOB_ANSWER = 'athena:hpc:job:answer'
 const HPC_JOB_CHANGED = 'athena:hpc:job:changed'
 const HPC_JOB_NOTICE = 'athena:hpc:job:notice'
 const HPC_JOB_NOTICE_ACK = 'athena:hpc:job:notice-ack'
+// Mirrors HPC_VIEW_CHANNELS in hpc-view-types.ts (F20: what the windows are shown of the cluster).
+const HPC_VIEW_JOBS = 'athena:hpc:view:jobs'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -166,6 +168,12 @@ export function exposeAthenaBridge(): void {
         }
       },
       ackNotice: (id: string, outcome: string) => ipcRenderer.invoke(HPC_JOB_NOTICE_ACK, { id, outcome })
+    },
+    // F20 slice 06: the signed-in user's jobs on the cluster. The request names no user: only whether main reads
+    // again. The calls reject while feature row F19 or F20 is off.
+    hpcView: {
+      jobs: (options?: { refresh?: boolean }) =>
+        ipcRenderer.invoke(HPC_VIEW_JOBS, options?.refresh === true ? { refresh: true } : {})
     },
     // A policy decision the renderer made (slices 17 and 19); main stamps and appends it.
     policy: {

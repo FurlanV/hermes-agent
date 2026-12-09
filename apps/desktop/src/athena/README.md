@@ -2228,3 +2228,57 @@ each handler also asks row F20's flag.
     guard and status bar; main stood in),
     `electron/athena/feature-registry-f20.test.ts`. **Not run:** the page
     in a running Desktop.
+- **The user's jobs (slice 06).**
+  - **Main.** `athena:hpc:view:jobs` (`HPC_VIEW_CHANNELS`,
+    `electron/athena/hpc-view-types.ts`; `window.athenaDesktop.hpcView.jobs`
+    in `preload-bridge.ts`) answers the signed-in user's queue and the jobs
+    that ended in the last 7 days. `electron/athena/hpc-view.ts` holds it
+    (`HpcViewJobs`, `installAthenaHpcView`, called from
+    `installAthenaHpcSocket`, so `main.ts` is not edited). It reads with
+    `readHpcJobs` on main's own channel, as `hpc_jobs` does, with
+    `detail: true`: an opt-in of `hpc-queue.ts` that also asks the account
+    and the number of nodes (`%a`, `%D`; `Account`, `NNodes`), before the
+    name. Without it the read is as F19 left it.
+  - The request is `{ refresh? }` and nothing else: one that names a user
+    or a path answers `bad_request` and reads nothing. One row per job or
+    array (`HpcViewJob`): id, name, phase (`running`, `waiting`, `ended`),
+    state (an array's tasks counted by state), the reason while it waits,
+    partition, account, elapsed and limit, nodes, when it ended, whether
+    Athena submitted it (`athenaQueued` of `hpc-job-list.ts`: an id in
+    `hpc-jobs.json`, or the tag while queued) and the chat's id
+    (`HpcKeptJob.session`; null for a job tagged on another computer).
+  - The guard is `hpcViewChannel`: F19's `hpcWindowChannel` (the Athena
+    build, row F19, the main frame of an app window) and row F20. Later
+    `athena:hpc:view:*` channels use it too.
+  - Main signs in with `signInQuietly` and never asks; not set up or not
+    signed in it answers `not_configured` or `not_signed_in`. It works
+    while the agent's access is paused. The read is kept for 30 s per
+    connection (`HPC_VIEW_JOBS_KEPT_MS`); `refresh: true` reads again, and
+    requests that arrive together share one read. The Athena marks are
+    worked out for each answer. Text passes the password scrubber. The
+    watch is not involved: no end is marked as told
+    (`HpcJobWatch.takeUntold` stays `hpc_jobs`'s).
+  - **Renderer.** `managed/hpc-jobs-view.ts` is the store: `$hpcJobsView`
+    (jobs, loading, failure), `$hpcJobsReadable` (rows F19 and F20, the
+    cluster set up, connected or paused), `$hpcActiveJobs`,
+    `readHpcJobsView({ refresh? })`, and for the chat's chip (slice 10)
+    `hpcJobsOfChat(jobs, chat)` and `useHpcChatJobs(chat)`.
+    `followHpcJobsView` holds the one timer: a read when the HPC becomes
+    connected, then every 2 minutes for the status item, once a minute
+    while the HPC page is open (`watchHpcJobsPage`), and none while the
+    window is hidden (`document.visibilityState`) or the list is not
+    readable. Not readable, the list is emptied.
+  - `managed/hpc-jobs-section.tsx` (`installHpcJobsView`, from
+    `managed/boot.ts`, registered only while `$hpcPageOn` holds) adds the
+    section "Jobs" with `registerHpcPageSection` (order 10): the table,
+    Refresh, "Only from Athena", the mark "Athena", and "Open chat"
+    (`requestRoute(sessionRoute(chat))`). Not connected it says so and
+    offers Connect. It also contributes "· 2 jobs" to
+    `athena.hpcStatus.detail` and up to five running or waiting jobs, with
+    "and N more", to `athena.hpcStatus.sections`. No upstream file is
+    edited. `HpcJobRowActions` is the cell where slice 07 adds "Output" and
+    "Cancel"; `HpcViewJobs.forget()` drops main's kept read after a cancel.
+  - Tests: `electron/athena/hpc-view.test.ts` (the loopback login node with
+    stand-in `squeue` and `sacct`), `managed/hpc-jobs-section.test.tsx`
+    (main stood in). **Not run:** against real Slurm (`%a`, `%D` and
+    `NNodes` are read from the stand-ins only), or in a running Desktop.
