@@ -2906,6 +2906,23 @@ upstream's "project".
   disk folder's path ("On disk"). Two folders may share a name and share no
   file. Tests: `folders/folder-rename.test.tsx`, and the fork's
   `tests/tui_gateway/test_folders_rename_rpc.py`.
+- **Give a folder instructions (slice 11).** The folder page has an
+  "Instructions" field under the file list (`folders/folder-instructions.tsx`,
+  `folders/instructions.ts`: `$folderInstructions`, `loadFolderInstructions`,
+  `saveFolderInstructions`). The text is kept in the project store (fork,
+  `hermes_cli/athena_folder_instructions.py`: table
+  `athena_folder_instructions`, removed with the project) behind
+  `folders.instructions.get|set`, and written into the folder's context file
+  under its own heading; empty text leaves no section. The file is never read
+  back: the field always shows the stored text, and an edit in the file is
+  replaced at the next write. New chats read it; an open chat keeps its system
+  prompt. Text hermes's context scan would refuse (it then drops the whole
+  file) is not saved: the backend answers `instructions_blocked` with the
+  first line that matches, and the page asks the user to change that line.
+  The create dialog still asks only for a name. Tests:
+  `folders/folder-instructions.test.tsx`, and the fork's
+  `tests/tui_gateway/test_folders_instructions_rpc.py`,
+  `tests/hermes_cli/test_athena_folder_instructions.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs

@@ -142,6 +142,28 @@ def _(params, af, conn) -> dict:
     return _folders_files_payload(folder)
 
 
+# ── a managed folder's instructions (F18 slice 11) ────────────────────────────
+
+
+def _folders_instructions_payload(conn, folder) -> dict:
+    from hermes_cli.athena_folder_instructions import instructions_view
+    return {"folder": folder.to_dict(), **instructions_view(conn, folder.project_id)}
+
+
+@_folders_method("folders.instructions.get")
+def _(params, af, conn) -> dict:
+    return _folders_instructions_payload(conn, _folders_require(af, conn, params))
+
+
+@_folders_method("folders.instructions.set")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_folder_instructions import set_instructions
+    folder = _folders_require(af, conn, params)
+    set_instructions(conn, folder.project_id, params.get("instructions"))
+    _folders_write_context(conn, folder.project_id)
+    return _folders_instructions_payload(conn, folder)
+
+
 # ── deleting a folder (F18 slice 13) ──────────────────────────────────────────
 
 

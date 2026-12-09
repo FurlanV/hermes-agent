@@ -29,6 +29,7 @@ import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-type
 
 import { FOLDER_TEXT } from './folder-create-dialog'
 import { useFolderNewChatGuard } from './folder-gone'
+import { FolderInstructions } from './folder-instructions'
 import { FOLDER_MENU_TEXT, useFolderSidebarText } from './folder-menu'
 import { FolderPage, folderPagePath, installFolderPages, openFolderPage } from './folder-page'
 import { athenaFoldersActive } from './gate'
@@ -217,6 +218,16 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
 
         expect(guarded.onNewSessionInWorkspace).toBe(start)
         expect(guarded.onNewSessionSplit).toBe(split)
+      })
+  },
+  {
+    // Slice 11: no instructions field for a folder.
+    name: 'a folder has no instructions field',
+    run: () =>
+      withManagedFolder(() => {
+        const { container } = render(<FolderInstructions projectId={MANAGED_ID} />)
+
+        expect(container.innerHTML).toBe('')
       })
   }
 ]

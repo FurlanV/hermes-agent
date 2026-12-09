@@ -56,8 +56,9 @@ def context_files_on() -> bool:
 
 
 def _instructions(conn, project_id: str) -> str:
-    """The folder's stored instructions (slice 11); ``""`` until a store for them exists."""
-    return ""
+    """The folder's stored instructions (slice 11, ``hermes_cli/athena_folder_instructions.py``)."""
+    from hermes_cli.athena_folder_instructions import get_instructions
+    return get_instructions(conn, project_id)
 
 
 def folder_context(conn, folder):

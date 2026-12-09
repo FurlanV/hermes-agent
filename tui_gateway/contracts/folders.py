@@ -177,3 +177,30 @@ method("folders.update", params=ProjectsUpdateParams, result=ProjectResult,
        doc="projects.update (the name and look of any project), then, for a managed folder, its context file "
            "(.hermes.md) written again with the new name. The disk folder is never renamed or moved, so the "
            "folder's chats stay with it. An unknown project answers 5063.")
+
+
+class FoldersInstructionsResult(Result):
+    """``instructions``: the stored text (``""`` when none). ``refused``: the pattern ids hermes's context scan matches
+    in it now; empty unless the text was stored before hermes's patterns changed (the context file then leaves it out).
+    """
+
+    folder: ManagedFolderInfo
+    instructions: str
+    refused: list[str]
+
+
+method("folders.instructions.get", params=FoldersFilesParams, result=FoldersInstructionsResult,
+       doc="A managed folder's instructions, from the project store (never read back from the context file).")
+
+
+class FoldersInstructionsSetParams(FoldersFilesParams):
+    """``instructions``: the new text; empty removes it. At most 4,000 characters."""
+
+    instructions: str | None = None
+
+
+method("folders.instructions.set", params=FoldersInstructionsSetParams, result=FoldersInstructionsResult,
+       doc="Store a managed folder's instructions and write its context file again; open chats keep their prompt. "
+           "Refused (5063) when too long (data.reason instructions_too_long) or when hermes would drop the whole "
+           "context file for them (data.reason instructions_blocked, data.findings, data.line: the first line that "
+           "matches on its own).")

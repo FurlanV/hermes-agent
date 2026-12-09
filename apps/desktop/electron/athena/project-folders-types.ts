@@ -71,6 +71,12 @@ export const FOLDERS_DELETE_RPC = 'folders.delete'
  *  (F18 slice 28). The disk folder keeps its name. */
 export const FOLDERS_UPDATE_RPC = 'folders.update'
 
+/** The RPC that reads a managed folder's instructions from the project store (F18 slice 11). */
+export const FOLDERS_INSTRUCTIONS_GET_RPC = 'folders.instructions.get'
+
+/** The RPC that stores a managed folder's instructions and writes its context file again (F18 slice 11). */
+export const FOLDERS_INSTRUCTIONS_SET_RPC = 'folders.instructions.set'
+
 /** The folder page: a page in the main area for one managed folder, `/folder?id=<project id>` (F18 slice 08). */
 export const FOLDER_PAGE_ROUTE = '/folder'
 

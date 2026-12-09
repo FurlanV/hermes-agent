@@ -9,7 +9,8 @@
  *   has no page: `openFolderPage` does nothing for it.
  * - **What it shows.** The folder's name, its disk folder's path, "New chat" (a chat in the folder's disk folder,
  *   upstream's `requestStartWorkSession`), "Add files" (`pickFilesForFolder`) and the file list: every file under
- *   `files/` with its path from there, size and date, and Remove. No chats: they stay in the left panel.
+ *   `files/` with its path from there, size and date, and Remove. Under the list, the folder's instructions
+ *   (`FolderInstructions`, slice 11). No chats: they stay in the left panel.
  * - **A disk folder that is gone (slice 30).** The page says so with the path, offers no "New chat" and no "Add
  *   files", and offers "Check again" and "Remove folder" (the project only, upstream's `deleteProject`: nothing on
  *   disk is touched). It asks the backend when it opens and when the window gets focus, so a folder put back works
@@ -43,6 +44,7 @@ import {
   removeFolderFile
 } from './files'
 import { folderGone } from './folder-gone'
+import { FolderInstructions } from './folder-instructions'
 import { $athenaFoldersOn, athenaFoldersActive } from './gate'
 import { $managedFolders, isManagedFolder, refreshManagedFolders } from './store'
 
@@ -303,6 +305,7 @@ export function FolderPage() {
             <MissingNotice name={name} onCheck={load} path={view.folder.path} projectId={projectId} />
           ) : null}
           {view && !missing ? <FileList projectId={projectId} view={view} /> : null}
+          {view && !missing ? <FolderInstructions projectId={projectId} /> : null}
           {!view && error ? <p className="text-sm text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.notAFolder}</p> : null}
         </div>
       </div>

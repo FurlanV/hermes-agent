@@ -1087,6 +1087,42 @@
       }
     },
     {
+      "name": "folders.instructions.get",
+      "summary": "A managed folder's instructions, from the project store (never read back from the context file).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersInstructionsResult"
+        }
+      }
+    },
+    {
+      "name": "folders.instructions.set",
+      "summary": "Store a managed folder's instructions and write its context file again; open chats keep their prompt. Refused (5063) when too long (data.reason instructions_too_long) or when hermes would drop the whole context file for them (data.reason instructions_blocked, data.findings, data.line: the first line that matches on its own).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersInstructionsSetParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersInstructionsResult"
+        }
+      }
+    },
+    {
       "name": "folders.list",
       "summary": "Every managed folder of the profile (the projects Athena made), oldest first.",
       "params": [
@@ -19814,6 +19850,72 @@
           "files"
         ],
         "title": "FoldersFilesResult",
+        "type": "object"
+      },
+      "FoldersInstructionsResult": {
+        "additionalProperties": false,
+        "description": "``instructions``: the stored text (``\"\"`` when none). ``refused``: the pattern ids hermes's context scan matches\nin it now; empty unless the text was stored before hermes's patterns changed (the context file then leaves it out).",
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "refused": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder",
+          "instructions",
+          "refused"
+        ],
+        "title": "FoldersInstructionsResult",
+        "type": "object"
+      },
+      "FoldersInstructionsSetParams": {
+        "additionalProperties": false,
+        "description": "``instructions``: the new text; empty removes it. At most 4,000 characters.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instructions"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FoldersInstructionsSetParams",
         "type": "object"
       },
       "FoldersListResult": {

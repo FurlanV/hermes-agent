@@ -4873,6 +4873,18 @@ export interface FoldersDeleteResult {
   deleted_sessions: string[]
   removed_path?: string | null
 }
+/** ``instructions``: the stored text (``""`` when none). ``refused``: the pattern ids hermes's context scan matches in it now; empty unless the text was stored before hermes's patterns changed (the context file then leaves it out). */
+export interface FoldersInstructionsResult {
+  folder: ManagedFolderInfo
+  instructions: string
+  refused: string[]
+}
+/** ``instructions``: the new text; empty removes it. At most 4,000 characters. */
+export interface FoldersInstructionsSetParams {
+  profile?: string | null
+  id: string
+  instructions?: string | null
+}
 export interface GroupsAttachmentUploadParams {
   profile?: string | null
   room_id: string
@@ -6629,6 +6641,10 @@ export interface RpcMethods {
   'folders.files.list': { params: FoldersFilesParams; result: FoldersFilesResult }
   /** Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063). */
   'folders.files.remove': { params: FoldersFilesRemoveParams; result: FoldersFilesResult }
+  /** A managed folder's instructions, from the project store (never read back from the context file). */
+  'folders.instructions.get': { params: FoldersFilesParams; result: FoldersInstructionsResult }
+  /** Store a managed folder's instructions and write its context file again; open chats keep their prompt. Refused (5063) when too long (data.reason instructions_too_long) or when hermes would drop the whole context file for them (data.reason instructions_blocked, data.findings, data.line: the first line that matches on its own). */
+  'folders.instructions.set': { params: FoldersInstructionsSetParams; result: FoldersInstructionsResult }
   /** Every managed folder of the profile (the projects Athena made), oldest first. */
   'folders.list': { params: ProfileParams; result: FoldersListResult }
   /** "Where folders are kept": the location new folders are made in, and who set it. */
@@ -7120,6 +7136,8 @@ export const RPC_METHODS = [
   'folders.files.add',
   'folders.files.list',
   'folders.files.remove',
+  'folders.instructions.get',
+  'folders.instructions.set',
   'folders.list',
   'folders.location',
   'folders.set_location',

@@ -218,7 +218,7 @@ def _plural(n: int, one: str, many: str, **values: str) -> str:
 
 
 def _instructions_part(instructions: str) -> tuple[list[str], str]:
-    text = _visible_block(instructions)[:MAX_INSTRUCTIONS_CHARS].strip()
+    text = visible_block(instructions)[:MAX_INSTRUCTIONS_CHARS].strip()
     if not text:
         return [], "empty"
     if threats(text):
@@ -228,7 +228,7 @@ def _instructions_part(instructions: str) -> tuple[list[str], str]:
     return ["## Instructions for this folder", "", text, ""], "included"
 
 
-def _visible_block(text: str) -> str:
+def visible_block(text: str) -> str:
     """Multi-line text with ``\\r\\n`` made ``\\n``, other control and invisible characters left out."""
     lines = str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     return "\n".join(_visible(line).rstrip() for line in lines)
