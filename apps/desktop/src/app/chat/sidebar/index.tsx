@@ -413,7 +413,7 @@ export function ChatSidebar({
   onTriggerCronJob
 }: ChatSidebarProps) {
   const { t } = useI18n()
-  const { s } = useFolderSidebar(t.sidebar)
+  const { newChat, s } = useFolderSidebar(t.sidebar, onNewSessionInWorkspace, onNewSessionSplit)
   const { pathname } = useLocation()
   // Contributed nav rows (plugins pairing a page with a sidebar entry) render
   // below the built-ins with the same chrome; active = at their route.
@@ -1948,8 +1948,8 @@ export function ChatSidebar({
                 onBranchSession={onBranchSession}
                 onDeleteSession={onDeleteSession}
                 onEnterProject={onEnterProject}
-                onNewSessionInWorkspace={onNewSessionInWorkspace}
-                onNewSessionSplit={onNewSessionSplit}
+                onNewSessionInWorkspace={newChat.onNewSessionInWorkspace}
+                onNewSessionSplit={newChat.onNewSessionSplit}
                 onReorderProjects={showAllProfiles ? undefined : reorderProjects}
                 onReorderSessions={showAllProfiles ? undefined : reorderSessions}
                 onResumeSession={onResumeSession}

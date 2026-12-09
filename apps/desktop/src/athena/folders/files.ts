@@ -1,17 +1,19 @@
 /**
- * F18, project folders: a managed folder's files, as the backend answers them (slices 08, 09).
+ * F18, project folders: a managed folder's files, as the backend answers them (slices 08, 09, 30).
  *
  * The backend copies, lists and removes (`folders.files.*`, `hermes_cli/athena_folder_files.py` in the fork); this
  * file asks and caches. The backend runs on this machine (the Desktop's local gateway), so a file the user picks or
  * drops is sent as its absolute path and the backend reads it there. A remote gateway cannot read this machine's
  * files, so adding is not offered there (`canAddFiles`).
  *
- * - `$folderFiles`: by project id, the last answer: `{ folder, files }`.
- * - `loadFolderFiles(id)`: ask again (the page opens).
+ * - `$folderFiles`: by project id, the last answer: `{ folder, status, files }`. `status` is `missing` when the disk
+ *   folder is gone (moved or deleted outside Athena); the backend then makes nothing at its path.
+ * - `loadFolderFiles(id)`: ask again (the page opens, the window gets focus, "Check again", before a new chat).
  * - `addFilesToFolder(id, paths)`, `pickFilesForFolder(id)`, `removeFolderFile(id, path)`: change and re-cache;
  *   failures are told to the user by file name.
  */
 
+import { jsonRpcErrorReason } from '@hermes/shared'
 import { atom } from 'nanostores'
 
 import { isDesktopFsRemoteMode, selectDesktopPaths } from '@/lib/desktop-fs'
@@ -39,6 +41,7 @@ export interface FolderFileInfo {
 export interface FolderFilesView {
   files: FolderFileInfo[]
   folder: ManagedFolderInfo
+  status: 'missing' | 'ok'
 }
 
 interface FailedCopy {
@@ -65,14 +68,22 @@ export const FILES_TEXT = {
 export const $folderFiles = atom<Readonly<Record<string, FolderFilesView>>>({})
 
 function keep(projectId: string, view: FolderFilesView): FolderFilesView {
-  const next: FolderFilesView = { files: view.files, folder: view.folder }
+  const next: FolderFilesView = { files: view.files, folder: view.folder, status: view.status }
 
   $folderFiles.set({ ...$folderFiles.get(), [projectId]: next })
 
   return next
 }
 
-/** Ask the backend for the folder's files, and cache the answer. */
+function markMissing(projectId: string): void {
+  const last = $folderFiles.get()[projectId]
+
+  if (last) {
+    keep(projectId, { ...last, files: [], status: 'missing' })
+  }
+}
+
+/** Ask the backend for the folder's files (and whether its disk folder is there), and cache the answer. */
 export async function loadFolderFiles(projectId: string): Promise<FolderFilesView> {
   return keep(projectId, await foldersRequest<FolderFilesView>(FOLDERS_FILES_LIST_RPC, { id: projectId }))
 }
@@ -84,7 +95,7 @@ export function canAddFiles(): boolean {
 
 /**
  * Copy `paths` (absolute, on this computer: files or directories) into the folder's `files/`. Each file that was not
- * added is told by its name. Returns the files added.
+ * added is told by its name; a gone disk folder is told with its path. Returns the files added.
  */
 export async function addFilesToFolder(projectId: string, paths: readonly string[]): Promise<FolderFileInfo[]> {
   if (!paths.length) {
@@ -102,6 +113,10 @@ export async function addFilesToFolder(projectId: string, paths: readonly string
   try {
     answer = await foldersRequest<AddAnswer>(FOLDERS_FILES_ADD_RPC, { id: projectId, paths: [...paths] })
   } catch (error) {
+    if (jsonRpcErrorReason(error) === 'folder_missing') {
+      markMissing(projectId)
+    }
+
     notify({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
 
     return []

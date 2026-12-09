@@ -78,10 +78,10 @@ const project = {
 const docx = { modified: 1_800_000_000, name: 'notes.docx', path: 'notes.docx', size: 2048 }
 const csv = { modified: 1_800_000_100, name: 'table.csv', path: '2026/table.csv', size: 12 }
 
-let disk: { files: (typeof docx)[] }
+let disk: { files: (typeof docx)[]; status: 'missing' | 'ok' }
 
 function view(): FolderFilesView {
-  return { files: disk.files, folder }
+  return { files: disk.files, folder, status: disk.status }
 }
 
 function gateway() {
@@ -147,7 +147,7 @@ beforeEach(() => {
   $managedFolders.set(new Map())
   $folderFiles.set({})
   $routeRequest.set(null)
-  disk = { files: [docx, csv] }
+  disk = { files: [docx, csv], status: 'ok' }
   clearNotifications()
 })
 

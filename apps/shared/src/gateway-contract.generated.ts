@@ -4821,9 +4821,10 @@ export interface FoldersFilesParams {
   profile?: string | null
   id: string
 }
-/** Every file under ``files/``, sub-folders included, each with its path from there; hidden files and links leading outside are left out. */
+/** ``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``: every file under ``files/``, sub-folders included, each with its path from there; hidden files and links leading outside are left out. */
 export interface FoldersFilesResult {
   folder: ManagedFolderInfo
+  status: string
   files: FolderFileInfo[]
 }
 /** ``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``. */
@@ -4841,6 +4842,7 @@ export interface FoldersFilesAddParams {
 }
 export interface FoldersFilesAddResult {
   folder: ManagedFolderInfo
+  status: string
   files: FolderFileInfo[]
   added: FolderFileInfo[]
   failed: FolderFailedCopy[]
@@ -6607,7 +6609,7 @@ export interface RpcMethods {
   'folders.create': { params: FoldersCreateParams; result: FoldersCreateResult }
   /** Copy files and directories into a managed folder's files/, never replacing or merging into one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone. */
   'folders.files.add': { params: FoldersFilesAddParams; result: FoldersFilesAddResult }
-  /** A managed folder's files. Refused (5063, data.reason folder_missing) when its disk folder is gone: the backend never makes it again. */
+  /** A managed folder's files and whether its disk folder is there. Makes files/ again when only it is missing; never makes the disk folder. */
   'folders.files.list': { params: FoldersFilesParams; result: FoldersFilesResult }
   /** Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063). */
   'folders.files.remove': { params: FoldersFilesRemoveParams; result: FoldersFilesResult }

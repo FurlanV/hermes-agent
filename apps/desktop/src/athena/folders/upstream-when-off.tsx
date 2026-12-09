@@ -28,6 +28,7 @@ import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
 
 import { FOLDER_TEXT } from './folder-create-dialog'
+import { useFolderNewChatGuard } from './folder-gone'
 import { FOLDER_MENU_TEXT, useFolderSidebarText } from './folder-menu'
 import { FolderPage, folderPagePath, installFolderPages, openFolderPage } from './folder-page'
 import { athenaFoldersActive } from './gate'
@@ -203,5 +204,19 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
     // Slice 08: the left panel's words for projects are upstream's.
     name: 'the left panel says "project"',
     run: () => expect(renderHook(() => useFolderSidebarText(en)).result.current).toBe(en)
+  },
+  {
+    // Slice 30: a new chat in a folder starts as upstream's (no check of its disk folder first).
+    name: 'new-chat actions in a folder are upstream’s',
+    run: () =>
+      withManagedFolder(() => {
+        const start = () => {}
+
+        const split = () => {}
+        const guarded = renderHook(() => useFolderNewChatGuard(start, split)).result.current
+
+        expect(guarded.onNewSessionInWorkspace).toBe(start)
+        expect(guarded.onNewSessionSplit).toBe(split)
+      })
   }
 ]

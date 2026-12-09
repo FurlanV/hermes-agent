@@ -59,6 +59,9 @@ export const projectInfo = (node: SidebarProjectTree) => ({
   slug: node.label.toLowerCase()
 })
 
+/** What the fake backend says about Lab's disk folder. */
+export const folderDisk: { status: 'missing' | 'ok' } = { status: 'ok' }
+
 type Request = Mock<(method: string, params?: Record<string, unknown>) => Promise<unknown>>
 
 /** Answer the folder RPCs (and the project ones the stores ask) on the active gateway; returns the request mock. */
@@ -69,13 +72,13 @@ export function answerFolderRpcs(activeGateway: Mock): Request {
     }
 
     if (method === 'folders.files.list') {
-      return { files: [], folder: LAB_FOLDER }
+      return { files: [], folder: LAB_FOLDER, status: folderDisk.status }
     }
 
     if (method === 'folders.files.add') {
       const files = ((params?.paths as string[]) ?? []).map(p => ({ modified: 1, name: p, path: p, size: 1 }))
 
-      return { added: files, failed: [], files, folder: LAB_FOLDER }
+      return { added: files, failed: [], files, folder: LAB_FOLDER, status: 'ok' }
     }
 
     if (method === 'projects.project_sessions') {
@@ -115,6 +118,7 @@ export function resetFolderTree(): void {
   $projectTree.set([lab, mine])
   $managedFolders.set(new Map([[LAB_ID, LAB_FOLDER]]))
   $folderFiles.set({})
+  folderDisk.status = 'ok'
   clearNotifications()
 }
 

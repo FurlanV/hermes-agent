@@ -2836,6 +2836,23 @@ upstream's "project".
   pointer drag and is untouched. Tests: `folders/folder-drop.test.tsx`, and
   the fork's `tests/hermes_cli/test_athena_folder_files_dirs.py`,
   `tests/tui_gateway/test_folders_files_drop_rpc.py`.
+- **A folder's disk folder that is gone (slice 30).** `folders.files.list`
+  answers `status: missing` when the disk folder was moved or deleted
+  outside Athena, and the backend never makes it again (only `files/` is made
+  again when only it is missing); `folders.files.add` is refused
+  (`error.data.reason: folder_missing`). The folder page says so with the
+  path, offers no "New chat" and no "Add files", and offers "Check again"
+  and "Remove folder" (upstream's `projects.delete`: the project only). It
+  asks again when it opens and when the window gets focus, so a folder put
+  back works without a restart. A new chat in such a folder from the left
+  panel ("+" or its drag) does not start and says why
+  (`folders/folder-gone.ts`: `useFolderNewChatGuard`, on the sidebar's
+  new-chat handlers). The
+  folder's chats stay listed (upstream's tree keeps an explicit project's
+  chats), and a message in one is refused by upstream
+  (`workspace_unavailable`). Tests: `folders/folder-gone.test.tsx`, and the
+  fork's `tests/hermes_cli/test_athena_folder_files_gone.py`,
+  `tests/tui_gateway/test_folders_files_gone_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
@@ -2858,7 +2875,7 @@ ones.
 | `src/app/settings/sessions-settings.tsx` | Renders Athena's `FoldersLocationSetting` ("Where folders are kept", null unless row F18 is on in the Athena build) after the default project directory, in the main view and the "Default directory" subpage (F18 slice 07) |
 | `src/app/chat/sidebar/project-dialog.tsx` | `ProjectDialog` renders Athena's `FolderCreateDialog` while `useAthenaFolderCreate()`, else upstream's dialog, now `UpstreamProjectDialog` (F18 slice 05) |
 | `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
-| `src/app/chat/sidebar/index.tsx`         | `s` comes from Athena's `useFolderSidebar(t.sidebar, …)` (the projects' words say "folder"), and `onEnterProject` calls `enterFolder(id)` (upstream's `enterProject`, then `openFolderPage`) in place of `enterProject`, whose import goes (F18 slice 08). Net zero lines |
+| `src/app/chat/sidebar/index.tsx`         | `s` comes from Athena's `useFolderSidebar(t.sidebar, …)` (the projects' words say "folder"), and `onEnterProject` calls `enterFolder(id)` (upstream's `enterProject`, then `openFolderPage`) in place of `enterProject`, whose import goes (F18 slice 08). The project tree's new-chat handlers are that hook's `newChat` (`useFolderNewChatGuard`) (F18 slice 30). Net zero lines |
 | `src/app/chat/sidebar/projects/project-menu.tsx` | `useProjectActions` puts `useFolderMenu`'s items ("Add files…") first; `p` is `useFolderProjectText(...)` (F18 slice 08) |
 | `src/app/chat/sidebar/projects/overview-row.tsx` | The row's wrapper spreads `useFolderFileDrop(project)` and adds `FOLDER_DROP_CLASS` (F18 slice 09) |
 | `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |

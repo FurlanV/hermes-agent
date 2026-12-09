@@ -68,7 +68,7 @@ def _(params, af, conn) -> dict:
     return {"folders": [f.to_dict() for f in af.managed_folders(conn)]}
 
 
-# ── a managed folder's files (F18 slices 08, 09) ──────────────────────────
+# ── a managed folder's files (F18 slices 08, 09, 30) ──────────────────────────
 
 
 def _folders_require(af, conn, params: dict):
@@ -80,11 +80,14 @@ def _folders_require(af, conn, params: dict):
     return folder
 
 
-def _folders_files_payload(folder) -> dict:
-    """``{folder, files}``: every file under ``files/``. Raises ``FolderMissing`` (5063) when the disk folder is
-    gone: nothing is made at its path."""
+def _folders_files_payload(folder, files=None) -> dict:
+    """``{folder, status, files}``: ``status`` is ``missing`` when the disk folder is gone (no files then; nothing
+    is made at its path), else ``ok`` with every file under ``files/`` (made again if only it was missing)."""
     from hermes_cli import athena_folder_files as aff
-    return {"folder": folder.to_dict(), "files": [f.to_dict() for f in aff.list_files(folder.path)]}
+    if not aff.disk_folder_present(folder.path):
+        return {"folder": folder.to_dict(), "status": "missing", "files": []}
+    listed = aff.list_files(folder.path) if files is None else files
+    return {"folder": folder.to_dict(), "status": "ok", "files": [f.to_dict() for f in listed]}
 
 
 @_folders_method("folders.files.list")

@@ -1034,7 +1034,7 @@
     },
     {
       "name": "folders.files.list",
-      "summary": "A managed folder's files. Refused (5063, data.reason folder_missing) when its disk folder is gone: the backend never makes it again.",
+      "summary": "A managed folder's files and whether its disk folder is there. Makes files/ again when only it is missing; never makes the disk folder.",
       "params": [
         {
           "name": "params",
@@ -19571,6 +19571,10 @@
           "folder": {
             "$ref": "#/components/schemas/ManagedFolderInfo"
           },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
           "files": {
             "items": {
               "$ref": "#/components/schemas/FolderFileInfo"
@@ -19595,6 +19599,7 @@
         },
         "required": [
           "folder",
+          "status",
           "files",
           "added",
           "failed"
@@ -19663,10 +19668,14 @@
       },
       "FoldersFilesResult": {
         "additionalProperties": false,
-        "description": "Every file under ``files/``, sub-folders included, each with its path from there; hidden files and links\nleading outside are left out.",
+        "description": "``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``:\nevery file under ``files/``, sub-folders included, each with its path from there; hidden files and links\nleading outside are left out.",
         "properties": {
           "folder": {
             "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
           },
           "files": {
             "items": {
@@ -19678,6 +19687,7 @@
         },
         "required": [
           "folder",
+          "status",
           "files"
         ],
         "title": "FoldersFilesResult",

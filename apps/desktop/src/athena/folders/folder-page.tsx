@@ -1,5 +1,5 @@
 /**
- * F18, project folders: the folder page (slice 08), Athena's own page in the main area for one managed folder.
+ * F18, project folders: the folder page (slices 08 and 30), Athena's own page in the main area for one managed folder.
  *
  * - **Where.** `/folder?id=<project id>`, a contribution to `routes` (`installFolderPages`, from `managed/boot.ts`),
  *   there only while Athena's folders are on (`$athenaFoldersOn`); its entry `route:/folder` is on row F18. With the
@@ -10,6 +10,10 @@
  * - **What it shows.** The folder's name, its disk folder's path, "New chat" (a chat in the folder's disk folder,
  *   upstream's `requestStartWorkSession`), "Add files" (`pickFilesForFolder`) and the file list: every file under
  *   `files/` with its path from there, size and date, and Remove. No chats: they stay in the left panel.
+ * - **A disk folder that is gone (slice 30).** The page says so with the path, offers no "New chat" and no "Add
+ *   files", and offers "Check again" and "Remove folder" (the project only, upstream's `deleteProject`: nothing on
+ *   disk is touched). It asks the backend when it opens and when the window gets focus, so a folder put back works
+ *   again without a restart. Nothing is ever made at the old path.
  * - **Managed folders cache.** `installFolderPages` also keeps `$managedFolders` in step with the project list.
  */
 
@@ -18,12 +22,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { PageSearchShell } from '@/app/page-search-shell'
-import { type RouteContribution, ROUTES_AREA } from '@/app/routes'
+import { NEW_CHAT_ROUTE, type RouteContribution, ROUTES_AREA } from '@/app/routes'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { registry } from '@/contrib/registry'
-import { $projects, requestStartWorkSession } from '@/store/projects'
+import { $projects, deleteProject, requestStartWorkSession } from '@/store/projects'
 import { requestRoute } from '@/store/recovery-requests'
 
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
@@ -38,6 +42,7 @@ import {
   pickFilesForFolder,
   removeFolderFile
 } from './files'
+import { folderGone } from './folder-gone'
 import { $athenaFoldersOn, athenaFoldersActive } from './gate'
 import { $managedFolders, isManagedFolder, refreshManagedFolders } from './store'
 
@@ -47,13 +52,21 @@ export { FOLDER_PAGE_ROUTE }
 export const FOLDER_PAGE_ID = 'athena-folder-page'
 
 export const FOLDER_PAGE_TEXT = {
+  checkAgain: 'Check again',
   empty: 'No files yet. Add files, or drop them on the folder in the left panel.',
+  missingHint:
+    'It was moved or deleted outside Athena. Put it back to use the folder again, or remove the folder: its chats stay listed, and nothing on disk is deleted.',
+  missingTitle: "This folder's disk folder is missing",
   newChat: 'New chat',
   notAFolder: 'This project has no folder page.',
   onDisk: 'On disk',
   remove: 'Remove',
   removeConfirm: 'This deletes the copy in the folder. The file you added it from is not touched.',
-  removeTitle: (path: string) => `Remove "${path}"?`
+  removeFolder: 'Remove folder',
+  removeFolderConfirm:
+    'This removes the folder from Athena. Its chats stay listed under Home. Nothing on disk is deleted.',
+  removeTitle: (path: string) => `Remove "${path}"?`,
+  removeFolderTitle: (name: string) => `Remove "${name}"?`
 } as const
 
 /** The page's path for a project. */
@@ -130,6 +143,52 @@ function FileRow({ file, onRemove }: { file: FolderFileInfo; onRemove: () => voi
   )
 }
 
+function MissingNotice({
+  name,
+  onCheck,
+  path,
+  projectId
+}: {
+  name: string
+  onCheck: () => void
+  path: string
+  projectId: string
+}) {
+  const [confirm, setConfirm] = useState(false)
+
+  return (
+    <div
+      className="grid gap-2 rounded-lg border border-(--ui-stroke-tertiary) px-4 py-3"
+      data-testid="athena-folder-missing"
+      role="alert"
+    >
+      <p className="text-sm font-medium text-foreground">{FOLDER_PAGE_TEXT.missingTitle}</p>
+      <p className="break-all font-mono text-xs text-(--ui-text-secondary)">{path}</p>
+      <p className="text-xs text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.missingHint}</p>
+      <div className="flex gap-1.5">
+        <Button onClick={onCheck} size="sm" variant="outline">
+          {FOLDER_PAGE_TEXT.checkAgain}
+        </Button>
+        <Button onClick={() => setConfirm(true)} size="sm" variant="outline">
+          {FOLDER_PAGE_TEXT.removeFolder}
+        </Button>
+      </div>
+      <ConfirmDialog
+        confirmLabel={FOLDER_PAGE_TEXT.removeFolder}
+        description={FOLDER_PAGE_TEXT.removeFolderConfirm}
+        destructive
+        onClose={() => setConfirm(false)}
+        onConfirm={async () => {
+          await deleteProject(projectId)
+          requestRoute(NEW_CHAT_ROUTE)
+        }}
+        open={confirm}
+        title={FOLDER_PAGE_TEXT.removeFolderTitle(name)}
+      />
+    </div>
+  )
+}
+
 function FileList({ projectId, view }: { projectId: string; view: FolderFilesView }) {
   const [removing, setRemoving] = useState<FolderFileInfo | null>(null)
 
@@ -187,6 +246,9 @@ export function FolderPage() {
     }
 
     load()
+    window.addEventListener('focus', load)
+
+    return () => window.removeEventListener('focus', load)
   }, [load, on])
 
   if (!on) {
@@ -195,6 +257,13 @@ export function FolderPage() {
 
   const path = view?.folder.path ?? project?.primary_path ?? ''
   const name = project?.name ?? path.split(/[\\/]/).pop() ?? ''
+  const missing = view?.status === 'missing'
+
+  const newChat = async () => {
+    if (!(await folderGone(path))) {
+      requestStartWorkSession(path)
+    }
+  }
 
   return (
     <PageSearchShell data-testid="athena-folder-page" searchHidden>
@@ -211,14 +280,14 @@ export function FolderPage() {
               </p>
             ) : null}
           </div>
-          {view ? (
+          {view && !missing ? (
             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
               {canAddFiles() ? (
                 <Button onClick={() => void pickFilesForFolder(projectId)} size="sm" variant="outline">
                   {FILES_TEXT.addFiles}
                 </Button>
               ) : null}
-              <Button onClick={() => requestStartWorkSession(path)} size="sm">
+              <Button onClick={() => void newChat()} size="sm">
                 {FOLDER_PAGE_TEXT.newChat}
               </Button>
             </div>
@@ -230,7 +299,10 @@ export function FolderPage() {
               {error}
             </p>
           ) : null}
-          {view ? <FileList projectId={projectId} view={view} /> : null}
+          {view && missing ? (
+            <MissingNotice name={name} onCheck={load} path={view.folder.path} projectId={projectId} />
+          ) : null}
+          {view && !missing ? <FileList projectId={projectId} view={view} /> : null}
           {!view && error ? <p className="text-sm text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.notAFolder}</p> : null}
         </div>
       </div>

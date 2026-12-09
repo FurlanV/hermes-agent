@@ -109,16 +109,18 @@ class FoldersFilesParams(ProfileParams):
 
 
 class FoldersFilesResult(Result):
-    """Every file under ``files/``, sub-folders included, each with its path from there; hidden files and links
+    """``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``:
+    every file under ``files/``, sub-folders included, each with its path from there; hidden files and links
     leading outside are left out."""
 
     folder: ManagedFolderInfo
+    status: str
     files: list[FolderFileInfo]
 
 
 method("folders.files.list", params=FoldersFilesParams, result=FoldersFilesResult,
-       doc="A managed folder's files. Refused (5063, data.reason folder_missing) when its disk folder is gone: "
-           "the backend never makes it again.")
+       doc="A managed folder's files and whether its disk folder is there. Makes files/ again when only it is "
+           "missing; never makes the disk folder.")
 
 
 class FoldersFilesAddParams(FoldersFilesParams):
