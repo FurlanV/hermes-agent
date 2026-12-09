@@ -7,7 +7,7 @@ what the text is built from (the project's name in ``projects.db``, the folder's
 **The switch.** Context files are Athena's, and only for row ``F18``. The backend reads that from managed scope
 (``$HERMES_MANAGED_DIR/config.yaml``, written by ``athena config apply``), never from the Profile's own config:
 
-- ``athena.brand: true`` marks an Athena install (``hermes_cli/athena_brand.py``; set in athena's managed base);
+- ``athena.brand: true`` marks an Athena install (the brand pass's own switch, set in athena's managed base);
 - ``athena.folders.enabled: false`` is written by athena's applier when row ``F18`` (or ``F18p``, Projects) is off
   for the role (athena ``client/athena_shipper/src/athena_shipper/folder_pins.py``). Row ``F18`` is on by default,
   so the key is absent then.
