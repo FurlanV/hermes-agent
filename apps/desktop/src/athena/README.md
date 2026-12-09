@@ -2756,6 +2756,21 @@ upstream's "project".
   `folders/folder-create.test.tsx`, and the fork's
   `tests/hermes_cli/test_athena_folders.py`,
   `test_athena_folder_names.py` and `tests/tui_gateway/test_folders_rpc.py`.
+- **Where folders are kept (slice 07).** Row `F18` lists
+  `settings-control:folders-location`. Settings › Sessions (its main view
+  and the "Default directory" subpage) shows
+  `folders/location-setting.tsx`: the location new folders are made in,
+  Change (a folder picker) and "Use the default". The backend holds the
+  setting (`athena.folders.location` in the Profile's `config.yaml`, no
+  environment variable) and answers it: `folders.location` and
+  `folders.set_location` (fork, `hermes_cli/athena_folders_location.py`;
+  default `~/Documents/Athena`, `~` is the user's home on each system).
+  `folders/location.ts` caches the answer (`$foldersLocation`,
+  `loadFoldersLocation()`, `setFoldersLocation()`). Folders already made
+  keep their directory. An unwritable location fails the create with a
+  message that names the setting. Tests: `folders/location-setting.test.tsx`
+  and the fork's `tests/hermes_cli/test_athena_folders_location.py`,
+  `tests/tui_gateway/test_folders_location_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
@@ -2775,6 +2790,7 @@ ones.
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01). The one-profile Project flag is a stored choice (`STORED_CHOICE`, null until picked); with none `$sidebarAgentsGrouped` reads `$foldersFirst`; `$sidebarViewCustomized` compares with the scope's shipped grouping; "Reset view" clears the choice (F18 slice 06) |
 | `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05) |
+| `src/app/settings/sessions-settings.tsx` | Renders Athena's `FoldersLocationSetting` ("Where folders are kept", null unless row F18 is on in the Athena build) after the default project directory, in the main view and the "Default directory" subpage (F18 slice 07) |
 | `src/app/chat/sidebar/project-dialog.tsx` | `ProjectDialog` renders Athena's `FolderCreateDialog` while `useAthenaFolderCreate()`, else upstream's dialog, now `UpstreamProjectDialog` (F18 slice 05) |
 | `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
 | `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |

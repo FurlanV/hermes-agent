@@ -21,6 +21,7 @@ import { $projectDialog, openProjectCreate } from '@/store/projects'
 
 import { FOLDER_TEXT } from './folder-create-dialog'
 import { athenaFoldersActive } from './gate'
+import { FoldersLocationSetting } from './location-setting'
 
 const en = TRANSLATIONS.en.sidebar
 
@@ -77,6 +78,15 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
       render(<ProjectDialog />)
       expect(screen.queryByText(FOLDER_TEXT.title)).toBeNull()
       expect(screen.queryByRole('button', { name: FOLDER_TEXT.existing })).toBeNull()
+    }
+  },
+  {
+    // Slice 07: Settings › Sessions has no "Where folders are kept".
+    name: 'Settings has no "Where folders are kept"',
+    run: () => {
+      const { container } = render(<FoldersLocationSetting />)
+
+      expect(container.innerHTML).toBe('')
     }
   }
 ]

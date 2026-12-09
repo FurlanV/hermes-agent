@@ -4802,6 +4802,20 @@ export interface ManagedFolderInfo {
 export interface FoldersListResult {
   folders: ManagedFolderInfo[]
 }
+/** ``hermes_cli/athena_folders_location.py::FoldersLocation.to_dict``: where new folders are made. */
+export interface FoldersLocationInfo {
+  location: string
+  path: string
+  source: string
+  locked: boolean
+  default: string
+  setting: string
+}
+/** ``location`` ``null`` or empty: back to the default. Must be a full path once ``~`` is expanded. */
+export interface FoldersSetLocationParams {
+  profile?: string | null
+  location?: string | null
+}
 export interface GroupsAttachmentUploadParams {
   profile?: string | null
   room_id: string
@@ -6552,6 +6566,10 @@ export interface RpcMethods {
   'folders.create': { params: FoldersCreateParams; result: FoldersCreateResult }
   /** Every managed folder of the profile (the projects Athena made), oldest first. */
   'folders.list': { params: ProfileParams; result: FoldersListResult }
+  /** "Where folders are kept": the location new folders are made in, and who set it. */
+  'folders.location': { params: ProfileParams; result: FoldersLocationInfo }
+  /** Store the user's "Where folders are kept"; refused (5063) when it is not a full path or an administrator locked it. */
+  'folders.set_location': { params: FoldersSetLocationParams; result: FoldersLocationInfo }
   /** Mark the one-time availability notice as shown on the free-tier identity. */
   'free_tier.ack_notice': { params: ProfileParams; result: FreeTierAckNoticeResult }
   /** Report a browser window outcome for the matching pending attempt; mint remains authoritative. */
@@ -7032,6 +7050,8 @@ export const RPC_METHODS = [
   'file.attach',
   'folders.create',
   'folders.list',
+  'folders.location',
+  'folders.set_location',
   'free_tier.ack_notice',
   'free_tier.challenge_result',
   'free_tier.claim_nudge',

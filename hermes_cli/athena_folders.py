@@ -35,15 +35,17 @@ from typing import Any, Optional
 
 from hermes_cli import projects_db as pdb
 from hermes_cli.athena_folder_names import numbered, safe_dir_name
+from hermes_cli.athena_folders_location import (
+    SETTING_NAME,
+    FolderLocationError,
+    expand_location,
+    location_for_new_folder,
+)
 from hermes_cli.sqlite_util import write_txn
 
 TABLE = "athena_managed_folders"
 FILES_DIR = "files"
 """The sub-directory a managed folder keeps its files in."""
-DEFAULT_LOCATION = "~/Documents/Athena"
-"""Where folders are kept when nothing else says (owner decision 2 of F18)."""
-SETTING_NAME = "Where folders are kept"
-"""The setting's name as the Desktop shows it; error messages name it."""
 MAX_CANDIDATES = 1000
 """How many numbered directory names are tried before giving up."""
 
@@ -55,21 +57,6 @@ CREATE TABLE IF NOT EXISTS {TABLE} (
     created_at  INTEGER NOT NULL
 )
 """
-
-
-class FolderLocationError(ValueError):
-    """The folders location cannot be used: the message names the setting and the path."""
-
-    reason = "location_unwritable"
-
-    def __init__(self, message: str, *, location: str, source: str = "default") -> None:
-        super().__init__(message)
-        self.location = location
-        self.source = source
-
-    def data(self) -> dict[str, Any]:
-        """What the gateway sends beside the message (``error.data``)."""
-        return {"reason": self.reason, "setting": SETTING_NAME, "location": self.location, "source": self.source}
 
 
 @dataclass(frozen=True)
@@ -89,15 +76,6 @@ class ManagedFolder:
 def ensure_schema(conn: sqlite3.Connection) -> None:
     """Make the managed-folders table when it is missing (an older ``projects.db``)."""
     conn.execute(_SCHEMA)
-
-
-def expand_location(location: str) -> str:
-    """An absolute directory from a location as written: ``~`` is the user's home on each system."""
-    path = os.path.expanduser(str(location or "").strip())
-    if not os.path.isabs(path):
-        raise FolderLocationError(
-            f'"{SETTING_NAME}" must be a full path, not {location!r}.', location=str(location or ""))
-    return os.path.normpath(path)
 
 
 def _unwritable(location: str, path: str, source: str, why: str) -> FolderLocationError:
@@ -136,20 +114,22 @@ def _remove_made(path: str) -> None:
 
 
 def make_managed_folder(
-    conn: sqlite3.Connection, name: str, *, location: Optional[str] = None, source: str = "default",
+    conn: sqlite3.Connection, name: str, *, location: Optional[str] = None,
     description: Optional[str] = None, icon: Optional[str] = None, color: Optional[str] = None,
     use: bool = False,
 ) -> tuple[pdb.Project, ManagedFolder]:
-    """Make a managed folder named ``name`` under ``location`` (default :data:`DEFAULT_LOCATION`) and
-    register its project. ``source`` says who chose the location (``default``, ``user``, ``admin``),
-    for the error message. ``use`` also makes it the active project.
+    """Make a managed folder named ``name`` and register its project. It is made under ``location``
+    when a caller names one, else under the setting "Where folders are kept"
+    (:func:`hermes_cli.athena_folders_location.location_for_new_folder`). ``use`` also makes it the
+    active project.
 
-    Raises :class:`FolderLocationError` when the location cannot be written and ``ValueError`` for an
-    empty name; either way nothing is left behind."""
+    Raises :class:`FolderLocationError` when the location cannot be used or written and ``ValueError``
+    for an empty name; either way nothing is left behind."""
     name = str(name or "").strip()
     if not name:
         raise ValueError("folder name must not be empty")
-    location = location or DEFAULT_LOCATION
+    chosen = location_for_new_folder(location)
+    location, source = chosen.location, chosen.source
     ensure_schema(conn)
     path = _make_directory(location, safe_dir_name(name), source)
     try:

@@ -52,6 +52,18 @@ def _(params, af, conn) -> dict:
     return {"project": project.to_dict(), "folder": folder.to_dict()}
 
 
+@_folders_method("folders.location")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_folders_location import resolve_location
+    return resolve_location().to_dict()
+
+
+@_folders_method("folders.set_location")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_folders_location import set_user_location
+    return set_user_location(params.get("location")).to_dict()
+
+
 @_folders_method("folders.list")
 def _(params, af, conn) -> dict:
     return {"folders": [f.to_dict() for f in af.managed_folders(conn)]}

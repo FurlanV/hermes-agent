@@ -1033,6 +1033,42 @@
       }
     },
     {
+      "name": "folders.location",
+      "summary": "\"Where folders are kept\": the location new folders are made in, and who set it.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/ProfileParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersLocationInfo"
+        }
+      }
+    },
+    {
+      "name": "folders.set_location",
+      "summary": "Store the user's \"Where folders are kept\"; refused (5063) when it is not a full path or an administrator locked it.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersSetLocationParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersLocationInfo"
+        }
+      }
+    },
+    {
       "name": "free_tier.ack_notice",
       "summary": "Mark the one-time availability notice as shown on the free-tier identity.",
       "params": [
@@ -19400,6 +19436,78 @@
           "folders"
         ],
         "title": "FoldersListResult",
+        "type": "object"
+      },
+      "FoldersLocationInfo": {
+        "additionalProperties": false,
+        "description": "``hermes_cli/athena_folders_location.py::FoldersLocation.to_dict``: where new folders are made.",
+        "properties": {
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "default": {
+            "type": "string",
+            "title": "Default"
+          },
+          "setting": {
+            "title": "Setting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "path",
+          "source",
+          "locked",
+          "default",
+          "setting"
+        ],
+        "title": "FoldersLocationInfo",
+        "type": "object"
+      },
+      "FoldersSetLocationParams": {
+        "additionalProperties": false,
+        "description": "``location`` ``null`` or empty: back to the default. Must be a full path once ``~`` is expanded.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Location"
+          }
+        },
+        "title": "FoldersSetLocationParams",
         "type": "object"
       },
       "ForeignSessionRow": {

@@ -57,3 +57,29 @@ class FoldersListResult(Result):
 
 method("folders.list", params=ProfileParams, result=FoldersListResult,
        doc="Every managed folder of the profile (the projects Athena made), oldest first.")
+
+
+class FoldersLocationInfo(Result):
+    """``hermes_cli/athena_folders_location.py::FoldersLocation.to_dict``: where new folders are made."""
+
+    location: str
+    path: str
+    source: str
+    locked: bool
+    default: str
+    setting: str
+
+
+method("folders.location", params=ProfileParams, result=FoldersLocationInfo,
+       doc='"Where folders are kept": the location new folders are made in, and who set it.')
+
+
+class FoldersSetLocationParams(ProfileParams):
+    """``location`` ``null`` or empty: back to the default. Must be a full path once ``~`` is expanded."""
+
+    location: str | None = None
+
+
+method("folders.set_location", params=FoldersSetLocationParams, result=FoldersLocationInfo,
+       doc='Store the user\'s "Where folders are kept"; refused (5063) when it is not a full path or an '
+           "administrator locked it.")

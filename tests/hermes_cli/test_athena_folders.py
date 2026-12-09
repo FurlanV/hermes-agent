@@ -12,6 +12,7 @@ import pytest
 
 from hermes_cli import athena_folders as af
 from hermes_cli import projects_db as pdb
+from hermes_cli.athena_folders_location import DEFAULT_LOCATION
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def test_the_default_location_is_documents_athena_in_the_home(conn, tmp_path, mo
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     _, folder = af.make_managed_folder(conn, "Notes")
     assert folder.path == str(tmp_path / "Documents" / "Athena" / "Notes")
-    assert folder.location == af.DEFAULT_LOCATION
+    assert folder.location == DEFAULT_LOCATION
 
 
 def test_two_folders_with_one_name_get_their_own_directories(conn, tmp_path):

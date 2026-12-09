@@ -693,7 +693,8 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // left panel and the new-chat actions are upstream's.
   // - `rpc:folders.*` (slice 05): the backend's managed-folder RPCs (`folders.create`, `folders.list`), beside
   //   `projects.*`; the create dialog that asks only for a name calls them.
-  row('F18', 'keep', 'Projects', 'Project folders', [...rpc('folders.*')]),
+  // - `settings-control:folders-location` (slice 07): "Where folders are kept" in Settings › Sessions.
+  row('F18', 'keep', 'Projects', 'Project folders', [...rpc('folders.*'), 'settings-control:folders-location']),
   // F19: the HPC cluster skill. The row gates the Settings page "HPC cluster" (`settings:hpc`, slice 45), the
   // settings form on it and the `athena:hpc:*` IPC channels behind it, the session dialog's among them
   // (`athena:hpc:session:*`, slice 19). On by default; an admin can turn it off per role.
