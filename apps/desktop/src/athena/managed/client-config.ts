@@ -67,9 +67,9 @@ const SOURCE_LABEL: Record<ClientConfigSnapshot['source'], string> = {
   server: 'server'
 }
 
-/** "Managed by SickKids · role researcher · config v118 (server)". */
-export function managedByLine(snapshot: ClientConfigSnapshot | null): string {
-  const parts = [`Managed by ${branding.organization}`]
+/** "Managed by SickKids · role researcher · config v118 (server)". About passes the team as `manager`. */
+export function managedByLine(snapshot: ClientConfigSnapshot | null, manager: string = branding.organization): string {
+  const parts = [`Managed by ${manager}`]
 
   if (!snapshot) {
     return `${parts[0]} · config not loaded`

@@ -1,4 +1,5 @@
-// F14 slice 09: About credits Hermes Agent (fork sentence, upstream link, MIT licence) in the Athena build only.
+// F14 slices 09 and 12: About names the maker (TCAG) and keeps the Hermes Agent credit, the upstream link and the
+// MIT licence behind "Open-source licences", in the Athena build only.
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -11,7 +12,7 @@ import { en } from '@/i18n/en'
 import { openPreview } from '@/store/preview'
 import type * as UpdatesStore from '@/store/updates'
 
-import { AthenaAboutCredit, FORK_LICENSE_TEXT, forkCreditSentence, UPSTREAM_URL } from './about-credit'
+import { aboutSentence, AthenaAboutCredit, FORK_LICENSE_TEXT, LICENSE_CREDIT, UPSTREAM_URL } from './about-credit'
 import { $clientConfig, type ClientConfigSnapshot } from './managed/client-config'
 
 vi.mock('@/store/preview', async importOriginal => ({
@@ -59,8 +60,7 @@ const snapshot = (overrides: Partial<ClientConfigSnapshot> = {}): ClientConfigSn
   ...overrides
 })
 
-const SENTENCE =
-  'Athena is made by SickKids. It is a fork of Hermes Agent by Nous Research, used under the MIT License.'
+const SENTENCE = 'Athena is an AI research assistant made by TCAG.'
 
 const openExternal = vi.fn(async () => {})
 
@@ -75,9 +75,10 @@ afterEach(() => {
   $clientConfig.set(null)
 })
 
-describe('the Hermes Agent credit', () => {
+describe('the About credit', () => {
   test('the sentence is built from branding.json', () => {
-    expect(forkCreditSentence()).toBe(SENTENCE)
+    expect(aboutSentence()).toBe(SENTENCE)
+    expect(LICENSE_CREDIT).toBe('Athena includes Hermes Agent, © Nous Research, used under the MIT License.')
   })
 
   test('the licence shown is the fork LICENSE file, byte for byte', () => {
@@ -86,30 +87,37 @@ describe('the Hermes Agent credit', () => {
     expect(FORK_LICENSE_TEXT).toMatch(/^Copyright \(c\) 2025 Nous Research$/m)
   })
 
-  test('the Athena build shows the sentence, the upstream link and the licence on request', () => {
+  test('the Athena build shows the sentence, and the credit, the upstream link and the licence on request', () => {
     $clientConfig.set(snapshot())
     const { container } = render(<AthenaAboutCredit />)
+    const credit = container.querySelector('[data-athena-about-credit]')!
 
     expect(screen.getByText(SENTENCE)).toBeTruthy()
-    expect(screen.getByRole('link', { name: UPSTREAM_URL }).getAttribute('href')).toBe(
-      'https://github.com/NousResearch/hermes-agent'
-    )
 
-    const toggle = screen.getByRole('button', { name: 'View licence' })
+    const toggle = screen.getByRole('button', { name: 'Open-source licences' })
 
+    // Closed: no fork sentence, no Hermes, no SickKids, no upstream link.
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(container.querySelector('[data-athena-license]')).toBeNull()
+    expect(credit.textContent).not.toMatch(/Hermes|SickKids|fork/i)
+    expect(screen.queryByRole('link')).toBeNull()
 
     fireEvent.click(toggle)
 
     const shown = container.querySelector('[data-athena-license]')
 
-    expect(screen.getByRole('button', { name: 'Hide licence' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Hide licences' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText(LICENSE_CREDIT)).toBeTruthy()
+    expect(screen.getByRole('link', { name: UPSTREAM_URL }).getAttribute('href')).toBe(
+      'https://github.com/NousResearch/hermes-agent'
+    )
     expect(shown?.textContent).toBe(readFileSync(LICENSE_FILE, 'utf8'))
-    expect(shown?.id).toBe(toggle.getAttribute('aria-controls'))
+    expect(container.querySelector('[data-athena-licenses]')?.id).toBe(toggle.getAttribute('aria-controls'))
+    expect(credit.textContent).not.toMatch(/fork of|SickKids/i)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hide licence' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide licences' }))
     expect(container.querySelector('[data-athena-license]')).toBeNull()
+    expect(credit.textContent).not.toMatch(/Hermes/)
   })
 
   test('an older snapshot without a variant reads as Athena', () => {
@@ -125,6 +133,7 @@ describe('the Hermes Agent credit', () => {
     $clientConfig.set(snapshot())
     render(<AthenaAboutCredit />)
 
+    fireEvent.click(screen.getByRole('button', { name: 'Open-source licences' }))
     fireEvent.click(screen.getByRole('link', { name: UPSTREAM_URL }))
     await Promise.resolve()
 
@@ -135,7 +144,7 @@ describe('the Hermes Agent credit', () => {
   test('colours come from theme tokens, so light and dark both read', () => {
     $clientConfig.set(snapshot())
     const { container } = render(<AthenaAboutCredit />)
-    fireEvent.click(screen.getByRole('button', { name: 'View licence' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open-source licences' }))
 
     const credit = container.querySelector('[data-athena-about-credit]')!
 
@@ -166,6 +175,7 @@ describe('Settings › About', () => {
     const managedLine = container.querySelector('[data-athena-managed-line]')
 
     expect(credit?.textContent).toContain(SENTENCE)
+    expect(managedLine?.textContent).toBe('Managed by TCAG · role researcher · config v118 (server)')
     // The version hero, then the credit, then the managed line.
     expect(hero.compareDocumentPosition(credit!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(credit!.compareDocumentPosition(managedLine!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -179,7 +189,7 @@ describe('Settings › About', () => {
     const { container } = render(<AboutSettings />)
 
     expect(container.querySelector('[data-athena-about-credit]')).toBeNull()
-    expect(screen.queryByText(/fork of Hermes Agent/)).toBeNull()
-    expect(screen.queryByRole('button', { name: 'View licence' })).toBeNull()
+    expect(screen.queryByText(SENTENCE)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open-source licences' })).toBeNull()
   })
 })

@@ -698,7 +698,7 @@ port}`) and its `port` is optional; `bridgePorts()` reads either form.
     replace). `ATHENA_MANAGED_RELEASE=1` at build time stamps
     `athenaManagedRelease: true` into the install stamp, and such a build
     ignores the override. The demo build is not a managed release.
-  - Settings › About shows "Managed by SickKids · role researcher · config v118 (server)".
+  - Settings › About shows "Managed by TCAG · role researcher · config v118 (server)" (`branding.team`).
   - The bundled copies must match the athena repo
     (`shared/athena_schemas/src/athena_schemas/data/`); `client-config.test.ts`
     compares them when a checkout is present (`ATHENA_REPO`).
@@ -987,7 +987,7 @@ override with `ATHENA_F02_BASE`).
 | `electron/main.ts`                                           | Installs the Athena client config (`installAthenaClientConfig`) before the guarded channels register                                                                                                                                                                                                                                                                                                                                                |
 | `electron/preload.ts`                                        | Exposes `window.athenaDesktop` (`exposeAthenaBridge`)                                                                                                                                                                                                                                                                                                                                                                                               |
 | `src/main.tsx`                                               | Imports `athena/managed/boot` (follow main's client config) before the first render                                                                                                                                                                                                                                                                                                                                                                 |
-| `src/app/settings/about-settings.tsx`                        | The "Managed by SickKids · role … · config v…" line under the version; update channel, backend update card and inline Uninstall ask the filter                                                                                                                                                                                                                                                                                                      |
+| `src/app/settings/about-settings.tsx`                        | The "Managed by TCAG · role … · config v…" line     under the version; update channel, backend update card and inline Uninstall ask the filter                                                                                                                                                                                                                                                                                                      |
 | `scripts/write-build-stamp.mjs`                              | `ATHENA_MANAGED_RELEASE=1` stamps `athenaManagedRelease: true` (no dev overrides)                                                                                                                                                                                                                                                                                                                                                                   |
 | `src/app/settings/profile-scope.tsx`                         | The "Applies to" chips ask the filter (S04)                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `src/app/settings/config-settings.tsx`                       | Run onboarding again (S68) and Share usage stats (S49) ask the filter                                                                                                                                                                                                                                                                                                                                                                               |
@@ -1118,8 +1118,9 @@ to new chats within a minute".
 
 ## Desktop text says Athena (F14)
 
-F14 makes the text a user reads in the Athena build name Athena, not Hermes, and
-credits Hermes Agent in About. It is inert in a stock build.
+F14 makes the text a user reads in the Athena build name Athena, not Hermes.
+About names TCAG as the maker and keeps the Hermes Agent credit and the MIT
+licence behind "Open-source licences" (slice 12). It is inert in a stock build.
 
 - The rules: `electron/athena/hermes-names.ts`. `KEEP_PATTERNS` are the mentions
   left as written (the engine's version label "Hermes Agent v1.2", the credit to
@@ -1170,7 +1171,7 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/i18n/registry.ts`                                                      | `resolveTranslations` passes the merged catalog through `brandCatalog` (`src/athena/brand-text.ts`) and caches whether it did; a stock build gets the catalog unchanged (F14 slice 03) |
 | `src/i18n/plugin-i18n.ts`                                                   | `registerPluginLocales` passes each plugin bundle through `brandCatalog` before merging it; a stock build stores it unchanged (F14 slice 04)                                           |
-| `src/app/settings/about-settings.tsx`                                       | Mounts `AthenaAboutCredit` (`src/athena/about-credit.tsx`) under the version hero: the fork sentence, the upstream link and the MIT licence; Athena build only (F14 slice 09)          |
+| `src/app/settings/about-settings.tsx`                                       | Mounts `AthenaAboutCredit` (`src/athena/about-credit.tsx`) under the version hero: who makes Athena, and "Open-source licences" (the Hermes Agent credit, the upstream link, the MIT licence); Athena build only (F14 slices 09, 12) |
 | `src/app/capabilities/scope-selector.tsx`                                   | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
 | `src/app/chat/composer/hooks/use-voice-live-conversation.ts`                | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
 | `src/app/messaging/index.tsx`                                               | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
