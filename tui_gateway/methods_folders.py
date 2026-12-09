@@ -30,10 +30,9 @@ def _folders_method(name: str):
             try:
                 with pdb.connect_closing() as conn:
                     return _ok(rid, fn(params, af, conn))
-            except af.FolderLocationError as e:
-                return _err(rid, _FOLDERS_E_ARG, str(e), data=e.data())
-            except ValueError as e:
-                return _err(rid, _FOLDERS_E_ARG, str(e))
+            except ValueError as e:  # the folders' own errors (location, missing disk folder, ...) carry data
+                data = e.data() if callable(getattr(e, "data", None)) else None
+                return _err(rid, _FOLDERS_E_ARG, str(e), data=data)
             except Exception as e:
                 return _err(rid, _FOLDERS_E_FAILED, str(e))
         return handler
@@ -67,6 +66,49 @@ def _(params, af, conn) -> dict:
 @_folders_method("folders.list")
 def _(params, af, conn) -> dict:
     return {"folders": [f.to_dict() for f in af.managed_folders(conn)]}
+
+
+# ── a managed folder's files (F18 slice 08) ──────────────────────────
+
+
+def _folders_require(af, conn, params: dict):
+    """The managed folder named by ``params['id']``. A project made from an existing disk folder is refused:
+    Athena never writes into a directory it does not own."""
+    folder = af.managed_folder(conn, str(params.get("id") or ""))
+    if folder is None:
+        raise ValueError("not a managed folder: Athena adds files only to folders it made")
+    return folder
+
+
+def _folders_files_payload(folder) -> dict:
+    """``{folder, files}``: every file under ``files/``. Raises ``FolderMissing`` (5063) when the disk folder is
+    gone: nothing is made at its path."""
+    from hermes_cli import athena_folder_files as aff
+    return {"folder": folder.to_dict(), "files": [f.to_dict() for f in aff.list_files(folder.path)]}
+
+
+@_folders_method("folders.files.list")
+def _(params, af, conn) -> dict:
+    return _folders_files_payload(_folders_require(af, conn, params))
+
+
+@_folders_method("folders.files.add")
+def _(params, af, conn) -> dict:
+    from hermes_cli import athena_folder_files as aff
+    folder = _folders_require(af, conn, params)
+    paths = params.get("paths")
+    if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
+        raise ValueError("paths must be a non-empty list of full paths")
+    result = aff.add_files(folder.path, paths)
+    return {**_folders_files_payload(folder), **result.to_dict()}
+
+
+@_folders_method("folders.files.remove")
+def _(params, af, conn) -> dict:
+    from hermes_cli import athena_folder_files as aff
+    folder = _folders_require(af, conn, params)
+    aff.remove_file(folder.path, str(params.get("path") or ""))
+    return _folders_files_payload(folder)
 
 
 def register(server) -> None:

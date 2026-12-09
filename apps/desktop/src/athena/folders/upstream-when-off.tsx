@@ -10,20 +10,61 @@
  * upstream's.
  */
 
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { expect } from 'vitest'
 
 import { ProjectDialog } from '@/app/chat/sidebar/project-dialog'
+import { ProjectMenu } from '@/app/chat/sidebar/projects/project-menu'
+import type { SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import { SidebarBlankState } from '@/app/chat/sidebar/section-states'
+import { contributedRoutes } from '@/app/routes'
 import { TRANSLATIONS } from '@/i18n'
 import { $sidebarGrouping, cycleSidebarGrouping, setSidebarGrouping, SIDEBAR_GROUPING_ORDER } from '@/store/layout'
 import { $projectDialog, openProjectCreate } from '@/store/projects'
+import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
+
+import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
 
 import { FOLDER_TEXT } from './folder-create-dialog'
+import { FOLDER_MENU_TEXT, useFolderSidebarText } from './folder-menu'
+import { FolderPage, folderPagePath, installFolderPages, openFolderPage } from './folder-page'
 import { athenaFoldersActive } from './gate'
 import { FoldersLocationSetting } from './location-setting'
+import { $managedFolders } from './store'
 
 const en = TRANSLATIONS.en.sidebar
+
+// A folder Athena made, as the managed-folders cache would know it: every check below must still be upstream's.
+const MANAGED_ID = 'p_0a1b2c3d'
+const MANAGED_PATH = '/Users/someone/Documents/Athena/Lab'
+
+const managedNode = {
+  color: null,
+  icon: null,
+  id: MANAGED_ID,
+  isAuto: false,
+  label: 'Lab',
+  path: MANAGED_PATH,
+  previewSessions: [],
+  repos: [],
+  sessionCount: 0
+} as unknown as SidebarProjectTree
+
+/** Run `check` with the folder above in the managed-folders cache. */
+async function withManagedFolder(check: () => Promise<void> | void): Promise<void> {
+  $managedFolders.set(
+    new Map([
+      [MANAGED_ID, { created_at: 1, location: '~/Documents/Athena', path: MANAGED_PATH, project_id: MANAGED_ID }]
+    ])
+  )
+
+  try {
+    await check()
+  } finally {
+    $managedFolders.set(new Map())
+  }
+}
 
 export interface UpstreamCheck {
   name: string
@@ -88,5 +129,58 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
 
       expect(container.innerHTML).toBe('')
     }
+  },
+  {
+    // Slice 08: opening a project shows no folder page, and the app has no folder page route.
+    name: 'opening a folder shows no folder page',
+    run: () =>
+      withManagedFolder(async () => {
+        expect(await openFolderPage(MANAGED_ID)).toBe(false)
+
+        const uninstall = installFolderPages()
+
+        expect(contributedRoutes().map(route => route.path)).not.toContain(FOLDER_PAGE_ROUTE)
+        uninstall()
+
+        const { container } = render(
+          <MemoryRouter initialEntries={[folderPagePath(MANAGED_ID)]}>
+            <FolderPage />
+          </MemoryRouter>
+        )
+
+        expect(container.innerHTML).toBe('')
+      })
+  },
+  {
+    // Slices 08 and 13: the project menu has no "Add files…", and its delete is upstream's confirm.
+    name: 'the project menu has no "Add files…" and its delete asks nothing about files and chats',
+    run: () =>
+      withManagedFolder(async () => {
+        stubResizeObserver()
+        stubMenuDomApis()
+        render(
+          <MemoryRouter>
+            <ProjectMenu isActive={false} project={managedNode} />
+          </MemoryRouter>
+        )
+
+        const trigger = screen.getByRole('button', { name: en.projects.menu })
+
+        fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' })
+        fireEvent.pointerUp(trigger, { button: 0, pointerType: 'mouse' })
+        fireEvent.click(trigger)
+        fireEvent.click(await screen.findByRole('menuitem', { name: `${en.projects.menuDelete}…` }))
+
+        const dialog = await screen.findByRole('dialog')
+
+        expect(within(dialog).queryByRole('checkbox')).toBeNull()
+        expect(dialog.textContent).toContain(en.projects.deleteConfirm)
+        expect(screen.queryByRole('menuitem', { name: FOLDER_MENU_TEXT.addFiles })).toBeNull()
+      })
+  },
+  {
+    // Slice 08: the left panel's words for projects are upstream's.
+    name: 'the left panel says "project"',
+    run: () => expect(renderHook(() => useFolderSidebarText(en)).result.current).toBe(en)
   }
 ]

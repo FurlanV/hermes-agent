@@ -4816,6 +4816,47 @@ export interface FoldersSetLocationParams {
   profile?: string | null
   location?: string | null
 }
+/** ``id``: the project id of a managed folder. A project made from an existing disk folder is refused. */
+export interface FoldersFilesParams {
+  profile?: string | null
+  id: string
+}
+/** Every file under ``files/``, sub-folders included, each with its path from there; hidden files and links leading outside are left out. */
+export interface FoldersFilesResult {
+  folder: ManagedFolderInfo
+  files: FolderFileInfo[]
+}
+/** ``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``. */
+export interface FolderFileInfo {
+  path: string
+  name: string
+  size: number
+  modified: number
+}
+/** ``paths``: full paths of files on the backend's machine (the Desktop's own: a local gateway). */
+export interface FoldersFilesAddParams {
+  profile?: string | null
+  id: string
+  paths: string[]
+}
+export interface FoldersFilesAddResult {
+  folder: ManagedFolderInfo
+  files: FolderFileInfo[]
+  added: FolderFileInfo[]
+  failed: FolderFailedCopy[]
+}
+/** A source that was not added: its name, the path given, and why (``not found``, a disk error, ...). */
+export interface FolderFailedCopy {
+  name: string
+  source: string
+  reason: string
+}
+/** ``path``: the file's path from ``files/``, as listed. */
+export interface FoldersFilesRemoveParams {
+  profile?: string | null
+  id: string
+  path: string
+}
 export interface GroupsAttachmentUploadParams {
   profile?: string | null
   room_id: string
@@ -6564,6 +6605,12 @@ export interface RpcMethods {
   'file.attach': { params: FileAttachParams; result: FileAttachResult }
   /** Make a managed folder: a new directory under the folders location, registered as a project. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name. */
   'folders.create': { params: FoldersCreateParams; result: FoldersCreateResult }
+  /** Copy files into a managed folder's files/, never replacing one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone. */
+  'folders.files.add': { params: FoldersFilesAddParams; result: FoldersFilesAddResult }
+  /** A managed folder's files. Refused (5063, data.reason folder_missing) when its disk folder is gone: the backend never makes it again. */
+  'folders.files.list': { params: FoldersFilesParams; result: FoldersFilesResult }
+  /** Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063). */
+  'folders.files.remove': { params: FoldersFilesRemoveParams; result: FoldersFilesResult }
   /** Every managed folder of the profile (the projects Athena made), oldest first. */
   'folders.list': { params: ProfileParams; result: FoldersListResult }
   /** "Where folders are kept": the location new folders are made in, and who set it. */
@@ -7049,6 +7096,9 @@ export const RPC_METHODS = [
   'display.thumbnail',
   'file.attach',
   'folders.create',
+  'folders.files.add',
+  'folders.files.list',
+  'folders.files.remove',
   'folders.list',
   'folders.location',
   'folders.set_location',

@@ -2791,6 +2791,38 @@ upstream's "project".
   `tests/hermes_cli/test_athena_folders_admin_location.py` and
   `tests/tui_gateway/test_folders_admin_location_rpc.py`, and athena's
   `tests/platform/test_folders_config.py` and `test_console_folders.py`.
+- **Add files to a folder and list them (slice 08).** Row `F18` lists
+  `route:/folder`. The folder page (`folders/folder-page.tsx`, a `routes`
+  contribution at `/folder?id=<project id>`, there only while
+  `$athenaFoldersOn`; `installFolderPages()` from `managed/boot.ts`, which
+  also keeps `$managedFolders` in step with `$projects`) shows a managed
+  folder's name, its disk folder's path, "New chat" (upstream's
+  `requestStartWorkSession` on the folder's path), "Add files" (the system
+  picker) and the file list: every file under `files/` with its path from
+  there, size and date, and Remove (after a confirm). No chats: they stay in
+  the left panel. Opening a folder in the left panel enters it as upstream
+  does and calls `openFolderPage(id)` (one hook in the sidebar's
+  `onEnterProject`); a project made from an existing disk folder has no page
+  and no "Add files". The folder's menu gets "Add files…" (`useFolderMenu`,
+  `folders/folder-menu.tsx`), and the left panel's words say "folder"
+  (`useFolderSidebarText`, `useFolderProjectText`: "New folder", "Folders",
+  "All folders", the delete confirm). The sidebar's two hooks are one call
+  (`folders/sidebar.ts`: `useFolderSidebar`, `enterFolder`), so `index.tsx`
+  does not grow (its code-health caps are its size on main). `folders/files.ts` asks and caches
+  (`$folderFiles`, `loadFolderFiles`, `addFilesToFolder`,
+  `pickFilesForFolder`, `removeFolderFile`). The backend copies, lists and
+  removes (fork, `hermes_cli/athena_folder_files.py` behind
+  `folders.files.list|add|remove`): picked files are sent as absolute paths,
+  because the backend is the Desktop's local gateway on the same machine
+  (a remote gateway gets no "Add files"); each copy goes to a hidden temporary
+  name in `files/` and is then given the first free name ("name 2.ext"), so
+  nothing is replaced and a failed copy (missing source, full disk) leaves
+  nothing and is told by name; the destination is always a direct child of
+  `files/`; hidden files and links leading outside are not listed or
+  removed. Tests: `folders/folder-page.test.tsx`,
+  `folders/folder-menu.test.tsx` (shared: `folders/folder-tree-fixture.tsx`),
+  and the fork's `tests/hermes_cli/test_athena_folder_files.py`,
+  `tests/tui_gateway/test_folders_files_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
@@ -2809,8 +2841,10 @@ ones.
 | File                                     | Change                                                                                                                                                                      |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01). The one-profile Project flag is a stored choice (`STORED_CHOICE`, null until picked); with none `$sidebarAgentsGrouped` reads `$foldersFirst`; `$sidebarViewCustomized` compares with the scope's shipped grouping; "Reset view" clears the choice (F18 slice 06) |
-| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05) |
+| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05). |
 | `src/app/settings/sessions-settings.tsx` | Renders Athena's `FoldersLocationSetting` ("Where folders are kept", null unless row F18 is on in the Athena build) after the default project directory, in the main view and the "Default directory" subpage (F18 slice 07) |
 | `src/app/chat/sidebar/project-dialog.tsx` | `ProjectDialog` renders Athena's `FolderCreateDialog` while `useAthenaFolderCreate()`, else upstream's dialog, now `UpstreamProjectDialog` (F18 slice 05) |
 | `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
+| `src/app/chat/sidebar/index.tsx`         | `s` comes from Athena's `useFolderSidebar(t.sidebar, …)` (the projects' words say "folder"), and `onEnterProject` calls `enterFolder(id)` (upstream's `enterProject`, then `openFolderPage`) in place of `enterProject`, whose import goes (F18 slice 08). Net zero lines |
+| `src/app/chat/sidebar/projects/project-menu.tsx` | `useProjectActions` puts `useFolderMenu`'s items ("Add files…") first; `p` is `useFolderProjectText(...)` (F18 slice 08) |
 | `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |

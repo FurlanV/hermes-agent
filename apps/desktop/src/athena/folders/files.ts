@@ -1,0 +1,139 @@
+/**
+ * F18, project folders: a managed folder's files, as the backend answers them (slice 08).
+ *
+ * The backend copies, lists and removes (`folders.files.*`, `hermes_cli/athena_folder_files.py` in the fork); this
+ * file asks and caches. The backend runs on this machine (the Desktop's local gateway), so a file the user picks is
+ * sent as its absolute path and the backend reads it there. A remote gateway cannot read this machine's
+ * files, so adding is not offered there (`canAddFiles`).
+ *
+ * - `$folderFiles`: by project id, the last answer: `{ folder, files }`.
+ * - `loadFolderFiles(id)`: ask again (the page opens).
+ * - `addFilesToFolder(id, paths)`, `pickFilesForFolder(id)`, `removeFolderFile(id, path)`: change and re-cache;
+ *   failures are told to the user by file name.
+ */
+
+import { atom } from 'nanostores'
+
+import { isDesktopFsRemoteMode, selectDesktopPaths } from '@/lib/desktop-fs'
+import { notify } from '@/store/notifications'
+
+import {
+  FOLDERS_FILES_ADD_RPC,
+  FOLDERS_FILES_LIST_RPC,
+  FOLDERS_FILES_REMOVE_RPC
+} from '../../../electron/athena/project-folders-types'
+
+import { foldersRequest, type ManagedFolderInfo } from './store'
+
+/** `hermes_cli/athena_folder_files.py::FolderFile.to_dict`: one file, with its path from `files/`. */
+export interface FolderFileInfo {
+  /** Modified time, seconds since the epoch. */
+  modified: number
+  name: string
+  /** From `files/`, `/`-separated: `2026/spring/a.pdf`. */
+  path: string
+  size: number
+}
+
+/** `folders.files.list`'s answer. */
+export interface FolderFilesView {
+  files: FolderFileInfo[]
+  folder: ManagedFolderInfo
+}
+
+interface FailedCopy {
+  name: string
+  reason: string
+  source: string
+}
+
+interface AddAnswer extends FolderFilesView {
+  added: FolderFileInfo[]
+  failed: FailedCopy[]
+}
+
+export const FILES_TEXT = {
+  addFiles: 'Add files',
+  addFailed: (name: string, reason: string) => `${name} was not added: ${reason}.`,
+  added: (count: number) => (count === 1 ? '1 file added' : `${count} files added`),
+  noRemote: 'Files can be added only on the computer the folder is on.',
+  pickTitle: 'Add files to the folder',
+  removeFailed: 'The file could not be removed'
+} as const
+
+/** The last answer for each managed folder, by project id. */
+export const $folderFiles = atom<Readonly<Record<string, FolderFilesView>>>({})
+
+function keep(projectId: string, view: FolderFilesView): FolderFilesView {
+  const next: FolderFilesView = { files: view.files, folder: view.folder }
+
+  $folderFiles.set({ ...$folderFiles.get(), [projectId]: next })
+
+  return next
+}
+
+/** Ask the backend for the folder's files, and cache the answer. */
+export async function loadFolderFiles(projectId: string): Promise<FolderFilesView> {
+  return keep(projectId, await foldersRequest<FolderFilesView>(FOLDERS_FILES_LIST_RPC, { id: projectId }))
+}
+
+/** Whether "Add files" can work here: the backend is on this computer. */
+export function canAddFiles(): boolean {
+  return !isDesktopFsRemoteMode()
+}
+
+/**
+ * Copy `paths` (absolute, on this computer) into the folder's `files/`. Each file that was not
+ * added is told by its name. Returns the files added.
+ */
+export async function addFilesToFolder(projectId: string, paths: readonly string[]): Promise<FolderFileInfo[]> {
+  if (!paths.length) {
+    return []
+  }
+
+  if (!canAddFiles()) {
+    notify({ kind: 'error', message: FILES_TEXT.noRemote })
+
+    return []
+  }
+
+  let answer: AddAnswer
+
+  try {
+    answer = await foldersRequest<AddAnswer>(FOLDERS_FILES_ADD_RPC, { id: projectId, paths: [...paths] })
+  } catch (error) {
+    notify({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+
+    return []
+  }
+
+  keep(projectId, answer)
+
+  for (const failed of answer.failed) {
+    notify({ kind: 'error', message: FILES_TEXT.addFailed(failed.name, failed.reason) })
+  }
+
+  if (answer.added.length) {
+    notify({ kind: 'success', message: FILES_TEXT.added(answer.added.length) })
+  }
+
+  return answer.added
+}
+
+/** "Add files": the system file picker, then `addFilesToFolder`. */
+export async function pickFilesForFolder(projectId: string): Promise<FolderFileInfo[]> {
+  if (!canAddFiles()) {
+    notify({ kind: 'error', message: FILES_TEXT.noRemote })
+
+    return []
+  }
+
+  const paths = await selectDesktopPaths({ multiple: true, title: FILES_TEXT.pickTitle })
+
+  return addFilesToFolder(projectId, paths)
+}
+
+/** Delete one file of the folder (its path from `files/`). The user's original, wherever it was, is not touched. */
+export async function removeFolderFile(projectId: string, path: string): Promise<void> {
+  keep(projectId, await foldersRequest<FolderFilesView>(FOLDERS_FILES_REMOVE_RPC, { id: projectId, path }))
+}

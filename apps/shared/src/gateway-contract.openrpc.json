@@ -1015,6 +1015,60 @@
       }
     },
     {
+      "name": "folders.files.add",
+      "summary": "Copy files into a managed folder's files/, never replacing one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesAddParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesAddResult"
+        }
+      }
+    },
+    {
+      "name": "folders.files.list",
+      "summary": "A managed folder's files. Refused (5063, data.reason folder_missing) when its disk folder is gone: the backend never makes it again.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesResult"
+        }
+      }
+    },
+    {
+      "name": "folders.files.remove",
+      "summary": "Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesRemoveParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesResult"
+        }
+      }
+    },
+    {
       "name": "folders.list",
       "summary": "Every managed folder of the profile (the projects Athena made), oldest first.",
       "params": [
@@ -19273,6 +19327,61 @@
         "title": "FileAttachResult",
         "type": "object"
       },
+      "FolderFailedCopy": {
+        "additionalProperties": false,
+        "description": "A source that was not added: its name, the path given, and why (``not found``, a disk error, ...).",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "reason"
+        ],
+        "title": "FolderFailedCopy",
+        "type": "object"
+      },
+      "FolderFileInfo": {
+        "additionalProperties": false,
+        "description": "``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``.",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "number"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "size",
+          "modified"
+        ],
+        "title": "FolderFileInfo",
+        "type": "object"
+      },
       "FoldersCreateParams": {
         "additionalProperties": false,
         "description": "The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one\nfolder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` /\n``board_slug`` are refused (5063). ``location`` overrides where the folder is made, unless an\nadministrator locked it.",
@@ -19419,6 +19528,159 @@
           "folder"
         ],
         "title": "FoldersCreateResult",
+        "type": "object"
+      },
+      "FoldersFilesAddParams": {
+        "additionalProperties": false,
+        "description": "``paths``: full paths of files on the backend's machine (the Desktop's own: a local gateway).",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paths",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "paths"
+        ],
+        "title": "FoldersFilesAddParams",
+        "type": "object"
+      },
+      "FoldersFilesAddResult": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileInfo"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileInfo"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFailedCopy"
+            },
+            "title": "Failed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder",
+          "files",
+          "added",
+          "failed"
+        ],
+        "title": "FoldersFilesAddResult",
+        "type": "object"
+      },
+      "FoldersFilesParams": {
+        "additionalProperties": false,
+        "description": "``id``: the project id of a managed folder. A project made from an existing disk folder is refused.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FoldersFilesParams",
+        "type": "object"
+      },
+      "FoldersFilesRemoveParams": {
+        "additionalProperties": false,
+        "description": "``path``: the file's path from ``files/``, as listed.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ],
+        "title": "FoldersFilesRemoveParams",
+        "type": "object"
+      },
+      "FoldersFilesResult": {
+        "additionalProperties": false,
+        "description": "Every file under ``files/``, sub-folders included, each with its path from there; hidden files and links\nleading outside are left out.",
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileInfo"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder",
+          "files"
+        ],
+        "title": "FoldersFilesResult",
         "type": "object"
       },
       "FoldersListResult": {

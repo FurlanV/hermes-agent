@@ -83,3 +83,67 @@ class FoldersSetLocationParams(ProfileParams):
 method("folders.set_location", params=FoldersSetLocationParams, result=FoldersLocationInfo,
        doc='Store the user\'s "Where folders are kept"; refused (5063) when it is not a full path or an '
            "administrator locked it.")
+
+
+class FolderFileInfo(Result):
+    """``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``."""
+
+    path: str
+    name: str
+    size: int
+    modified: float
+
+
+class FolderFailedCopy(Result):
+    """A source that was not added: its name, the path given, and why (``not found``, a disk error, ...)."""
+
+    name: str
+    source: str
+    reason: str
+
+
+class FoldersFilesParams(ProfileParams):
+    """``id``: the project id of a managed folder. A project made from an existing disk folder is refused."""
+
+    id: str
+
+
+class FoldersFilesResult(Result):
+    """Every file under ``files/``, sub-folders included, each with its path from there; hidden files and links
+    leading outside are left out."""
+
+    folder: ManagedFolderInfo
+    files: list[FolderFileInfo]
+
+
+method("folders.files.list", params=FoldersFilesParams, result=FoldersFilesResult,
+       doc="A managed folder's files. Refused (5063, data.reason folder_missing) when its disk folder is gone: "
+           "the backend never makes it again.")
+
+
+class FoldersFilesAddParams(FoldersFilesParams):
+    """``paths``: full paths of files on the backend's machine (the Desktop's own: a local gateway)."""
+
+    paths: list[str]
+
+
+class FoldersFilesAddResult(FoldersFilesResult):
+    added: list[FolderFileInfo]
+    failed: list[FolderFailedCopy]
+
+
+method("folders.files.add", params=FoldersFilesAddParams, result=FoldersFilesAddResult,
+       doc="Copy files into a managed folder's files/, never replacing one that is there (a free name is "
+           "picked). A failed copy is listed in failed by name and leaves nothing. "
+           "Refused (5063, data.reason folder_missing) when the disk folder is gone.")
+
+
+class FoldersFilesRemoveParams(FoldersFilesParams):
+    """``path``: the file's path from ``files/``, as listed."""
+
+    path: str
+
+
+method("folders.files.remove", params=FoldersFilesRemoveParams, result=FoldersFilesResult,
+       doc="Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a "
+           "link leading outside is refused (5063).")
