@@ -76,17 +76,20 @@ import {
 } from './hpc-cluster'
 import { $hpcViewOn } from './hpc-connection'
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
+import { HPC_TRASH, HpcEmptyTrash } from './hpc-trash'
+
+// Where it was before the HPC page shared it (hpc-trash.tsx).
+export { hpcTrashSize } from './hpc-trash'
 
 export const HPC_SETTINGS = {
   account: 'Default account',
   ...HPC_ATHENA_JOBS,
+  ...HPC_TRASH,
   jobsOnPage: 'Your jobs, and "Cancel all Athena jobs", are on the HPC page.',
   openPage: 'Open HPC',
+  trashOnPage: 'What is in the trash, and Restore, are on the HPC page.',
   accountHint: 'The Slurm account your jobs are charged to.',
   delete: 'Delete settings',
-  emptyTrash: 'Empty trash',
-  emptyTrashCancel: 'Keep',
-  emptyTrashConfirm: 'Delete for good',
   failed: 'Athena could not save the settings. Try again.',
   folderList: 'One folder per line',
   forget: 'Forget',
@@ -135,13 +138,6 @@ export const HPC_SETTINGS = {
   testUnsaved: 'Save your changes to test them.',
   testing: 'Testing…',
   title: 'HPC cluster',
-  trash: 'Trash',
-  trashEmpty: 'The trash is empty.',
-  trashFailed: 'Athena could not look at the trash. Try again.',
-  trashHint:
-    'Files the agent deletes on the cluster go to a trash folder (.athena/trash) and can be restored. They count against your quota until you empty the trash.',
-  trashSignIn: 'Test the connection to see the trash.',
-  trashSize: (kilobytes: number) => `The trash holds ${hpcTrashSize(kilobytes)}.`,
   username: 'HPC username',
   usernameHint: 'The name you sign in to the cluster with. Local models use the same one.',
   writeFolders: 'More write folders',
@@ -155,17 +151,6 @@ export const HPC_SETTINGS_EXAMPLES: Readonly<Record<'account' | 'partition' | 'p
   partition: 'gpu',
   projectFolder: defaultProjectFolder('jdoe'),
   username: 'jdoe'
-}
-
-/** A size on the cluster in plain words, from kilobytes. */
-export function hpcTrashSize(kilobytes: number): string {
-  if (kilobytes < 1024) {
-    return `${kilobytes} KB`
-  }
-
-  const megabytes = kilobytes / 1024
-
-  return megabytes < 1024 ? `${Math.round(megabytes)} MB` : `${(megabytes / 1024).toFixed(1)} GB`
 }
 
 /** What the form says of a list of folders main would refuse. */
@@ -495,31 +480,29 @@ function HpcSettingsForm({
 
 /**
  * The trash of the agent's deletes on the cluster (slice 23): its size, and "Empty trash", which asks once more
- * before main removes it for good. The size is asked when the row shows and main is signed in.
+ * before main removes it for good (hpc-trash.tsx). The size is asked when the row shows and main is signed in.
+ * With the HPC page (row F20, `pageOn`) the items are listed there, with Restore: the row says so and leads there.
  */
-function HpcTrashRow({ signedIn }: { signedIn: boolean }) {
+function HpcTrashRow({ pageOn, signedIn }: { pageOn: boolean; signedIn: boolean }) {
   const [size, setSize] = useState<'failed' | 'unknown' | number>('unknown')
   const [busy, setBusy] = useState(false)
-  const [confirming, setConfirming] = useState(false)
 
-  const ask = async (action: 'empty' | 'size') => {
-    setBusy(true)
-    const result = await hpcClusterTrash(action)
-    setBusy(false)
-    setConfirming(false)
+  const said = (result: Awaited<ReturnType<typeof hpcClusterTrash>>) =>
     setSize(result?.ok ? result.kilobytes : result && result.failure !== 'failed' ? 'unknown' : 'failed')
-  }
 
   useEffect(() => {
     if (signedIn) {
-      void ask('size')
+      setBusy(true)
+      void hpcClusterTrash('size').then(result => {
+        setBusy(false)
+        said(result)
+      })
     } else {
       setSize('unknown')
-      setConfirming(false)
     }
   }, [signedIn])
 
-  const said =
+  const text =
     size === 'failed'
       ? HPC_SETTINGS.trashFailed
       : size === 'unknown'
@@ -530,51 +513,41 @@ function HpcTrashRow({ signedIn }: { signedIn: boolean }) {
           ? HPC_SETTINGS.trashEmpty
           : HPC_SETTINGS.trashSize(size)
 
+  const empty = <HpcEmptyTrash disabled={busy || size === 0} onAnswer={said} signedIn={signedIn} />
+
   return (
     <ListRow
       action={
-        confirming ? (
+        pageOn ? (
           <span className="flex items-center gap-2">
-            <Button disabled={busy} onClick={() => setConfirming(false)} size="sm" type="button" variant="ghost">
-              {HPC_SETTINGS.emptyTrashCancel}
-            </Button>
             <Button
-              data-testid="athena-hpc-trash-confirm"
-              disabled={busy}
-              onClick={() => void ask('empty')}
+              data-testid="athena-hpc-trash-open-page"
+              onClick={() => requestRoute(HPC_PAGE_ROUTE)}
               size="sm"
               type="button"
-              variant="destructive"
+              variant="outline"
             >
-              {HPC_SETTINGS.emptyTrashConfirm}
+              {HPC_SETTINGS.openPage}
             </Button>
+            {empty}
           </span>
         ) : (
-          <Button
-            data-testid="athena-hpc-trash-empty"
-            disabled={busy || !signedIn || size === 0}
-            onClick={() => setConfirming(true)}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {HPC_SETTINGS.emptyTrash}
-          </Button>
+          empty
         )
       }
       below={
-        said ? (
+        text ? (
           <p
             className={size === 'failed' ? 'mt-1 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}
             data-testid="athena-hpc-trash-size"
             role={size === 'failed' ? 'alert' : 'status'}
           >
-            {said}
+            {text}
           </p>
         ) : null
       }
       className="border-t border-(--ui-stroke-tertiary)"
-      description={HPC_SETTINGS.trashHint}
+      description={pageOn ? `${HPC_SETTINGS.trashHint} ${HPC_SETTINGS.trashOnPage}` : HPC_SETTINGS.trashHint}
       title={HPC_SETTINGS.trash}
     />
   )
@@ -668,7 +641,7 @@ export function AthenaHpcSettings() {
           }
           title={HPC_SETTINGS.pause}
         />
-        {state.saved ? <HpcTrashRow signedIn={state.signedIn} /> : null}
+        {state.saved ? <HpcTrashRow pageOn={pageOn} signedIn={state.signedIn} /> : null}
         {/* With the HPC page (row F20) the jobs are there, "Cancel all Athena jobs" too (hpc-jobs-section.tsx). */}
         {state.saved ? pageOn ? <HpcJobsOnPageRow /> : <HpcAthenaJobsRow signedIn={state.signedIn} /> : null}
       </HpcFieldGroup>

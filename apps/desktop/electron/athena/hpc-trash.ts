@@ -13,10 +13,29 @@
 // - It is the user's own act, in the Athena window: it works while the agent's cluster access is paused, and it
 //   shows no card. Main signs in with what it holds and never asks from here; not signed in, the page says so.
 // - Emptying removes each trash folder for good (`rm -rf`). Nothing else in `.athena` is touched.
+// - With the HPC page (F20 slice 11, row F20 on) the same channel also lists the items of those trash folders
+//   (`list`) and puts one back (`restore`). With the row off both are unknown actions, as before.
+//   - `list` is the `trash` step of the file tool (hpc-files-node.ts) over those folders: each item with where it
+//     was, when it was deleted, its size and what it is, newest first.
+//   - `restore` is the file tool's restore (hpc-files.ts `hpcRestoreFromTrash`) with those folders as the write
+//     folders, so every check is the same: the window names an item, never a place. The item must be an entry of
+//     one of those trash folders once the node followed every link, and it goes back to the place the trash
+//     itself recorded, inside the same folder, under no denied folder, not into `.athena`, never over something.
+//   - Nothing of an item is logged, and a refusal here is the user's own, so it is not recorded as a policy
+//     decision.
 
 import type { HpcCluster } from './hpc-cluster'
-import { defaultScratchFolder, type HpcClusterState, hpcFolderLines, type HpcTrashResult } from './hpc-cluster-types'
-import { hpcFilesStep } from './hpc-files-node'
+import {
+  defaultScratchFolder,
+  type HpcClusterState,
+  hpcFolderLines,
+  type HpcTrashListResult,
+  type HpcTrashRestoreFailure,
+  type HpcTrashRestoreResult,
+  type HpcTrashResult
+} from './hpc-cluster-types'
+import { hpcFilePath, type HpcFilesResult, hpcResolve, hpcRestoreFromTrash, hpcTrashListing } from './hpc-files'
+import { HPC_TRASH_MAX_ITEMS, hpcFilesStep } from './hpc-files-node'
 import { readHpcSavedSessions } from './hpc-saved-sessions'
 
 const STEP_TIMEOUT_MS = 60_000
@@ -35,20 +54,30 @@ export function hpcTrashFolders(athenaDir: string, settings: HpcClusterState['se
 
 export interface HpcTrashOptions {
   athenaDir: string
+  /** `hpc.denied_paths` as the signed client config says now: a restore never ends under one (default: none). */
+  deniedPaths?: () => readonly string[]
   /** How long the step on the login node may take, in ms. */
   stepTimeoutMs?: number
+  /** Whether feature row F20 is on now: `list` and `restore` are only answered then (default: it is not). */
+  viewOn?: () => boolean
 }
 
-/** The size of the trash (`{ action: 'size' }`), or empty it and answer what is left (`{ action: 'empty' }`). */
-export async function hpcTrash(
-  cluster: Pick<HpcCluster, 'client' | 'signInQuietly' | 'state'>,
-  input: unknown,
-  options: HpcTrashOptions
-): Promise<HpcTrashResult> {
-  const action = (input as { action?: unknown } | null | undefined)?.action
+type TrashCluster = Pick<HpcCluster, 'client' | 'signInQuietly' | 'state'>
+type TrashAnswer = HpcTrashListResult | HpcTrashRestoreResult | HpcTrashResult
 
-  if (action !== 'size' && action !== 'empty') {
-    return { failure: 'failed', ok: false }
+const FAILED = { failure: 'failed', ok: false } as const
+
+/**
+ * The size of the trash (`{ action: 'size' }`), or empty it and answer what is left (`{ action: 'empty' }`). With
+ * row F20 on also its items (`{ action: 'list' }`) and one of them put back (`{ action: 'restore', item }`).
+ */
+export async function hpcTrash(cluster: TrashCluster, input: unknown, options: HpcTrashOptions): Promise<TrashAnswer> {
+  const request = (input ?? {}) as { action?: unknown; item?: unknown }
+  const { action } = request
+  const page = (action === 'list' || action === 'restore') && options.viewOn?.() === true
+
+  if (action !== 'size' && action !== 'empty' && !page) {
+    return FAILED
   }
 
   const failure = await cluster.signInQuietly()
@@ -63,16 +92,23 @@ export async function hpcTrash(
   }
 
   const folders = hpcTrashFolders(options.athenaDir, cluster.state().settings)
-  const answer = await hpcFilesStep(client, action, folders, { timeoutMs: options.stepTimeoutMs ?? STEP_TIMEOUT_MS })
+  const timeoutMs = options.stepTimeoutMs ?? STEP_TIMEOUT_MS
 
-  if ('failure' in answer || !answer.lines.includes('done')) {
-    return { failure: 'failed', ok: false }
+  if (action === 'restore') {
+    return restoreItem(client, request.item, folders, timeoutMs, options.deniedPaths?.() ?? [])
   }
 
-  const sizes = answer.lines
-    .filter(line => line.startsWith('size:'))
-    .map(line => Number(line.slice('size:'.length)))
-    .filter(size => Number.isSafeInteger(size) && size >= 0)
+  if (action === 'list') {
+    return listItems(client, folders, timeoutMs)
+  }
+
+  const answer = await hpcFilesStep(client, action as 'empty' | 'size', folders, { timeoutMs })
+
+  if ('failure' in answer || !answer.lines.includes('done')) {
+    return FAILED
+  }
+
+  const sizes = trashSizes(answer.lines)
 
   return {
     emptied: action === 'empty',
@@ -80,4 +116,101 @@ export async function hpcTrash(
     kilobytes: sizes.reduce((sum, size) => sum + size, 0),
     ok: true
   }
+}
+
+type SignedInClient = NonNullable<HpcCluster['client']>
+
+const trashSizes = (lines: readonly string[]): number[] =>
+  lines
+    .filter(line => line.startsWith('size:'))
+    .map(line => Number(line.slice('size:'.length)))
+    .filter(size => Number.isSafeInteger(size) && size >= 0)
+
+/** The items of the trash of each folder, newest first. */
+async function listItems(
+  client: SignedInClient,
+  folders: readonly string[],
+  timeoutMs: number
+): Promise<HpcTrashListResult> {
+  // Where each folder really is, so a folder named twice (once through a link) is listed and counted once.
+  const resolved = await hpcResolve(client, 'follow', '/', { workingDirectory: '/', write: [...folders] }, timeoutMs)
+
+  if ('failure' in resolved) {
+    return FAILED
+  }
+
+  const answer = await hpcFilesStep(client, 'trash', [String(HPC_TRASH_MAX_ITEMS), ...new Set(resolved.write)], {
+    maxBytes: 4 * 1024 * 1024,
+    timeoutMs
+  })
+
+  if ('failure' in answer || !answer.lines.includes('done')) {
+    return FAILED
+  }
+
+  const items = hpcTrashListing(answer)
+    .map(listed => ({
+      deletedAt: listed.deleted_at,
+      item: listed.trash_path,
+      kilobytes: listed.kilobytes,
+      kind: listed.kind,
+      originalPath: listed.original_path
+    }))
+    // Newest first; what the trash gives no time for comes last. The sort keeps the node's order among equals.
+    .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
+
+  return {
+    items,
+    kilobytes: trashSizes(answer.lines).reduce((sum, size) => sum + size, 0),
+    more: answer.lines.includes('more'),
+    ok: true
+  }
+}
+
+/** What the page is told of a restore that did not happen. */
+function restoreFailure(result: HpcFilesResult): HpcTrashRestoreFailure {
+  if (result.status === 'refused') {
+    return result.code === 'session_folder' ? 'failed' : result.code
+  }
+
+  switch (result.status) {
+    case 'exists':
+      return 'exists'
+
+    // Not an item of a covered trash, or one that is no longer there (restored or emptied in the meantime).
+    case 'not_found':
+
+    case 'not_in_trash':
+
+    case 'unresolvable':
+      return 'not_in_trash'
+
+    default:
+      return 'failed'
+  }
+}
+
+/** Put the item the window named back where the trash says it was. */
+async function restoreItem(
+  client: SignedInClient,
+  item: unknown,
+  folders: readonly string[],
+  timeoutMs: number,
+  denied: readonly string[]
+): Promise<HpcTrashRestoreResult> {
+  // A full path with no `..`, as the list gave it; anything else names no item.
+  const path = typeof item === 'string' && item.startsWith('/') ? hpcFilePath(item, '/') : null
+
+  if (!path) {
+    return { failure: 'not_in_trash', ok: false }
+  }
+
+  const result = await hpcRestoreFromTrash(
+    client,
+    path,
+    { workingDirectory: '/', write: [...folders] },
+    { denied, refused: code => ({ code, message: '', status: 'refused' }), timeoutMs }
+  )
+
+  return result.status === 'restored' ? { ok: true, path: result.path } : { failure: restoreFailure(result), ok: false }
 }

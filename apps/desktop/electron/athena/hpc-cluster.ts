@@ -73,6 +73,7 @@ import {
   writeHpcSettingsFile
 } from './hpc-settings'
 import { hpcTrash } from './hpc-trash'
+import { HPC_VIEW_FEATURE } from './hpc-view-types'
 import { policyRefusalMessage } from './policy-seams'
 
 export interface HpcClusterTimings {
@@ -573,7 +574,18 @@ export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcC
   options.ipcMain.handle(
     HPC_CLUSTER_CHANNELS.trash,
     // The user's own act: it is not the agent's, so the pause switch does not stop it.
-    guarded(HPC_CLUSTER_CHANNELS.trash, payload => hpcTrash(cluster, payload, { athenaDir: options.athenaDir }))
+    // Its items and the restore of one are the HPC page's (F20 slice 11): answered only while row F20 is on.
+    guarded(HPC_CLUSTER_CHANNELS.trash, payload =>
+      hpcTrash(cluster, payload, {
+        athenaDir: options.athenaDir,
+        deniedPaths: () => hpcDeniedPaths(snapshot()),
+        viewOn: () => {
+          const current = snapshot()
+
+          return current !== null && featureStates(current.config).flag(HPC_VIEW_FEATURE)
+        }
+      })
+    )
   )
   options.ipcMain.handle(
     HPC_CLUSTER_CHANNELS.jobs,

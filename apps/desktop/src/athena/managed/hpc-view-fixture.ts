@@ -1,8 +1,17 @@
-// For tests of the F20 screens that show the agent's sessions (slices 09 and 10): main's side of
-// `window.athenaDesktop.hpcCluster` and `.hpcView`, and the client config with rows F19 and F20 on or off.
+// For tests of the F20 screens that show the agent's sessions (slices 09 and 10) and the trash (slice 11): main's
+// side of `window.athenaDesktop.hpcCluster` and `.hpcView`, and the client config with rows F19 and F20 on or off.
 import { vi } from 'vitest'
 
-import type { AthenaHpcClusterApi, HpcClusterState, HpcTestResult } from '../../../electron/athena/hpc-cluster-types'
+import type {
+  AthenaHpcClusterApi,
+  HpcClusterState,
+  HpcTestResult,
+  HpcTrashListItem,
+  HpcTrashListResult,
+  HpcTrashRestoreFailure,
+  HpcTrashRestoreResult,
+  HpcTrashResult
+} from '../../../electron/athena/hpc-cluster-types'
 import type {
   AthenaHpcViewApi,
   HpcViewJob,
@@ -76,10 +85,38 @@ export const hpcFixtureJob = (id: string, patch: Partial<HpcViewJob> = {}): HpcV
   ...patch
 })
 
-/** Main's side of `window.athenaDesktop.hpcCluster`: the saved settings, the sign-in, the pause. */
-export function fakeHpcCluster(options: { paused?: boolean; signedIn?: boolean } = {}) {
+/** An item of the trash as main lists it: `name` deleted from the project folder, `minutesAgo` minutes ago. */
+export const hpcFixtureTrashItem = (
+  name: string,
+  minutesAgo: number,
+  patch: Partial<HpcTrashListItem> = {}
+): HpcTrashListItem => ({
+  deletedAt: Date.now() - minutesAgo * 60_000,
+  item: `${FOLDER}/.athena/trash/20261205T211503Z-${name.length.toString(16).padStart(6, '0')}/${name}`,
+  kilobytes: 4,
+  kind: 'file',
+  originalPath: `${FOLDER}/${name}`,
+  ...patch
+})
+
+/**
+ * Main's side of `window.athenaDesktop.hpcCluster`: the saved settings, the sign-in, the pause, and the trash on
+ * the cluster (the items as given, newest first; a restore takes the item out, an empty takes them all).
+ */
+export function fakeHpcCluster(options: { paused?: boolean; signedIn?: boolean; trash?: HpcTrashListItem[] } = {}) {
   const listeners = new Set<(next: HpcClusterState) => void>()
-  const main = { paused: options.paused ?? false, signedIn: options.signedIn ?? true }
+
+  const main = {
+    paused: options.paused ?? false,
+    /** What main answers a restore instead of doing it; null: it does it. */
+    refuseRestore: null as HpcTrashRestoreFailure | null,
+    signedIn: options.signedIn ?? true,
+    trash: options.trash ?? [],
+    /** Whether main says the trash holds more items than it listed. */
+    trashMore: false
+  }
+
+  const trashSize = () => main.trash.reduce((sum, item) => sum + (item.kilobytes ?? 0), 0)
 
   const state = (): HpcClusterState => ({
     host: 'slogin.ccm.sickkids.ca',
@@ -111,7 +148,33 @@ export function fakeHpcCluster(options: { paused?: boolean; signedIn?: boolean }
     signOut: vi.fn(async () => state()),
     status: vi.fn(async () => state()),
     test: vi.fn(async (): Promise<HpcTestResult> => ({ failure: 'sign_in_needed', ok: false, state: state() })),
-    trash: vi.fn(async () => ({ failure: 'not_signed_in' as const, ok: false as const }))
+    trash: vi.fn(async (action: 'empty' | 'size'): Promise<HpcTrashResult> => {
+      if (!main.signedIn) {
+        return { failure: 'not_signed_in', ok: false }
+      }
+
+      if (action === 'empty') {
+        main.trash = []
+      }
+
+      return { emptied: action === 'empty', folders: main.trash.length > 0 ? 1 : 0, kilobytes: trashSize(), ok: true }
+    }),
+    trashList: vi.fn(async (): Promise<HpcTrashListResult> =>
+      main.signedIn
+        ? { items: [...main.trash], kilobytes: trashSize(), more: main.trashMore, ok: true }
+        : { failure: 'not_signed_in', ok: false }
+    ),
+    trashRestore: vi.fn(async (item: string): Promise<HpcTrashRestoreResult> => {
+      const found = main.trash.find(other => other.item === item)
+
+      if (main.refuseRestore || !found?.originalPath) {
+        return { failure: main.refuseRestore ?? 'not_in_trash', ok: false }
+      }
+
+      main.trash = main.trash.filter(other => other !== found)
+
+      return { ok: true, path: found.originalPath }
+    })
   } satisfies AthenaHpcClusterApi
 
   return { api, main, set }

@@ -126,6 +126,9 @@ export function exposeAthenaBridge(): void {
       // Slice 23: the size of the trash of the agent's deletes, and "Empty trash".
       trash: (action: 'empty' | 'size') =>
         ipcRenderer.invoke(HPC_CLUSTER_TRASH, { action: action === 'empty' ? 'empty' : 'size' }),
+      // F20 slice 11: the items of that trash, and one of them put back.
+      trashList: () => ipcRenderer.invoke(HPC_CLUSTER_TRASH, { action: 'list' }),
+      trashRestore: (item: string) => ipcRenderer.invoke(HPC_CLUSTER_TRASH, { action: 'restore', item: String(item) }),
       // Slice 30: how many jobs Athena submitted are queued, and "Cancel all Athena jobs".
       jobs: (action: 'cancel' | 'count') =>
         ipcRenderer.invoke(HPC_CLUSTER_JOBS, { action: action === 'cancel' ? 'cancel' : 'count' }),

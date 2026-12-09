@@ -32,6 +32,8 @@ import {
   type HpcSettingsField,
   type HpcTestFailure,
   type HpcTestResult,
+  type HpcTrashListResult,
+  type HpcTrashRestoreResult,
   type HpcTrashResult
 } from '../../../electron/athena/hpc-cluster-types'
 
@@ -173,6 +175,29 @@ export async function pauseHpcCluster(paused: boolean): Promise<boolean> {
 export async function hpcClusterTrash(action: 'empty' | 'size'): Promise<HpcTrashResult | null> {
   try {
     return (await clusterApi()?.trash(action)) ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The items of that trash, newest first (F20 slice 11). Answers what main said; null when main did not answer.
+ */
+export async function hpcClusterTrashList(): Promise<HpcTrashListResult | null> {
+  try {
+    return (await clusterApi()?.trashList()) ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Put one item of that list back where it was deleted from (F20 slice 11): `item` is what the list named it by.
+ * Answers what main said; null when main did not answer.
+ */
+export async function hpcClusterTrashRestore(item: string): Promise<HpcTrashRestoreResult | null> {
+  try {
+    return (await clusterApi()?.trashRestore(item)) ?? null
   } catch {
     return null
   }

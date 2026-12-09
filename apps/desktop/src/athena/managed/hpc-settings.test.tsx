@@ -163,6 +163,9 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
 
         return { emptied: action === 'empty', folders: main.trash > 0 ? 1 : 0, kilobytes: main.trash, ok: true }
       }),
+      // The items and the restore are the HPC page's (F20 slice 11): this section never asks for them.
+      trashList: vi.fn(async () => ({ failure: 'failed' as const, ok: false as const })),
+      trashRestore: vi.fn(async () => ({ failure: 'failed' as const, ok: false as const })),
       jobs: vi.fn(async (action: 'cancel' | 'count'): Promise<HpcAthenaJobsResult> => {
         if (!main.signedIn) {
           return { failure: 'not_signed_in', ok: false }
@@ -1085,6 +1088,52 @@ describe('Settings › HPC cluster: the trash', () => {
 
     await waitFor(() => expect(said.textContent).toBe(HPC_SETTINGS.trashFailed))
     expect(said.getAttribute('role')).toBe('alert')
+  })
+
+  test('row F20 on: the row keeps the size and "Empty trash", and gains "Open HPC" to the page', async () => {
+    const main = fakeMain(SAVED)
+
+    main.signedIn = true
+    main.trash = 12_800
+    open(main)
+    await shown()
+
+    await waitFor(async () => expect((await size()).textContent).toBe('The trash holds 13 MB.'))
+    expect(screen.getByTestId('athena-hpc-group-access').textContent).toContain(HPC_SETTINGS.trashOnPage)
+    expect(empty().disabled).toBe(false)
+
+    fireEvent.click(screen.getByTestId('athena-hpc-trash-open-page'))
+    expect($routeRequest.get()?.path).toBe(HPC_PAGE_ROUTE)
+    // The items are the page's: this row asks for the size only.
+    expect(main.api.trash.mock.calls).toEqual([['size']])
+    expect(main.api.trashList).not.toHaveBeenCalled()
+
+    // "Empty trash" still works from here.
+    fireEvent.click(empty())
+    fireEvent.click(screen.getByTestId('athena-hpc-trash-confirm'))
+    await waitFor(async () => expect((await size()).textContent).toBe(HPC_SETTINGS.trashEmpty))
+    expect(main.trash).toBe(0)
+  })
+
+  test('row F20 off: the row is as slice 23 built it, with no way to a page that is not there', async () => {
+    const main = fakeMain(SAVED)
+
+    main.signedIn = true
+    main.trash = 12_800
+    open(main, snapshot({ f20: 'off' }))
+    await shown()
+
+    await waitFor(async () => expect((await size()).textContent).toBe('The trash holds 13 MB.'))
+    expect(screen.queryByTestId('athena-hpc-trash-open-page')).toBeNull()
+    expect(screen.getByTestId('athena-hpc-group-access').textContent).not.toContain(HPC_SETTINGS.trashOnPage)
+    expect(screen.getByTestId('athena-hpc-group-access').textContent).toContain(HPC_SETTINGS.trashHint)
+    expect(empty().disabled).toBe(false)
+
+    fireEvent.click(empty())
+    fireEvent.click(screen.getByTestId('athena-hpc-trash-confirm'))
+    await waitFor(async () => expect((await size()).textContent).toBe(HPC_SETTINGS.trashEmpty))
+    expect(main.api.trash.mock.calls).toEqual([['size'], ['empty']])
+    expect(main.api.trashList).not.toHaveBeenCalled()
   })
 
   test('a size is said in plain units', () => {

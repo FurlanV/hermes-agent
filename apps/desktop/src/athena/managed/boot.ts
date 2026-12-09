@@ -15,6 +15,7 @@ import { installHpcPage } from './hpc-page'
 import { installHpcSessionChip } from './hpc-session-chip'
 import { installHpcSessionsSection } from './hpc-sessions-section'
 import { installHpcStatusItem } from './hpc-status-item'
+import { installHpcTrashSection } from './hpc-trash-section'
 import { connectHpcView } from './hpc-view'
 import { installModelPolicy } from './model-policy'
 import { installToolInstallPolicy } from './tool-installs'
@@ -35,6 +36,8 @@ installHpcJobsView()
 connectHpcView()
 // F20 slice 09: the "Agent sessions" section of the page.
 installHpcSessionsSection()
+// F20 slice 11: the "Trash" section of the page.
+installHpcTrashSection()
 // F20 slice 10: the session chip in the composer of a chat that holds a session.
 installHpcSessionChip()
 

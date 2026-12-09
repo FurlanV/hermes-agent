@@ -101,7 +101,9 @@ function fakeCluster(options: { paused?: boolean; saved?: boolean; signedIn?: bo
     status: vi.fn(async () => state()),
     // Main holds nothing to sign in with, so the dialog must ask.
     test: vi.fn(async (): Promise<HpcTestResult> => ({ failure: 'sign_in_needed', ok: false, state: state() })),
-    trash: vi.fn(async () => ({ failure: 'not_signed_in' as const, ok: false as const }))
+    trash: vi.fn(async () => ({ failure: 'not_signed_in' as const, ok: false as const })),
+    trashList: vi.fn(async () => ({ failure: 'not_signed_in' as const, ok: false as const })),
+    trashRestore: vi.fn(async () => ({ failure: 'not_signed_in' as const, ok: false as const }))
   } satisfies AthenaHpcClusterApi
 
   return { api, set }

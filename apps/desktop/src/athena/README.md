@@ -184,14 +184,14 @@ node apps/desktop/src/athena/scripts/nous-inventory.mjs --check  # stale? unclas
 `HERMES_DESKTOP_VARIANT=athena` selects a bootstrap-shaped build (no bundled
 payload) with:
 
-| Value | Athena | Stock |
-|---|---|---|
-| app / bundle id | `ca.sickkids.athena` | `com.nousresearch.hermes` |
-| display / executable name | `Athena` | `Hermes` |
-| userData | `~/Library/Application Support/Athena` | `…/Hermes` |
-| update feed | none (`channel: null`, no `app-update.yml`) | GitHub / R2 |
-| install stamp `updateMechanism` | `external` (MDM owns updates) | `self` |
-| MSIX publisher display name | `SickKids` | `Nous Research` |
+| Value                           | Athena                                      | Stock                     |
+| ------------------------------- | ------------------------------------------- | ------------------------- |
+| app / bundle id                 | `ca.sickkids.athena`                        | `com.nousresearch.hermes` |
+| display / executable name       | `Athena`                                    | `Hermes`                  |
+| userData                        | `~/Library/Application Support/Athena`      | `…/Hermes`                |
+| update feed                     | none (`channel: null`, no `app-update.yml`) | GitHub / R2               |
+| install stamp `updateMechanism` | `external` (MDM owns updates)               | `self`                    |
+| MSIX publisher display name     | `SickKids`                                  | `Nous Research`           |
 
 `artifactNamePascal` is `SickKidsAthena`, deliberately different from
 `appNamePascal` (`Athena`). That difference is how the runtime
@@ -206,30 +206,30 @@ placeholders until the SickKids code-signing certificate and help page exist.
 
 Keep the diff to these, plus this folder (D05 › Upstream files touched).
 
-| File | Change |
-|---|---|
-| `product-identity.cjs` | `athena` variant read from `branding.json` |
-| `scripts/write-build-stamp.mjs` | `athena` → `updateMechanism: 'external'`, payload `bootstrap`, stamp field `brand: 'athena'` |
-| `scripts/bundle-electron-main.mjs` | Re-derive the `athena` identity from the stamp's `brand` (the stamp payload stays `bootstrap`). Not in D05's original list; needed so the baked runtime identity is Athena, not Hermes |
-| `electron-builder.config.cjs` | MSIX publisher from `branding.json` |
-| `assets/icon.{icns,ico,png}`, `assets/icon-dark.{icns,ico,png}`, `assets/icon-mac.png`, `assets/icon.icon/Assets/*.png` | Binary replace by `make-icons.sh` |
-| `public/apple-touch-icon.png` | Binary replace by `make-icons.sh` |
-| `electron/main.ts` | The four main-window `title: 'Hermes'` literals → `APP_NAME`; the Windows AUMID fallback → the identity `appId` |
-| `electron/challenge-window.ts` | Window title from the identity display name. Not in D05's list; it was the last `'Hermes'` window-title literal in the main process |
-| `index.html` | Title, `theme-color`, pre-paint fallback colours |
-| `src/themes/presets.ts` | Register the `athena` skin; `DEFAULT_SKIN_NAME = 'athena'` |
-| `src/themes/{backend-sync,classic-skin,persist-accent}.test.*` | Read the default skin from `DEFAULT_SKIN_NAME` instead of hard-coding `'nous'` |
-| `src/components/assistant-ui/thread/index.tsx` | Fresh draft shows the `chat.empty` slot (the Athena splash) instead of core's intro. Not in D05's list: `chat.empty` only mounts for existing sessions, so the splash could not reach the launch screen otherwise |
-| `src/plugins/athena-brand/plugin.tsx` | New: one-line re-export that joins the bundled-plugin glob |
-| `product-identity.d.cts` | Optional `copyright` field (Athena variant only) |
-| `package.json` | `author: "SickKids"`, `copyright` crediting Hermes Agent (MIT) |
-| `electron-builder.config.cjs` | Athena `copyright` and Linux maintainer from `branding.json` |
-| `electron/main.ts` | About panel copyright from the identity (two places) |
-| `scripts/set-exe-identity.mjs` | Windows exe name, company and copyright from `branding.json` for the Athena variant |
-| `src/components/onboarding/providers.tsx` | `sortProviders` drops hidden (Nous) providers: the choke point for every OAuth provider list |
-| `src/components/onboarding/index.tsx` | No featured Nous row on the key form; custom-endpoint docs link → `supportUrl` |
-| `src/app/settings/constants.ts` | Hidden provider key groups filtered (Nous Portal) |
-| `src/lib/docs.ts`, `src/lib/error-surface.ts`, `src/app/chat/sidebar/section-states.tsx`, `src/components/version-details.tsx` | Docs / support / commit links → `supportUrl` |
+| File                                                                                                                           | Change                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `product-identity.cjs`                                                                                                         | `athena` variant read from `branding.json`                                                                                                                                                                        |
+| `scripts/write-build-stamp.mjs`                                                                                                | `athena` → `updateMechanism: 'external'`, payload `bootstrap`, stamp field `brand: 'athena'`                                                                                                                      |
+| `scripts/bundle-electron-main.mjs`                                                                                             | Re-derive the `athena` identity from the stamp's `brand` (the stamp payload stays `bootstrap`). Not in D05's original list; needed so the baked runtime identity is Athena, not Hermes                            |
+| `electron-builder.config.cjs`                                                                                                  | MSIX publisher from `branding.json`                                                                                                                                                                               |
+| `assets/icon.{icns,ico,png}`, `assets/icon-dark.{icns,ico,png}`, `assets/icon-mac.png`, `assets/icon.icon/Assets/*.png`        | Binary replace by `make-icons.sh`                                                                                                                                                                                 |
+| `public/apple-touch-icon.png`                                                                                                  | Binary replace by `make-icons.sh`                                                                                                                                                                                 |
+| `electron/main.ts`                                                                                                             | The four main-window `title: 'Hermes'` literals → `APP_NAME`; the Windows AUMID fallback → the identity `appId`                                                                                                   |
+| `electron/challenge-window.ts`                                                                                                 | Window title from the identity display name. Not in D05's list; it was the last `'Hermes'` window-title literal in the main process                                                                               |
+| `index.html`                                                                                                                   | Title, `theme-color`, pre-paint fallback colours                                                                                                                                                                  |
+| `src/themes/presets.ts`                                                                                                        | Register the `athena` skin; `DEFAULT_SKIN_NAME = 'athena'`                                                                                                                                                        |
+| `src/themes/{backend-sync,classic-skin,persist-accent}.test.*`                                                                 | Read the default skin from `DEFAULT_SKIN_NAME` instead of hard-coding `'nous'`                                                                                                                                    |
+| `src/components/assistant-ui/thread/index.tsx`                                                                                 | Fresh draft shows the `chat.empty` slot (the Athena splash) instead of core's intro. Not in D05's list: `chat.empty` only mounts for existing sessions, so the splash could not reach the launch screen otherwise |
+| `src/plugins/athena-brand/plugin.tsx`                                                                                          | New: one-line re-export that joins the bundled-plugin glob                                                                                                                                                        |
+| `product-identity.d.cts`                                                                                                       | Optional `copyright` field (Athena variant only)                                                                                                                                                                  |
+| `package.json`                                                                                                                 | `author: "SickKids"`, `copyright` crediting Hermes Agent (MIT)                                                                                                                                                    |
+| `electron-builder.config.cjs`                                                                                                  | Athena `copyright` and Linux maintainer from `branding.json`                                                                                                                                                      |
+| `electron/main.ts`                                                                                                             | About panel copyright from the identity (two places)                                                                                                                                                              |
+| `scripts/set-exe-identity.mjs`                                                                                                 | Windows exe name, company and copyright from `branding.json` for the Athena variant                                                                                                                               |
+| `src/components/onboarding/providers.tsx`                                                                                      | `sortProviders` drops hidden (Nous) providers: the choke point for every OAuth provider list                                                                                                                      |
+| `src/components/onboarding/index.tsx`                                                                                          | No featured Nous row on the key form; custom-endpoint docs link → `supportUrl`                                                                                                                                    |
+| `src/app/settings/constants.ts`                                                                                                | Hidden provider key groups filtered (Nous Portal)                                                                                                                                                                 |
+| `src/lib/docs.ts`, `src/lib/error-surface.ts`, `src/app/chat/sidebar/section-states.tsx`, `src/components/version-details.tsx` | Docs / support / commit links → `supportUrl`                                                                                                                                                                      |
 
 ## Managed client (F02)
 
@@ -330,7 +330,7 @@ a real filter.
   `tests/hook_sequence/test_model_metadata.py` shows hermes refusing the pick
   before the declaration and taking it right after.
 - Local models (F05 slice 05): a bridge model (`models.allowed[].provider:
-  bridge`) is a model on a server only the laptop reaches, through the HPC
+bridge`) is a model on a server only the laptop reaches, through the HPC
   bridge, on hermes's second provider `custom:athena-vllm`.
   - It is on the role's list only while three things hold: the config's
     `local_models.enabled`, feature row `F05`, and a live bridge record.
@@ -352,7 +352,7 @@ a real filter.
     `client/profiles/README.md` › "Local models: the second provider"; stale
     means absent: unreadable, not loopback, not a port, or its `pid` is gone).
     Main puts it in every client-config snapshot as `hpcBridge` (`{address,
-    port, connectedAt}`, absent while there is none) and polls it with the
+port, connectedAt}`, absent while there is none) and polls it with the
     other inputs, every second, so the bridge coming or going is pushed to
     every window and to main's own REST seam like a config change.
     `ManagedModels.localModels` (`on`, `bridgeUp`, `configured`) says what the
@@ -375,7 +375,7 @@ a real filter.
     are left out by `overrides` in the root `pnpm-workspace.yaml`
     (`ssh2>cpu-features`, `ssh2>nan`: `-`), and its install script, which only
     compiles an optional cipher addon, is denied there by name (`allowBuilds:
-    ssh2: false`), so no build host needs a compiler (macOS, Windows, CI).
+ssh2: false`), so no build host needs a compiler (macOS, Windows, CI).
     ssh2 reads CommonJS's `__dirname` while it loads, which main's ES-module
     bundle does not have: the bridge loads it on the first connection attempt
     (`loadSsh2`), never at startup. `hpc-bridge-bundle.test.ts` builds a bundle
@@ -387,7 +387,7 @@ a real filter.
     `resume`) and when `net.isOnline()` turns true again.
   - The login host's key: `electron/athena/hpc-bridge-host-keys.ts` is the
     pin table bundled in the build, `{"<host>[:<port>]": [<key line or
-    SHA256:… fingerprint>, …]}`. It pins one key for
+SHA256:… fingerprint>, …]}`. It pins one key for
     `login5.ccm.sickkids.ca`, recorded on 2026-11-13 from the owner's
     known_hosts (`SHA256:FJ3J1rGZ1+eFtI8vkGwfITtOQ1sBZ1zCh1Bd90p4yU8`) and
     still to be compared with what HPC support publishes. A host with no
@@ -454,19 +454,19 @@ a real filter.
     it down the same way. `connected` is announced once a first server
     answers, or once all have been asked.
   - **Status**: slice 06's fields, plus `servers: {"<id>": {state, port?,
-    reason?}}` while `connected`, with `state` one of `checking`, `up`,
+reason?}}` while `connected`, with `state` one of `checking`, `up`,
     `down` (`target_unreachable`, `local_port_unavailable`). The top-level
     `port` is the default server's forward, absent while that server is down.
     A change in `servers` alone does not move `since`.
   - **The bridge record is version 2**: `{version: 2, address, pid,
-    connected_at, port?, servers: {"<id>": {port}}}`, listing the servers
+connected_at, port?, servers: {"<id>": {port}}}`, listing the servers
     whose forward is up; `port` repeats the default server's while it is up
     (what version 1 had). It is rewritten when one server comes or goes and
     removed when none is up. Readers (`readBridgeRecord`, athena's
     `read_record`) take a version 1 record as the default server alone, drop
     an entry whose id or port is not one, and treat a record with no usable
     server as stale. The snapshot's `hpcBridge` gains `servers` (`{"<id>":
-    port}`) and its `port` is optional; `bridgePorts()` reads either form.
+port}`) and its `port` is optional; `bridgePorts()` reads either form.
   - **One hermes provider per server** (`bridgeProviderFor` in
     `model-policy.ts`, athena's `bridge_provider`): `custom:athena-vllm` for
     the default server, `custom:athena-local-<id>` for another. A bridge
@@ -648,7 +648,7 @@ a real filter.
   included, and every tile in `$sessionStates`) whose model id left the list
   is switched once to the role default (first listed model if the default is
   hidden) through the controller's own `selectModel` (`config.set key=model
-  … --provider <the target entry's provider>`, sent as slice 08's fenced
+… --provider <the target entry's provider>`, sent as slice 08's fenced
   `session.mutate`). A busy session waits for its turn to end. One toast per
   session ("GPT-6 Sol is no longer available. Switched to GPT-6 Luna.").
   With no listed model left, or a failed switch for the active session, a
@@ -730,7 +730,7 @@ a real filter.
     Settings home with a quiet notice; a page whose default sub-view is refused
     opens its first allowed child (Providers → Local models).
   - Export: `electron/athena/features.json` (`{schema_version, source,
-    features: [{id, mark, default, area, title}]}`) is generated from the
+features: [{id, mark, default, area, title}]}`) is generated from the
     registry; `feature-registry.test.ts` fails when it is stale
     (`ATHENA_WRITE_FEATURES=1` rewrites it), when the athena copy
     (`shared/athena_schemas/src/athena_schemas/data/features.json`) differs, or
@@ -880,7 +880,7 @@ a real filter.
   or unknown is `enforce`), for slices 20 and 27 too. For features:
   - `enforce`: hide and refuse (slices 15-18), and record each refusal;
   - `report`: hide and refuse nothing (remove rows stay out), pin nothing
-    (`athena config apply` pins only remove rows), and record each *use* of a
+    (`athena config apply` pins only remove rows), and record each _use_ of a
     feature an `enforce` config would refuse as `allowed_in_report`;
   - `off`: stock behaviour for features, nothing recorded.
   - A list (nav, palette, search, the key map, card buttons) asks the
@@ -892,7 +892,7 @@ a real filter.
   - Records: Electron main appends one JSON line per decision to
     `$HERMES_HOME/athena/policy-decisions.jsonl`:
     `{"ts", "source": "desktop", "kind": "feature", "id": <row>, "action":
-    "refused"|"allowed_in_report", "mode", "surface", "target"}` (the renderer
+"refused"|"allowed_in_report", "mode", "surface", "target"}` (the renderer
     sends its own over `athena:policy-decision`; main validates and stamps
     them). The same feature decision within 5 s is written once (one use
     crosses several surfaces; pages poll), a refusal once per 10 min (the
@@ -923,7 +923,7 @@ a real filter.
     IPC `hermes:plugin:probe`/`installDesktop`/`removeDesktop`,
     `hermes://plugin-desktop/…`, any disk `plugin.js` not on the list),
     `install:mcp-server` (`POST`/`PUT /api/mcp/servers`, `PUT
-    /api/mcp/servers/{name}/enabled`, `DELETE /api/mcp/servers/{name}`,
+/api/mcp/servers/{name}/enabled`, `DELETE /api/mcp/servers/{name}`,
     `/api/mcp/catalog/install`, `mcp.servers.add`/`remove`, `hermes://mcp/…`),
     `install:connector` (`connectors.*`, `hermes://connections/…`),
     `install:raw-config` (writes to `/api/config/raw`), `install:toolsets`
@@ -944,7 +944,7 @@ a real filter.
     evaluated only when the sha256 of its source is in
     `managed/desktop-plugins.json` and it declares the id listed with it (today
     only `athena`); anything else is ignored with `[athena] desktop plugin …
-    ignored` and the refusal recorded (`report` loads it and records the load).
+ignored` and the refusal recorded (`report` loads it and records the load).
     A switch change re-checks every loaded plugin. The list is part of the
     build: `node src/athena/scripts/desktop-plugin-hash.mjs --write` builds
     athena's `client/desktop-plugins/athena` in a temporary copy (its own
@@ -966,97 +966,97 @@ Keep the F02 diff to these, plus `src/athena/**` and `electron/athena/**`.
 (paths are relative to `apps/desktop/`; the base is `feature/athena-demo`,
 override with `ATHENA_F02_BASE`).
 
-| File | Change |
-|---|---|
-| `src/app/settings/index.tsx` | Nav groups go through `filterSettingsNav`; subpage children read the live filter; the Athena route guard; Export / Import / Reset ask the filter |
-| `src/app/settings/subpages.ts` | `settingsSubpages` (every subpage registry) asks the filter |
-| `src/app/settings/helpers.ts` | `sectionFieldEntries` (config section field lists, page and search) asks per field |
-| `src/app/settings/use-settings-search.ts` | Every settings-search list goes through `allowedSettingsSearchEntries` |
-| `src/app/command-palette/index.tsx` | Settings rows (root and Settings page) ask the filter |
-| `electron/main.ts` | `hermes:api` asks the REST seam first; `handleDeepLink` asks the deep-link seam before routing; Hermes Cloud and updates channels register through `guardedIpcMain` |
-| `electron/fs-ipc.ts` | Plugin install channels (`hermes:plugin:probe`, `hermes:plugin:installDesktop`) register through `guardedIpcMain` |
-| `electron/preload.ts` | `api` turns a REST refusal sentinel into the rejection (`unwrapPolicyRefusal`) |
-| `src/api/client.ts` | `HermesGateway.request` asks the JSON-RPC seam first |
-| `src/app/shell/model-catalog-menu.tsx` | Composer model menu rows and its typed-id row come from the model-options selector |
-| `src/components/model-picker.tsx` | Model picker dialog rows and its typed-id row come from the selector |
-| `src/components/model-visibility-dialog.tsx` | Edit Models rows and its typed-id row come from the selector |
-| `src/app/settings/model-settings.tsx` | Settings model selects (default model, auxiliary, MoA) read the selector's rows; the Provider row and Speed ask the filter |
-| `src/app/settings/fallback-models-field.tsx` | Fallback model rows read the selector |
-| `src/app/settings/delegation-model-provider-field.tsx` | Subagent model rows read the selector |
-| `src/app/session/hooks/use-prompt-actions/slash.ts` | `/model <id>` asks `isModelSelectable` before running on the backend |
-| `electron/main.ts` | Installs the Athena client config (`installAthenaClientConfig`) before the guarded channels register |
-| `electron/preload.ts` | Exposes `window.athenaDesktop` (`exposeAthenaBridge`) |
-| `src/main.tsx` | Imports `athena/managed/boot` (follow main's client config) before the first render |
-| `src/app/settings/about-settings.tsx` | The "Managed by SickKids · role … · config v…" line under the version; update channel, backend update card and inline Uninstall ask the filter |
-| `scripts/write-build-stamp.mjs` | `ATHENA_MANAGED_RELEASE=1` stamps `athenaManagedRelease: true` (no dev overrides) |
-| `src/app/settings/profile-scope.tsx` | The "Applies to" chips ask the filter (S04) |
-| `src/app/settings/config-settings.tsx` | Run onboarding again (S68) and Share usage stats (S49) ask the filter |
-| `src/app/settings/appearance-settings.tsx` | Marketplace theme results (S24) ask the filter |
-| `src/app/hooks/use-keybinds.ts` | A refused shortcut (`keybind:<id>`) does nothing, from a chord or a plugin's `runAction` |
-| `src/app/settings/keybind-settings.tsx` | Refused shortcuts drop out of the key map |
-| `src/lib/hermes-open-target.ts` | `resolveHermesOpenPath` resolves a refused in-app path to nothing |
-| `src/app/shell/hooks/use-overlay-routing.ts` | The Athena app route guard (refused page → new chat) |
-| `src/app/shell/hooks/use-statusbar-items.tsx` | Status-bar items go through `allowedStatusbarItems` |
-| `src/app/command-palette/index.tsx` | Palette groups go through `allowedPaletteGroups` (row id and its shortcut) |
-| `src/app/session/hooks/use-prompt-actions/slash.ts` | A refused slash command answers "Not available in Athena." |
-| `src/lib/desktop-slash-commands.ts` | Refused slash commands are not suggested |
-| `src/components/assistant-ui/thread/assistant-message.tsx` | Error-card buttons into refused features are not offered |
-| `src/store/notifications.ts` | Recovery buttons are tagged with what they open; refused ones are left off the toast |
-| `src/app/command-center/index.tsx` | Command Center tabs and the Restart / Update buttons ask the filter |
-| `src/contrib/plugins-store.ts` | A plugin the policy refuses (`plugin:<id>`) never activates; `pluginPolicyHandle` for live switching |
-| `src/app/right-sidebar/terminal/reveal-focus.ts` | The terminal pane opens only while `pane:terminal` is allowed |
-| `src/store/profile.ts` | `requestProfileCreate` asks the filter |
-| `src/store/profile-share.ts` | `runImportProfileFlow` asks the filter |
-| `src/app/profiles/create-profile-dialog.tsx` | The create/import dialog opens only while allowed |
-| `src/store/send-diagnostics.ts` | `requestSendDiagnostics` asks the filter |
-| `src/app/capabilities/index.tsx` | `CapabilitiesView` renders the Athena catalog page while `managed.tools` is enforce or report; the stock view is `StockCapabilitiesView`, unchanged (slice 28) |
-| `electron/main.ts` | Installs the Capabilities tool switches (`installAthenaToolPrefs`, `athena:tool-prefs:get`/`set`) (slice 28) |
-| `electron/main.ts` | Imports `athena/ipc-guard-install` first (policy IPC channels follow the flags); `toggleDevTools`, `devtools-opened` and the View menu's DevTools item ask the DevTools seam; the menu is rebuilt on a policy change (slice 17) |
-| `src/app/settings/config-field.tsx` | `ConfigField` returns `athenaConfigField(…)` when it gives a control: Max agent steps (`agent.max_turns`) takes 10 to the role's `models.max_turns_limit` (`managed/max-turns-field.tsx`, slice 24) |
-| `src/app/contrib/wiring.tsx` | Stock onboarding (S109) is not decided or mounted; the usage-stats consent (S49) and free-tier sign-in (S110) dialogs are not mounted (slice 18) |
-| `src/app/contrib/controller.tsx` | The free-tier terms bar asks `dialog:portal-terms` (S110, slice 18) |
-| `src/app/chat/composer/status-stack/index.tsx` | The free-tier notice and usage-stats consent strips ask the filter (S110, S49, slice 18) |
-| `src/app/settings/gateway-settings.tsx` | Each connection-mode card asks its entry; Hermes Cloud (S84) is not offered (slice 18) |
-| `src/app/settings/delegation/routing-section.tsx` | Routing follows S13; Advanced Delegation's catalog install (S14) is not offered (slice 18) |
-| `src/components/update-status.tsx` | "Check now" asks `settings-control:updates-check-now` (S69/S105, slice 18) |
-| `src/app/update-error-report.tsx` | The diagnostics upload to Nous is not offered (S117, slice 18) |
-| `src/components/error-boundary.tsx` | The crash screen's Send diagnostics is not offered (S117, slice 18) |
-| `src/components/assistant-ui/thread/assistant-message.tsx` | The error card's Send diagnostics is not offered (S117, slice 18) |
-| `src/app/settings/index.tsx` | `billing.state` / `subscription.state` are read only while Billing is allowed (S77, slice 18) |
-| `src/lib/desktop-slash-commands.ts` | Slash suggestions ask `isSlashCommandOffered` (a list, not a use: nothing recorded) (slice 19) |
-| `src/lib/model-status-label.ts` | `modelDisplayParts` returns the admin's label for a role model ("GPT-6 Sol") on every surface (slice 20) |
-| `src/app/shell/model-catalog-menu.tsx` | "Add custom model…" is offered only while `allowsCustomModelIds` (slice 20) |
-| `src/components/model-picker.tsx` | Rows show the admin's labels; the "Add custom model…" button only while `allowsCustomModelIds` (slice 20) |
-| `src/app/settings/model-select.tsx` | Rows show the admin's labels; "Custom model…" only while `allowsCustomModelIds` (slice 20) |
-| `src/app/contrib/wiring.tsx` | The main controller mounts `useManagedModelSwitch(selectModel)`: open sessions on a removed model switch to the role default (slice 21) |
-| `src/app/contrib/wiring.tsx` | The main controller mounts `useManagedReasoningReset(requestGateway)`: a level the session's model does not offer resets to its default (slice 23) |
-| `src/app/shell/model-edit-submenu.tsx` | `ModelOptionsContent` (the reasoning pill's menu and each row's submenu) offers only the model's configured levels, or "Not available for this model yet" (slice 23) |
-| `src/app/chat/composer/reasoning-pill.tsx` | Hidden while `models.reasoning_control` is off; Off for a model that takes no reasoning (slice 23) |
-| `src/app/settings/model-settings.tsx` | The main model's reasoning select offers only its configured levels; hidden while the control is off (slice 23) |
-| `src/app/session/hooks/use-prompt-actions/slash.ts` | `/reasoning <level>` asks `reasoningSlashRefusal` (a level the model does not offer, or the control off) (slice 23) |
-| `src/contrib/runtime-loader.ts` | A disk `plugin.js` is evaluated only when `desktopPluginVerdict` allows it (allowlisted sha256, and the listed id); a `managed.tools` change re-scans (slice 29) |
-| `src/components/assistant-ui/thread/message-parts.tsx` | The `manage_catalog` and `manage_connections` cards go through `gateInstallCard` (a plain tool row under `managed.tools: enforce`) (slice 29) |
-| `src/components/assistant-ui/setup-beat/setup-beat-tool.tsx` | The plugins and connectors beats show no card and answer "nothing added" under `managed.tools: enforce` (slice 29) |
-| `src/store/plugin-install-request.ts` | `openPluginInstallRequest` asks `toolInstallAllowed('ui:plugin-install')` (slice 29) |
-| `src/store/mcp-deeplink-install.ts` | `requestMcpInstallFromDeepLink` asks `toolInstallAllowed('ui:mcp-install')` (slice 29) |
-| `src/store/skill-deeplink-install.ts` | `requestSkillInstallFromDeepLink` asks `toolInstallAllowed('ui:skill-install')` (slice 29) |
-| `src/lib/plugin-catalog.ts` | `lookupPluginCatalogEntry` asks `toolInstallAllowed('ui:plugin-catalog-lookup')` before the lookup RPC or the feed fetch (slice 29) |
-| `electron/main.ts` | Installs the HPC bridge (`installAthenaHpcBridge`) after the tool switches, whose `applyConfig` it uses (F05 slice 06) |
-| `electron/main.ts` | Builds the upstream-setup gate (`createUpstreamSetupGate`) and asks it in `prepareLocalBackend`, in `ensureRuntime` and in `hermes:bootstrap:repair` (R02 slice 04) |
-| `src/app/session/hooks/use-model-controls.ts` | `selectModel` asks `offerLocalModelConnect` first: a local model that is not connected is not picked, the connection is offered (F05 slice 07) |
-| `src/app/contrib/wiring.tsx` | Mounts `AthenaLocalModelsDialog`, the sign-in for local models (F05 slice 07) |
-| `src/components/model-picker.tsx` | A local model's row shows `AthenaLocalModelStatus`: connected, connecting, or why not (F05 slice 08) |
-| `src/app/settings/model-settings.tsx` | The main page shows `AthenaLocalModelsSettings`: the HPC bridge's status, Connect / Disconnect and the remembered user name (F05 slice 08) |
-| `electron/main.ts` | Makes the app's HPC sessions (`installAthenaHpcSessions`) and hands them to the HPC bridge and to the HPC cluster (`installAthenaHpcCluster`: the settings and the connection test), which share the sign-in (F19 slices 13 and 14) |
-| `src/app/settings/index.tsx` | The view `hpc` (`?tab=hpc`), Settings › HPC cluster: it is in `SETTINGS_VIEWS`, its page (`AthenaHpcSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`hpcSettingsNavGroup`) follows "Model" while `useHpcSettingsListed` says the HPC cluster is on, and `useHpcSettingsStockFallback` sends a stock build's `?tab=hpc` to the Settings home (F19 slice 45). Until slice 45 `model-settings.tsx` showed the settings under the local models |
-| `src/app/settings/types.ts` | `SettingsView` gains `'hpc'` (F19 slice 45) |
-| `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `hpcPaletteEntries()`, the row that opens Settings › HPC cluster (`set-hpc`, `sp-hpc`) (F19 slice 45) |
-| `electron/main.ts` | Hands `installAthenaHpcSocket` the app's windows, `ipcMain` and `hpcSessionAttention`, for the session dialog (F19 slice 19) |
-| `electron/main.ts` | The three local gateway starts (`hermes gateway ensure` for a pooled profile and for the primary, `gateway restart` for a stale owner) get their parent environment through `athenaBackendEnv`, which is `athenaBackendParentEnv` (`electron/athena/backend-approval-env.ts`) with the current snapshot: while row `F19` is on, `HERMES_YOLO_MODE` is not handed on (F19 slice 24) |
-| `src/app/contrib/wiring.tsx` | Mounts `AthenaHpcSessionDialog`, the dialog a session on the HPC cluster is accepted in (F19 slice 19) |
-| `src/app/chat/composer/composer-top-slot.tsx` | `ComposerTopSlot` takes an optional `area` (default `composer.top`), so another composer slot is told its session the same way (F20 slice 10) |
-| `src/app/chat/composer/index.tsx` | The `composer.actions` slot is rendered through `ComposerTopSlot` with that area, so the HPC session chip reads its chat from `useComposerSession()`. With nothing contributed it renders nothing, as before (F20 slice 10) |
-| `package.json` | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it |
+| File                                                         | Change                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/settings/index.tsx`                                 | Nav groups go through `filterSettingsNav`; subpage children read the live filter; the Athena route guard; Export / Import / Reset ask the filter                                                                                                                                                                                                                                                                                                    |
+| `src/app/settings/subpages.ts`                               | `settingsSubpages` (every subpage registry) asks the filter                                                                                                                                                                                                                                                                                                                                                                                         |
+| `src/app/settings/helpers.ts`                                | `sectionFieldEntries` (config section field lists, page and search) asks per field                                                                                                                                                                                                                                                                                                                                                                  |
+| `src/app/settings/use-settings-search.ts`                    | Every settings-search list goes through `allowedSettingsSearchEntries`                                                                                                                                                                                                                                                                                                                                                                              |
+| `src/app/command-palette/index.tsx`                          | Settings rows (root and Settings page) ask the filter                                                                                                                                                                                                                                                                                                                                                                                               |
+| `electron/main.ts`                                           | `hermes:api` asks the REST seam first; `handleDeepLink` asks the deep-link seam before routing; Hermes Cloud and updates channels register through `guardedIpcMain`                                                                                                                                                                                                                                                                                 |
+| `electron/fs-ipc.ts`                                         | Plugin install channels (`hermes:plugin:probe`, `hermes:plugin:installDesktop`) register through `guardedIpcMain`                                                                                                                                                                                                                                                                                                                                   |
+| `electron/preload.ts`                                        | `api` turns a REST refusal sentinel into the rejection (`unwrapPolicyRefusal`)                                                                                                                                                                                                                                                                                                                                                                      |
+| `src/api/client.ts`                                          | `HermesGateway.request` asks the JSON-RPC seam first                                                                                                                                                                                                                                                                                                                                                                                                |
+| `src/app/shell/model-catalog-menu.tsx`                       | Composer model menu rows and its typed-id row come from the model-options selector                                                                                                                                                                                                                                                                                                                                                                  |
+| `src/components/model-picker.tsx`                            | Model picker dialog rows and its typed-id row come from the selector                                                                                                                                                                                                                                                                                                                                                                                |
+| `src/components/model-visibility-dialog.tsx`                 | Edit Models rows and its typed-id row come from the selector                                                                                                                                                                                                                                                                                                                                                                                        |
+| `src/app/settings/model-settings.tsx`                        | Settings model selects (default model, auxiliary, MoA) read the selector's rows; the Provider row and Speed ask the filter                                                                                                                                                                                                                                                                                                                          |
+| `src/app/settings/fallback-models-field.tsx`                 | Fallback model rows read the selector                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `src/app/settings/delegation-model-provider-field.tsx`       | Subagent model rows read the selector                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `src/app/session/hooks/use-prompt-actions/slash.ts`          | `/model <id>` asks `isModelSelectable` before running on the backend                                                                                                                                                                                                                                                                                                                                                                                |
+| `electron/main.ts`                                           | Installs the Athena client config (`installAthenaClientConfig`) before the guarded channels register                                                                                                                                                                                                                                                                                                                                                |
+| `electron/preload.ts`                                        | Exposes `window.athenaDesktop` (`exposeAthenaBridge`)                                                                                                                                                                                                                                                                                                                                                                                               |
+| `src/main.tsx`                                               | Imports `athena/managed/boot` (follow main's client config) before the first render                                                                                                                                                                                                                                                                                                                                                                 |
+| `src/app/settings/about-settings.tsx`                        | The "Managed by SickKids · role … · config v…" line under the version; update channel, backend update card and inline Uninstall ask the filter                                                                                                                                                                                                                                                                                                      |
+| `scripts/write-build-stamp.mjs`                              | `ATHENA_MANAGED_RELEASE=1` stamps `athenaManagedRelease: true` (no dev overrides)                                                                                                                                                                                                                                                                                                                                                                   |
+| `src/app/settings/profile-scope.tsx`                         | The "Applies to" chips ask the filter (S04)                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `src/app/settings/config-settings.tsx`                       | Run onboarding again (S68) and Share usage stats (S49) ask the filter                                                                                                                                                                                                                                                                                                                                                                               |
+| `src/app/settings/appearance-settings.tsx`                   | Marketplace theme results (S24) ask the filter                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `src/app/hooks/use-keybinds.ts`                              | A refused shortcut (`keybind:<id>`) does nothing, from a chord or a plugin's `runAction`                                                                                                                                                                                                                                                                                                                                                            |
+| `src/app/settings/keybind-settings.tsx`                      | Refused shortcuts drop out of the key map                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `src/lib/hermes-open-target.ts`                              | `resolveHermesOpenPath` resolves a refused in-app path to nothing                                                                                                                                                                                                                                                                                                                                                                                   |
+| `src/app/shell/hooks/use-overlay-routing.ts`                 | The Athena app route guard (refused page → new chat)                                                                                                                                                                                                                                                                                                                                                                                                |
+| `src/app/shell/hooks/use-statusbar-items.tsx`                | Status-bar items go through `allowedStatusbarItems`                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `src/app/command-palette/index.tsx`                          | Palette groups go through `allowedPaletteGroups` (row id and its shortcut)                                                                                                                                                                                                                                                                                                                                                                          |
+| `src/app/session/hooks/use-prompt-actions/slash.ts`          | A refused slash command answers "Not available in Athena."                                                                                                                                                                                                                                                                                                                                                                                          |
+| `src/lib/desktop-slash-commands.ts`                          | Refused slash commands are not suggested                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `src/components/assistant-ui/thread/assistant-message.tsx`   | Error-card buttons into refused features are not offered                                                                                                                                                                                                                                                                                                                                                                                            |
+| `src/store/notifications.ts`                                 | Recovery buttons are tagged with what they open; refused ones are left off the toast                                                                                                                                                                                                                                                                                                                                                                |
+| `src/app/command-center/index.tsx`                           | Command Center tabs and the Restart / Update buttons ask the filter                                                                                                                                                                                                                                                                                                                                                                                 |
+| `src/contrib/plugins-store.ts`                               | A plugin the policy refuses (`plugin:<id>`) never activates; `pluginPolicyHandle` for live switching                                                                                                                                                                                                                                                                                                                                                |
+| `src/app/right-sidebar/terminal/reveal-focus.ts`             | The terminal pane opens only while `pane:terminal` is allowed                                                                                                                                                                                                                                                                                                                                                                                       |
+| `src/store/profile.ts`                                       | `requestProfileCreate` asks the filter                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `src/store/profile-share.ts`                                 | `runImportProfileFlow` asks the filter                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `src/app/profiles/create-profile-dialog.tsx`                 | The create/import dialog opens only while allowed                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `src/store/send-diagnostics.ts`                              | `requestSendDiagnostics` asks the filter                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `src/app/capabilities/index.tsx`                             | `CapabilitiesView` renders the Athena catalog page while `managed.tools` is enforce or report; the stock view is `StockCapabilitiesView`, unchanged (slice 28)                                                                                                                                                                                                                                                                                      |
+| `electron/main.ts`                                           | Installs the Capabilities tool switches (`installAthenaToolPrefs`, `athena:tool-prefs:get`/`set`) (slice 28)                                                                                                                                                                                                                                                                                                                                        |
+| `electron/main.ts`                                           | Imports `athena/ipc-guard-install` first (policy IPC channels follow the flags); `toggleDevTools`, `devtools-opened` and the View menu's DevTools item ask the DevTools seam; the menu is rebuilt on a policy change (slice 17)                                                                                                                                                                                                                     |
+| `src/app/settings/config-field.tsx`                          | `ConfigField` returns `athenaConfigField(…)` when it gives a control: Max agent steps (`agent.max_turns`) takes 10 to the role's `models.max_turns_limit` (`managed/max-turns-field.tsx`, slice 24)                                                                                                                                                                                                                                                 |
+| `src/app/contrib/wiring.tsx`                                 | Stock onboarding (S109) is not decided or mounted; the usage-stats consent (S49) and free-tier sign-in (S110) dialogs are not mounted (slice 18)                                                                                                                                                                                                                                                                                                    |
+| `src/app/contrib/controller.tsx`                             | The free-tier terms bar asks `dialog:portal-terms` (S110, slice 18)                                                                                                                                                                                                                                                                                                                                                                                 |
+| `src/app/chat/composer/status-stack/index.tsx`               | The free-tier notice and usage-stats consent strips ask the filter (S110, S49, slice 18)                                                                                                                                                                                                                                                                                                                                                            |
+| `src/app/settings/gateway-settings.tsx`                      | Each connection-mode card asks its entry; Hermes Cloud (S84) is not offered (slice 18)                                                                                                                                                                                                                                                                                                                                                              |
+| `src/app/settings/delegation/routing-section.tsx`            | Routing follows S13; Advanced Delegation's catalog install (S14) is not offered (slice 18)                                                                                                                                                                                                                                                                                                                                                          |
+| `src/components/update-status.tsx`                           | "Check now" asks `settings-control:updates-check-now` (S69/S105, slice 18)                                                                                                                                                                                                                                                                                                                                                                          |
+| `src/app/update-error-report.tsx`                            | The diagnostics upload to Nous is not offered (S117, slice 18)                                                                                                                                                                                                                                                                                                                                                                                      |
+| `src/components/error-boundary.tsx`                          | The crash screen's Send diagnostics is not offered (S117, slice 18)                                                                                                                                                                                                                                                                                                                                                                                 |
+| `src/components/assistant-ui/thread/assistant-message.tsx`   | The error card's Send diagnostics is not offered (S117, slice 18)                                                                                                                                                                                                                                                                                                                                                                                   |
+| `src/app/settings/index.tsx`                                 | `billing.state` / `subscription.state` are read only while Billing is allowed (S77, slice 18)                                                                                                                                                                                                                                                                                                                                                       |
+| `src/lib/desktop-slash-commands.ts`                          | Slash suggestions ask `isSlashCommandOffered` (a list, not a use: nothing recorded) (slice 19)                                                                                                                                                                                                                                                                                                                                                      |
+| `src/lib/model-status-label.ts`                              | `modelDisplayParts` returns the admin's label for a role model ("GPT-6 Sol") on every surface (slice 20)                                                                                                                                                                                                                                                                                                                                            |
+| `src/app/shell/model-catalog-menu.tsx`                       | "Add custom model…" is offered only while `allowsCustomModelIds` (slice 20)                                                                                                                                                                                                                                                                                                                                                                         |
+| `src/components/model-picker.tsx`                            | Rows show the admin's labels; the "Add custom model…" button only while `allowsCustomModelIds` (slice 20)                                                                                                                                                                                                                                                                                                                                           |
+| `src/app/settings/model-select.tsx`                          | Rows show the admin's labels; "Custom model…" only while `allowsCustomModelIds` (slice 20)                                                                                                                                                                                                                                                                                                                                                          |
+| `src/app/contrib/wiring.tsx`                                 | The main controller mounts `useManagedModelSwitch(selectModel)`: open sessions on a removed model switch to the role default (slice 21)                                                                                                                                                                                                                                                                                                             |
+| `src/app/contrib/wiring.tsx`                                 | The main controller mounts `useManagedReasoningReset(requestGateway)`: a level the session's model does not offer resets to its default (slice 23)                                                                                                                                                                                                                                                                                                  |
+| `src/app/shell/model-edit-submenu.tsx`                       | `ModelOptionsContent` (the reasoning pill's menu and each row's submenu) offers only the model's configured levels, or "Not available for this model yet" (slice 23)                                                                                                                                                                                                                                                                                |
+| `src/app/chat/composer/reasoning-pill.tsx`                   | Hidden while `models.reasoning_control` is off; Off for a model that takes no reasoning (slice 23)                                                                                                                                                                                                                                                                                                                                                  |
+| `src/app/settings/model-settings.tsx`                        | The main model's reasoning select offers only its configured levels; hidden while the control is off (slice 23)                                                                                                                                                                                                                                                                                                                                     |
+| `src/app/session/hooks/use-prompt-actions/slash.ts`          | `/reasoning <level>` asks `reasoningSlashRefusal` (a level the model does not offer, or the control off) (slice 23)                                                                                                                                                                                                                                                                                                                                 |
+| `src/contrib/runtime-loader.ts`                              | A disk `plugin.js` is evaluated only when `desktopPluginVerdict` allows it (allowlisted sha256, and the listed id); a `managed.tools` change re-scans (slice 29)                                                                                                                                                                                                                                                                                    |
+| `src/components/assistant-ui/thread/message-parts.tsx`       | The `manage_catalog` and `manage_connections` cards go through `gateInstallCard` (a plain tool row under `managed.tools: enforce`) (slice 29)                                                                                                                                                                                                                                                                                                       |
+| `src/components/assistant-ui/setup-beat/setup-beat-tool.tsx` | The plugins and connectors beats show no card and answer "nothing added" under `managed.tools: enforce` (slice 29)                                                                                                                                                                                                                                                                                                                                  |
+| `src/store/plugin-install-request.ts`                        | `openPluginInstallRequest` asks `toolInstallAllowed('ui:plugin-install')` (slice 29)                                                                                                                                                                                                                                                                                                                                                                |
+| `src/store/mcp-deeplink-install.ts`                          | `requestMcpInstallFromDeepLink` asks `toolInstallAllowed('ui:mcp-install')` (slice 29)                                                                                                                                                                                                                                                                                                                                                              |
+| `src/store/skill-deeplink-install.ts`                        | `requestSkillInstallFromDeepLink` asks `toolInstallAllowed('ui:skill-install')` (slice 29)                                                                                                                                                                                                                                                                                                                                                          |
+| `src/lib/plugin-catalog.ts`                                  | `lookupPluginCatalogEntry` asks `toolInstallAllowed('ui:plugin-catalog-lookup')` before the lookup RPC or the feed fetch (slice 29)                                                                                                                                                                                                                                                                                                                 |
+| `electron/main.ts`                                           | Installs the HPC bridge (`installAthenaHpcBridge`) after the tool switches, whose `applyConfig` it uses (F05 slice 06)                                                                                                                                                                                                                                                                                                                              |
+| `electron/main.ts`                                           | Builds the upstream-setup gate (`createUpstreamSetupGate`) and asks it in `prepareLocalBackend`, in `ensureRuntime` and in `hermes:bootstrap:repair` (R02 slice 04)                                                                                                                                                                                                                                                                                 |
+| `src/app/session/hooks/use-model-controls.ts`                | `selectModel` asks `offerLocalModelConnect` first: a local model that is not connected is not picked, the connection is offered (F05 slice 07)                                                                                                                                                                                                                                                                                                      |
+| `src/app/contrib/wiring.tsx`                                 | Mounts `AthenaLocalModelsDialog`, the sign-in for local models (F05 slice 07)                                                                                                                                                                                                                                                                                                                                                                       |
+| `src/components/model-picker.tsx`                            | A local model's row shows `AthenaLocalModelStatus`: connected, connecting, or why not (F05 slice 08)                                                                                                                                                                                                                                                                                                                                                |
+| `src/app/settings/model-settings.tsx`                        | The main page shows `AthenaLocalModelsSettings`: the HPC bridge's status, Connect / Disconnect and the remembered user name (F05 slice 08)                                                                                                                                                                                                                                                                                                          |
+| `electron/main.ts`                                           | Makes the app's HPC sessions (`installAthenaHpcSessions`) and hands them to the HPC bridge and to the HPC cluster (`installAthenaHpcCluster`: the settings and the connection test), which share the sign-in (F19 slices 13 and 14)                                                                                                                                                                                                                 |
+| `src/app/settings/index.tsx`                                 | The view `hpc` (`?tab=hpc`), Settings › HPC cluster: it is in `SETTINGS_VIEWS`, its page (`AthenaHpcSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`hpcSettingsNavGroup`) follows "Model" while `useHpcSettingsListed` says the HPC cluster is on, and `useHpcSettingsStockFallback` sends a stock build's `?tab=hpc` to the Settings home (F19 slice 45). Until slice 45 `model-settings.tsx` showed the settings under the local models |
+| `src/app/settings/types.ts`                                  | `SettingsView` gains `'hpc'` (F19 slice 45)                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `src/app/command-palette/index.tsx`                          | The Settings rows of the root list and of the Settings search gain `hpcPaletteEntries()`, the row that opens Settings › HPC cluster (`set-hpc`, `sp-hpc`) (F19 slice 45)                                                                                                                                                                                                                                                                            |
+| `electron/main.ts`                                           | Hands `installAthenaHpcSocket` the app's windows, `ipcMain` and `hpcSessionAttention`, for the session dialog (F19 slice 19)                                                                                                                                                                                                                                                                                                                        |
+| `electron/main.ts`                                           | The three local gateway starts (`hermes gateway ensure` for a pooled profile and for the primary, `gateway restart` for a stale owner) get their parent environment through `athenaBackendEnv`, which is `athenaBackendParentEnv` (`electron/athena/backend-approval-env.ts`) with the current snapshot: while row `F19` is on, `HERMES_YOLO_MODE` is not handed on (F19 slice 24)                                                                  |
+| `src/app/contrib/wiring.tsx`                                 | Mounts `AthenaHpcSessionDialog`, the dialog a session on the HPC cluster is accepted in (F19 slice 19)                                                                                                                                                                                                                                                                                                                                              |
+| `src/app/chat/composer/composer-top-slot.tsx`                | `ComposerTopSlot` takes an optional `area` (default `composer.top`), so another composer slot is told its session the same way (F20 slice 10)                                                                                                                                                                                                                                                                                                       |
+| `src/app/chat/composer/index.tsx`                            | The `composer.actions` slot is rendered through `ComposerTopSlot` with that area, so the HPC session chip reads its chat from `useComposerSession()`. With nothing contributed it renders nothing, as before (F20 slice 10)                                                                                                                                                                                                                         |
+| `package.json`                                               | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it                                                                                                                                                                                                                                                            |
 
 ## Opened without the launcher (R01 slice 26)
 
@@ -1089,7 +1089,7 @@ installed by Athena Setup, and the build's branch exists only on the fork, so in
   Run Athena Setup.", and exits with code 1. `main.ts` asks in `prepareLocalBackend`, before the first-run choice
   screen, and again in `ensureRuntime`, before the Windows recovery hand-off and `runBootstrap`.
 - "Repair install" on the boot-failure screen (`hermes:bootstrap:repair`) answers `{ ok: false, error: <the same
-  message> }`, which the overlay shows; the app stays open and "Reload and retry" still works.
+message> }`, which the overlay shows; the app stays open and "Reload and retry" still works.
 - On (`features: { "R02": "on" }` in a dev override or the client config), and in a stock build, the gate does
   nothing: upstream's setup and repair run as before.
 - `upstream-setup.test.ts` runs upstream's start path with every way out of the process trapped, and fails when
@@ -1166,86 +1166,86 @@ credits Hermes Agent in About. It is inert in a stock build.
 Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
 `managed/diff-scope.test.ts` reads this table as well as the F02 one.
 
-| File | Change |
-|---|---|
-| `src/i18n/registry.ts` | `resolveTranslations` passes the merged catalog through `brandCatalog` (`src/athena/brand-text.ts`) and caches whether it did; a stock build gets the catalog unchanged (F14 slice 03) |
-| `src/i18n/plugin-i18n.ts` | `registerPluginLocales` passes each plugin bundle through `brandCatalog` before merging it; a stock build stores it unchanged (F14 slice 04) |
-| `src/app/settings/about-settings.tsx` | Mounts `AthenaAboutCredit` (`src/athena/about-credit.tsx`) under the version hero: the fork sentence, the upstream link and the MIT licence; Athena build only (F14 slice 09) |
-| `src/app/capabilities/scope-selector.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/app/chat/composer/hooks/use-voice-live-conversation.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/app/messaging/index.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/app/pet-overlay/pet-overlay-app.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/app/quick-entry/quick-entry-app.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/app/session/hooks/use-message-stream/gateway-event/server-requests.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/app/settings/computer-use-panel.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/app/settings/constants.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/app/settings/model-settings.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/components/assistant-ui/thread/message-reactions.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/components/assistant-ui/thread/status.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/components/chat/intro.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/contrib/runtime-loader.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/lib/boot-failure.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/lib/commit-changelog.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/lib/error-surface.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/plugins/kanban/transfer.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/sdk/index.ts` | Exports `brandText` for plugins (the plugin fence allows only the SDK); its bot-chat notice is wrapped (F14 slice 05) |
-| `src/store/notifications.ts` | `showNotification` brands a toast's title, message and detail, so error messages reach the user as Athena (F14 slice 05) |
-| `src/store/onboarding.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `src/store/quick-entry.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05) |
-| `electron/api-transport.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/backend-health.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/bootstrap-failure-copy.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/connection-config.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/dashboard-token.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/desktop-remote-route.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/desktop-uninstall.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/hardening.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/host-backend-singleton.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/main.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/managed-ssh-update.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/mcp-oauth-callback-ipc.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/minimize-to-tray.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/native-auth-decisions.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/native-oauth-login.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/notification-ipc.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/notification-linux.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/primary-remote-startup.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/quick-entry.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/quit-guard.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/remote-lifecycle.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/remote-liveness.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/renderer-load-error-page.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/source-backend.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/ssh-connection.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/update-handoff-report.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/update-marker-gate.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/update-stop-remedy.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/updater-process.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/updater/app-installer.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/updater/checkout.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/updater/mac.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/updater/store.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/window-below.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/windows-hermes-path.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/windows-remote-lifecycle.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06) |
-| `electron/appimage-payload.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
-| `electron/profile-backend-confirm.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
-| `electron/profile-runs-elsewhere.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10) |
-| `electron/connection-registry.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07) |
-| `electron/oauth-login-window.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07) |
-| `electron/portal-session.ts` | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07) |
-| `src/lib/desktop-slash-commands.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
-| `src/main.tsx` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
-| `src/store/profile-share.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
-| `src/themes/presets.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
-| `src/themes/skin.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07) |
-| `src/plugins/hermes-bots/brand.ts` | New file: Bot Mode's `brandText`, which takes the name from the plugin SDK (F14, Bot Mode lines) |
-| `src/plugins/hermes-bots/canonical-chat.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
-| `src/plugins/hermes-bots/canonical-groups.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
-| `src/plugins/hermes-bots/data.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
-| `src/plugins/hermes-bots/group-chat.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
-| `src/plugins/hermes-bots/labels.ts` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
-| `src/plugins/hermes-bots/roster-pane-dialogs.tsx` | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines) |
+| File                                                                        | Change                                                                                                                                                                                 |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/i18n/registry.ts`                                                      | `resolveTranslations` passes the merged catalog through `brandCatalog` (`src/athena/brand-text.ts`) and caches whether it did; a stock build gets the catalog unchanged (F14 slice 03) |
+| `src/i18n/plugin-i18n.ts`                                                   | `registerPluginLocales` passes each plugin bundle through `brandCatalog` before merging it; a stock build stores it unchanged (F14 slice 04)                                           |
+| `src/app/settings/about-settings.tsx`                                       | Mounts `AthenaAboutCredit` (`src/athena/about-credit.tsx`) under the version hero: the fork sentence, the upstream link and the MIT licence; Athena build only (F14 slice 09)          |
+| `src/app/capabilities/scope-selector.tsx`                                   | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/app/chat/composer/hooks/use-voice-live-conversation.ts`                | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/app/messaging/index.tsx`                                               | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/app/pet-overlay/pet-overlay-app.tsx`                                   | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/app/quick-entry/quick-entry-app.tsx`                                   | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/app/session/hooks/use-message-stream/gateway-event/server-requests.ts` | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/app/settings/computer-use-panel.tsx`                                   | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/app/settings/constants.ts`                                             | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/app/settings/model-settings.tsx`                                       | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/components/assistant-ui/thread/message-reactions.tsx`                  | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/components/assistant-ui/thread/status.tsx`                             | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/components/chat/intro.tsx`                                             | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/contrib/runtime-loader.ts`                                             | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/lib/boot-failure.ts`                                                   | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/lib/commit-changelog.ts`                                               | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/lib/error-surface.ts`                                                  | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/plugins/kanban/transfer.ts`                                            | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/sdk/index.ts`                                                          | Exports `brandText` for plugins (the plugin fence allows only the SDK); its bot-chat notice is wrapped (F14 slice 05)                                                                  |
+| `src/store/notifications.ts`                                                | `showNotification` brands a toast's title, message and detail, so error messages reach the user as Athena (F14 slice 05)                                                               |
+| `src/store/onboarding.ts`                                                   | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/store/quick-entry.ts`                                                  | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `electron/api-transport.ts`                                                 | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/backend-health.ts`                                                | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/bootstrap-failure-copy.ts`                                        | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/connection-config.ts`                                             | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/dashboard-token.ts`                                               | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/desktop-remote-route.ts`                                          | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/desktop-uninstall.ts`                                             | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/hardening.ts`                                                     | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/host-backend-singleton.ts`                                        | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/main.ts`                                                          | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/managed-ssh-update.ts`                                            | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/mcp-oauth-callback-ipc.ts`                                        | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/minimize-to-tray.ts`                                              | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/native-auth-decisions.ts`                                         | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/native-oauth-login.ts`                                            | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/notification-ipc.ts`                                              | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/notification-linux.ts`                                            | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/primary-remote-startup.ts`                                        | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/quick-entry.ts`                                                   | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/quit-guard.ts`                                                    | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/remote-lifecycle.ts`                                              | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/remote-liveness.ts`                                               | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/renderer-load-error-page.ts`                                      | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/source-backend.ts`                                                | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/ssh-connection.ts`                                                | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/update-handoff-report.ts`                                         | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/update-marker-gate.ts`                                            | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/update-stop-remedy.ts`                                            | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/updater-process.ts`                                               | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/updater/app-installer.ts`                                         | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/updater/checkout.ts`                                              | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/updater/mac.ts`                                                   | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/updater/store.ts`                                                 | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/window-below.ts`                                                  | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/windows-hermes-path.ts`                                           | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/windows-remote-lifecycle.ts`                                      | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
+| `electron/appimage-payload.ts`                                              | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10)                            |
+| `electron/profile-backend-confirm.ts`                                       | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10)                            |
+| `electron/profile-runs-elsewhere.ts`                                        | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10)                            |
+| `electron/connection-registry.ts`                                           | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07)                                         |
+| `electron/oauth-login-window.ts`                                            | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07)                                         |
+| `electron/portal-session.ts`                                                | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07)                                         |
+| `src/lib/desktop-slash-commands.ts`                                         | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07)                                                                                    |
+| `src/main.tsx`                                                              | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07)                                                                                    |
+| `src/store/profile-share.ts`                                                | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07)                                                                                    |
+| `src/themes/presets.ts`                                                     | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07)                                                                                    |
+| `src/themes/skin.ts`                                                        | Lines that say Hermes to the user are wrapped in `brandText` (F14, the names decided on 2026-12-07)                                                                                    |
+| `src/plugins/hermes-bots/brand.ts`                                          | New file: Bot Mode's `brandText`, which takes the name from the plugin SDK (F14, Bot Mode lines)                                                                                       |
+| `src/plugins/hermes-bots/canonical-chat.ts`                                 | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines)                                                                             |
+| `src/plugins/hermes-bots/canonical-groups.ts`                               | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines)                                                                             |
+| `src/plugins/hermes-bots/data.ts`                                           | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines)                                                                             |
+| `src/plugins/hermes-bots/group-chat.ts`                                     | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines)                                                                             |
+| `src/plugins/hermes-bots/labels.ts`                                         | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines)                                                                             |
+| `src/plugins/hermes-bots/roster-pane-dialogs.tsx`                           | Lines that say Hermes to the user are wrapped in Bot Mode's `brandText` (`brand.ts`) (F14, Bot Mode lines)                                                                             |
 
 ## HPC cluster (F19)
 
@@ -1440,19 +1440,19 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - The pointer file, `$HERMES_HOME/athena/hpc-socket.json`, 0600, written
     whole and renamed once main listens, removed when it stops:
     `{"v": 1, "transport": "unix"|"pipe", "path": …, "token": <64 hex, new per
-    launch>, "pid": …}`. The plugin reads only this file.
+launch>, "pid": …}`. The plugin reads only this file.
   - The protocol (`hpc-socket-types.ts`): one connection per request, one
     JSON object per line (8 MB at most). Both sides prove with an
     HMAC-SHA256 that they read the token (`hello` with a nonce each way, the
     proofs over `server:<nonce>` and `client:<nonce>`); then
     `{type: "request", id, op, args, proof}`; main sends `{type: "ping"}`
     every 15 s while it works and ends with `{type: "result", id, ok: true,
-    result}` or `{ok: false, error, message}` (a stable word and a fixed
+result}` or `{ok: false, error, message}` (a stable word and a fixed
     text: `unauthorized`, `bad_request`, `unavailable`, `unknown_op`,
     `timeout`, `too_large`, `failed`). No request that proves itself within
     5 s: dropped. The plugin closing the connection aborts the operation.
   - Operations are a table (`HpcSocketOps`: a name → `{ deadlineMs, run(args,
-    { signal }) }`), given to the server by `installAthenaHpcSocket`. A
+{ signal }) }`), given to the server by `installAthenaHpcSocket`. A
     deadline is capped at 360 s: hermes ends a plugin's tool call at 420 s.
     Every request passes `HpcSocketServer.admit` before its operation: the
     one place for what main checks of all of them (today: row `F19`, and that
@@ -1599,7 +1599,7 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     the id main made for the open request (`HpcAgentSessions.answer`). The
     socket has no operation and no argument that accepts one: `session`
     takes `{ chat?, working_directory?, account?, partition?,
-    environment_setup? }`, and any other argument is a `bad_request`. Main
+environment_setup? }`, and any other argument is a `bad_request`. Main
     checks what comes back from the dialog again with the same rules
     (`checkHpcSessionValues`): the working directory passes the project
     folder's rules, the account and the partition are Slurm names, the setup
@@ -1614,11 +1614,11 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - IPC, under row `F19` (`ipc:athena:hpc:*`): `athena:hpc:session:pending`
     (the open requests, for a window that opened later),
     `athena:hpc:session:answer` (`{ id, action: "accept" | "cancel",
-    values }` → `{ ok: true }`, `{ ok: false, problems }` with the request
+values }` → `{ ok: true }`, `{ ok: false, problems }` with the request
     still open, or `{ ok: false, reason: "gone" }`), and
     `athena:hpc:session:changed` (main → every window: the open requests).
     Preload: `window.athenaDesktop.hpcSession`. A request is `{ id, values,
-    sameAsLast }`.
+sameAsLast }`.
     The dialog shows one at a time, the oldest first. Cancel, Escape and the
     X answer Cancel; a click outside answers nothing.
   - The wait is inside the tool call. `session` waits 300 s for the user
@@ -1692,8 +1692,8 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   for its working directory, in place of the one saved there before.
   - The file: `$HERMES_HOME/athena/hpc-saved-sessions.json`, beside
     `hpc.json`, mode 0600, written whole and renamed: `{"v": 1, "sessions":
-    [{"workingDirectory": …, "account": …, "partition": …,
-    "environmentSetup": …}, …]}`, the newest first, one per working
+[{"workingDirectory": …, "account": …, "partition": …,
+"environmentSetup": …}, …]}`, the newest first, one per working
     directory, at most 32 (the oldest goes). No user name, no password, no
     chat. It is read with the rules an accepted session passes: an entry
     that does not pass is left out, and another version reads as empty.
@@ -1745,15 +1745,15 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - **It reads text and can be got around** (a variable that holds the
     program, a script written a moment ago, a command piped into a shell or
     given to `ssh` or `srun`, a file a program opens by itself, `conda
-    init`). `hpc-deny-list.test.ts` lists what it is known to miss. It stops
+init`). `hpc-deny-list.test.ts` lists what it is known to miss. It stops
     mistakes; it is not a sandbox.
   - The answer: `{ status: "refused", code, program, message }`, the
     message one sentence that names what was refused and says that asking
     again will not help. Nothing is sent to the login node. `HpcRunOptions
-    .record` is told `refused:<code>`.
+.record` is told `refused:<code>`.
   - Recorded as a policy decision (`hpc-refusal-record.ts`), where the
     Guard's refusals are: a line in `policy-decisions.jsonl` with `kind:
-    "tool"`, `id: "hpc_run"`, `action: "refused"`, `mode: "enforce"`,
+"tool"`, `id: "hpc_run"`, `action: "refused"`, `mode: "enforce"`,
     `surface: "hpc"` and `target: "<code>:<program or startup file>"`, never
     the command. As in the Guard's lines, the same decision is written once
     in ten minutes.
@@ -1912,7 +1912,8 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   - The settings page: "Trash" on the "HPC cluster" page shows the size
     and has "Empty trash", which asks once more. `hpc-trash.ts`, over
     `athena:hpc:trash` (`{ action: 'size' | 'empty' }`, row `F19`), preload
-    `hpcCluster.trash(action)`. It covers the trash of the project folder,
+    `hpcCluster.trash(action)`. (With row `F20` on the channel also lists the
+    items and restores one: "The trash on the page (slice 11)", below.) It covers the trash of the project folder,
     the `/scratch` folder, the form's extra write folders and the working
     directory and write folders of each remembered session. It is the
     user's own act: it works while cluster access is paused.
@@ -1958,7 +1959,7 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     redirection either way, and in a here document or here string; `//` and
     `/./` are read as a shell reads them, and `..` is worked out in a word
     that is a full path. Recorded as `denied_path:<the folder as the config
-    names it>`, never the command.
+names it>`, never the command.
   - **The check on `hpc_run` reads text.** Known to run: a relative path
     after `cd` to the folder above, a path put together from a variable or a
     command, a pattern that finds the folder (`/hpf/pat*`), a link that
@@ -2062,11 +2063,11 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
   `HPC_TRANSFER_MAX_BYTES` (100 MB, the plan's open question 9). Folders
   are not copied.
   - The request: `{ direction: "upload" | "download", local_folder,
-    local_path, cluster_path, overwrite?, chat? }`; any other argument is a
+local_path, cluster_path, overwrite?, chat? }`; any other argument is a
     `bad_request`. The answer: `{ status: "uploaded" | "downloaded", bytes,
-    cluster_path, local_path, replaced }` (the two paths as they really
+cluster_path, local_path, replaced }` (the two paths as they really
     are); `{ status: "refused", code, message }`; `{ status: "too_large",
-    size, limit_bytes }`; or only a status (`session_required`, the words
+size, limit_bytes }`; or only a status (`session_required`, the words
     of `status` for a cluster that is not reachable, and the problems
     listed in `HpcTransferProblem`).
   - The cluster side is checked as the file tool checks, with `hpcResolve`
@@ -2481,3 +2482,58 @@ each handler also asks row F20's flag.
     Desktop (the chip's width beside the model pill in a narrow window
     and in the floating composer; the popover while the composer takes
     the caret back).
+- **The trash on the page (slice 11).** What the agent deleted on the
+  cluster, listed, with Restore.
+  - **Main.** `athena:hpc:trash` (`hpc-trash.ts`, row `F19`'s guard as
+    before) gains `{ action: 'list' }` and `{ action: 'restore', item }`,
+    answered only while row `F20` is on: with it off they are unknown
+    actions (`failed`), as before. Preload `hpcCluster.trashList()` and
+    `.trashRestore(item)`; types `HpcTrashListItem`, `HpcTrashListResult`,
+    `HpcTrashRestoreResult` (`hpc-cluster-types.ts`). Both sign in quietly
+    with what main holds, never ask, and work while the agent is paused.
+    - `list` is the file tool's `trash` step over the folders
+      `hpcTrashFolders` covers (resolved first, so one folder named twice
+      is listed once). The step now also says what each item is and its
+      size (`du -sk`), and looks into no link that stands in place of a
+      delete's folder. Each item: `item` (what names it to main: its path
+      in the trash, which the page shows nowhere), `originalPath`,
+      `deletedAt` (the time in the name of its delete's folder),
+      `kilobytes`, `kind`. Newest first, at most 200 (`more`), and the
+      size of the trash together.
+    - `restore` is the file tool's restore, now
+      `hpcRestoreFromTrash` (`hpc-files.ts`), with those folders as the
+      write folders: the window names an item and never a place. The item
+      must be `<a covered folder>/.athena/trash/<a delete's folder>/<name>`
+      once the node followed every link (`..` is refused), and it goes to
+      the place the trash recorded: inside that same folder, under no
+      denied folder (links followed), not into `.athena`, never over
+      something (`exists`). A refusal here is not recorded as a policy
+      decision (it is the user's own act), and nothing of an item is
+      logged.
+    - **Limit.** With more than 200 items the list is the first 200 the
+      node names (folder by folder, oldest delete first), sorted newest
+      first: the newest of a very full trash may not be among them. The
+      page says there are more.
+  - **Window.** `managed/hpc-trash-section.tsx`, registered with
+    `registerHpcPageSection` (id `trash`, order 30) by
+    `installHpcTrashSection` (from `boot.ts`) while `$hpcPageOn` holds. One
+    row per item: where it was (monospace, one line, all of it in the
+    tooltip), when it was deleted in words (the exact time in the
+    tooltip), its size, and "Restore". Restored, the row goes and the list
+    is read again; a refusal is said on the row
+    (`HPC_TRASH_RESTORE_FAILURES`). The size together, Refresh, and "Empty
+    trash". The list is read when the page opens connected, on Refresh
+    and after an act: never on a timer. Not connected: one line.
+  - **"Empty trash" is one button** (`HpcEmptyTrash`,
+    `managed/hpc-trash.tsx`, with the words and `hpcTrashSize`), used by
+    the section and by the Trash row of Settings › HPC cluster. With row
+    `F20` on the Settings row keeps the size and the button and gains
+    "Open HPC"; with the row off it is as slice 23 built it.
+  - No upstream file is edited. Tests:
+    `electron/athena/hpc-trash.test.ts` (the loopback login node; the
+    deletes are the file tool's own), `managed/hpc-trash-section.test.tsx`
+    and `managed/hpc-settings.test.tsx` (main is the stand-in of
+    `hpc-view-fixture.ts`: `fakeHpcCluster({ trash })`,
+    `hpcFixtureTrashItem`). **Not run:** in a running Desktop, or against
+    the real cluster (`du` on a very large deleted folder takes as long
+    as it takes there; the step has 60 s).

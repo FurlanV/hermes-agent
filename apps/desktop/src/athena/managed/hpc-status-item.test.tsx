@@ -163,7 +163,9 @@ function fakeCluster(options: { paused?: boolean; saved?: boolean; signedIn?: bo
 
       return { ok: true, state: state() }
     }),
-    trash: vi.fn(async () => ({ failure: 'not_signed_in' as const, ok: false as const }))
+    trash: vi.fn(async () => ({ failure: 'not_signed_in' as const, ok: false as const })),
+    trashList: vi.fn(async () => ({ failure: 'not_signed_in' as const, ok: false as const })),
+    trashRestore: vi.fn(async () => ({ failure: 'not_signed_in' as const, ok: false as const }))
   } satisfies AthenaHpcClusterApi
 
   return { api, main, set }
