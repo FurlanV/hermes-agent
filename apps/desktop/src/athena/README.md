@@ -2894,6 +2894,18 @@ upstream's "project".
   `test_athena_folder_sync.py`, `test_athena_folder_hooks.py` (hermes's real
   agent loop against a recording stand-in model) and
   `tests/tui_gateway/test_folders_context_rpc.py`.
+- **Rename a folder without moving it (slice 28).** Upstream's rename
+  (`renameProject` → `updateProject`) sends `projectUpdateRpc()`
+  (`folders/gate.ts`): `folders.update` while Athena's folders are on, which
+  is `projects.update` (name and look, any project) and then, for a managed
+  folder, its context file written again with the new name. Upstream's
+  `projects.update` already leaves the disk alone, and so does this: the disk
+  folder keeps the name it was made with, so the folder's chats (which belong
+  to it by their working folder) stay listed under it, a new chat starts in
+  the same disk folder, and the files stay. The folder page already shows the
+  disk folder's path ("On disk"). Two folders may share a name and share no
+  file. Tests: `folders/folder-rename.test.tsx`, and the fork's
+  `tests/tui_gateway/test_folders_rename_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
@@ -2912,7 +2924,7 @@ ones.
 | File                                     | Change                                                                                                                                                                      |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01). The one-profile Project flag is a stored choice (`STORED_CHOICE`, null until picked); with none `$sidebarAgentsGrouped` reads `$foldersFirst`; `$sidebarViewCustomized` compares with the scope's shipped grouping; "Reset view" clears the choice (F18 slice 06) |
-| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05). `deleteProject(id, { rpcMethod, params })` picks the delete RPC (`folders.delete` with `delete_files`) (F18 slice 13) |
+| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05). `deleteProject(id, { rpcMethod, params })` picks the delete RPC (`folders.delete` with `delete_files`) (F18 slice 13). `updateProject` sends `projectUpdateRpc()`: `folders.update` while Athena's folders are on, else `projects.update` (F18 slice 28) |
 | `src/app/settings/sessions-settings.tsx` | Renders Athena's `FoldersLocationSetting` ("Where folders are kept", null unless row F18 is on in the Athena build) after the default project directory, in the main view and the "Default directory" subpage (F18 slice 07) |
 | `src/app/chat/sidebar/project-dialog.tsx` | `ProjectDialog` renders Athena's `FolderCreateDialog` while `useAthenaFolderCreate()`, else upstream's dialog, now `UpstreamProjectDialog` (F18 slice 05) |
 | `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |

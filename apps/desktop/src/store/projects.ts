@@ -9,7 +9,7 @@ import {
   projectOwnerBySessionId,
   type SidebarProjectTree
 } from '@/app/chat/sidebar/projects/workspace-groups'
-import { projectDialogAllowed } from '@/athena/folders/gate'
+import { projectDialogAllowed, projectUpdateRpc } from '@/athena/folders/gate'
 import type { HermesGitBaseBranch, HermesGitBranch } from '@/global'
 import { getHermesConfig, hermesApi, type HermesGateway, type SessionInfo } from '@/hermes'
 import { translateNow } from '@/i18n'
@@ -1243,7 +1243,7 @@ export async function updateProject(
   await persistOrRollback(snap, () =>
     gatewayRequestOn(
       context.gateway,
-      'projects.update',
+      projectUpdateRpc(),
       projectParams(
         {
           id,

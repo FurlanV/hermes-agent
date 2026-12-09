@@ -21,6 +21,7 @@ import { $projectScope, ALL_PROJECTS, exitProjectScope } from '@/store/project-s
 import { featureStates } from '../../../electron/athena/feature-registry'
 import {
   FOLDERS_FEATURE,
+  FOLDERS_UPDATE_RPC,
   PROJECT_DIALOG_ENTRY,
   PROJECT_TREE_ENTRY
 } from '../../../electron/athena/project-folders-types'
@@ -69,4 +70,13 @@ export function athenaFoldersActive(): boolean {
 /** `$athenaFoldersOn`, live, for a component. */
 export function useAthenaFolders(): boolean {
   return useStore($athenaFoldersOn)
+}
+
+/**
+ * The RPC upstream's `updateProject` sends (slice 28): `folders.update` while Athena's folders are on, so a renamed
+ * managed folder's context file carries the new name at once; upstream's `projects.update` otherwise. Both change
+ * the name only: the disk folder keeps the name it was made with, and its chats stay with it.
+ */
+export function projectUpdateRpc(): string {
+  return athenaFoldersActive() ? FOLDERS_UPDATE_RPC : 'projects.update'
 }

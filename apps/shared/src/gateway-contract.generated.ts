@@ -6635,6 +6635,8 @@ export interface RpcMethods {
   'folders.location': { params: ProfileParams; result: FoldersLocationInfo }
   /** Store the user's "Where folders are kept"; refused (5063) when it is not a full path or an administrator locked it. */
   'folders.set_location': { params: FoldersSetLocationParams; result: FoldersLocationInfo }
+  /** projects.update (the name and look of any project), then, for a managed folder, its context file (.hermes.md) written again with the new name. The disk folder is never renamed or moved, so the folder's chats stay with it. An unknown project answers 5063. */
+  'folders.update': { params: ProjectsUpdateParams; result: ProjectResult }
   /** Mark the one-time availability notice as shown on the free-tier identity. */
   'free_tier.ack_notice': { params: ProfileParams; result: FreeTierAckNoticeResult }
   /** Report a browser window outcome for the matching pending attempt; mint remains authoritative. */
@@ -7121,6 +7123,7 @@ export const RPC_METHODS = [
   'folders.list',
   'folders.location',
   'folders.set_location',
+  'folders.update',
   'free_tier.ack_notice',
   'free_tier.challenge_result',
   'free_tier.claim_nudge',

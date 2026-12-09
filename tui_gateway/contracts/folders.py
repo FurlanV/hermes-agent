@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from .common import ProfileParams
 from .base import Result
-from .projects_pets import ProjectInfo, ProjectsPayload
+from .projects_pets import ProjectInfo, ProjectResult, ProjectsPayload, ProjectsUpdateParams
 from .registry import method
 
 
@@ -171,3 +171,9 @@ method("folders.delete", params=FoldersDeleteParams, result=FoldersDeleteResult,
        doc="Delete a managed folder. With delete_files, once its disk folder is checked (only the directory Athena "
            "made under the location it was made in; anything else is refused before any chat is touched): its chats "
            "(an open one is closed, then each is deleted as session.delete does), then the disk folder.")
+
+
+method("folders.update", params=ProjectsUpdateParams, result=ProjectResult,
+       doc="projects.update (the name and look of any project), then, for a managed folder, its context file "
+           "(.hermes.md) written again with the new name. The disk folder is never renamed or moved, so the "
+           "folder's chats stay with it. An unknown project answers 5063.")

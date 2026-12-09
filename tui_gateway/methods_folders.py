@@ -16,6 +16,7 @@ method = _registry.method
 # The projects RPCs' codes: generic failure / invalid argument (the location error included).
 _FOLDERS_E_FAILED, _FOLDERS_E_ARG = 5061, 5063
 _FOLDERS_NOT_MANAGED_PARAMS = ("folders", "primary_path", "slug", "board_slug")
+_FOLDERS_UPDATE_FIELDS = ("name", "description", "icon", "color", "board_slug")
 
 
 def _folders_method(name: str):
@@ -61,6 +62,19 @@ def _(params, af, conn) -> dict:
         use=bool(params.get("use")))
     _folders_write_context(conn, folder.project_id)
     return {"project": project.to_dict(), "folder": folder.to_dict()}
+
+
+@_folders_method("folders.update")
+def _(params, af, conn) -> dict:
+    """``projects.update``'s change (F18 slice 28), then the folder's context file with the new name. Only the
+    store changes: the disk folder keeps the name it was made with, so the chats under it stay the folder's."""
+    from hermes_cli import projects_db as pdb
+    project = pdb.get_project(conn, str(params.get("id") or ""))
+    if project is None:
+        raise ValueError("no such project")
+    pdb.update_project(conn, project.id, **{key: params.get(key) for key in _FOLDERS_UPDATE_FIELDS})
+    _folders_write_context(conn, project.id)
+    return {"project": pdb.get_project(conn, project.id).to_dict()}
 
 
 @_folders_method("folders.location")
