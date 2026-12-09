@@ -1361,7 +1361,14 @@ function openSessionBelongsToProject(projectId: string, projects: ProjectInfo[])
 // Optimistic: drop the project from the cached tree + list the instant it's
 // clicked (the entered-scope effect exits if you deleted the project you were
 // inside), reconciling from the server payload. A failed delete restores both.
-export async function deleteProject(id: string): Promise<void> {
+/** Athena (F18 slice 13): `rpcMethod` picks the delete RPC (`folders.delete`, which answers `projects.delete`'s
+ *  payload) and `params` adds to its parameters; both default to upstream's plain `projects.delete`. */
+export interface DeleteProjectOptions {
+  params?: Record<string, unknown>
+  rpcMethod?: string
+}
+
+export async function deleteProject(id: string, options: DeleteProjectOptions = {}): Promise<void> {
   const context = await activeProjectsContext(writableProjectProfile())
   const snap = snapshotProjects()
   // Capture membership BEFORE removal — the project's folders (which determine
@@ -1385,8 +1392,8 @@ export async function deleteProject(id: string): Promise<void> {
     applyPayload(
       await gatewayRequestOn<ProjectsPayload>(
         context.gateway,
-        'projects.delete',
-        projectParams({ id }, context.profile)
+        options.rpcMethod ?? 'projects.delete',
+        projectParams({ ...options.params, id }, context.profile)
       )
     )
   })

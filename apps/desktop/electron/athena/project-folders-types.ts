@@ -64,6 +64,9 @@ export const FOLDERS_FILES_ADD_RPC = 'folders.files.add'
 /** The RPC that deletes one file of a managed folder (F18 slice 08). */
 export const FOLDERS_FILES_REMOVE_RPC = 'folders.files.remove'
 
+/** The RPC that deletes a managed folder, with its disk folder and chats when asked (F18 slice 13). */
+export const FOLDERS_DELETE_RPC = 'folders.delete'
+
 /** The folder page: a page in the main area for one managed folder, `/folder?id=<project id>` (F18 slice 08). */
 export const FOLDER_PAGE_ROUTE = '/folder'
 

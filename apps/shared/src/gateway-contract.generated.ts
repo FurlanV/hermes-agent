@@ -4859,6 +4859,20 @@ export interface FoldersFilesRemoveParams {
   id: string
   path: string
 }
+/** ``delete_files``: also delete the disk folder Athena made and the folder's chats. Without it only the project goes; the disk folder and the chats stay (the chats then show under Home). */
+export interface FoldersDeleteParams {
+  profile?: string | null
+  id: string
+  delete_files?: boolean
+}
+/** ``projects.delete``'s payload, plus what was deleted. */
+export interface FoldersDeleteResult {
+  projects: ProjectInfo[]
+  active_id?: string | null
+  deleted: string
+  deleted_sessions: string[]
+  removed_path?: string | null
+}
 export interface GroupsAttachmentUploadParams {
   profile?: string | null
   room_id: string
@@ -6607,6 +6621,8 @@ export interface RpcMethods {
   'file.attach': { params: FileAttachParams; result: FileAttachResult }
   /** Make a managed folder: a new directory under the folders location, registered as a project. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name. */
   'folders.create': { params: FoldersCreateParams; result: FoldersCreateResult }
+  /** Delete a managed folder. With delete_files, first its chats (as session.delete does, refusing a live one) and then its disk folder, only the directory Athena made under the location it was made in. */
+  'folders.delete': { params: FoldersDeleteParams; result: FoldersDeleteResult }
   /** Copy files and directories into a managed folder's files/, never replacing or merging into one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone. */
   'folders.files.add': { params: FoldersFilesAddParams; result: FoldersFilesAddResult }
   /** A managed folder's files and whether its disk folder is there. Makes files/ again when only it is missing; never makes the disk folder. */
@@ -7098,6 +7114,7 @@ export const RPC_METHODS = [
   'display.thumbnail',
   'file.attach',
   'folders.create',
+  'folders.delete',
   'folders.files.add',
   'folders.files.list',
   'folders.files.remove',

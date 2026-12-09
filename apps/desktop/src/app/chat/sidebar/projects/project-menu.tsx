@@ -62,8 +62,8 @@ function useProjectActions({
   const p = useFolderProjectText(t.sidebar.projects)
   const target = { id: project.id, name: project.label }
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
-  // Athena (F18 slice 08): a managed folder's "Add files…".
-  const folder = useFolderMenu(project)
+  // Athena (F18 slices 08, 13): a managed folder's "Add files…" and its delete that asks about files and chats.
+  const folder = useFolderMenu(project, scoped ? onExitScope : undefined)
 
   const removeAuto = () => {
     // Capture the id now: the row unmounts (and, when scoped, the scope exits)
@@ -151,11 +151,11 @@ function useProjectActions({
         icon: 'trash',
         key: 'delete',
         label: `${p.menuDelete}…`,
-        onSelect: () => setConfirmDeleteOpen(true),
+        onSelect: folder.onDelete ?? (() => setConfirmDeleteOpen(true)),
         variant: 'destructive'
       }
 
-  const confirmDialog = (
+  const confirmDialog = folder.dialog ?? (
     <ConfirmDialog
       confirmLabel={p.menuDelete}
       description={p.deleteConfirm}

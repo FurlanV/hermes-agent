@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from .common import ProfileParams
 from .base import Result
-from .projects_pets import ProjectInfo
+from .projects_pets import ProjectInfo, ProjectsPayload
 from .registry import method
 
 
@@ -150,3 +150,23 @@ class FoldersFilesRemoveParams(FoldersFilesParams):
 method("folders.files.remove", params=FoldersFilesRemoveParams, result=FoldersFilesResult,
        doc="Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a "
            "link leading outside is refused (5063).")
+
+
+class FoldersDeleteParams(FoldersFilesParams):
+    """``delete_files``: also delete the disk folder Athena made and the folder's chats. Without it only the
+    project goes; the disk folder and the chats stay (the chats then show under Home)."""
+
+    delete_files: bool = False
+
+
+class FoldersDeleteResult(ProjectsPayload):
+    """``projects.delete``'s payload, plus what was deleted."""
+
+    deleted: str
+    deleted_sessions: list[str]
+    removed_path: str | None = None
+
+
+method("folders.delete", params=FoldersDeleteParams, result=FoldersDeleteResult,
+       doc="Delete a managed folder. With delete_files, first its chats (as session.delete does, refusing a live "
+           "one) and then its disk folder, only the directory Athena made under the location it was made in.")

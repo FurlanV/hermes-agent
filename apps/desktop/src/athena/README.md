@@ -2853,6 +2853,24 @@ upstream's "project".
   (`workspace_unavailable`). Tests: `folders/folder-gone.test.tsx`, and the
   fork's `tests/hermes_cli/test_athena_folder_files_gone.py`,
   `tests/tui_gateway/test_folders_files_gone_rpc.py`.
+- **Delete a folder with its files and chats (slice 13).** For a managed
+  folder the menu's Delete opens `FolderDeleteDialog`
+  (`folders/folder-delete-dialog.tsx`) with "Also delete its files and chats".
+  Unticked: upstream's `projects.delete` (the disk folder and the chats stay;
+  the chats are then listed under Home). Ticked: `deleteFolder`
+  (`folders/folder-delete.ts`) first deletes each chat of the folder through
+  the sidebar's own delete (the session tile delegate), then calls
+  `folders.delete` with `delete_files` through upstream's `deleteProject`
+  (new `DeleteProjectOptions`). The backend deletes any chat still stored
+  under the disk folder with `session.delete` itself (a live chat stops the
+  delete before anything is removed), then removes only the directory
+  Athena made: a real directory (not a link) whose parent is the location
+  recorded when it was made, whatever the setting says now
+  (`hermes_cli/athena_folders.py::remove_disk_folder`). A project made from
+  an existing disk folder keeps upstream's delete. Tests:
+  `folders/folder-delete.test.tsx`, and the fork's
+  `tests/hermes_cli/test_athena_folders_delete.py`,
+  `tests/tui_gateway/test_folders_delete_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
@@ -2871,11 +2889,11 @@ ones.
 | File                                     | Change                                                                                                                                                                      |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01). The one-profile Project flag is a stored choice (`STORED_CHOICE`, null until picked); with none `$sidebarAgentsGrouped` reads `$foldersFirst`; `$sidebarViewCustomized` compares with the scope's shipped grouping; "Reset view" clears the choice (F18 slice 06) |
-| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05). |
+| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05). `deleteProject(id, { rpcMethod, params })` picks the delete RPC (`folders.delete` with `delete_files`) (F18 slice 13) |
 | `src/app/settings/sessions-settings.tsx` | Renders Athena's `FoldersLocationSetting` ("Where folders are kept", null unless row F18 is on in the Athena build) after the default project directory, in the main view and the "Default directory" subpage (F18 slice 07) |
 | `src/app/chat/sidebar/project-dialog.tsx` | `ProjectDialog` renders Athena's `FolderCreateDialog` while `useAthenaFolderCreate()`, else upstream's dialog, now `UpstreamProjectDialog` (F18 slice 05) |
 | `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
 | `src/app/chat/sidebar/index.tsx`         | `s` comes from Athena's `useFolderSidebar(t.sidebar, …)` (the projects' words say "folder"), and `onEnterProject` calls `enterFolder(id)` (upstream's `enterProject`, then `openFolderPage`) in place of `enterProject`, whose import goes (F18 slice 08). The project tree's new-chat handlers are that hook's `newChat` (`useFolderNewChatGuard`) (F18 slice 30). Net zero lines |
-| `src/app/chat/sidebar/projects/project-menu.tsx` | `useProjectActions` puts `useFolderMenu`'s items ("Add files…") first; `p` is `useFolderProjectText(...)` (F18 slice 08) |
+| `src/app/chat/sidebar/projects/project-menu.tsx` | `useProjectActions` puts `useFolderMenu`'s items ("Add files…") first and uses its delete and dialog for a managed folder; `p` is `useFolderProjectText(...)` (F18 slices 08, 13) |
 | `src/app/chat/sidebar/projects/overview-row.tsx` | The row's wrapper spreads `useFolderFileDrop(project)` and adds `FOLDER_DROP_CLASS` (F18 slice 09) |
 | `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |

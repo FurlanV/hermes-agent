@@ -114,6 +114,52 @@ def _(params, af, conn) -> dict:
     return _folders_files_payload(folder)
 
 
+# ── deleting a folder (F18 slice 13) ──────────────────────────────────────────
+
+
+def _folders_chat_ids(path: str, params: dict) -> list[str]:
+    """The stored chats whose working folder is ``path`` or under it: the folder's chats as the project tree
+    lists them (same excluded sources), archived ones included."""
+    from persistence.conversation.sessions import SessionQuery, SessionWindow
+    with _profile_db(params) as db, _persistence_for(db) as persistence:
+        if db is None or persistence is None:
+            raise RuntimeError("the chat store is not available")
+        rows = persistence.sessions.list_sessions(
+            SessionQuery(cwd_prefix=path, include_archived=True,
+                         exclude_sources=tuple(_PROJECT_TREE_EXCLUDED_SOURCES)),
+            SessionWindow(limit=None, offset=0), compact_rows=True)
+        return [r.session.session_id for r in rows]
+
+
+def _folders_delete_chats(path: str, params: dict) -> list[str]:
+    """Delete the folder's chats through ``session.delete`` itself (its refusal of a live chat included).
+    Stops at the first refusal, so the caller deletes no files after a chat it could not delete."""
+    scope = {"profile": params["profile"]} if params.get("profile") else {}
+    deleted: list[str] = []
+    for sid in _folders_chat_ids(path, params):
+        resp = _methods["session.delete"](None, {"session_id": sid, **scope})
+        error = resp.get("error")
+        if error and error.get("code") != 4007:  # 4007: already gone
+            raise RuntimeError(f"A chat of the folder could not be deleted ({error.get('message')}). "
+                               "Close it and try again.")
+        deleted.append(sid)
+    return deleted
+
+
+@_folders_method("folders.delete")
+def _(params, af, conn) -> dict:
+    from hermes_cli import projects_db as pdb
+    folder = _folders_require(af, conn, params)
+    removed, chats = False, []
+    if params.get("delete_files"):
+        af.disk_folder_to_remove(folder)  # refuse before any chat is deleted
+        chats = _folders_delete_chats(folder.path, params)
+        removed = af.remove_disk_folder(folder)
+    pdb.delete_project(conn, folder.project_id)
+    return {**_projects_payload(conn), "deleted": folder.project_id, "deleted_sessions": chats,
+            "removed_path": folder.path if removed else None}
+
+
 def register(server) -> None:
     """Publish this module's helpers + handlers onto ``server``, rebound to its globals."""
     bind_module(globals(), server, skip=("_",))

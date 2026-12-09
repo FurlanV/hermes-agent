@@ -1015,6 +1015,24 @@
       }
     },
     {
+      "name": "folders.delete",
+      "summary": "Delete a managed folder. With delete_files, first its chats (as session.delete does, refusing a live one) and then its disk folder, only the directory Athena made under the location it was made in.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersDeleteParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersDeleteResult"
+        }
+      }
+    },
+    {
       "name": "folders.files.add",
       "summary": "Copy files and directories into a managed folder's files/, never replacing or merging into one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone.",
       "params": [
@@ -19528,6 +19546,93 @@
           "folder"
         ],
         "title": "FoldersCreateResult",
+        "type": "object"
+      },
+      "FoldersDeleteParams": {
+        "additionalProperties": false,
+        "description": "``delete_files``: also delete the disk folder Athena made and the folder's chats. Without it only the\nproject goes; the disk folder and the chats stay (the chats then show under Home).",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "delete_files": {
+            "default": false,
+            "title": "Delete Files",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FoldersDeleteParams",
+        "type": "object"
+      },
+      "FoldersDeleteResult": {
+        "additionalProperties": false,
+        "description": "``projects.delete``'s payload, plus what was deleted.",
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectInfo"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "active_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Active Id"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "string"
+          },
+          "deleted_sessions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted Sessions",
+            "type": "array"
+          },
+          "removed_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Removed Path"
+          }
+        },
+        "required": [
+          "projects",
+          "deleted",
+          "deleted_sessions"
+        ],
+        "title": "FoldersDeleteResult",
         "type": "object"
       },
       "FoldersFilesAddParams": {

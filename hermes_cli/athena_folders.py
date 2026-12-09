@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -180,3 +181,52 @@ def managed_folder(conn: sqlite3.Connection, project_id: str) -> Optional[Manage
 def is_managed(conn: sqlite3.Connection, project_id: str) -> bool:
     """Whether Athena made this project's disk folder."""
     return managed_folder(conn, project_id) is not None
+
+
+class FolderDeleteRefused(ValueError):
+    """The recorded path is not a directory Athena made under the folder's location, so it is not removed."""
+
+    reason = "delete_refused"
+
+    def __init__(self, path: str, why: str):
+        super().__init__(f"The folder's disk folder was not deleted ({why}): {path}")
+        self.path = path
+
+    def data(self) -> dict[str, Any]:
+        return {"reason": self.reason, "path": self.path}
+
+
+def disk_folder_to_remove(folder: ManagedFolder) -> Optional[str]:
+    """The real path :func:`remove_disk_folder` would delete, ``None`` when it is already gone. Raises
+    :class:`FolderDeleteRefused` when the recorded path is not a directory Athena made: it must be a real
+    directory (not a link) whose parent is the folder's *recorded* location (the one it was made in,
+    whatever the setting says now), so a changed setting, an edited row or a link can never point the
+    delete somewhere else."""
+    path = folder.path
+    if not os.path.isabs(path):
+        raise FolderDeleteRefused(path, "not a full path")
+    if os.path.islink(path):
+        raise FolderDeleteRefused(path, "it is a link")
+    if not os.path.lexists(path):
+        return None
+    if not os.path.isdir(path):
+        raise FolderDeleteRefused(path, "not a directory")
+    try:
+        location = os.path.normcase(os.path.realpath(expand_location(folder.location)))
+    except ValueError as exc:
+        raise FolderDeleteRefused(path, "its location is not a full path") from exc
+    real = os.path.realpath(path)
+    if os.path.normcase(os.path.dirname(real)) != location or os.path.basename(real) in ("", ".", ".."):
+        raise FolderDeleteRefused(path, "it is not in the location it was made in")
+    return real
+
+
+def remove_disk_folder(folder: ManagedFolder) -> bool:
+    """Delete the directory Athena made for ``folder``, with everything in it; ``False`` when it is already
+    gone. Only that directory (:func:`disk_folder_to_remove`); links inside are removed, never followed
+    (``shutil.rmtree``). Raises :class:`FolderDeleteRefused` having removed nothing."""
+    real = disk_folder_to_remove(folder)
+    if real is None:
+        return False
+    shutil.rmtree(real)
+    return True

@@ -695,7 +695,7 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   //   `projects.*`; the create dialog that asks only for a name calls them.
   // - `settings-control:folders-location` (slice 07): "Where folders are kept" in Settings › Sessions.
   // - `route:/folder` (slice 08): the folder page, a managed folder's files and "New chat" in the main area. Its
-  //   file RPCs (`folders.files.*`, slices 08, 09) are under `rpc:folders.*`.
+  //   file RPCs (`folders.files.*`, slices 08, 09) and `folders.delete` (slice 13) are under `rpc:folders.*`.
   row('F18', 'keep', 'Projects', 'Project folders', [
     ...rpc('folders.*'),
     'settings-control:folders-location',
