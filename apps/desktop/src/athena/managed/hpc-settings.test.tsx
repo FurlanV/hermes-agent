@@ -612,13 +612,18 @@ describe('Settings › HPC cluster: Test connection', () => {
     expect(error.textContent).not.toBe(HPC_TEST_FAILURES.wrong_password)
   })
 
-  test('Sign out asks main, and the signed-in row goes', async () => {
+  // With row F20 on the button is "Disconnect" (F20 slice 04, hpc-settings-connection.test.tsx); it asks the same.
+  test.each([
+    ['Sign out', 'off', HPC_SETTINGS.signOut, HPC_SETTINGS.signOutHint],
+    ['Disconnect', undefined, HPC_SETTINGS.disconnect, HPC_SETTINGS.disconnectHint]
+  ] as const)('%s asks main, and the signed-in row goes (row F20 %s)', async (_name, f20, label, hint) => {
     const main = fakeMain(SAVED)
     main.signedIn = true
-    open(main)
-    await shown()
+    open(main, snapshot({ f20 }))
+    const section = await shown()
 
-    fireEvent.click(screen.getByText(HPC_SETTINGS.signOut))
+    expect(section.textContent).toContain(hint)
+    fireEvent.click(screen.getByText(label))
     await waitFor(() => expect(screen.queryByTestId('athena-hpc-signed-in')).toBeNull())
 
     expect(main.api.signOut).toHaveBeenCalledTimes(1)
@@ -1422,7 +1427,8 @@ describe('Settings › HPC cluster: how the form reads', () => {
     await waitFor(() => expect(line().getAttribute('data-athena-hpc-status')).toBe('connected'))
     expect(line().textContent).toBe(`${HPC_SETTINGS.statusConnected}${HPC_SETTINGS.signedIn} as ${USER}.`)
     expect(strip().contains(screen.getByTestId('athena-hpc-test-result'))).toBe(true)
-    expect(strip().contains(screen.getByText(HPC_SETTINGS.signOut))).toBe(true)
+    // Row F20 is on here: the sign-out is "Disconnect" (F20 slice 04).
+    expect(strip().contains(screen.getByText(HPC_SETTINGS.disconnect))).toBe(true)
 
     fireEvent.click(screen.getByTestId('athena-hpc-pause'))
     await waitFor(() => expect(line().getAttribute('data-athena-hpc-status')).toBe('paused'))

@@ -2222,6 +2222,41 @@ each handler also asks row F20's flag.
   - Tests: `electron/athena/hpc-launch.test.ts` (main installed as in the
     app, loopback login hosts, a stand-in secret store). **Not run:** a
     launch of the real Desktop against a real login node.
+- **The connection once in Settings (slice 04).**
+  - With rows F19 and F20 on, the connection is shown in one place,
+    Settings › HPC cluster. Settings › Model › "Local models"
+    (`managed/local-models-settings.tsx`) then shows each local model's
+    state and one link, "HPC connection", which opens that page; its own
+    "Connection to the HPC" row (Connect / Disconnect), "Remembered HPC
+    username" (Forget) and the link "HPC cluster settings" are not
+    rendered. Nothing was deleted: the section picks one of two renders.
+  - The switch (`elsewhere`) asks: row F20 (`$hpcViewOn`), row F19
+    (`$hpcClusterOn`), the entries `settings:hpc` and
+    `settings-control:hpc-cluster`, and that main has answered for the
+    cluster (`$hpcCluster` is not null: the page renders nothing before
+    that). With any of them missing, Local models is as F05 slice 08 and
+    F19 slice 45 built it, so Connect is never out of reach.
+  - The strip of Settings › HPC cluster (`HpcStatusStrip`,
+    `managed/hpc-settings.tsx`) gains, with row F20 on: "Connect" beside
+    "Test connection" while `$hpcConnection` says not connected or lost
+    (`connectToHpc`); one line with the state of the whole connection
+    while the role has local models and the cluster's own line does not
+    say it; the sign-out as "Disconnect" (still "Forget" while a password
+    is saved on this computer), shown also while only the local models
+    are connected, and asking `disconnectFromHpc` (the HPC as a whole);
+    and, until the cluster settings are saved, "Remembered HPC username"
+    with "Forget user name" (`forgetHpcUser`, hpc-connection.ts: the
+    bridge's `forgetUser`). Once the settings are saved the user name is
+    the form's field and "Delete settings" forgets it, so the row goes.
+  - **Local models and no cluster settings saved.** The strip works
+    before the form is filled: Connect, Disconnect, the saved password and
+    the remembered user name are all there while the pill says "Not set
+    up". Chosen over keeping the Local models block until the cluster is
+    set up, so that with the two rows on there is always exactly one place.
+  - With row F20 off the strip is as F19 built it ("Sign out", no Connect).
+  - Tests: `managed/hpc-settings-connection.test.tsx` (main stood in with
+    `hpc-view-fixture.ts`, which gained `fakeHpcBridge` and a cluster that
+    is not set up). **Not run:** in a running Desktop.
 - **The HPC page (slice 05).**
   - A page at `/hpc` (`HPC_PAGE_ROUTE`, `electron/athena/hpc-view-types.ts`)
     and a row "HPC" in the left navigation, from `managed/hpc-page.tsx`

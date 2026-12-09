@@ -14,7 +14,7 @@
 import { computed } from 'nanostores'
 
 import { featureStates } from '../../../electron/athena/feature-registry'
-import type { HpcBridgeStatus } from '../../../electron/athena/hpc-bridge-types'
+import type { AthenaHpcBridgeApi, HpcBridgeStatus } from '../../../electron/athena/hpc-bridge-types'
 import type { HpcClusterState } from '../../../electron/athena/hpc-cluster-types'
 import { HPC_VIEW_FEATURE } from '../../../electron/athena/hpc-view-types'
 import { findModelEntry } from '../../../electron/athena/model-policy'
@@ -168,6 +168,28 @@ export async function disconnectFromHpc(): Promise<void> {
 
   if ($hpcClusterOn.get() && $hpcCluster.get()) {
     await signOutHpcCluster()
+  }
+}
+
+/**
+ * Forget the HPC user name the sign-in remembers: what "Forget" of Settings › Model › Local models asks. Main signs
+ * out with it. Only the local-models sign-in remembers a name outside the saved cluster settings, so it is asked of
+ * the bridge.
+ */
+export async function forgetHpcUser(): Promise<void> {
+  const api =
+    typeof window === 'undefined'
+      ? undefined
+      : (window as { athenaDesktop?: { hpcBridge?: AthenaHpcBridgeApi } }).athenaDesktop?.hpcBridge
+
+  try {
+    const status = await api?.forgetUser()
+
+    if (status && typeof status.state === 'string') {
+      $hpcBridge.set(status)
+    }
+  } catch {
+    // main said nothing: the status is as it was
   }
 }
 

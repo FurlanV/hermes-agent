@@ -33,6 +33,10 @@
  *   stopping and keeps the switch over a restart; the row says what the pause leaves alone.
  * - The section says what Athena enforces on the cluster and what it does not.
  *
+ * - With row F20 on (F20 slice 04) the strip is the one place in Settings for the connection to the HPC as a whole:
+ *   "Connect", "Disconnect", the saved password with "Forget" and the remembered user name (`HpcStatusStrip`).
+ *   Settings › Model › Local models then only links here.
+ *
  * Nothing shows while feature row F19 is off, or in a stock build.
  */
 
@@ -74,9 +78,12 @@ import {
   signOutHpcCluster,
   testHpcCluster
 } from './hpc-cluster'
-import { $hpcViewOn } from './hpc-connection'
+import { $hpcConnection, $hpcViewOn, connectToHpc, disconnectFromHpc, forgetHpcUser } from './hpc-connection'
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
+import { hpcStatusSentence } from './hpc-status-item'
 import { HPC_TRASH, HpcEmptyTrash } from './hpc-trash'
+import { $hpcBridge } from './local-models'
+import { canDisconnect } from './local-models-status'
 
 // Where it was before the HPC page shared it (hpc-trash.tsx).
 export { hpcTrashSize } from './hpc-trash'
@@ -89,12 +96,17 @@ export const HPC_SETTINGS = {
   openPage: 'Open HPC',
   trashOnPage: 'What is in the trash, and Restore, are on the HPC page.',
   accountHint: 'The Slurm account your jobs are charged to.',
+  connect: 'Connect',
   delete: 'Delete settings',
+  disconnect: 'Disconnect',
+  disconnectHint: 'Disconnecting forgets your password and disconnects local models too.',
   failed: 'Athena could not save the settings. Try again.',
   folderList: 'One folder per line',
   forget: 'Forget',
   forgetHint:
     'Your password is saved on this computer. Forget removes it and signs you out, of local models too; Athena asks for it again at the next sign-in.',
+  forgetUser: 'Forget user name',
+  forgetUserHint: 'Filled in for you the next time you connect. Forgetting it also disconnects.',
   groupAccess: 'Access',
   groupAccount: 'Account',
   groupFolders: 'Folders',
@@ -120,6 +132,7 @@ export const HPC_SETTINGS = {
   projectFolder: 'Project folder',
   projectFolderHint: 'Where Athena works on the cluster: the full path of a folder of your own.',
   readWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
+  rememberedUser: 'Remembered HPC username',
   save: 'Save',
   saved: 'Saved.',
   signOut: 'Sign out',
@@ -192,20 +205,51 @@ interface Note {
  * The strip at the top: the state of the connection in a word and a sentence, the login host, and what the last test
  * said, with "Test connection" beside it. Under it, while main is signed in or a password is saved on this computer,
  * the sign-out. It says only what main's state says.
+ *
+ * With row F20 on (`view`, F20 slice 04) the strip is the one place in Settings for the connection to the HPC as a
+ * whole, local models included (hpc-connection.ts), and Settings › Model › Local models only links here:
+ * - "Connect" beside "Test connection" while the HPC is not connected. It works before the cluster settings are
+ *   saved, for a user who has only local models;
+ * - one line with the state of that connection while the cluster's own line does not say it;
+ * - the sign-out is "Disconnect" ("Forget" while a password is saved), and is also there while only the local
+ *   models are connected;
+ * - the user name the sign-in remembers, with "Forget user name", until the settings are saved (from then on it is
+ *   the field below, and "Delete settings" forgets it).
+ * With the row off the strip is as F19 built it.
  */
 function HpcStatusStrip({
   outcome,
   state,
   test,
-  testHint
+  testHint,
+  view
 }: {
   outcome: HpcClusterTest['outcome']
   state: HpcClusterState
   test: ReactNode
   testHint: null | string
+  view: boolean
 }) {
-  const passwordSaved = state.passwordSaving?.saved === true
+  const connection = useStore($hpcConnection)
+  const bridgeNow = useStore($hpcBridge)
+  // The local models' side counts only with row F20 on, and only while the role has local models.
+  const bridge = view && connection.localModels ? bridgeNow : null
+  const [busy, setBusy] = useState(false)
+  const passwordSaved = state.passwordSaving?.saved === true || bridge?.passwordSaving?.saved === true
   const paused = state.paused === true
+  const offerConnect = view && connection.shown && (connection.state === 'not_connected' || connection.state === 'lost')
+  const offerSignOut = state.signedIn || passwordSaved || canDisconnect(bridge)
+  const rememberedUser = !state.saved && bridge?.username ? bridge.username : null
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+
+    try {
+      await action()
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const [tone, word, sentence] = paused
     ? (['warn', HPC_SETTINGS.statusPaused, HPC_SETTINGS.statusPausedHint] as const)
@@ -243,9 +287,34 @@ function HpcStatusStrip({
           <p className="text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
             {HPC_SETTINGS.host(state.host)}
           </p>
+          {view && connection.shown && connection.localModels && !state.signedIn ? (
+            <p
+              className="text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)"
+              data-athena-hpc-state={connection.state}
+              data-testid="athena-hpc-connection"
+              role="status"
+            >
+              {hpcStatusSentence(connection)}
+            </p>
+          ) : null}
         </div>
         <div className="grid justify-items-start gap-1 @lg:justify-items-end">
-          {test}
+          {offerConnect ? (
+            <span className="flex flex-wrap items-center gap-2">
+              <Button
+                data-testid="athena-hpc-connect"
+                disabled={bridge?.state === 'host_key_unknown'}
+                onClick={() => connectToHpc()}
+                size="sm"
+                type="button"
+              >
+                {HPC_SETTINGS.connect}
+              </Button>
+              {test}
+            </span>
+          ) : (
+            test
+          )}
           {testHint ? (
             <p className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{testHint}</p>
           ) : null}
@@ -265,7 +334,7 @@ function HpcStatusStrip({
               : HPC_TEST_FAILURES[outcome]}
         </p>
       ) : null}
-      {state.signedIn || passwordSaved ? (
+      {offerSignOut ? (
         <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) pt-3 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-center">
           <p className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
             {passwordSaved ? (
@@ -273,18 +342,43 @@ function HpcStatusStrip({
                 <span className="font-medium text-foreground">{HPC_SETTINGS.passwordSaved}.</span>{' '}
                 <span data-testid="athena-hpc-password-saved">{HPC_SETTINGS.forgetHint}</span>
               </>
+            ) : view ? (
+              HPC_SETTINGS.disconnectHint
             ) : (
               HPC_SETTINGS.signOutHint
             )}
           </p>
           <Button
             className="justify-self-start @lg:justify-self-end"
-            onClick={() => void signOutHpcCluster()}
+            data-testid="athena-hpc-sign-out"
+            disabled={busy}
+            // With row F20 on it is the HPC as a whole, local models included, whichever of the two is connected.
+            onClick={() => void run(view ? disconnectFromHpc : signOutHpcCluster)}
             size="sm"
             type="button"
             variant="outline"
           >
-            {passwordSaved ? HPC_SETTINGS.forget : HPC_SETTINGS.signOut}
+            {passwordSaved ? HPC_SETTINGS.forget : view ? HPC_SETTINGS.disconnect : HPC_SETTINGS.signOut}
+          </Button>
+        </div>
+      ) : null}
+      {rememberedUser ? (
+        <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) pt-3 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-center">
+          <p className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
+            <span className="font-medium text-foreground">{HPC_SETTINGS.rememberedUser}:</span>{' '}
+            <span data-testid="athena-hpc-remembered-user">{rememberedUser}</span>
+            {`. ${HPC_SETTINGS.forgetUserHint}`}
+          </p>
+          <Button
+            className="justify-self-start @lg:justify-self-end"
+            data-testid="athena-hpc-forget-user"
+            disabled={busy}
+            onClick={() => void run(forgetHpcUser)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {HPC_SETTINGS.forgetUser}
           </Button>
         </div>
       ) : null}
@@ -296,12 +390,14 @@ function HpcSettingsForm({
   note,
   onNote,
   outcome,
-  state
+  state,
+  view
 }: {
   note: Note | null
   onNote: (note: Note | null) => void
   outcome: HpcClusterTest['outcome']
   state: HpcClusterState
+  view: boolean
 }) {
   const { settings } = state
 
@@ -407,6 +503,7 @@ function HpcSettingsForm({
           </Button>
         }
         testHint={state.saved && unsaved ? HPC_SETTINGS.testUnsaved : null}
+        view={view}
       />
       <HpcFieldGroup data-testid="athena-hpc-group-account" title={HPC_SETTINGS.groupAccount}>
         <HpcField
@@ -616,6 +713,7 @@ export function AthenaHpcSettings() {
         onNote={setNote}
         outcome={outcome}
         state={state}
+        view={pageOn}
       />
       <HpcFieldGroup className="gap-0 py-1" data-testid="athena-hpc-group-access" title={HPC_SETTINGS.groupAccess}>
         <ListRow
