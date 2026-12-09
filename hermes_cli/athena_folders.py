@@ -80,7 +80,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 def _unwritable(location: str, path: str, source: str, why: str) -> FolderLocationError:
     by_admin = source == "admin"
-    where = "It is set by your administrator" if by_admin else "Change it in Settings"
+    where = "It is set by your administrator" if by_admin else "Change it in Settings › Sessions"
     return FolderLocationError(
         f'The folder could not be made: "{SETTING_NAME}" ({path}) cannot be written ({why}). {where}.',
         location=location, source=source)

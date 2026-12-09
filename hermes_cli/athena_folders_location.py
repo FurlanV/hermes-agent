@@ -4,7 +4,17 @@ The backend makes a folder's directory, so the backend reads this setting. It li
 Profile's ``config.yaml``, as hermes keeps any behaviour (no environment variable):
 
 - ``athena.folders.location``: the user's own choice, written by the Desktop's setting
-  (``folders.set_location``). Absent or empty: no choice, :data:`DEFAULT_LOCATION` applies.
+  (``folders.set_location``). Absent or empty: no choice, the default applies.
+
+An administrator sets the location for a role in the client config (``folders.location``,
+``folders.location_locked``, F18 slice 29). Athena's applier writes it into the *managed scope*
+(``$HERMES_MANAGED_DIR/config.yaml``), which is the only place it is read from:
+
+- ``athena.folders.default_location``: replaces :data:`DEFAULT_LOCATION` as the default; a
+  user's own choice still wins;
+- ``athena.folders.location``: locked. Managed scope pins the key the user's setting writes, so
+  the user's stored value never applies, :func:`set_user_location` refuses, and a caller that
+  names another place (:func:`location_for_new_folder`) is refused too.
 
 A location may start with ``~``, which is the user's home on each system. It applies to
 folders made afterwards; a folder already made keeps its directory (each managed folder
@@ -49,6 +59,12 @@ def expand_location(location: str) -> str:
     return os.path.normpath(path)
 
 
+class FolderLocationLocked(FolderLocationError):
+    """An administrator fixed the location: it cannot be changed, and no folder is made elsewhere."""
+
+    reason = "location_locked"
+
+
 @dataclass(frozen=True)
 class FoldersLocation:
     """The folders location in force, and where it comes from."""
@@ -90,34 +106,61 @@ def _here(location: str, source: str, locked: bool, default: str) -> FoldersLoca
     return FoldersLocation(location, _path(location), source, locked, default)
 
 
+def _admin_section() -> dict[str, Any]:
+    """``athena.folders`` of the managed scope only (``{}`` without one)."""
+    from hermes_cli import managed_scope
+    return _section(managed_scope.load_managed_config())
+
+
 def resolve_location(config: Optional[dict[str, Any]] = None) -> FoldersLocation:
     """The location a new folder is made in. ``config`` is the Profile's loaded config (default
-    :func:`hermes_cli.config.load_config`)."""
+    :func:`hermes_cli.config.load_config`); the administrator's values come from managed scope."""
+    admin = _admin_section()
+    locked = _text(admin.get("location"))
+    if locked:
+        return _here(locked, "admin", True, locked)
+    admin_default = _text(admin.get("default_location"))
+    default, default_source = (admin_default, "admin") if admin_default else (DEFAULT_LOCATION, "default")
     if config is None:
         from hermes_cli.config import load_config
         config = load_config()
     user = _text(_section(config).get("location"))
     if user:
-        return _here(user, "user", False, DEFAULT_LOCATION)
-    return _here(DEFAULT_LOCATION, "default", False, DEFAULT_LOCATION)
+        return _here(user, "user", False, default)
+    return _here(default, default_source, False, default)
+
+
+def _locked_message(current: FoldersLocation) -> str:
+    return (f'"{SETTING_NAME}" is set by your administrator ({current.location}) and cannot be changed. '
+            "New folders are made there.")
 
 
 def location_for_new_folder(requested: Optional[str] = None,
                             config: Optional[dict[str, Any]] = None) -> FoldersLocation:
-    """Where a folder is made: ``requested`` (a caller that names a place), else the setting."""
+    """Where a folder is made: ``requested`` (a caller that names a place), else the setting. While an
+    administrator locked the location, a request for another place is refused
+    (:class:`FolderLocationLocked`)."""
     current = resolve_location(config)
     asked = _text(requested)
     if asked is None:
+        return current
+    if current.locked:
+        if os.path.normcase(_path(asked)) != os.path.normcase(current.path):
+            raise FolderLocationLocked(_locked_message(current), location=current.location, source="admin")
         return current
     return _here(asked, "user", False, current.default)
 
 
 def set_user_location(location: Optional[str]) -> FoldersLocation:
     """Store the user's choice (``None`` or empty: back to the default) and return what is in force.
-    A value that is not a full path once ``~`` is expanded is refused (``ValueError``)."""
+    A value that is not a full path once ``~`` is expanded is refused (``ValueError``), and so is any
+    change while an administrator locked the location (:class:`FolderLocationLocked`)."""
     from hermes_cli.config import get_config_path, load_config
     from hermes_cli.config_backend import CONFIG_MUTATION_LOCK, write_config_key
 
+    current = resolve_location()
+    if current.locked:
+        raise FolderLocationLocked(_locked_message(current), location=current.location, source="admin")
     value = _text(location)
     if value is not None:
         expand_location(value)  # refuses a relative path

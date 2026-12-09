@@ -4,8 +4,10 @@
  *
  * The backend makes a folder's directory, so the backend holds the setting (`athena.folders.location` in the
  * Profile's `config.yaml`) and answers what is in force (`folders.location`, `folders.set_location`). This control
- * only shows and changes it. A location an administrator locked for the role (slice 29) shows with "Set by your
- * administrator" and cannot be changed here; the backend refuses a change too.
+ * only shows and changes it. A location an administrator locked for the role (slice 29: the signed config's
+ * `folders.location_locked`, which athena's applier pins in hermes managed scope) shows with "Set by your
+ * administrator" and cannot be changed here; the backend refuses a change too. An unlocked admin location is the
+ * default the backend answers.
  *
  * Shown only while `useFoldersLocationSetting()`: the Athena build with row F18 on, and its control entry allowed.
  */
@@ -24,7 +26,7 @@ import { FOLDERS_LOCATION_CONTROL } from '../../../electron/athena/project-folde
 import { useFeatureEntry } from '../managed/features'
 
 import { useAthenaFolders } from './gate'
-import { $foldersLocation, loadFoldersLocation, setFoldersLocation } from './location'
+import { $adminFoldersLocation, $foldersLocation, loadFoldersLocation, setFoldersLocation } from './location'
 
 export const LOCATION_TEXT = {
   admin: 'Set by your administrator',
@@ -51,14 +53,17 @@ export function FoldersLocationSetting() {
 function LocationRow() {
   const profile = useStore($connection)?.profile ?? ''
   const current = useStore($foldersLocation)
+  const admin = useStore($adminFoldersLocation)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     void loadFoldersLocation().catch(() => undefined)
   }, [profile])
 
-  const locked = Boolean(current?.locked)
-  const shown = current?.location
+  // The backend's answer wins. Until it knows of the admin's lock (the applier has not run yet), the signed config's
+  // lock shows already, so the user is never offered a change the backend is about to refuse (slice 29).
+  const locked = Boolean(current?.locked || admin.locked)
+  const shown = admin.locked && !current?.locked ? admin.location : current?.location
 
   const choose = useCallback(async () => {
     setBusy(true)

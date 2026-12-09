@@ -4,9 +4,11 @@
  * dialog.
  */
 
-import { atom } from 'nanostores'
+import { atom, computed, type ReadableAtom } from 'nanostores'
 
+import { type FoldersConfig, foldersConfig } from '../../../electron/athena/folders-config'
 import { FOLDERS_LOCATION_RPC, FOLDERS_SET_LOCATION_RPC } from '../../../electron/athena/project-folders-types'
+import { $clientConfig } from '../managed/client-config'
 
 import { foldersRequest } from './store'
 
@@ -45,3 +47,12 @@ export async function setFoldersLocation(location: null | string): Promise<Folde
 
   return info
 }
+
+/**
+ * What the role's signed client config says (slice 29): the admin's location and lock. Not set in a stock build or
+ * with no snapshot. The backend's answer (`$foldersLocation`) is the authority; this shows a lock before the applier's
+ * write has reached the backend.
+ */
+export const $adminFoldersLocation: ReadableAtom<FoldersConfig> = computed($clientConfig, snapshot =>
+  snapshot && snapshot.variant !== 'stock' ? foldersConfig(snapshot) : { location: null, locked: false }
+)

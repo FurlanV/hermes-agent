@@ -2771,6 +2771,26 @@ upstream's "project".
   message that names the setting. Tests: `folders/location-setting.test.tsx`
   and the fork's `tests/hermes_cli/test_athena_folders_location.py`,
   `tests/tui_gateway/test_folders_location_rpc.py`.
+- **Where folders are kept, set by an administrator (slice 29).** The
+  role's client config has `folders.location` (unset) and
+  `folders.location_locked` (false). athena's applier writes them into
+  hermes managed scope: `athena.folders.default_location` (replaces
+  `~/Documents/Athena`; a user's own choice still wins) or, locked,
+  `athena.folders.location` (pins the key the user's setting writes). The
+  backend reads them from managed scope only and stays the authority:
+  locked, `folders.set_location` is refused and so is a `folders.create`
+  that names another place (`error.data.reason: location_locked`), and an
+  unwritable admin location says it is set by the administrator. Main
+  forwards the whole verified document, so nothing in main changes;
+  `electron/athena/folders-config.ts` (`foldersConfig`) reads the section
+  tolerantly and `$adminFoldersLocation` (`folders/location.ts`) shows the
+  lock ("Set by your administrator", no Change) before the applier's
+  write reaches the backend. A laptop with no signed config, or an older
+  Desktop, behaves as in slice 07. Tests: `folders/admin-location.test.tsx`,
+  `electron/athena/folders-config.test.ts`, the fork's
+  `tests/hermes_cli/test_athena_folders_admin_location.py` and
+  `tests/tui_gateway/test_folders_admin_location_rpc.py`, and athena's
+  `tests/platform/test_folders_config.py` and `test_console_folders.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
