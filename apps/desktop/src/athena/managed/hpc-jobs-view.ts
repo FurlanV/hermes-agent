@@ -11,6 +11,9 @@
  *   minute. Only while the window is visible: a hidden window reads nothing, and reads when it shows again if a
  *   read is due. Main keeps what it read for 30 s, so the page, the item and the chip share one read.
  * - Reading works while the agent's access is paused: the list is the user's own.
+ * - One job (slice 07): `readHpcJobOutput` asks main for the end of its output file, and `cancelHpcViewJob` has main
+ *   cancel it, then reads the list again. Each sends the job's id and nothing else. The output is kept in no store:
+ *   it is for the dialog that asked.
  */
 
 import { useStore } from '@nanostores/react'
@@ -19,6 +22,8 @@ import { atom, computed } from 'nanostores'
 import {
   type AthenaHpcViewApi,
   type HpcViewJob,
+  type HpcViewJobCancelResult,
+  type HpcViewJobOutputResult,
   type HpcViewJobsFailure,
   type HpcViewJobsResult,
   sortHpcViewJobs
@@ -27,7 +32,7 @@ import {
 import { $hpcClusterOn } from './hpc-cluster'
 import { $hpcConnection, $hpcViewOn } from './hpc-connection'
 
-export type { HpcViewJob, HpcViewJobsFailure }
+export type { HpcViewJob, HpcViewJobCancelResult, HpcViewJobOutputResult, HpcViewJobsFailure }
 
 /** How often the list is read for the status item's count, while connected and visible. */
 export const HPC_JOBS_STATUS_PACE_MS = 120_000
@@ -187,6 +192,44 @@ export function resetHpcJobsView(): void {
   reading = null
   lastAsked = -Infinity
   $hpcJobsView.set(EMPTY)
+}
+
+// ── One job (slice 07) ──────────────────────────────────────────────────────
+
+/** The end of a job's output file, as main read it; `failed` when main did not answer. Never rejects. */
+export async function readHpcJobOutput(id: string): Promise<HpcViewJobOutputResult> {
+  try {
+    const result = await viewApi()?.jobOutput(id)
+
+    return result && typeof result === 'object' && typeof result.ok === 'boolean'
+      ? result
+      : { failure: 'failed', ok: false }
+  } catch {
+    return { failure: 'failed', ok: false }
+  }
+}
+
+/**
+ * Have main cancel one job of the user's, then read the list again from the cluster, whatever main answered: a job
+ * that had already ended is out of date on the screen too. Never rejects.
+ */
+export async function cancelHpcViewJob(id: string): Promise<HpcViewJobCancelResult> {
+  let result: HpcViewJobCancelResult = { failure: 'failed', ok: false }
+
+  try {
+    const answer = await viewApi()?.jobCancel(id)
+
+    if (answer && typeof answer === 'object' && typeof answer.ok === 'boolean') {
+      result = answer
+    }
+  } catch {
+    // main did not answer: `failed`
+  }
+
+  // A read under way started before the cancel: wait for it, then read again.
+  void (reading ?? Promise.resolve()).then(() => readHpcJobsView({ refresh: true }))
+
+  return result
 }
 
 // ── When it is read ─────────────────────────────────────────────────────────

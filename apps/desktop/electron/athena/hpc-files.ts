@@ -381,7 +381,11 @@ function stepProblem(answer: HpcFilesAnswer): HpcFilesProblem | null {
 }
 
 /** The start of bytes that is whole UTF-8 text, for bytes that may be cut inside a character at either end. */
-function wholeText(bytes: Buffer, cutAtStart: boolean, cutAtEnd: boolean): { skipped: number; text: string } | null {
+export function wholeText(
+  bytes: Buffer,
+  cutAtStart: boolean,
+  cutAtEnd: boolean
+): { skipped: number; text: string } | null {
   let from = 0
 
   // A read that starts inside a character starts after it.

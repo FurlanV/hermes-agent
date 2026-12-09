@@ -476,6 +476,15 @@ export async function cancelHpcJobs(
   return { cancelled, failed: ids.filter(id => !cancelled.includes(id)) }
 }
 
+/** `StdOut=` of one line of `scontrol show job -o`; null when it names no full path. */
+function stdOutOf(line: string | undefined): null | string {
+  // `StdOut=` runs to the next ` Name=` of the one-line form, so a path with a space is read whole.
+  const match = line ? / StdOut=(.+?)(?= [A-Za-z]+=|$)/.exec(` ${line}`) : null
+  const output = match?.[1]?.trim() ?? ''
+
+  return output.startsWith('/') && output.length <= 4096 ? output : null
+}
+
 /** The file a job writes its output to, as Slurm says it (`scontrol show job`); null when it did not say. */
 export async function hpcJobOutputFile(client: Client, jobId: string, timeoutMs: number): Promise<null | string> {
   if (!HPC_JOB_ID.test(jobId)) {
@@ -485,10 +494,77 @@ export async function hpcJobOutputFile(client: Client, jobId: string, timeoutMs:
   const mark = `athena-${randomBytes(8).toString('hex')}`
   const script = `o=$(scontrol show job -o "$1" 2>/dev/null) && printf '%s\\n' "$o" | sed 's/^/${mark}:/'`
   const result = await runScript(client, script, [jobId], timeoutMs)
-  const line = result ? marked(result, mark)[0] : undefined
-  // `StdOut=` runs to the next ` Name=` of the one-line form, so a path with a space is read whole.
-  const match = line ? / StdOut=(.+?)(?= [A-Za-z]+=|$)/.exec(` ${line}`) : null
-  const output = match?.[1]?.trim() ?? ''
 
-  return output.startsWith('/') && output.length <= 4096 ? output : null
+  return stdOutOf(result ? marked(result, mark)[0] : undefined)
+}
+
+/** Whose a job is, as the cluster says it. */
+export type HpcJobOwner =
+  /** The signed-in user's. `output`: the file Slurm names for its output while it knows the job, else null. */
+  | { output: null | string; owner: 'user' }
+  /** Another user's. */
+  | { owner: 'other_user' }
+  /** Neither in the queue nor in the accounting. */
+  | { owner: 'not_found' }
+  | { owner: 'slurm_unavailable' }
+
+/**
+ * Whether a job is the signed-in user's, checked on the cluster as `cancelHpcJob` checks it: every line the queue
+ * has for the id is the user's, or the accounting says the job was. Nothing is changed. For a job of the user's
+ * that Slurm still knows, the same step reads where its output goes (F20 slice 07).
+ */
+export async function hpcJobOwner(
+  client: Client,
+  jobId: string,
+  timeoutMs: number
+): Promise<HpcJobOwner | HpcQueueFailure> {
+  if (!HPC_JOB_ID.test(jobId)) {
+    return 'failed'
+  }
+
+  const mark = `athena-${randomBytes(8).toString('hex')}`
+
+  const script = [
+    `S=$(printf '\\037')`,
+    `me=$(id -un) || exit 0`,
+    `echo ${mark}:me`,
+    `command -v squeue >/dev/null 2>&1 || { echo ${mark}:down; exit 0; }`,
+    `q=$(squeue -h -j "$1" -o "%u" 2>/dev/null)`,
+    `if [ -n "$q" ]; then`,
+    `  if printf '%s\\n' "$q" | grep -qvxF -- "$me"; then echo ${mark}:other; exit 0; fi`,
+    `  echo ${mark}:mine`,
+    `  o=$(scontrol show job -o "$1" 2>/dev/null) && printf '%s\\n' "$o" | head -n 1 | sed 's/^/${mark}:job:/'`,
+    `  exit 0`,
+    `fi`,
+    `a=$(sacct -n -X -P --delimiter="$S" -j "$1" -o User,State 2>/dev/null | head -n 1)`,
+    `[ -n "$a" ] || { echo ${mark}:unknown; exit 0; }`,
+    `[ "\${a%%"$S"*}" = "$me" ] || { echo ${mark}:other; exit 0; }`,
+    `echo ${mark}:mine`
+  ].join('\n')
+
+  const result = await runScript(client, script, [jobId], timeoutMs)
+
+  if (!result) {
+    return 'unreachable'
+  }
+
+  const lines = marked(result, mark)
+
+  if (!lines.includes('me') || result.timedOut) {
+    return 'failed'
+  }
+
+  if (lines.includes('down')) {
+    return { owner: 'slurm_unavailable' }
+  }
+
+  if (lines.includes('other')) {
+    return { owner: 'other_user' }
+  }
+
+  if (lines.includes('mine')) {
+    return { output: stdOutOf(lines.find(line => line.startsWith('job:'))?.slice(4)), owner: 'user' }
+  }
+
+  return lines.includes('unknown') ? { owner: 'not_found' } : 'failed'
 }

@@ -16,7 +16,8 @@
  *   the user accepts them. There are no read folders (slice 48): the cluster controls what the account may read.
  * - "Athena jobs" (slice 30): how many jobs Athena submitted are in the user's queue, and "Cancel all Athena jobs",
  *   which asks once more. Main counts and cancels them, never another of the user's jobs; it says that jobs a
- *   workflow run submitted itself are not covered.
+ *   workflow run submitted itself are not covered. The row is `HpcAthenaJobsRow` (hpc-athena-jobs.tsx). While the
+ *   HPC page is there (row F20), the row is in the page's Jobs section, and here one line leads to the page.
  * - "Trash" (slice 23): the size of the trash of the agent's deletes on the cluster, and "Empty trash", which asks
  *   once more before main removes it for good.
  * - Electron main saves them (`saveHpcCluster`) and is the authority on what may be saved; the form checks with the
@@ -42,6 +43,7 @@ import { ListRow, Pill, SectionHeading } from '@/app/settings/primitives'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Terminal } from '@/lib/icons'
+import { requestRoute } from '@/store/recovery-requests'
 
 import { hpcUsername } from '../../../electron/athena/hpc-bridge-types'
 import {
@@ -54,15 +56,16 @@ import {
   type HpcSettingsProblem,
   type HpcSettingsProblems
 } from '../../../electron/athena/hpc-cluster-types'
+import { HPC_PAGE_ROUTE } from '../../../electron/athena/hpc-view-types'
 
 import { useFeatureEntry } from './features'
+import { HPC_ATHENA_JOBS, HpcAthenaJobsRow } from './hpc-athena-jobs'
 import {
   $hpcCluster,
   $hpcClusterOn,
   $hpcClusterTest,
   connectHpcCluster,
   deleteHpcCluster,
-  hpcClusterJobs,
   type HpcClusterState,
   type HpcClusterTest,
   hpcClusterTrash,
@@ -71,25 +74,14 @@ import {
   signOutHpcCluster,
   testHpcCluster
 } from './hpc-cluster'
+import { $hpcViewOn } from './hpc-connection'
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
 
 export const HPC_SETTINGS = {
   account: 'Default account',
-  cancelJobs: 'Cancel all Athena jobs',
-  cancelJobsConfirm: (count: number) => `Cancel ${count === 1 ? 'the job' : `${count} jobs`}`,
-  cancelJobsKeep: 'Keep them',
-  jobs: 'Athena jobs',
-  jobsCancelled: (cancelled: number, left: number) =>
-    `Cancelled ${cancelled === 1 ? '1 job' : `${cancelled} jobs`}.` +
-    (left > 0 ? ` ${left === 1 ? '1 job is' : `${left} jobs are`} still in the queue.` : ''),
-  jobsCount: (count: number) =>
-    count === 0
-      ? 'No job Athena submitted is in your queue.'
-      : `${count === 1 ? '1 job' : `${count} jobs`} Athena submitted ${count === 1 ? 'is' : 'are'} in your queue.`,
-  jobsFailed: 'Athena could not read your queue on the cluster. Try again.',
-  jobsHint:
-    'Cancels every job Athena submitted for you that is still waiting or running, from every chat, and none of your other jobs. Jobs that a Snakemake or Nextflow run submitted itself are not covered: stop the run, then cancel them on the cluster.',
-  jobsSignIn: 'Test the connection to see your jobs.',
+  ...HPC_ATHENA_JOBS,
+  jobsOnPage: 'Your jobs, and "Cancel all Athena jobs", are on the HPC page.',
+  openPage: 'Open HPC',
   accountHint: 'The Slurm account your jobs are charged to.',
   delete: 'Delete settings',
   emptyTrash: 'Empty trash',
@@ -589,90 +581,24 @@ function HpcTrashRow({ signedIn }: { signedIn: boolean }) {
 }
 
 /**
- * "Cancel all Athena jobs" (slice 30): how many jobs Athena submitted are in the user's queue, and a button that
- * asks once more before main cancels them. Main counts and cancels; with no sign-in the row says so.
+ * Where "Cancel all Athena jobs" went while the HPC page is there (F20 slice 07): one line, and the way to the page.
  */
-function HpcJobsRow({ signedIn }: { signedIn: boolean }) {
-  const [count, setCount] = useState<'failed' | 'unknown' | number>('unknown')
-  const [cancelled, setCancelled] = useState<null | number>(null)
-  const [busy, setBusy] = useState(false)
-  const [confirming, setConfirming] = useState(false)
-
-  const ask = async (action: 'cancel' | 'count') => {
-    setBusy(true)
-    const result = await hpcClusterJobs(action)
-    setBusy(false)
-    setConfirming(false)
-    setCount(result?.ok ? result.count : result && result.failure !== 'failed' ? 'unknown' : 'failed')
-    setCancelled(result?.ok && action === 'cancel' ? result.cancelled : null)
-  }
-
-  useEffect(() => {
-    if (signedIn) {
-      void ask('count')
-    } else {
-      setCount('unknown')
-      setCancelled(null)
-      setConfirming(false)
-    }
-  }, [signedIn])
-
-  const said =
-    count === 'failed'
-      ? HPC_SETTINGS.jobsFailed
-      : count === 'unknown'
-        ? signedIn
-          ? null
-          : HPC_SETTINGS.jobsSignIn
-        : cancelled !== null
-          ? HPC_SETTINGS.jobsCancelled(cancelled, count)
-          : HPC_SETTINGS.jobsCount(count)
-
+function HpcJobsOnPageRow() {
   return (
     <ListRow
       action={
-        confirming && typeof count === 'number' ? (
-          <span className="flex items-center gap-2">
-            <Button disabled={busy} onClick={() => setConfirming(false)} size="sm" type="button" variant="ghost">
-              {HPC_SETTINGS.cancelJobsKeep}
-            </Button>
-            <Button
-              data-testid="athena-hpc-jobs-confirm"
-              disabled={busy}
-              onClick={() => void ask('cancel')}
-              size="sm"
-              type="button"
-              variant="destructive"
-            >
-              {HPC_SETTINGS.cancelJobsConfirm(count)}
-            </Button>
-          </span>
-        ) : (
-          <Button
-            data-testid="athena-hpc-jobs-cancel"
-            disabled={busy || !signedIn || typeof count !== 'number' || count === 0}
-            onClick={() => setConfirming(true)}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {HPC_SETTINGS.cancelJobs}
-          </Button>
-        )
-      }
-      below={
-        said ? (
-          <p
-            className={count === 'failed' ? 'mt-1 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}
-            data-testid="athena-hpc-jobs-count"
-            role={count === 'failed' ? 'alert' : 'status'}
-          >
-            {said}
-          </p>
-        ) : null
+        <Button
+          data-testid="athena-hpc-jobs-open-page"
+          onClick={() => requestRoute(HPC_PAGE_ROUTE)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {HPC_SETTINGS.openPage}
+        </Button>
       }
       className="border-t border-(--ui-stroke-tertiary)"
-      description={HPC_SETTINGS.jobsHint}
+      description={HPC_SETTINGS.jobsOnPage}
       title={HPC_SETTINGS.jobs}
     />
   )
@@ -683,6 +609,8 @@ export function AthenaHpcSettings() {
   const on = useStore($hpcClusterOn)
   const listed = useFeatureEntry(HPC_CLUSTER_SETTINGS_ENTRY)
   const state = useStore($hpcCluster)
+  // The HPC page is there: row F20 on (and row F19, which this section already asks).
+  const pageOn = useStore($hpcViewOn)
   const { outcome } = useStore($hpcClusterTest)
   // Kept here: the form starts again from what main holds after each save.
   const [note, setNote] = useState<Note | null>(null)
@@ -741,7 +669,8 @@ export function AthenaHpcSettings() {
           title={HPC_SETTINGS.pause}
         />
         {state.saved ? <HpcTrashRow signedIn={state.signedIn} /> : null}
-        {state.saved ? <HpcJobsRow signedIn={state.signedIn} /> : null}
+        {/* With the HPC page (row F20) the jobs are there, "Cancel all Athena jobs" too (hpc-jobs-section.tsx). */}
+        {state.saved ? pageOn ? <HpcJobsOnPageRow /> : <HpcAthenaJobsRow signedIn={state.signedIn} /> : null}
       </HpcFieldGroup>
       <div className="text-xs text-muted-foreground" data-testid="athena-hpc-limits">
         <p className="font-medium text-foreground">{HPC_SETTINGS.limitsTitle}</p>

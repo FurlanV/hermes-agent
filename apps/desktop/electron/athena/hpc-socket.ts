@@ -580,14 +580,15 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     ...options.watchTimings
   })
 
-  // What the windows are shown of the cluster (F20, hpc-view.ts): the user's jobs. The user's own, so not behind
-  // the socket and not stopped by the pause; each call asks rows F19 and F20.
+  // What the windows are shown of the cluster (F20, hpc-view.ts): the user's jobs, one job's output and its cancel.
+  // The user's own, so not behind the socket and not stopped by the pause; each call asks rows F19 and F20.
   installAthenaHpcView({
     allWindows: options.allWindows,
     athenaDir: options.athenaDir,
     clientConfig: options.clientConfig,
     cluster: options.cluster,
-    ipcMain: options.ipcMain
+    ipcMain: options.ipcMain,
+    log: options.log
   })
 
   const server = new HpcSocketServer({

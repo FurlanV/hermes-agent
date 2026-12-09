@@ -7,7 +7,8 @@
 // what saving is worth; where main cannot save, the box is disabled with the reason; a saved password shows in the
 // form with "Forget". Where main offers nothing, the dialog is as it was.
 // Slice 30: "Cancel all Athena jobs" shows how many of Athena's jobs main counts, asks once more, and has main cancel
-// them; not signed in it says so and does nothing.
+// them; not signed in it says so and does nothing. F20 slice 07 moved it to the HPC page: with row F20 on the row
+// here is one line that leads to the page, and with row F20 off it is as slice 30 built it.
 // Slice 36: the "Pause cluster access" switch asks main, shows what main says, and says what the pause leaves alone.
 // Slice 46: how the form reads. Each field has its label above it, an example while it is empty, "Optional" as a
 // tag, its problem directly under it; the fields are in the groups Account and Folders, the pause and the trash in
@@ -17,6 +18,8 @@
 // hpc-cluster-connection.test.ts cover main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+import { $routeRequest } from '@/store/recovery-requests'
 
 import type { HpcPasswordSaving } from '../../../electron/athena/hpc-bridge-types'
 import {
@@ -29,6 +32,7 @@ import {
   type HpcTestFailure,
   type HpcTrashResult
 } from '../../../electron/athena/hpc-cluster-types'
+import { HPC_PAGE_ROUTE } from '../../../electron/athena/hpc-view-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { installFeaturePolicy } from './feature-policy'
@@ -196,14 +200,18 @@ function fakeMain(settings: HpcClusterState['settings'] = EMPTY): FakeMain {
   return main
 }
 
-const snapshot = (options: { feature?: 'off' | 'on'; variant?: 'stock' } = {}): ClientConfigSnapshot => {
+const snapshot = (options: { f20?: 'off'; feature?: 'off' | 'on'; variant?: 'stock' } = {}): ClientConfigSnapshot => {
   const base = managedSnapshot([LUNA])
 
   return {
     ...base,
     config: {
       ...base.config,
-      features: { ...(base.config.features as object), ...(options.feature ? { F19: options.feature } : {}) },
+      features: {
+        ...(base.config.features as object),
+        ...(options.feature ? { F19: options.feature } : {}),
+        ...(options.f20 ? { F20: options.f20 } : {})
+      },
       managed: { ...(base.config.managed as object), features: 'enforce' }
     },
     ...(options.variant ? { variant: options.variant } : {})
@@ -236,6 +244,7 @@ afterEach(() => {
   $clientConfig.set(null)
   $hpcCluster.set(null)
   $hpcClusterTest.set({ running: false })
+  $routeRequest.set(null)
   resetLocalModels()
   delete (window as { athenaDesktop?: unknown }).athenaDesktop
 })
@@ -890,7 +899,10 @@ describe('Settings › HPC cluster: more write folders, and no read folders (sli
   })
 })
 
-describe('Settings › HPC cluster: Cancel all Athena jobs (slice 30)', () => {
+// With row F20 off there is no HPC page: the row is in Settings, exactly as slice 30 built it.
+describe('Settings › HPC cluster: Cancel all Athena jobs (slice 30), with row F20 off', () => {
+  const NO_PAGE = snapshot({ f20: 'off' })
+
   const SAVED = { account: null, partition: null, projectFolder: FOLDER, username: USER }
   const said = () => screen.findByTestId('athena-hpc-jobs-count')
   const cancel = () => screen.getByTestId<HTMLButtonElement>('athena-hpc-jobs-cancel')
@@ -898,14 +910,14 @@ describe('Settings › HPC cluster: Cancel all Athena jobs (slice 30)', () => {
   test('saved and not signed in, the row says so and the button does nothing; with nothing saved there is no row', async () => {
     const main = fakeMain()
 
-    open(main)
+    open(main, NO_PAGE)
     await shown()
     expect(screen.queryByText(HPC_SETTINGS.jobs)).toBeNull()
     cleanup()
 
     const saved = fakeMain(SAVED)
 
-    open(saved)
+    open(saved, NO_PAGE)
 
     const section = await shown()
 
@@ -926,7 +938,7 @@ describe('Settings › HPC cluster: Cancel all Athena jobs (slice 30)', () => {
     main.signedIn = true
     main.athenaJobs = 3
     main.otherJobs = 2
-    open(main)
+    open(main, NO_PAGE)
     await shown()
 
     await waitFor(async () => expect((await said()).textContent).toBe('3 jobs Athena submitted are in your queue.'))
@@ -957,7 +969,7 @@ describe('Settings › HPC cluster: Cancel all Athena jobs (slice 30)', () => {
 
     main.signedIn = true
     main.athenaJobs = null
-    open(main)
+    open(main, NO_PAGE)
     await shown()
 
     const row = await said()
@@ -967,9 +979,43 @@ describe('Settings › HPC cluster: Cancel all Athena jobs (slice 30)', () => {
   })
 
   test('the row is in Access, under the trash', async () => {
-    open(fakeMain(SAVED))
+    open(fakeMain(SAVED), NO_PAGE)
     await shown()
     expect(screen.getByTestId('athena-hpc-group-access').contains(cancel())).toBe(true)
+  })
+})
+
+describe('Settings › HPC cluster: Athena jobs with the HPC page (F20 slice 07)', () => {
+  const SAVED = { account: null, partition: null, projectFolder: FOLDER, username: USER }
+
+  test('row F20 on: one line that leads to the HPC page, in place of the count and the button', async () => {
+    const main = fakeMain(SAVED)
+
+    main.signedIn = true
+    main.athenaJobs = 3
+    open(main)
+    await shown()
+
+    const access = screen.getByTestId('athena-hpc-group-access')
+
+    expect(access.textContent).toContain(HPC_SETTINGS.jobs)
+    expect(access.textContent).toContain(HPC_SETTINGS.jobsOnPage)
+    expect(access.textContent).not.toContain(HPC_SETTINGS.jobsHint)
+    expect(screen.queryByTestId('athena-hpc-jobs-cancel')).toBeNull()
+    expect(screen.queryByTestId('athena-hpc-jobs-count')).toBeNull()
+    // Main is not asked for the count from here.
+    expect(main.api.jobs).not.toHaveBeenCalled()
+    // The trash row stays.
+    expect(access.textContent).toContain(HPC_SETTINGS.trash)
+
+    fireEvent.click(screen.getByTestId('athena-hpc-jobs-open-page'))
+    expect($routeRequest.get()?.path).toBe(HPC_PAGE_ROUTE)
+  })
+
+  test('with nothing saved there is no line either', async () => {
+    open(fakeMain())
+    await shown()
+    expect(screen.queryByTestId('athena-hpc-jobs-open-page')).toBeNull()
   })
 })
 

@@ -27,7 +27,11 @@ export const HPC_PAGE_ENTRY = `route:${HPC_PAGE_ROUTE}`
  */
 export const HPC_VIEW_CHANNELS = Object.freeze({
   /** The signed-in user's jobs (slice 06). */
-  jobs: 'athena:hpc:view:jobs'
+  jobs: 'athena:hpc:view:jobs',
+  /** The end of one job's output file (slice 07). */
+  jobOutput: 'athena:hpc:view:job-output',
+  /** Cancel one job of the user's (slice 07). */
+  jobCancel: 'athena:hpc:view:job-cancel'
 })
 
 // ── The user's jobs (slice 06) ──────────────────────────────────────────────
@@ -92,6 +96,54 @@ export type HpcViewJobsResult =
       queueRead: boolean
     }
 
+// ── One job's output, and cancelling it (slice 07) ──────────────────────────
+
+/** The most bytes of a job's output file the window is shown: its end. */
+export const HPC_VIEW_OUTPUT_BYTES = 16 * 1024
+
+/**
+ * Why a job's output is not shown, or a job not cancelled:
+ * - `bad_request`: the request is not `{ id }` with a job id (it named a path, say);
+ * - `not_configured`, `not_signed_in`, `slurm_unavailable`: as for the list;
+ * - `other_user`: the job is another user's;
+ * - `not_found`: Slurm knows no such job, in the queue or in the accounting;
+ * - `failed`: the cluster did not answer, or refused the step.
+ */
+export type HpcViewJobFailure =
+  'bad_request' | 'failed' | 'not_configured' | 'not_found' | 'not_signed_in' | 'other_user' | 'slurm_unavailable'
+
+/**
+ * Why there is no output to show, besides `HpcViewJobFailure`:
+ * - `no_output_file`: neither main nor Slurm knows where the job writes;
+ * - `file_missing`: the file is not there (the job has not started, or the file was removed);
+ * - `denied_path`: the file is in a folder the lab's administrator keeps Athena out of;
+ * - `not_text`: the file's end is not text;
+ * - `unreadable`: it is not a file the user's account can read.
+ */
+export type HpcViewJobOutputFailure =
+  'denied_path' | 'file_missing' | 'no_output_file' | 'not_text' | 'unreadable' | HpcViewJobFailure
+
+export type HpcViewJobOutputResult =
+  | { failure: HpcViewJobOutputFailure; ok: false }
+  | {
+      /** When main read it (ms since the epoch). */
+      at: number
+      ok: true
+      /** The file's size in bytes when it was read. */
+      size: number
+      /** The file's end, at most `HPC_VIEW_OUTPUT_BYTES`. */
+      text: string
+      /** Whether the file is longer than what is shown. */
+      truncated: boolean
+    }
+
+/** `already_ended`: the job is no longer in the queue, with how it ended when the accounting says. */
+export type HpcViewJobCancelResult =
+  | { failure: 'already_ended'; ok: false; state: string }
+  /** `message`: Slurm's words when it refused the cancel. */
+  | { failure: HpcViewJobFailure; message?: string; ok: false }
+  | { ok: true }
+
 /** `window.athenaDesktop.hpcView` (preload-bridge.ts). Every call is refused while row F19 or F20 is off. */
 export interface AthenaHpcViewApi {
   /**
@@ -99,6 +151,13 @@ export interface AthenaHpcViewApi {
    * a list it read in the last 30 s unless `refresh` is true.
    */
   jobs: (options?: { refresh?: boolean }) => Promise<HpcViewJobsResult>
+  /**
+   * The end of a job's output file, for a job of the signed-in user's. It carries the job's id and nothing else:
+   * main works out the path. The text is for the window; it goes to no chat.
+   */
+  jobOutput: (id: string) => Promise<HpcViewJobOutputResult>
+  /** Cancel one job of the signed-in user's. The window asks the user first. */
+  jobCancel: (id: string) => Promise<HpcViewJobCancelResult>
 }
 
 const PHASE_ORDER: Readonly<Record<HpcViewJobPhase, number>> = { ended: 2, running: 0, waiting: 1 }

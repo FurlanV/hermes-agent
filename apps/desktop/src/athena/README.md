@@ -2272,13 +2272,70 @@ each handler also asks row F20's flag.
     `managed/boot.ts`, registered only while `$hpcPageOn` holds) adds the
     section "Jobs" with `registerHpcPageSection` (order 10): the table,
     Refresh, "Only from Athena", the mark "Athena", and "Open chat"
-    (`requestRoute(sessionRoute(chat))`). Not connected it says so and
-    offers Connect. It also contributes "· 2 jobs" to
+    (`requestRoute(sessionRoute(chat))`). Not connected it says so in
+    one line (the page's notice has the one Connect button). It also
+    contributes "· 2 jobs" to
     `athena.hpcStatus.detail` and up to five running or waiting jobs, with
     "and N more", to `athena.hpcStatus.sections`. No upstream file is
-    edited. `HpcJobRowActions` is the cell where slice 07 adds "Output" and
-    "Cancel"; `HpcViewJobs.forget()` drops main's kept read after a cancel.
+    edited. `HpcJobRowActions` is the cell of a row's actions;
+    `HpcViewJobs.forget()` drops main's kept read.
   - Tests: `electron/athena/hpc-view.test.ts` (the loopback login node with
     stand-in `squeue` and `sacct`), `managed/hpc-jobs-section.test.tsx`
     (main stood in). **Not run:** against real Slurm (`%a`, `%D` and
     `NNodes` are read from the stand-ins only), or in a running Desktop.
+- **One job's output, its cancel, and "Cancel all Athena jobs" on the page
+  (slice 07).**
+  - **Main.** `electron/athena/hpc-view-job.ts`, registered by
+    `installAthenaHpcView` behind `hpcViewChannel`:
+    `athena:hpc:view:job-output` (`hpcViewJobOutput`) and
+    `athena:hpc:view:job-cancel` (`hpcViewJobCancel`); in the preload
+    `hpcView.jobOutput(id)` and `hpcView.jobCancel(id)`. A request is
+    `{ id }` with a Slurm job id and nothing else; anything more (a path, a
+    user) answers `bad_request` and asks the cluster nothing. Both are the
+    user's own acts: they work while the agent is paused, sign in with
+    `signInQuietly`, open no dialog, and record no policy refusal.
+  - **Output.** Main asks the cluster whose the job is (`hpcJobOwner`,
+    `hpc-queue.ts`: the queue's lines for the id, else the accounting, as
+    `cancelHpcJob` checks; the same step reads `scontrol show job`'s
+    `StdOut` for a job of the user's that Slurm still knows). The path is
+    `HpcKeptJob.output` of `hpc-jobs.json`, else Slurm's; never the
+    request's. It is resolved with `hpcResolve` (links followed) together
+    with `hpc.denied_paths`, read from the config for every request, and a
+    file under a denied folder answers `denied_path`. The file tool's
+    `read` step reads it (`changed` when the path leads elsewhere by then):
+    the last 16 KiB (`HPC_VIEW_OUTPUT_BYTES`), cut on a whole character.
+    Bytes that are not text answer `not_text`. The text passes the password
+    scrubber. Other answers: `other_user`, `not_found`, `no_output_file`,
+    `file_missing`, `unreadable`. Nothing of the path or the text is
+    logged, and the answer goes to the window only: not to the socket, the
+    daemon or a file.
+  - **Cancel.** `cancelHpcJob`, which runs `scancel` only when the queue
+    says the job is the user's; another user's job answers `other_user`.
+    A job no longer queued answers `already_ended` with its state. After
+    the cluster was asked, `HpcViewJobs.forget()` drops the kept list. A
+    cancel is logged by job id only.
+  - **Renderer.** `managed/hpc-jobs-view.ts`: `readHpcJobOutput(id)` and
+    `cancelHpcViewJob(id)` (which then reads the list with
+    `refresh: true`). `HpcJobRowActions` has "Output" for a job that runs
+    or ended (`HpcJobOutputDialog`: id, name, the text in a monospace area
+    scrolled to its end, Refresh, the failure in words,
+    `HPC_JOB_OUTPUT_FAILURES`) and "Cancel" for a job that runs or waits
+    (the app's `ConfirmDialog`: "Cancel job 123?", "Cancel job" / "Keep
+    it"; a refusal in words, `hpcJobCancelFailure`). The output is kept in
+    no store.
+  - **"Cancel all Athena jobs"** (F19 slice 30) is now
+    `managed/hpc-athena-jobs.tsx` (`HpcAthenaJobsRow`, strings
+    `HPC_ATHENA_JOBS`, still spread into `HPC_SETTINGS`), over the same
+    `athena:hpc:jobs`. With the HPC page there it is under the Jobs table
+    (it counts again when Athena's queued jobs in the list change, and the
+    list is read again after it cancels), and Settings › HPC cluster shows
+    one line with "Open HPC" in its place. With row F20 off the row is in
+    Settings as slice 30 built it.
+  - No upstream file is edited (`ConfirmDialog`, `Dialog` and `ListRow`
+    are used as they are).
+  - Tests: `electron/athena/hpc-view-job.test.ts` (the loopback login node
+    with stand-in `squeue`, `sacct`, `scancel`, `scontrol`),
+    `managed/hpc-jobs-section.test.tsx`, `managed/hpc-settings.test.tsx`.
+    **Not run:** against real Slurm (whether `scontrol` still names
+    `StdOut` for a job that just ended, and `%` patterns in a kept path),
+    or in a running Desktop.

@@ -52,6 +52,8 @@ const HPC_JOB_NOTICE = 'athena:hpc:job:notice'
 const HPC_JOB_NOTICE_ACK = 'athena:hpc:job:notice-ack'
 // Mirrors HPC_VIEW_CHANNELS in hpc-view-types.ts (F20: what the windows are shown of the cluster).
 const HPC_VIEW_JOBS = 'athena:hpc:view:jobs'
+const HPC_VIEW_JOB_OUTPUT = 'athena:hpc:view:job-output'
+const HPC_VIEW_JOB_CANCEL = 'athena:hpc:view:job-cancel'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -173,7 +175,11 @@ export function exposeAthenaBridge(): void {
     // again. The calls reject while feature row F19 or F20 is off.
     hpcView: {
       jobs: (options?: { refresh?: boolean }) =>
-        ipcRenderer.invoke(HPC_VIEW_JOBS, options?.refresh === true ? { refresh: true } : {})
+        ipcRenderer.invoke(HPC_VIEW_JOBS, options?.refresh === true ? { refresh: true } : {}),
+      // Slice 07: the end of one job's output file, and cancelling one job. Each carries the job's id only: main
+      // works out the path and checks the job is the user's.
+      jobOutput: (id: string) => ipcRenderer.invoke(HPC_VIEW_JOB_OUTPUT, { id: String(id) }),
+      jobCancel: (id: string) => ipcRenderer.invoke(HPC_VIEW_JOB_CANCEL, { id: String(id) })
     },
     // A policy decision the renderer made (slices 17 and 19); main stamps and appends it.
     policy: {

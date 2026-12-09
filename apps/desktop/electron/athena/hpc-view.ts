@@ -15,6 +15,8 @@
 //     each answer, so a job Athena just submitted is marked at once.
 //   - Reading changes nothing: no job's end is marked as told to a chat (that is `hpc_jobs`'s, hpc-job-watch.ts).
 //   - Text from the cluster passes the password scrubber. No job's name or path is logged.
+// - **One job's output, and cancelling it (slice 07, hpc-view-job.ts).** `athena:hpc:view:job-output` and
+//   `athena:hpc:view:job-cancel`, each for a job id and nothing else. After a cancel the kept read is dropped.
 
 import type { BrowserWindow, IpcMain } from 'electron'
 import type { Client } from 'ssh2'
@@ -23,10 +25,12 @@ import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
 import { hpcWindowChannel } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
+import { hpcDeniedPaths } from './hpc-cluster-config'
 import { athenaQueued } from './hpc-job-list'
 import { hpcEndState } from './hpc-job-watch'
 import { readHpcKeptJobs } from './hpc-jobs'
 import { type HpcAccountedJob, type HpcJobsRead, type HpcQueuedJob, readHpcJobs } from './hpc-queue'
+import { hpcViewJobCancel, hpcViewJobOutput } from './hpc-view-job'
 import {
   HPC_VIEW_CHANNELS,
   HPC_VIEW_FEATURE,
@@ -278,6 +282,7 @@ export interface InstallHpcViewOptions {
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   cluster: ViewCluster
   ipcMain: Pick<IpcMain, 'handle'>
+  log?: (line: string) => void
   now?: () => number
   readTimeoutMs?: number
 }
@@ -301,6 +306,28 @@ export function installAthenaHpcView(options: InstallHpcViewOptions): HpcView {
     HPC_VIEW_CHANNELS.jobs,
     // The user's own act: it is not the agent's, so the pause switch does not stop it.
     guarded(HPC_VIEW_CHANNELS.jobs, payload => jobs.list(payload))
+  )
+
+  // One job's output and its cancel (slice 07). The user's own acts too: neither is stopped by the pause.
+  const job = {
+    athenaDir: options.athenaDir,
+    // The folders the signed client config keeps Athena out of, read for every request.
+    deniedPaths: () => hpcDeniedPaths(options.clientConfig()?.snapshot() ?? null),
+    log: options.log,
+    now: options.now,
+    stepTimeoutMs: options.readTimeoutMs
+  }
+
+  options.ipcMain.handle(
+    HPC_VIEW_CHANNELS.jobOutput,
+    guarded(HPC_VIEW_CHANNELS.jobOutput, payload => hpcViewJobOutput(options.cluster, payload, job))
+  )
+  options.ipcMain.handle(
+    HPC_VIEW_CHANNELS.jobCancel,
+    guarded(HPC_VIEW_CHANNELS.jobCancel, payload =>
+      // The list main keeps still has the job as queued: the next one is read from the cluster.
+      hpcViewJobCancel(options.cluster, payload, { ...job, after: () => jobs.forget() })
+    )
   )
 
   return { jobs }
