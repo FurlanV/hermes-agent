@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 
 import { sessionDotClassName } from '@/app/chat/session-status-dot'
+import { $projectTreeOn } from '@/athena/folders/gate'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import {
@@ -201,7 +202,10 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
 
   const foldCollapsed = foldIds.length > 0 && foldIds.every(id => nodeOpen[id] === false)
 
-  const groupings = GROUPINGS.map(option =>
+  // Athena (F18 slice 01): no Project grouping while Projects (row F18p) is off.
+  const projectTreeOn = useStore($projectTreeOn)
+
+  const groupings = GROUPINGS.filter(option => option.id !== 'project' || projectTreeOn).map(option =>
     option.id === 'profile' ? { ...option, label: t.sidebar.gatewayGroups.grouping } : option
   )
 

@@ -1,0 +1,37 @@
+// F18, project folders: the names of its two feature rows and of the entries row F18p gives upstream's Projects.
+// Pure constants, shared by main, the renderer and the tests; `feature-registry.ts` writes the same strings (it
+// imports nothing), and `feature-registry-f18.test.ts` fails when the two differ.
+
+/** Upstream's Projects as the fork ships it: the project tree, the project dialog and the project RPCs. */
+export const PROJECTS_FEATURE = 'F18p'
+
+/** Athena's folders, built on upstream's Projects. Later F18 slices list their entries under this row. */
+export const FOLDERS_FEATURE = 'F18'
+
+/** The project tree in the left panel: the sidebar's "Project" grouping (store/layout.ts reads it). */
+export const PROJECT_TREE_ENTRY = 'pane:project-tree'
+
+/** The project dialog (create, rename, add a folder): `openProjectCreate` and the blank state's "New project". */
+export const PROJECT_DIALOG_ENTRY = 'dialog:project'
+
+/** Every project JSON-RPC (`projects.create`, `projects.tree`, …), refused at the renderer's JSON-RPC seam. */
+export const PROJECTS_RPC_ENTRY = 'rpc:projects.*'
+
+/** The all-profiles project tree, read over REST (`refreshProjectTreeAcrossProfiles`), refused at main's REST seam. */
+export const PROJECTS_TREE_REST_ENTRY = 'rest:/api/profiles/projects/tree'
+
+/** The command palette's Projects group: "Open folder…" (`project-open-folder`) and one row per project. */
+export const PROJECTS_PALETTE_ENTRY = 'palette:project-*'
+
+/** "Open folder as project" (⌘O, and the palette row's action). */
+export const OPEN_FOLDER_KEYBIND_ENTRY = 'keybind:workspace.openFolder'
+
+/** Row F18p's entries, in the registry's order. */
+export const PROJECTS_ENTRIES = [
+  PROJECTS_RPC_ENTRY,
+  PROJECTS_TREE_REST_ENTRY,
+  PROJECT_TREE_ENTRY,
+  PROJECT_DIALOG_ENTRY,
+  PROJECTS_PALETTE_ENTRY,
+  OPEN_FOLDER_KEYBIND_ENTRY
+] as const

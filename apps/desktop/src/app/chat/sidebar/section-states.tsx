@@ -1,5 +1,6 @@
 import { useStore } from '@nanostores/react'
 
+import { useProjectDialogAllowed } from '@/athena/folders/gate'
 import { athenaStrings } from '@/athena/strings'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -53,16 +54,20 @@ export function hasSessionArea(counts: SessionAreaCounts): boolean {
 export function SidebarBlankState({ onNewProject }: { onNewProject: () => void }) {
   const { t } = useI18n()
   const s = t.sidebar
+  // Athena (F18 slice 01): no "New project" while Projects (row F18p) is off.
+  const projectDialogAllowed = useProjectDialogAllowed()
 
   return (
     <div className="grid min-h-0 flex-1 place-items-center px-4 text-center">
       <div className="flex flex-col items-center gap-2">
         <Codicon className="text-(--ui-text-quaternary)" name="root-folder" size="1.25rem" />
         <p className="text-xs text-(--ui-text-tertiary)">{s.noSessions}</p>
-        <Button className="mt-0.5 text-(--ui-text-secondary)" onClick={onNewProject} size="sm" variant="ghost">
-          <Codicon name="add" size="0.75rem" />
-          {s.projects.newButton}
-        </Button>
+        {projectDialogAllowed && (
+          <Button className="mt-0.5 text-(--ui-text-secondary)" onClick={onNewProject} size="sm" variant="ghost">
+            <Codicon name="add" size="0.75rem" />
+            {s.projects.newButton}
+          </Button>
+        )}
       </div>
     </div>
   )

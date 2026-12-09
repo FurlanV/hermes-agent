@@ -1130,6 +1130,22 @@
       "config_keys": []
     },
     {
+      "id": "F18p",
+      "mark": "keep",
+      "default": "on",
+      "area": "Projects",
+      "title": "Projects: project tree, project dialog and project RPCs",
+      "config_keys": []
+    },
+    {
+      "id": "F18",
+      "mark": "keep",
+      "default": "on",
+      "area": "Projects",
+      "title": "Project folders",
+      "config_keys": []
+    },
+    {
       "id": "F19",
       "mark": "keep",
       "default": "on",

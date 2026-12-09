@@ -673,6 +673,25 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'palette:set-backup-agent',
     'palette:sp-backup-agent'
   ]),
+  // F18: project folders. Two rows, both on by default; an admin can turn either off per role. The names are in
+  // `project-folders-types.ts`.
+  // F18p is upstream's Projects as the fork ships it: every project JSON-RPC (`rpc:projects.*`, refused at the
+  // renderer's seam) and the all-profiles project tree over REST, the project tree in the left panel (the sidebar's
+  // "Project" grouping), the project dialog, the palette's Projects group and "Open folder as project". With it off
+  // the left panel lists chats by date and nothing makes a project. Not this row: S102 (Settings › Sessions, the
+  // folder a new chat starts in), S39 and S40 (Workspace: default working directory, repository scan) and the
+  // agent's `desktop_project` tool (the catalog entry `desktop-projects`).
+  row('F18p', 'keep', 'Projects', 'Projects: project tree, project dialog and project RPCs', [
+    ...rpc('projects.*'),
+    ...rest('/api/profiles/projects/tree'),
+    'pane:project-tree',
+    'dialog:project',
+    'palette:project-*',
+    'keybind:workspace.openFolder'
+  ]),
+  // F18 is Athena's folders, built on F18p. Each later slice of the plan lists its new entries here. With it off the
+  // left panel and the new-chat actions are upstream's.
+  row('F18', 'keep', 'Projects', 'Project folders'),
   // F19: the HPC cluster skill. The row gates the Settings page "HPC cluster" (`settings:hpc`, slice 45), the
   // settings form on it and the `athena:hpc:*` IPC channels behind it, the session dialog's among them
   // (`athena:hpc:session:*`, slice 19). On by default; an admin can turn it off per role.

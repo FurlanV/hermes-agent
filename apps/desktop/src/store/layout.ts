@@ -1,6 +1,7 @@
 import { atom, computed, type ReadableAtom, type WritableAtom } from 'nanostores'
 
 import { SIDEBAR_COLLAPSE_MEDIA_QUERY } from '@/app/layout-constants'
+import { $projectTreeOn } from '@/athena/folders/gate'
 import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
 import { allPaneIds, type GroupNode } from '@/components/pane-shell/tree/model'
 import {
@@ -404,9 +405,11 @@ export const $sidebarPrFilter = persistentAtom<PullRequestBucket[]>(
   listOf(PR_FILTERS)
 )
 
+// Athena (F18 slice 01): the project tree only while Projects (row F18p) is on; otherwise the flat grouping.
 export const $sidebarGrouping: ReadableAtom<SidebarGrouping> = computed(
-  [$sidebarAgentsGrouped, $sidebarFlatGrouping, $sidebarAllProfilesGrouping, $showAllProfiles],
-  (grouped, flat, allProfiles, showAll) => (grouped ? 'project' : showAll ? allProfiles : flat)
+  [$sidebarAgentsGrouped, $sidebarFlatGrouping, $sidebarAllProfilesGrouping, $showAllProfiles, $projectTreeOn],
+  (grouped, flat, allProfiles, showAll, projectsOn) =>
+    grouped && projectsOn ? 'project' : showAll ? allProfiles : flat
 )
 
 // A hand-dragged order outranks any sort key — dragging IS how you pick manual,
@@ -882,9 +885,11 @@ export function setSidebarGrouping(grouping: SidebarGrouping) {
 }
 
 export function cycleSidebarGrouping() {
-  const currentIndex = SIDEBAR_GROUPING_ORDER.indexOf($sidebarGrouping.get())
+  // Athena (F18 slice 01): skip Project while Projects (row F18p) is off.
+  const order = SIDEBAR_GROUPING_ORDER.filter(grouping => grouping !== 'project' || $projectTreeOn.get())
+  const currentIndex = order.indexOf($sidebarGrouping.get())
 
-  setSidebarGrouping(SIDEBAR_GROUPING_ORDER[(currentIndex + 1) % SIDEBAR_GROUPING_ORDER.length])
+  setSidebarGrouping(order[(currentIndex + 1) % order.length])
 }
 
 export function setSidebarOrdering(ordering: SidebarOrdering) {

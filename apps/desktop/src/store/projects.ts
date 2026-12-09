@@ -9,6 +9,7 @@ import {
   projectOwnerBySessionId,
   type SidebarProjectTree
 } from '@/app/chat/sidebar/projects/workspace-groups'
+import { projectDialogAllowed } from '@/athena/folders/gate'
 import type { HermesGitBaseBranch, HermesGitBranch } from '@/global'
 import { getHermesConfig, hermesApi, type HermesGateway, type SessionInfo } from '@/hermes'
 import { translateNow } from '@/i18n'
@@ -1415,6 +1416,11 @@ export interface ProjectDialogState {
 export const $projectDialog = atom<null | ProjectDialogState>(null)
 
 export function openProjectCreate(): void {
+  // Athena (F18 slice 01): no project dialog while Projects (row F18p) is off.
+  if (!projectDialogAllowed()) {
+    return
+  }
+
   if ($projectsRpcAvailable.get() === false) {
     notify({
       kind: 'warning',
@@ -1715,6 +1721,13 @@ export async function openFolderAsProject(dir?: string): Promise<void> {
   const target = (dir ?? (await pickProjectFolder()) ?? '').trim()
 
   if (!target) {
+    return
+  }
+
+  // Athena (F18 slice 01): with Projects (row F18p) off, File › Open Folder… opens the folder in a chat, no project.
+  if (!projectDialogAllowed()) {
+    requestStartWorkSession(target, undefined, { openTab: true })
+
     return
   }
 

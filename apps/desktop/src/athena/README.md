@@ -2686,3 +2686,61 @@ each handler also asks row F20's flag.
     job's output and cancel, Edit, End and the trash's list and restore
     work while every operation of the socket answers `paused`. Stop then
     answers `no_command`: the pause already hung up the command.
+
+## Project folders (F18)
+
+Plan: okf `backlog/2026-12-03-project-folders`. Two feature rows, both keep
+(on by default), before `F19` in `electron/athena/feature-registry.ts` and
+in athena's copy of `features.json`. Their names and entries are in
+`electron/athena/project-folders-types.ts`. Renderer code is in
+`src/athena/folders/`. Interface text says "folder"; code and store keep
+upstream's "project".
+
+- **Row `F18p`, Projects (slice 01).** Upstream's Projects as the fork ships
+  it, so an admin can switch it off per role. Entries: `rpc:projects.*`
+  (every project JSON-RPC, refused at the renderer's seam at the top of
+  `HermesGateway.request`), `rest:/api/profiles/projects/tree` (the
+  all-profiles tree), `pane:project-tree` (the sidebar's "Project"
+  grouping), `dialog:project` (the project dialog), `palette:project-*`
+  (the palette's Projects group) and `keybind:workspace.openFolder` (⌘O).
+  With the row off: the left panel lists chats by date (`$sidebarGrouping`
+  never answers `project`, the grouping menu and its cycle leave it out, and
+  a stored Project grouping falls back to the flat one); "New project" in
+  the blank panel is gone and `openProjectCreate` does nothing; File › Open
+  Folder… opens the folder in a chat and makes no project; an entered
+  project is left (`installProjectsGate`, from `managed/boot.ts`). Not this
+  row: `S102` (Settings › Sessions, the folder a new chat starts in), `S39`
+  and `S40` (Workspace), "Move to project" (`session.workspace.move`), and
+  the agent's `desktop_project` tool (athena's catalog entry
+  `desktop-projects`). The Electron menu item stays; it no longer makes a
+  project.
+- **Row `F18`, Project folders.** Athena's folders, built on `F18p`. Each
+  later slice lists its new entries under it. With it off, or in a stock
+  build, the left panel and the new-chat actions are upstream's.
+- **The switches** (`folders/gate.ts`): `$projectTreeOn`,
+  `projectDialogAllowed()` / `useProjectDialogAllowed()` (row `F18p`, from
+  the live feature filter: always true in a stock build and under the
+  `report` and `off` master switches), and `$athenaFoldersOn`,
+  `athenaFoldersActive()` / `useAthenaFolders()` (the Athena build, row
+  `F18`'s own flag, and Projects on).
+- **Tests.** `electron/athena/feature-registry-f18.test.ts` (the rows and
+  their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
+  in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
+  every check in `folders/upstream-when-off.tsx` with row `F18` off, in a
+  stock build and with no snapshot. A later slice that changes the left
+  panel or a new-chat action adds a check there. `folders/folders-fixture.ts`
+  (`applyFoldersConfig`, `foldersSnapshot`) puts the renderer in a build and
+  a config.
+
+### Upstream files touched (F18)
+
+Keep the F18 diff to these, plus `src/athena/**` and `electron/athena/**`.
+`managed/diff-scope.test.ts` reads this table as well as the F02 and F14
+ones.
+
+| File                                     | Change                                                                                                                                                                      |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01)                                      |
+| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01) |
+| `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
+| `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |

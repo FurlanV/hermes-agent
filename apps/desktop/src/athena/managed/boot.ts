@@ -5,6 +5,8 @@
  * role's model list it implies, so every surface reads one live copy.
  */
 
+import { installProjectsGate } from '../folders/gate'
+
 import { connectClientConfig } from './client-config'
 import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
@@ -27,6 +29,9 @@ installEntryPointPolicies()
 installDesktopPins()
 installModelPolicy()
 installToolInstallPolicy()
+// F18 slice 01: with Projects (row F18p) off, leave an entered project, so a new chat starts as upstream's flat list
+// starts it.
+installProjectsGate()
 // F20 slice 01: the HPC item in the status bar. It shows nothing until row F20 and the HPC are set up for the user.
 installHpcStatusItem()
 // F20 slice 05: the HPC page and its row in the navigation, while rows F19 and F20 are on.
