@@ -24,6 +24,10 @@
 //   saved one without asking. `state().passwordSaving` says whether saving is possible and whether one is saved.
 // - The agent's tools (slice 16, hpc-status.ts) sign in with `signInQuietly`: the same sign-in and the same hold as
 //   the test's, with only what main already holds, so the user is never asked anything from there.
+// - At launch (F20 slice 03, `connectAtLaunch`): once the app is ready, with rows F19 and F20 on, the settings saved
+//   and a password saved on this computer, the cluster asks for its connection as a holder. Nobody is asked
+//   anything: with no saved password nothing is dialed, and a saved one the login host refuses is sent once,
+//   removed, and the cluster lets go. It asks once, at launch: after a sign-out nothing connects by itself.
 // - Sign out and Delete are of the HPC as a whole: the password is forgotten for the local models too, a saved one
 //   with it (the form's "Forget" is that sign-out), and Delete also removes the file and forgets the user name.
 // - "Pause cluster access" (slice 36, `setPaused`): one switch that stops the agent's cluster access at once. The
@@ -91,6 +95,11 @@ export const HPC_CLUSTER_TIMINGS: HpcClusterTimings = Object.freeze({
 export interface HpcClusterOptions {
   /** `$HERMES_HOME/athena`: the settings file lives here. */
   athenaDir: string
+  /**
+   * Whether the cluster connects by itself once the app is ready (F20 slice 03): the Athena build with rows F19 and
+   * F20 on. Without it, it never does.
+   */
+  connectsAtLaunch?: () => boolean
   log?: (line: string) => void
   /** Called with the state after each change. */
   onChange?: (state: HpcClusterState) => void
@@ -150,6 +159,7 @@ export class HpcCluster {
     this.sessions = options.sessions
     this.timings = { ...HPC_CLUSTER_TIMINGS, ...options.timings }
     this.sessions.onSignedOut(this.signedOut)
+    this.sessions.onSavedReadable(() => this.connectAtLaunch())
     this.pausedNow = readHpcPaused(options.athenaDir)
   }
 
@@ -318,6 +328,30 @@ export class HpcCluster {
     })
 
     return this.quiet
+  }
+
+  /**
+   * The app is ready and a saved password can be read (F20 slice 03): with the settings saved and a password saved
+   * on this computer, ask for the connection, as a holder. The sessions send the saved password, to one login host;
+   * the session says how it went, as after a connection that was lost. With no saved password nothing is asked
+   * for, so nothing is dialed. The agent's pause does not matter here: it stops the agent's tools, not the sign-in.
+   */
+  connectAtLaunch(): void {
+    if (
+      this.hold ||
+      !this.options.connectsAtLaunch?.() ||
+      !readHpcSettingsFile(this.options.athenaDir) ||
+      !this.sessions.signIn.username ||
+      !this.sessions.signIn.saving()?.saved
+    ) {
+      return
+    }
+
+    const login = hpcClusterLogin(this.options.snapshot())
+
+    this.log('[athena] hpc cluster: connecting at launch with the saved password')
+    this.hold = this.sessions.hold(login.host, login.port, this.sessionUser)
+    this.hold.openLater()
   }
 
   /** The app quits: let go of the session, and of the password unless someone else is still signed in with it. */
@@ -523,6 +557,17 @@ export function installAthenaHpcCluster(options: InstallHpcClusterOptions): HpcC
 
   const cluster = new HpcCluster({
     athenaDir: options.athenaDir,
+    // Row F20's: with the row off, or in a stock build, nothing connects at launch, as before.
+    connectsAtLaunch: () => {
+      const current = snapshot()
+
+      return Boolean(
+        current &&
+        current.variant !== 'stock' &&
+        featureStates(current.config).flag(HPC_CLUSTER_FEATURE) &&
+        featureStates(current.config).flag(HPC_VIEW_FEATURE)
+      )
+    },
     log: options.log,
     onChange: state => {
       for (const win of options.allWindows()) {

@@ -2189,6 +2189,39 @@ each handler also asks row F20's flag.
   - Tests: `electron/athena/feature-registry-f20.test.ts`,
     `managed/hpc-status-item.test.tsx` (main stood in). **Not run:** the
     item in a running Desktop against a real login node.
+- **Connected at launch (slice 03).**
+  - Main only. Once the app is ready (the moment the saved password can be
+    read: `HpcSessions.openWithSaved`), in the Athena build with rows F19
+    and F20 on, the HPC cluster settings saved and a password saved on this
+    computer, the cluster asks for its connection as a holder
+    (`HpcCluster.connectAtLaunch`, told by `HpcSessions.onSavedReadable`;
+    `HpcSessionHold.openLater`). The status item then says connected with
+    no click: the cluster's `athena:hpc:changed` carries it, as after any
+    sign-in. The renderer is not changed.
+  - Nobody is asked anything at launch. With no saved password nothing is
+    dialed. The saved password is tried on one login host: when the local
+    models name another login host, the second session is opened only once
+    the first host accepted it, so a refused one is sent to one host, once;
+    it is then removed (as before) and the cluster lets go of its session.
+  - The agent's pause does not stop it: the connection opens, the tools
+    still answer `paused`.
+  - A login host that cannot be reached is tried again with the session's
+    backoff (at most every 15 s, each attempt giving up after 10 s) while
+    the app runs, as for a connection that was lost and as the local
+    models' bridge does; a sign-out, Disconnect, "Delete settings" or a
+    failed "Test connection" ends it. With two login hosts the cluster's
+    waits until the local models' host has accepted the sign-in.
+  - It asks once, at launch. After a sign-out, Disconnect or "Delete
+    settings" nothing connects by itself; saving the settings during a run
+    does not connect.
+  - With row F20 (or F19) off, or in a stock build, launch is as before:
+    only a session a holder asked for (the local models') is opened with
+    the saved password.
+  - Once connected at launch the watch of Athena's jobs
+    (`hpc-job-watch.ts`) reads at its next pace; it still never signs in.
+  - Tests: `electron/athena/hpc-launch.test.ts` (main installed as in the
+    app, loopback login hosts, a stand-in secret store). **Not run:** a
+    launch of the real Desktop against a real login node.
 - **The HPC page (slice 05).**
   - A page at `/hpc` (`HPC_PAGE_ROUTE`, `electron/athena/hpc-view-types.ts`)
     and a row "HPC" in the left navigation, from `managed/hpc-page.tsx`

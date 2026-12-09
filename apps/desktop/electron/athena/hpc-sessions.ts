@@ -19,6 +19,9 @@
 // - A password the user asked to save on this computer (F19 slice 15, hpc-credential.ts) is the sign-in's to write,
 //   read and remove. The owner only makes the store, for row F19, and opens the sessions that waited for a sign-in
 //   once the app is ready and the saved password can be read (`openWithSaved`).
+// - A holder may ask for its connection at that moment (F20 slice 03: `onSavedReadable`, then `openLater` on its
+//   hold), as the HPC cluster does. The saved password is then tried on one login host: the other sessions that
+//   wait are opened when that host accepts it, as after any sign-in.
 
 import type { Client } from 'ssh2'
 
@@ -64,6 +67,12 @@ export interface HpcSessionHold {
    * the attempt is dialing or the holder was told why not.
    */
   open: () => Promise<void>
+  /**
+   * Want the connection, without sending the sign-in from here (F20 slice 03): for a holder that asks when the app
+   * is ready. Nothing is dialed now. A session nobody else holds waits for `openWithSaved`, or for another login
+   * host to accept the sign-in; a session another holder has is left as it is, and this holder is told with it.
+   */
+  openLater: () => void
   readonly port: number
   /** No longer want it. The session closes when no holder is left. */
   release: () => void
@@ -72,6 +81,11 @@ export interface HpcSessionHold {
 interface Held {
   holders: Set<HpcSessionUser>
   session: HpcSession
+  /**
+   * Opened, and not stopped since: connected, dialing, or about to dial again after a failure. Not while it has
+   * nothing to sign in with, after a refused sign-in, or closed.
+   */
+  trying: boolean
   /** Not connected for want of a sign-in the login host takes: opened when another login host accepts one. */
   waiting: boolean
 }
@@ -84,6 +98,7 @@ export class HpcSessions {
   private readonly timings: HpcSessionTimings
   private readonly sessions = new Map<string, Held>()
   private readonly signedOut = new Set<() => void>()
+  private readonly savedReadable = new Set<() => void>()
 
   constructor(private readonly options: HpcSessionsOptions) {
     this.log = options.log ?? (() => {})
@@ -102,7 +117,7 @@ export class HpcSessions {
     let detach: (() => void) | null = null
     let opens = 0
 
-    return {
+    const hold: HpcSessionHold = {
       get client() {
         return detach ? held.session.client : null
       },
@@ -116,7 +131,25 @@ export class HpcSessions {
           held.holders.add(user)
         }
 
-        return shared ? this.join(held.session, user, () => detach !== null && opens === mine) : held.session.open()
+        return shared ? this.join(held.session, user, () => detach !== null && opens === mine) : this.open(held)
+      },
+      openLater: () => {
+        if (detach) {
+          return
+        }
+
+        if (held.session.client !== null) {
+          // Another holder is connected: its connection is handed over.
+          void hold.open()
+
+          return
+        }
+
+        // Alone, the session has not been opened: it waits. Beside another holder, the session already waits or
+        // tries, and says how it went to both.
+        held.waiting ||= held.holders.size === 0
+        detach = held.session.attach(user)
+        held.holders.add(user)
       },
       port,
       release: () => {
@@ -131,10 +164,13 @@ export class HpcSessions {
         held.holders.delete(user)
 
         if (held.holders.size === 0) {
+          held.trying = false
           held.session.close()
         }
       }
     }
+
+    return hold
   }
 
   /**
@@ -169,13 +205,44 @@ export class HpcSessions {
   }
 
   /**
+   * Be told when the saved password can be read (`openWithSaved`), before the waiting sessions are opened: the
+   * moment a holder may ask for its connection with `openLater`. Returns the unsubscribe.
+   */
+  onSavedReadable(listener: () => void): () => void {
+    this.savedReadable.add(listener)
+
+    return () => {
+      this.savedReadable.delete(listener)
+    }
+  }
+
+  /**
    * The saved password can be read now (the app is ready: the secret store answers from then on). A session that
-   * found nothing to sign in with before that is opened with it.
+   * found nothing to sign in with before that is opened with it. Only one is: a saved password a login host
+   * refuses is sent to one login host, once. The others are opened when that host accepts it.
    */
   openWithSaved(): void {
-    if (this.signIn.saving()?.saved) {
-      this.openWaiting()
+    for (const listener of [...this.savedReadable]) {
+      listener()
     }
+
+    if (!this.signIn.saving()?.saved) {
+      return
+    }
+
+    const held = [...this.sessions.values()].filter(one => one.holders.size > 0)
+
+    if (held.some(one => one.session.client !== null)) {
+      // A login host has accepted the sign-in already.
+      this.openWaiting()
+    } else if (!held.some(one => one.trying)) {
+      const first = held.find(one => one.waiting)
+
+      if (first) {
+        void this.open(first)
+      }
+    }
+    // Else a session is being opened: the ones that wait follow it when its login host accepts the sign-in.
   }
 
   /** Forget the remembered user name, and sign out with it. */
@@ -205,6 +272,7 @@ export class HpcSessions {
 
     if (!withKey) {
       for (const held of this.sessions.values()) {
+        held.trying = false
         held.session.close()
       }
     }
@@ -234,12 +302,14 @@ export class HpcSessions {
         signIn: this.signIn,
         timings: this.timings
       }),
+      trying: false,
       waiting: false
     }
 
     // The owner's own look at the session. It never asks for a connection (`prepare` answers no).
     held.session.attach({
       blocked: (state, reason) => {
+        held.trying = false
         held.waiting = state === 'no_key' && reason === undefined
       },
       connected: () => {
@@ -247,7 +317,11 @@ export class HpcSessions {
         this.openWaiting()
       },
       disconnected: (reason, auth) => {
-        held.waiting = auth === 'password' && (reason === 'auth_failed' || reason === 'auth_unsupported')
+        const refused = reason === 'auth_failed' || reason === 'auth_unsupported'
+
+        // After anything else the session dials again by itself.
+        held.trying &&= !refused && reason !== 'ssh_unavailable'
+        held.waiting = auth === 'password' && refused
       },
       prepare: async () => {
         held.waiting = false
@@ -264,10 +338,16 @@ export class HpcSessions {
   private openWaiting(): void {
     for (const held of this.sessions.values()) {
       if (held.waiting && held.holders.size > 0) {
-        held.waiting = false
-        void held.session.open()
+        void this.open(held)
       }
     }
+  }
+
+  private open(held: Held): Promise<void> {
+    held.waiting = false
+    held.trying = true
+
+    return held.session.open()
   }
 
   /** Hand a holder the connection another holder has up, as the session would have: prepare, connecting, connected. */
