@@ -19,13 +19,13 @@ const OWN = [
 
 describe('feature row F19, the HPC cluster skill', () => {
   test('is a keep row, after the rows earlier plans added; its entries are the settings page, its form and its channels', () => {
-    expect(FEATURE_ROWS.at(-1)).toMatchObject({
+    expect(FEATURE_ROWS.find(row => row.id === 'F19')).toMatchObject({
       area: 'HPC cluster',
       entries: ['settings:hpc', 'settings-control:hpc-cluster', 'ipc:athena:hpc:*'],
       id: 'F19',
       mark: 'keep'
     })
-    expect(exportedFeatureRegistry().features.at(-1)).toEqual({
+    expect(exportedFeatureRegistry().features.find(row => row.id === 'F19')).toEqual({
       id: 'F19',
       mark: 'keep',
       default: 'on',

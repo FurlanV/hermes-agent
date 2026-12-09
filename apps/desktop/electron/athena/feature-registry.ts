@@ -652,7 +652,12 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'settings:hpc',
     'settings-control:hpc-cluster',
     ...ipc('athena:hpc:*')
-  ])
+  ]),
+  // F20: see and steer the agent on the HPC cluster. The row gates the HPC item in the status bar
+  // (`statusbar:athena-hpc`, slice 01). Its channels are named `athena:hpc:view:*`: row F19's wildcard covers them,
+  // and each handler also asks this row's own flag. On by default; an admin can turn it off per role. With it off
+  // the Desktop is as F19 left it.
+  row('F20', 'keep', 'HPC cluster', 'HPC see and steer', ['statusbar:athena-hpc'])
 ])
 
 export const FEATURE_ROW_BY_ID: ReadonlyMap<string, FeatureRow> = new Map(FEATURE_ROWS.map(r => [r.id, r]))

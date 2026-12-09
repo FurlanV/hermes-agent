@@ -1136,6 +1136,14 @@
       "area": "HPC cluster",
       "title": "HPC cluster skill",
       "config_keys": []
+    },
+    {
+      "id": "F20",
+      "mark": "keep",
+      "default": "on",
+      "area": "HPC cluster",
+      "title": "HPC see and steer",
+      "config_keys": []
     }
   ]
 }

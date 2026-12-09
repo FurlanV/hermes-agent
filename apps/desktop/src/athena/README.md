@@ -2134,3 +2134,54 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     is there). **Not run:** a 100 MB file over a real link (the time limit
     may be short for a slow one), Windows paths, hermes's record of a
     chat's folder in a running Desktop, and the cards in a running hermes.
+
+## HPC see and steer (F20)
+
+Plan: okf `backlog/2026-12-07-hpc-see-and-steer`. Feature row `F20`, "HPC
+see and steer", keep (on by default), after `F19` in
+`electron/athena/feature-registry.ts` and in athena's copy of
+`features.json`. With the row off, or in a stock build, the Desktop is as
+F19 left it. `electron/athena/hpc-view-types.ts` names the row
+(`HPC_VIEW_FEATURE`) and the status item's id and entry. New channels will
+be named `athena:hpc:view:*`: row F19's wildcard lets them register, and
+each handler also asks row F20's flag.
+
+- **The HPC item in the status bar (slice 01).**
+  - A contribution to `statusBar.right` with id `athena-hpc`, registered at
+    boot (`managed/boot.ts` › `installHpcStatusItem`,
+    `managed/hpc-status-item.tsx`). No upstream file is edited: the status
+    bar already filters contributed items by `statusbar:<id>`, and
+    `statusbar:athena-hpc` is row F20's entry. The item also asks the row's
+    own flag (`$hpcViewOn`), so a stock build shows nothing.
+  - What it says is `$hpcConnection` (`managed/hpc-connection.ts`), worked
+    out from what main already sends: `$hpcBridge` (local models) and
+    `$hpcCluster` (row F19). Nothing new is asked of the cluster. States:
+    not connected, connecting, connected (the user name), agent paused
+    (connected, and the cluster's pause is on), connection lost (the
+    bridge is down for a reason that is not the sign-in; the reason is in
+    the popover). A refused password is "not connected", not "lost".
+  - Shown when row F20 is on and local models (the switch, row F05, at
+    least one model for the role) or the HPC cluster (row F19, settings
+    saved) are set up. While row F20 is on, main's cluster state is
+    followed on every page (`followHpcConnection`); with it off only the
+    open Settings page follows it, as before.
+  - Not connected, a click calls `connectToHpc`: with local models the
+    sign-in dialog when main holds nothing, else a connect with what main
+    holds (`offerConnect`); with the cluster alone main's connection test,
+    which opens the same dialog when main holds nothing
+    (`testHpcCluster`). The dialog's title is "Connect to the HPC" for
+    every purpose (`HPC_CONNECT_TITLE`).
+  - Otherwise a click opens a popover: the state in words and the user
+    name, the role's local models with their state, "Pause agent" /
+    "Resume agent" (only with the cluster set up; `pauseHpcCluster`, the
+    switch of Settings › HPC cluster), and "Disconnect"
+    (`disconnectFromHpc`: the bridge's `disconnect` and the cluster's
+    `signOut`, each a sign-out of the HPC as a whole).
+  - Later slices add to the item with contributions, not edits
+    (`HPC_STATUS_AREAS`): `athena.hpcStatus.detail` (after the label: the
+    job count), `athena.hpcStatus.sections` (in the popover: the jobs),
+    `athena.hpcStatus.actions` (the popover's links: "Open HPC").
+    `useCloseHpcStatusPopover` closes the popover from one of them.
+  - Tests: `electron/athena/feature-registry-f20.test.ts`,
+    `managed/hpc-status-item.test.tsx` (main stood in). **Not run:** the
+    item in a running Desktop against a real login node.
