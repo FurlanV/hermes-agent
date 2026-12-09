@@ -50,6 +50,15 @@ const HPC_JOB_ANSWER = 'athena:hpc:job:answer'
 const HPC_JOB_CHANGED = 'athena:hpc:job:changed'
 const HPC_JOB_NOTICE = 'athena:hpc:job:notice'
 const HPC_JOB_NOTICE_ACK = 'athena:hpc:job:notice-ack'
+// Mirrors HPC_VIEW_CHANNELS in hpc-view-types.ts (F20: what the windows are shown of the cluster).
+const HPC_VIEW_JOBS = 'athena:hpc:view:jobs'
+const HPC_VIEW_JOB_OUTPUT = 'athena:hpc:view:job-output'
+const HPC_VIEW_JOB_CANCEL = 'athena:hpc:view:job-cancel'
+const HPC_VIEW_SESSIONS = 'athena:hpc:view:sessions'
+const HPC_VIEW_CHANGED = 'athena:hpc:view:changed'
+const HPC_VIEW_INTERRUPT = 'athena:hpc:view:interrupt'
+const HPC_VIEW_END = 'athena:hpc:view:end'
+const HPC_VIEW_EDIT = 'athena:hpc:view:edit'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -117,6 +126,9 @@ export function exposeAthenaBridge(): void {
       // Slice 23: the size of the trash of the agent's deletes, and "Empty trash".
       trash: (action: 'empty' | 'size') =>
         ipcRenderer.invoke(HPC_CLUSTER_TRASH, { action: action === 'empty' ? 'empty' : 'size' }),
+      // F20 slice 11: the items of that trash, and one of them put back.
+      trashList: () => ipcRenderer.invoke(HPC_CLUSTER_TRASH, { action: 'list' }),
+      trashRestore: (item: string) => ipcRenderer.invoke(HPC_CLUSTER_TRASH, { action: 'restore', item: String(item) }),
       // Slice 30: how many jobs Athena submitted are queued, and "Cancel all Athena jobs".
       jobs: (action: 'cancel' | 'count') =>
         ipcRenderer.invoke(HPC_CLUSTER_JOBS, { action: action === 'cancel' ? 'cancel' : 'count' }),
@@ -166,6 +178,30 @@ export function exposeAthenaBridge(): void {
         }
       },
       ackNotice: (id: string, outcome: string) => ipcRenderer.invoke(HPC_JOB_NOTICE_ACK, { id, outcome })
+    },
+    // F20 slice 06: the signed-in user's jobs on the cluster. The request names no user: only whether main reads
+    // again. The calls reject while feature row F19 or F20 is off.
+    hpcView: {
+      jobs: (options?: { refresh?: boolean }) =>
+        ipcRenderer.invoke(HPC_VIEW_JOBS, options?.refresh === true ? { refresh: true } : {}),
+      // Slice 07: the end of one job's output file, and cancelling one job. Each carries the job's id only: main
+      // works out the path and checks the job is the user's.
+      jobOutput: (id: string) => ipcRenderer.invoke(HPC_VIEW_JOB_OUTPUT, { id: String(id) }),
+      jobCancel: (id: string) => ipcRenderer.invoke(HPC_VIEW_JOB_CANCEL, { id: String(id) }),
+      // Slice 08: the chats that hold a session and what each is running, and the user's three acts on one. Each
+      // carries the chat's id (null: the Profile's shell) and nothing else: main works out the shell's key.
+      sessions: () => ipcRenderer.invoke(HPC_VIEW_SESSIONS),
+      onChanged: (callback: (sessions: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(HPC_VIEW_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_VIEW_CHANGED, listener)
+        }
+      },
+      interrupt: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_INTERRUPT, { chat }),
+      end: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_END, { chat }),
+      edit: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_EDIT, { chat })
     },
     // A policy decision the renderer made (slices 17 and 19); main stamps and appends it.
     policy: {

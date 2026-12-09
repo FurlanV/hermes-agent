@@ -18,6 +18,9 @@
  * The HPC cluster's connection test asks with the same dialog (F19 slice 14, `purpose: 'cluster'`): the user name is
  * the one saved in the HPC cluster settings, and Connect hands the password to main with the test
  * (`testHpcCluster`). It is one sign-in: whichever asked, the other is signed in too.
+ *
+ * The HPC item in the status bar opens it as well (F20 slice 01, hpc-connection.ts `connectToHpc`). Since then the
+ * title is "Connect to the HPC" for every purpose; what it asks and where the password goes did not change.
  */
 
 import { useStore } from '@nanostores/react'
@@ -49,12 +52,15 @@ import {
   signInToLocalModels
 } from './local-models'
 
+/** The dialog's title, whoever asked for the sign-in (F20 slice 01): there is one sign-in to the HPC. */
+export const HPC_CONNECT_TITLE = 'Connect to the HPC'
+
 /** What the dialog says when the HPC cluster's connection test asks for the sign-in. */
 export const HPC_CLUSTER_DIALOG = {
   connect: 'Sign in',
   connecting: 'Signing in…',
   intro: 'To test the connection, Athena signs in to the HPC cluster from this computer with your HPC account.',
-  title: 'Sign in to the HPC cluster',
+  title: HPC_CONNECT_TITLE,
   usernameHint: 'Change the username in Settings › HPC cluster.'
 } as const
 
@@ -66,7 +72,7 @@ export const LOCAL_MODELS_DIALOG = {
     'Local models run on the HPC. To use them, Athena signs in to the HPC from this computer with your HPC account.',
   password: 'HPC password',
   passwordKept: 'Your password is kept only while Athena is open and is never saved.',
-  title: 'Connect to local models',
+  title: HPC_CONNECT_TITLE,
   username: 'HPC username'
 } as const
 

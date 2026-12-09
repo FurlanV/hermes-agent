@@ -119,7 +119,7 @@ export function statusOf(failure: HpcTestFailure): Exclude<HpcStatusWord, 'conne
 }
 
 /** The name the login node gives itself, or null when it did not answer with one. */
-async function askLoginNode(client: Client, timeoutMs: number): Promise<null | string> {
+export async function askLoginNode(client: Client, timeoutMs: number): Promise<null | string> {
   // The answer line carries a mark made for this run: what the login shell's profile prints is not read as one.
   const mark = `athena-${randomBytes(8).toString('hex')}`
 

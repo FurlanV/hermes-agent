@@ -205,9 +205,21 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     ...st('appearance', 'pet'),
     'palette:appearance-pets',
     // Writes only: the floating pet and the gallery read pet.info / pet.gallery whatever the flag.
-    ...rpc('pet.select', 'pet.disable', 'pet.scale', 'pet.export', 'pet.rename', 'pet.remove', 'pet.hatch', 'pet.cancel')
+    ...rpc(
+      'pet.select',
+      'pet.disable',
+      'pet.scale',
+      'pet.export',
+      'pet.rename',
+      'pet.remove',
+      'pet.hatch',
+      'pet.cancel'
+    )
   ]),
-  row('S38', 'remove', 'Appearance', 'Generate pet (palette)', ['palette:appearance-generate-pet', ...rpc('pet.generate*')]),
+  row('S38', 'remove', 'Appearance', 'Generate pet (palette)', [
+    'palette:appearance-generate-pet',
+    ...rpc('pet.generate*')
+  ]),
 
   // ── Workspace ──
   row('S39', 'keep', 'Workspace', 'Default working directory', [WORKSPACE_PROJECTS, ...cf('terminal.cwd')]),
@@ -256,7 +268,11 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   ]),
 
   // ── Passwords & Logins ──
-  row('S53', 'disable', 'Passwords & Logins', 'Saved credentials', [VAULT, 'settings:vault/credentials', ...rpc('vault.*')]),
+  row('S53', 'disable', 'Passwords & Logins', 'Saved credentials', [
+    VAULT,
+    'settings:vault/credentials',
+    ...rpc('vault.*')
+  ]),
   row('S54', 'disable', 'Passwords & Logins', 'Password managers (Bitwarden, 1Password, local)', [
     VAULT,
     'settings:vault/sources',
@@ -318,7 +334,10 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     ADVANCED_DESKTOP,
     ...st('advanced', 'quick-entry', 'quick-entry-shortcut')
   ]),
-  row('S68', 'remove', 'Advanced', 'Run onboarding again', ['settings-control:rerun-onboarding', ...rpc('onboarding.start', 'onboarding.set_run')]),
+  row('S68', 'remove', 'Advanced', 'Run onboarding again', [
+    'settings-control:rerun-onboarding',
+    ...rpc('onboarding.start', 'onboarding.set_run')
+  ]),
   // The in-app updater: S105 keeps the read-only Updates card, without its "Check now" (managed outside the app).
   row('S69', 'remove', 'Advanced', 'In-app update local changes', [
     ...cf('updates.*'),
@@ -350,26 +369,32 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   ]),
 
   // ── Notifications ──
-  row('S75', 'keep', 'Notifications', 'Enable, test, per-kind alerts, permission, mute, completion sound, phone presence', [
-    NOTIFICATIONS,
-    'settings:notifications/alerts',
-    'settings:notifications/sounds',
-    ...st(
-      'notifications',
-      'enable-all',
-      'kind-approval',
-      'kind-input',
-      'kind-turn-done',
-      'kind-turn-error',
-      'kind-background-done',
-      'kind-plugin',
-      'browser-permission',
-      'mute-sounds',
-      'completion-sound',
-      // v0.23.4: what this window tells hermes about the user being here, for a phone-notification plugin.
-      'phone-presence'
-    )
-  ]),
+  row(
+    'S75',
+    'keep',
+    'Notifications',
+    'Enable, test, per-kind alerts, permission, mute, completion sound, phone presence',
+    [
+      NOTIFICATIONS,
+      'settings:notifications/alerts',
+      'settings:notifications/sounds',
+      ...st(
+        'notifications',
+        'enable-all',
+        'kind-approval',
+        'kind-input',
+        'kind-turn-done',
+        'kind-turn-error',
+        'kind-background-done',
+        'kind-plugin',
+        'browser-permission',
+        'mute-sounds',
+        'completion-sound',
+        // v0.23.4: what this window tells hermes about the user being here, for a phone-notification plugin.
+        'phone-presence'
+      )
+    ]
+  ),
   row('S76', 'remove', 'Notifications', 'Credit alerts', st('notifications', 'kind-credits')),
 
   // ── Billing ──
@@ -539,7 +564,10 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // ── About ──
   row('S104', 'keep', 'About', 'Version and details', ['settings:about', ABOUT_UPDATES]),
   row('S105', 'keep', 'About', 'Updates card', ['settings:about', ABOUT_UPDATES, ...st('about', 'updates')]),
-  row('S106', 'remove', 'About', 'Update channel', ['settings-control:update-channel', ...ipc('hermes:updates:channel:set')]),
+  row('S106', 'remove', 'About', 'Update channel', [
+    'settings-control:update-channel',
+    ...ipc('hermes:updates:channel:set')
+  ]),
   row('S107', 'disable', 'About', 'Backend update card', ['settings-control:backend-update-card']),
   row('S108', 'disable', 'About', 'Uninstall', [
     'settings:about',
@@ -652,7 +680,13 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'settings:hpc',
     'settings-control:hpc-cluster',
     ...ipc('athena:hpc:*')
-  ])
+  ]),
+  // F20: see and steer the agent on the HPC cluster. The row gates the HPC item in the status bar
+  // (`statusbar:athena-hpc`, slice 01) and the HPC page (`route:/hpc`, slice 05; the page also needs row F19, which
+  // the renderer asks). Its channels are named `athena:hpc:view:*`: row F19's wildcard covers them,
+  // and each handler also asks this row's own flag. On by default; an admin can turn it off per role. With it off
+  // the Desktop is as F19 left it.
+  row('F20', 'keep', 'HPC cluster', 'HPC see and steer', ['statusbar:athena-hpc', 'route:/hpc'])
 ])
 
 export const FEATURE_ROW_BY_ID: ReadonlyMap<string, FeatureRow> = new Map(FEATURE_ROWS.map(r => [r.id, r]))

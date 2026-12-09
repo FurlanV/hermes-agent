@@ -237,7 +237,8 @@ restore)
   out restored
   ;;
 trash)
-  # $1 the most items named, $2... folders: what is in the trash of each, and its size.
+  # $1 the most items named, $2... folders: what is in the trash of each, and its size. An item is named with
+  # where it was deleted from, what it is and its own size.
   max=$(d "$1"); shift; n=0
   for f; do
     tr=$(trashof "$(d "$f")") || continue
@@ -245,13 +246,14 @@ trash)
     kb=$(du -sk -- "$tr" 2>/dev/null | cut -f1); [ -n "$kb" ] || kb=0
     out "size:$kb"
     for s in "$tr"/*; do
-      [ -d "$s" ] || continue
+      # A delete's folder is a real folder: a link in its place is not looked into.
+      { [ -d "$s" ] && [ ! -L "$s" ]; } || continue
       for i in "$s"/* "$s"/.[!.]* "$s"/..?*; do
         there "$i" || continue
         [ "$(basename -- "$i")" = .athena-origin ] && continue
         n=$((n + 1))
         if [ "$n" -gt "$max" ]; then out more; break 3; fi
-        out "item:$(e "$i"):$(e "$(head -c 4097 "$s/.athena-origin" 2>/dev/null)")"
+        out "item:$(e "$i"):$(e "$(head -c 4097 "$s/.athena-origin" 2>/dev/null)"):$(kind "$i"):$(du -sk -- "$i" 2>/dev/null | cut -f1)"
       done
     done
   done

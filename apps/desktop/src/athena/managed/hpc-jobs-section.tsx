@@ -1,0 +1,516 @@
+/**
+ * The user's jobs, where they are shown (F20 slice 06):
+ *
+ * - **The "Jobs" section of the HPC page** (`registerHpcPageSection`, order 10): a table of the user's jobs in the
+ *   queue and of those that ended in the last 7 days, running and waiting first, with Refresh and "Only from
+ *   Athena". A job submitted from a chat is marked, and "Open chat" opens that chat. While the page is open the
+ *   list is read once a minute (`watchHpcJobsPage`); not connected, the section says in one line that it needs the
+ *   connection and reads nothing (the page's own notice has the Connect button).
+ * - **One job (slice 07)**, in the last cell of its row (`HpcJobRowActions`): "Output" opens a dialog with the end
+ *   of the job's output file, as main read it, with Refresh; "Cancel", on a job that runs or waits, asks once and
+ *   has main cancel that job. Each sends the job's id only. The output is shown in the dialog and kept nowhere.
+ * - **"Cancel all Athena jobs"** (F19 slice 30, `HpcAthenaJobsRow`) is under the table, moved here from Settings.
+ * - **The status item**: "· 2 jobs" after the label while the user has jobs running or waiting
+ *   (`HPC_STATUS_AREAS.detail`), and up to five of them in the popover (`HPC_STATUS_AREAS.sections`).
+ *
+ * All of it reads one store (hpc-jobs-view.ts), is there only while rows F19 and F20 are on in the Athena build
+ * (`installHpcJobsView`, from boot.ts), and edits no upstream file.
+ */
+
+import { useStore } from '@nanostores/react'
+import { useEffect, useRef, useState } from 'react'
+
+import { sessionRoute } from '@/app/routes'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { registry } from '@/contrib/registry'
+import { requestRoute } from '@/store/recovery-requests'
+
+import {
+  HPC_VIEW_JOBS_DAYS,
+  HPC_VIEW_OUTPUT_BYTES,
+  type HpcViewJobOutputFailure
+} from '../../../electron/athena/hpc-view-types'
+
+import { HpcAthenaJobsRow } from './hpc-athena-jobs'
+import {
+  $hpcActiveJobs,
+  $hpcJobsReadable,
+  $hpcJobsView,
+  cancelHpcViewJob,
+  followHpcJobsView,
+  hpcJobCount,
+  type HpcViewJob,
+  type HpcViewJobCancelResult,
+  type HpcViewJobOutputResult,
+  type HpcViewJobsFailure,
+  readHpcJobOutput,
+  readHpcJobsView,
+  watchHpcJobsPage
+} from './hpc-jobs-view'
+import { $hpcPageOn, type HpcPageSectionProps, registerHpcPageSection } from './hpc-page'
+import { HPC_STATUS_AREAS } from './hpc-status-item'
+
+/** The id of the section and of its contributions to the status item. */
+export const HPC_JOBS_ID = 'jobs'
+
+/** The most jobs the status item's popover lists. */
+export const HPC_STATUS_JOBS_SHOWN = 5
+
+export const HPC_JOBS = {
+  athena: 'Athena',
+  athenaHint: 'Submitted by Athena',
+  cancel: 'Cancel',
+  cancelArray: 'Every task of the array is cancelled.',
+  cancelConfirm: 'Cancel job',
+  cancelDone: 'Cancelled',
+  cancelKeep: 'Keep it',
+  cancelTitle: (id: string) => `Cancel job ${id}?`,
+  cancelling: 'Cancelling…',
+  columns: { chat: 'Chat', elapsed: 'Elapsed', id: 'ID', name: 'Name', partition: 'Partition', state: 'State' },
+  empty: `You have no jobs in the queue, and none ended in the last ${HPC_VIEW_JOBS_DAYS} days.`,
+  emptyAthena: 'No job here was submitted by Athena.',
+  loading: 'Reading your jobs…',
+  noAccounting: 'The cluster did not list the jobs that ended. Only the queue is shown.',
+  noQueue: 'The cluster did not answer for the queue. Only the jobs that ended are shown.',
+  notConnected: 'Connect to the HPC to see your jobs.',
+  onlyAthena: 'Only from Athena',
+  openChat: 'Open chat',
+  output: 'Output',
+  outputCut: `The file is longer: this is its last ${HPC_VIEW_OUTPUT_BYTES / 1024} KiB.`,
+  outputEmpty: 'The output file is empty.',
+  outputReading: 'Reading the output…',
+  outputTitle: (id: string) => `Output of job ${id}`,
+  refresh: 'Refresh',
+  title: 'Jobs',
+  waiting: 'Waiting'
+} as const
+
+export const HPC_JOBS_FAILURES: Readonly<Record<HpcViewJobsFailure, string>> = {
+  bad_request: 'Athena could not read your jobs. Try again.',
+  failed: 'Athena could not read your jobs. Try again.',
+  not_configured: 'The HPC cluster is not set up yet.',
+  not_signed_in: 'You are not connected to the HPC.',
+  slurm_unavailable: 'Slurm did not answer on the cluster. Try again in a moment.'
+}
+
+const NOT_SET_UP = 'The HPC cluster is not set up yet.'
+const NOT_CONNECTED = 'You are not connected to the HPC.'
+const NO_SLURM = 'Slurm did not answer on the cluster. Try again in a moment.'
+const NOT_FOUND = 'Slurm no longer knows this job.'
+
+/** Why a job's output is not shown, in words. */
+export const HPC_JOB_OUTPUT_FAILURES: Readonly<Record<HpcViewJobOutputFailure, string>> = {
+  bad_request: 'Athena could not read the output. Try again.',
+  denied_path: "The output file is in a folder that your lab's administrator keeps Athena out of.",
+  failed: 'Athena could not read the output. Try again.',
+  file_missing: 'The output file is not there. A job that has not started has written nothing yet.',
+  no_output_file: 'Athena does not know where this job writes its output.',
+  not_configured: NOT_SET_UP,
+  not_found: NOT_FOUND,
+  not_signed_in: NOT_CONNECTED,
+  not_text: 'The end of the output file is not text, so it is not shown.',
+  other_user: "This job is another user's. Athena shows only the output of your own jobs.",
+  slurm_unavailable: NO_SLURM,
+  unreadable: 'Athena could not read the output file with your account.'
+}
+
+/** Why a job was not cancelled, in words. */
+export function hpcJobCancelFailure(result: Extract<HpcViewJobCancelResult, { ok: false }>): string {
+  switch (result.failure) {
+    case 'already_ended':
+      return `The job has already ended${result.state ? ` (${result.state})` : ''}.`
+
+    case 'not_configured':
+      return NOT_SET_UP
+
+    case 'not_found':
+      return NOT_FOUND
+
+    case 'not_signed_in':
+      return NOT_CONNECTED
+
+    case 'other_user':
+      return "This job is another user's. Athena cancels only your own jobs."
+
+    case 'slurm_unavailable':
+      return NO_SLURM
+
+    default:
+      return result.message
+        ? `Slurm did not cancel the job: ${result.message}`
+        : 'Athena could not cancel the job. Try again.'
+  }
+}
+
+/** How long a job has run, or why it waits: "5:00 of 2:00:00", "Waiting: Priority". */
+export function hpcJobProgress(job: Pick<HpcViewJob, 'elapsed' | 'phase' | 'reason' | 'timeLimit'>): string {
+  if (job.phase === 'waiting') {
+    return job.reason ? `${HPC_JOBS.waiting}: ${job.reason}` : HPC_JOBS.waiting
+  }
+
+  return job.phase === 'running' && job.elapsed && job.timeLimit ? `${job.elapsed} of ${job.timeLimit}` : job.elapsed
+}
+
+/** Open the chat that submitted a job. */
+export const openHpcJobChat = (chat: string): void => requestRoute(sessionRoute(chat))
+
+// ── The section of the HPC page ─────────────────────────────────────────────
+
+/**
+ * The end of a job's output file, in a dialog (slice 07). Main reads it for the job's id when the dialog opens and at
+ * each Refresh; the text is kept here only, and goes when the dialog closes.
+ */
+export function HpcJobOutputDialog({ job, onClose }: { job: Pick<HpcViewJob, 'id' | 'name'>; onClose: () => void }) {
+  const [result, setResult] = useState<HpcViewJobOutputResult | null>(null)
+  const [reading, setReading] = useState(false)
+  const scroll = useRef<HTMLPreElement>(null)
+  // An answer to a request that was asked again since is dropped.
+  const asked = useRef(0)
+
+  const read = async () => {
+    const mine = (asked.current += 1)
+
+    setReading(true)
+
+    const answer = await readHpcJobOutput(job.id)
+
+    if (mine === asked.current) {
+      setResult(answer)
+      setReading(false)
+    }
+  }
+
+  useEffect(() => {
+    void read()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read when the dialog opens; Refresh reads again
+  }, [job.id])
+
+  // The end is what the user came for.
+  useEffect(() => {
+    if (scroll.current) {
+      scroll.current.scrollTop = scroll.current.scrollHeight
+    }
+  }, [result])
+
+  return (
+    <Dialog onOpenChange={open => !open && onClose()} open>
+      <DialogContent className="flex max-h-[85vh] max-w-3xl flex-col gap-3" data-testid="athena-hpc-job-output">
+        <DialogHeader>
+          <DialogTitle>{HPC_JOBS.outputTitle(job.id)}</DialogTitle>
+          <DialogDescription>{job.name}</DialogDescription>
+        </DialogHeader>
+        {result?.ok ? (
+          <>
+            {result.truncated ? <p className="text-xs text-(--ui-text-tertiary)">{HPC_JOBS.outputCut}</p> : null}
+            {result.text === '' ? (
+              <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-job-output-empty">
+                {HPC_JOBS.outputEmpty}
+              </p>
+            ) : (
+              <pre
+                className="min-h-24 flex-1 overflow-auto rounded-lg border border-(--ui-stroke-tertiary) p-3 font-mono text-xs whitespace-pre-wrap break-all text-foreground"
+                data-testid="athena-hpc-job-output-text"
+                ref={scroll}
+                tabIndex={0}
+              >
+                {result.text}
+              </pre>
+            )}
+          </>
+        ) : result ? (
+          <p className="text-sm text-destructive" data-testid="athena-hpc-job-output-failure" role="alert">
+            {HPC_JOB_OUTPUT_FAILURES[result.failure] ?? HPC_JOB_OUTPUT_FAILURES.failed}
+          </p>
+        ) : (
+          <p className="text-sm text-(--ui-text-tertiary)">{HPC_JOBS.outputReading}</p>
+        )}
+        <div className="flex justify-end">
+          <Button
+            data-testid="athena-hpc-job-output-refresh"
+            disabled={reading}
+            onClick={() => void read()}
+            size="sm"
+            variant="outline"
+          >
+            {HPC_JOBS.refresh}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Have main cancel the job; a refusal is thrown in words, for the dialog to show. */
+async function cancelOrSay(id: string): Promise<void> {
+  const result = await cancelHpcViewJob(id)
+
+  if (!result.ok) {
+    throw new Error(hpcJobCancelFailure(result))
+  }
+}
+
+/**
+ * What can be done with one job, in the last cell of its row: "Output" for a job that has started (slice 07),
+ * "Cancel" for one that runs or waits (it asks once), and "Open chat" for a job submitted from a chat.
+ */
+export function HpcJobRowActions({ job }: { job: HpcViewJob }) {
+  const [open, setOpen] = useState<'cancel' | 'output' | null>(null)
+
+  return (
+    <div className="flex items-center justify-end gap-1.5" data-testid={`athena-hpc-job-actions-${job.id}`}>
+      {job.phase !== 'waiting' ? (
+        <Button onClick={() => setOpen('output')} size="sm" variant="outline">
+          {HPC_JOBS.output}
+        </Button>
+      ) : null}
+      {job.phase !== 'ended' ? (
+        <Button onClick={() => setOpen('cancel')} size="sm" variant="outline">
+          {HPC_JOBS.cancel}
+        </Button>
+      ) : null}
+      {job.chat ? (
+        <Button onClick={() => openHpcJobChat(job.chat!)} size="sm" variant="outline">
+          {HPC_JOBS.openChat}
+        </Button>
+      ) : null}
+      {open === 'output' ? <HpcJobOutputDialog job={job} onClose={() => setOpen(null)} /> : null}
+      <ConfirmDialog
+        busyLabel={HPC_JOBS.cancelling}
+        cancelLabel={HPC_JOBS.cancelKeep}
+        confirmLabel={HPC_JOBS.cancelConfirm}
+        description={job.array ? `${job.name}\n${HPC_JOBS.cancelArray}` : job.name}
+        destructive
+        doneLabel={HPC_JOBS.cancelDone}
+        onClose={() => setOpen(null)}
+        onConfirm={() => cancelOrSay(job.id)}
+        open={open === 'cancel'}
+        title={HPC_JOBS.cancelTitle(job.id)}
+      />
+    </div>
+  )
+}
+
+const CELL = 'px-2 py-1.5 align-middle'
+const HEAD = 'px-2 py-1.5 text-left font-normal text-(--ui-text-tertiary)'
+
+function HpcJobRow({ job }: { job: HpcViewJob }) {
+  const more = [job.account ? `Account ${job.account}` : '', job.nodes ? `Nodes ${job.nodes}` : '']
+    .filter(Boolean)
+    .join(' · ')
+
+  return (
+    <tr
+      className="border-t border-(--ui-stroke-tertiary)"
+      data-athena-hpc-job-phase={job.phase}
+      data-testid={`athena-hpc-job-${job.id}`}
+    >
+      <td className={`${CELL} whitespace-nowrap tabular-nums text-foreground`}>
+        {job.id}
+        {job.array ? <span className="text-(--ui-text-tertiary)"> (array)</span> : null}
+      </td>
+      <td className={`${CELL} max-w-56 truncate text-foreground`} title={job.name}>
+        {job.name}
+      </td>
+      <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`}>{job.state}</td>
+      <td className={`${CELL} whitespace-nowrap tabular-nums text-(--ui-text-secondary)`}>{hpcJobProgress(job)}</td>
+      <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`} title={more || undefined}>
+        {job.partition}
+      </td>
+      <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`}>
+        {job.athena ? (
+          <span data-testid={`athena-hpc-job-athena-${job.id}`} title={HPC_JOBS.athenaHint}>
+            {HPC_JOBS.athena}
+          </span>
+        ) : null}
+      </td>
+      <td className={CELL}>
+        <HpcJobRowActions job={job} />
+      </td>
+    </tr>
+  )
+}
+
+/** The section. It asks the cluster nothing while not connected, and has no Connect button of its own. */
+export function HpcJobsSection({ connected }: HpcPageSectionProps) {
+  const view = useStore($hpcJobsView)
+  const readable = useStore($hpcJobsReadable)
+  const [onlyAthena, setOnlyAthena] = useState(false)
+  const reads = connected && readable
+
+  // While the section is on the screen the list is read once a minute.
+  useEffect(() => (reads ? watchHpcJobsPage() : undefined), [reads])
+
+  if (!reads) {
+    return (
+      // One line: the page's own notice, above, has the Connect button.
+      <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-jobs-not-connected">
+        {HPC_JOBS.notConnected}
+      </p>
+    )
+  }
+
+  const jobs = onlyAthena ? view.jobs.filter(job => job.athena) : view.jobs
+  const listed = view.at !== null
+
+  return (
+    <div className="grid gap-2" data-testid="athena-hpc-jobs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-xs text-foreground">
+          <Checkbox
+            checked={onlyAthena}
+            data-testid="athena-hpc-jobs-only-athena"
+            onCheckedChange={value => setOnlyAthena(value === true)}
+          />
+          {HPC_JOBS.onlyAthena}
+        </label>
+        <Button
+          data-testid="athena-hpc-jobs-refresh"
+          disabled={view.loading}
+          onClick={() => void readHpcJobsView({ refresh: true })}
+          size="sm"
+          variant="outline"
+        >
+          {HPC_JOBS.refresh}
+        </Button>
+      </div>
+      {view.failure ? (
+        <p className="text-xs text-destructive" data-testid="athena-hpc-jobs-failure" role="alert">
+          {HPC_JOBS_FAILURES[view.failure]}
+        </p>
+      ) : null}
+      {listed && !view.queueRead ? <p className="text-xs text-(--ui-text-tertiary)">{HPC_JOBS.noQueue}</p> : null}
+      {listed && !view.accountingRead ? (
+        <p className="text-xs text-(--ui-text-tertiary)">{HPC_JOBS.noAccounting}</p>
+      ) : null}
+      {jobs.length > 0 ? (
+        <div className="overflow-x-auto rounded-lg border border-(--ui-stroke-tertiary)">
+          <table className="w-full border-collapse text-xs" data-testid="athena-hpc-jobs-table">
+            <thead>
+              <tr>
+                <th className={HEAD}>{HPC_JOBS.columns.id}</th>
+                <th className={HEAD}>{HPC_JOBS.columns.name}</th>
+                <th className={HEAD}>{HPC_JOBS.columns.state}</th>
+                <th className={HEAD}>{HPC_JOBS.columns.elapsed}</th>
+                <th className={HEAD}>{HPC_JOBS.columns.partition}</th>
+                <th className={HEAD}>{HPC_JOBS.columns.chat}</th>
+                <th className={HEAD} />
+              </tr>
+            </thead>
+            <tbody>
+              {jobs.map(job => (
+                <HpcJobRow job={job} key={job.id} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : listed ? (
+        <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-jobs-empty">
+          {onlyAthena && view.jobs.length > 0 ? HPC_JOBS.emptyAthena : HPC_JOBS.empty}
+        </p>
+      ) : view.loading ? (
+        <p className="text-sm text-(--ui-text-tertiary)">{HPC_JOBS.loading}</p>
+      ) : null}
+      {/* "Cancel all Athena jobs" (F19 slice 30), moved here from Settings › HPC cluster. */}
+      <HpcAthenaJobsRow
+        className=""
+        onCancelled={() => void readHpcJobsView({ refresh: true })}
+        signedIn
+        watch={view.jobs
+          .filter(job => job.athena && job.phase !== 'ended')
+          .map(job => job.id)
+          .join(' ')}
+      />
+    </div>
+  )
+}
+
+// ── The status item ─────────────────────────────────────────────────────────
+
+/** "· 2 jobs" after the item's label, while the user has jobs running or waiting. */
+function HpcStatusJobCount() {
+  const count = useStore($hpcActiveJobs).length
+
+  if (!useStore($hpcJobsReadable) || count === 0) {
+    return null
+  }
+
+  return <span data-testid="athena-hpc-status-jobs-count">· {hpcJobCount(count)}</span>
+}
+
+/** The jobs that run or wait, in the item's popover: five at most, and a count of the rest. */
+function HpcStatusJobs() {
+  const jobs = useStore($hpcActiveJobs)
+
+  if (!useStore($hpcJobsReadable) || jobs.length === 0) {
+    return null
+  }
+
+  const rest = jobs.length - HPC_STATUS_JOBS_SHOWN
+
+  return (
+    <div className="grid gap-1" data-testid="athena-hpc-status-jobs">
+      <p className="text-(--ui-text-tertiary)">{HPC_JOBS.title}</p>
+      {jobs.slice(0, HPC_STATUS_JOBS_SHOWN).map(job => (
+        <div className="flex items-baseline justify-between gap-3" key={job.id}>
+          <span className="truncate text-foreground">
+            <span className="tabular-nums">{job.id}</span> {job.name}
+          </span>
+          <span className="shrink-0 text-(--ui-text-tertiary)">
+            {job.state} · {job.phase === 'waiting' ? job.reason || HPC_JOBS.waiting : job.elapsed}
+          </span>
+        </div>
+      ))}
+      {rest > 0 ? <p className="text-(--ui-text-tertiary)">and {rest} more</p> : null}
+    </div>
+  )
+}
+
+// ── Where it is ─────────────────────────────────────────────────────────────
+
+function register(): () => void {
+  const removeSection = registerHpcPageSection({
+    id: HPC_JOBS_ID,
+    order: 10,
+    Section: HpcJobsSection,
+    title: HPC_JOBS.title
+  })
+
+  const removeStatus = registry.registerMany([
+    { area: HPC_STATUS_AREAS.detail, id: HPC_JOBS_ID, render: () => <HpcStatusJobCount />, source: 'athena' },
+    { area: HPC_STATUS_AREAS.sections, id: HPC_JOBS_ID, render: () => <HpcStatusJobs />, source: 'athena' }
+  ])
+
+  const unfollow = followHpcJobsView()
+
+  return () => {
+    removeSection()
+    removeStatus()
+    unfollow()
+  }
+}
+
+/**
+ * Put the Jobs section on the HPC page and the jobs in the status item, and keep the list up to date, while rows
+ * F19 and F20 are on; take them out when one goes off. Called once at boot. Returns the removal.
+ */
+export function installHpcJobsView(): () => void {
+  let remove: (() => void) | null = null
+
+  const off = $hpcPageOn.subscribe(on => {
+    if (on && !remove) {
+      remove = register()
+    } else if (!on && remove) {
+      remove()
+      remove = null
+    }
+  })
+
+  return () => {
+    off()
+    remove?.()
+    remove = null
+  }
+}

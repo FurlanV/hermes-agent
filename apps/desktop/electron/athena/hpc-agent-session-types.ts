@@ -78,6 +78,13 @@ export interface HpcSessionRequest {
    */
   sameAsLast: boolean
   values: HpcSessionValues
+  /**
+   * True when the user asked for the dialog themselves, to change the chat's session (F20 slice 08,
+   * `athena:hpc:view:edit`): the values are the session's as it is. No tool call waits on the answer.
+   */
+  edit?: boolean
+  /** With `edit`: whether the session's box "Let the agent go on when a job ends" is ticked now. */
+  jobNotices?: boolean
 }
 
 /**

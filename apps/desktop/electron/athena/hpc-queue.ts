@@ -53,6 +53,10 @@ export interface HpcQueuedJob {
   /** The job's comment: the Athena tag for a job Athena submitted. */
   comment: string
   name: string
+  /** The Slurm account it is charged to. Only when the read asked for `detail`. */
+  account?: string
+  /** How many nodes it has, or asked for. Only when the read asked for `detail`. */
+  nodes?: string
 }
 
 /** A job in the accounting (`sacct`): one line per job, or per task of an array. */
@@ -76,6 +80,10 @@ export interface HpcAccountedJob {
   start: string
   end: string
   name: string
+  /** The Slurm account it was charged to. Only when the read asked for `detail`. */
+  account?: string
+  /** How many nodes it had. Only when the read asked for `detail`. */
+  nodes?: string
 }
 
 export interface HpcJobsRead {
@@ -92,6 +100,11 @@ export type HpcQueueFailure = 'failed' | 'unreachable'
 export interface HpcJobsAsk {
   /** Read the accounting too: of the last `days` days, or of these job ids. */
   accounting?: { days: number } | { jobIds: readonly string[] }
+  /**
+   * Read each job's account and number of nodes too (the HPC page's list, F20). Two more fields, before the name,
+   * which stays the last one.
+   */
+  detail?: boolean
   timeoutMs: number
 }
 
@@ -131,10 +144,13 @@ async function runScript(
   }
 }
 
-const QUEUE_FORMAT = ['%A', '%i', '%u', '%T', '%P', '%M', '%l', '%C', '%m', '%R', '%k', '%j'].join(SEP)
+const QUEUE_FIELDS = ['%A', '%i', '%u', '%T', '%P', '%M', '%l', '%C', '%m', '%R', '%k']
+const QUEUE_FORMAT = [...QUEUE_FIELDS, '%j'].join(SEP)
+const QUEUE_FORMAT_DETAIL = [...QUEUE_FIELDS, '%a', '%D', '%j'].join(SEP)
 
-const ACCOUNTING_FIELDS =
-  'JobID,User,State,ExitCode,Elapsed,Timelimit,ReqCPUS,ReqMem,MaxRSS,TotalCPU,Partition,Start,End,JobName'
+const ACCOUNTING_BASE = 'JobID,User,State,ExitCode,Elapsed,Timelimit,ReqCPUS,ReqMem,MaxRSS,TotalCPU,Partition,Start,End'
+const ACCOUNTING_FIELDS = `${ACCOUNTING_BASE},JobName`
+const ACCOUNTING_FIELDS_DETAIL = `${ACCOUNTING_BASE},Account,NNodes,JobName`
 
 /** `1.5G` and the like, in bytes, to compare; 0 when it is not one. */
 function memoryBytes(text: string): number {
@@ -149,10 +165,12 @@ function memoryBytes(text: string): number {
   return Number(match[1]) * 1024 ** Math.max(power, 0)
 }
 
-function queueLine(line: string, user: string): HpcQueuedJob | null {
+function queueLine(line: string, user: string, detail: boolean): HpcQueuedJob | null {
   const parts = line.split(SEP)
+  // Where the name starts: after the account and the nodes when they were asked for.
+  const nameAt = detail ? 13 : 11
 
-  if (parts.length < 12 || parts[2] !== user || !/^\d+$/.test(parts[0]!)) {
+  if (parts.length < nameAt + 1 || parts[2] !== user || !/^\d+$/.test(parts[0]!)) {
     return null
   }
 
@@ -165,7 +183,8 @@ function queueLine(line: string, user: string): HpcQueuedJob | null {
     id: field(id),
     jobId: jobId!,
     memory: field(memory),
-    name: field(parts.slice(11).join(SEP)),
+    name: field(parts.slice(nameAt).join(SEP)),
+    ...(detail ? { account: field(parts[11]), nodes: field(parts[12]) } : {}),
     partition: field(partition),
     reason: field(reason),
     state: field(state),
@@ -174,14 +193,15 @@ function queueLine(line: string, user: string): HpcQueuedJob | null {
 }
 
 /** The accounting's lines, a job and its steps, as one entry per job (or task), newest first. */
-function accountingLines(lines: readonly string[], user: string): HpcAccountedJob[] {
+function accountingLines(lines: readonly string[], user: string, detail: boolean): HpcAccountedJob[] {
   const jobs = new Map<string, HpcAccountedJob>()
   const steps: [string, string][] = []
+  const nameAt = detail ? 15 : 13
 
   for (const line of lines) {
     const parts = line.split(SEP)
 
-    if (parts.length < 14) {
+    if (parts.length < nameAt + 1) {
       continue
     }
 
@@ -224,7 +244,8 @@ function accountingLines(lines: readonly string[], user: string): HpcAccountedJo
       jobId: id.split('_')[0]!,
       maxMemory: field(maxMemory),
       memory: field(memory),
-      name: field(parts.slice(13).join(SEP)),
+      name: field(parts.slice(nameAt).join(SEP)),
+      ...(detail ? { account: field(parts[13]), nodes: field(parts[14]) } : {}),
       partition: field(partition),
       start: field(start),
       state: field(state).split(' ')[0] ?? '',
@@ -250,6 +271,7 @@ function accountingLines(lines: readonly string[], user: string): HpcAccountedJo
 export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJobsRead | HpcQueueFailure> {
   const mark = `athena-${randomBytes(8).toString('hex')}`
   const accounting = ask.accounting
+  const detail = ask.detail === true
   const ids = accounting && 'jobIds' in accounting ? accounting.jobIds.filter(id => HPC_JOB_ID.test(id)) : []
 
   if (ids.length > HPC_QUEUE_MAX_IDS) {
@@ -261,14 +283,14 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
     `S=$(printf '\\037')`,
     `me=$(id -un) || exit 0`,
     `echo "${mark}:me:$me"`,
-    `if q=$(squeue -h -u "$me" -o ${shellQuote(QUEUE_FORMAT)} 2>/dev/null); then`,
+    `if q=$(squeue -h -u "$me" -o ${shellQuote(detail ? QUEUE_FORMAT_DETAIL : QUEUE_FORMAT)} 2>/dev/null); then`,
     `  echo ${mark}:queue:up; [ -z "$q" ] || printf '%s\\n' "$q" | sed 's/^/${mark}:q:/'`,
     `else echo ${mark}:queue:down; fi`,
     ...(accounting
       ? [
           `w=$1; shift`,
           `if [ -n "$w" ]; then set -- -S "$w"; else j=$(printf '%s,' "$@"); set -- -j "\${j%,}"; fi`,
-          `if a=$(sacct -n -P --delimiter="$S" -u "$me" "$@" -o ${ACCOUNTING_FIELDS} 2>/dev/null); then`,
+          `if a=$(sacct -n -P --delimiter="$S" -u "$me" "$@" -o ${detail ? ACCOUNTING_FIELDS_DETAIL : ACCOUNTING_FIELDS} 2>/dev/null); then`,
           `  echo ${mark}:acct:up; [ -z "$a" ] || printf '%s\\n' "$a" | sed 's/^/${mark}:a:/'`,
           `else echo ${mark}:acct:down; fi`
         ]
@@ -279,7 +301,7 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
 
   if (accounting && 'jobIds' in accounting && ids.length === 0) {
     // Nothing to ask the accounting about: the queue only.
-    return readHpcJobs(client, { timeoutMs: ask.timeoutMs }).then(read =>
+    return readHpcJobs(client, { detail, timeoutMs: ask.timeoutMs }).then(read =>
       typeof read === 'string' ? read : { ...read, accounting: [] }
     )
   }
@@ -300,7 +322,7 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
   const queue = lines.includes('queue:up')
     ? lines
         .filter(line => line.startsWith('q:'))
-        .map(line => queueLine(line.slice(2), user))
+        .map(line => queueLine(line.slice(2), user, detail))
         .filter((job): job is HpcQueuedJob => job !== null)
         .slice(0, HPC_QUEUE_MAX_JOBS)
     : null
@@ -309,7 +331,8 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
     accounting && lines.includes('acct:up')
       ? accountingLines(
           lines.filter(line => line.startsWith('a:')).map(line => line.slice(2)),
-          user
+          user,
+          detail
         )
       : null
 
@@ -453,6 +476,15 @@ export async function cancelHpcJobs(
   return { cancelled, failed: ids.filter(id => !cancelled.includes(id)) }
 }
 
+/** `StdOut=` of one line of `scontrol show job -o`; null when it names no full path. */
+function stdOutOf(line: string | undefined): null | string {
+  // `StdOut=` runs to the next ` Name=` of the one-line form, so a path with a space is read whole.
+  const match = line ? / StdOut=(.+?)(?= [A-Za-z]+=|$)/.exec(` ${line}`) : null
+  const output = match?.[1]?.trim() ?? ''
+
+  return output.startsWith('/') && output.length <= 4096 ? output : null
+}
+
 /** The file a job writes its output to, as Slurm says it (`scontrol show job`); null when it did not say. */
 export async function hpcJobOutputFile(client: Client, jobId: string, timeoutMs: number): Promise<null | string> {
   if (!HPC_JOB_ID.test(jobId)) {
@@ -462,10 +494,77 @@ export async function hpcJobOutputFile(client: Client, jobId: string, timeoutMs:
   const mark = `athena-${randomBytes(8).toString('hex')}`
   const script = `o=$(scontrol show job -o "$1" 2>/dev/null) && printf '%s\\n' "$o" | sed 's/^/${mark}:/'`
   const result = await runScript(client, script, [jobId], timeoutMs)
-  const line = result ? marked(result, mark)[0] : undefined
-  // `StdOut=` runs to the next ` Name=` of the one-line form, so a path with a space is read whole.
-  const match = line ? / StdOut=(.+?)(?= [A-Za-z]+=|$)/.exec(` ${line}`) : null
-  const output = match?.[1]?.trim() ?? ''
 
-  return output.startsWith('/') && output.length <= 4096 ? output : null
+  return stdOutOf(result ? marked(result, mark)[0] : undefined)
+}
+
+/** Whose a job is, as the cluster says it. */
+export type HpcJobOwner =
+  /** The signed-in user's. `output`: the file Slurm names for its output while it knows the job, else null. */
+  | { output: null | string; owner: 'user' }
+  /** Another user's. */
+  | { owner: 'other_user' }
+  /** Neither in the queue nor in the accounting. */
+  | { owner: 'not_found' }
+  | { owner: 'slurm_unavailable' }
+
+/**
+ * Whether a job is the signed-in user's, checked on the cluster as `cancelHpcJob` checks it: every line the queue
+ * has for the id is the user's, or the accounting says the job was. Nothing is changed. For a job of the user's
+ * that Slurm still knows, the same step reads where its output goes (F20 slice 07).
+ */
+export async function hpcJobOwner(
+  client: Client,
+  jobId: string,
+  timeoutMs: number
+): Promise<HpcJobOwner | HpcQueueFailure> {
+  if (!HPC_JOB_ID.test(jobId)) {
+    return 'failed'
+  }
+
+  const mark = `athena-${randomBytes(8).toString('hex')}`
+
+  const script = [
+    `S=$(printf '\\037')`,
+    `me=$(id -un) || exit 0`,
+    `echo ${mark}:me`,
+    `command -v squeue >/dev/null 2>&1 || { echo ${mark}:down; exit 0; }`,
+    `q=$(squeue -h -j "$1" -o "%u" 2>/dev/null)`,
+    `if [ -n "$q" ]; then`,
+    `  if printf '%s\\n' "$q" | grep -qvxF -- "$me"; then echo ${mark}:other; exit 0; fi`,
+    `  echo ${mark}:mine`,
+    `  o=$(scontrol show job -o "$1" 2>/dev/null) && printf '%s\\n' "$o" | head -n 1 | sed 's/^/${mark}:job:/'`,
+    `  exit 0`,
+    `fi`,
+    `a=$(sacct -n -X -P --delimiter="$S" -j "$1" -o User,State 2>/dev/null | head -n 1)`,
+    `[ -n "$a" ] || { echo ${mark}:unknown; exit 0; }`,
+    `[ "\${a%%"$S"*}" = "$me" ] || { echo ${mark}:other; exit 0; }`,
+    `echo ${mark}:mine`
+  ].join('\n')
+
+  const result = await runScript(client, script, [jobId], timeoutMs)
+
+  if (!result) {
+    return 'unreachable'
+  }
+
+  const lines = marked(result, mark)
+
+  if (!lines.includes('me') || result.timedOut) {
+    return 'failed'
+  }
+
+  if (lines.includes('down')) {
+    return { owner: 'slurm_unavailable' }
+  }
+
+  if (lines.includes('other')) {
+    return { owner: 'other_user' }
+  }
+
+  if (lines.includes('mine')) {
+    return { output: stdOutOf(lines.find(line => line.startsWith('job:'))?.slice(4)), owner: 'user' }
+  }
+
+  return lines.includes('unknown') ? { owner: 'not_found' } : 'failed'
 }

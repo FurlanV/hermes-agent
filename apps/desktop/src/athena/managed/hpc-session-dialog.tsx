@@ -346,8 +346,8 @@ function SameAsLast({ jobNotices, onEdit, request, waiting }: RequestProps & { o
 /** One request: the short dialog when it is the same as last time, until the user asks for the fields. */
 function SessionRequest({ request, waiting }: { request: HpcSessionRequest; waiting: number }) {
   const [editing, setEditing] = useState(!request.sameAsLast)
-  // Not ticked unless the user ticks it, each session.
-  const jobNotices = useState(false)
+  // Not ticked unless the user ticks it, each session. A session the user is changing keeps its box as it is.
+  const jobNotices = useState(request.jobNotices === true)
 
   return editing ? (
     <SessionForm jobNotices={jobNotices} request={request} waiting={waiting} />

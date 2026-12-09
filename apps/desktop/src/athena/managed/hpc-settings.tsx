@@ -16,7 +16,8 @@
  *   the user accepts them. There are no read folders (slice 48): the cluster controls what the account may read.
  * - "Athena jobs" (slice 30): how many jobs Athena submitted are in the user's queue, and "Cancel all Athena jobs",
  *   which asks once more. Main counts and cancels them, never another of the user's jobs; it says that jobs a
- *   workflow run submitted itself are not covered.
+ *   workflow run submitted itself are not covered. The row is `HpcAthenaJobsRow` (hpc-athena-jobs.tsx). While the
+ *   HPC page is there (row F20), the row is in the page's Jobs section, and here one line leads to the page.
  * - "Trash" (slice 23): the size of the trash of the agent's deletes on the cluster, and "Empty trash", which asks
  *   once more before main removes it for good.
  * - Electron main saves them (`saveHpcCluster`) and is the authority on what may be saved; the form checks with the
@@ -32,6 +33,10 @@
  *   stopping and keeps the switch over a restart; the row says what the pause leaves alone.
  * - The section says what Athena enforces on the cluster and what it does not.
  *
+ * - With row F20 on (F20 slice 04) the strip is the one place in Settings for the connection to the HPC as a whole:
+ *   "Connect", "Disconnect", the saved password with "Forget" and the remembered user name (`HpcStatusStrip`).
+ *   Settings › Model › Local models then only links here.
+ *
  * Nothing shows while feature row F19 is off, or in a stock build.
  */
 
@@ -42,6 +47,7 @@ import { ListRow, Pill, SectionHeading } from '@/app/settings/primitives'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Terminal } from '@/lib/icons'
+import { requestRoute } from '@/store/recovery-requests'
 
 import { hpcUsername } from '../../../electron/athena/hpc-bridge-types'
 import {
@@ -54,15 +60,16 @@ import {
   type HpcSettingsProblem,
   type HpcSettingsProblems
 } from '../../../electron/athena/hpc-cluster-types'
+import { HPC_PAGE_ROUTE } from '../../../electron/athena/hpc-view-types'
 
 import { useFeatureEntry } from './features'
+import { HPC_ATHENA_JOBS, HpcAthenaJobsRow } from './hpc-athena-jobs'
 import {
   $hpcCluster,
   $hpcClusterOn,
   $hpcClusterTest,
   connectHpcCluster,
   deleteHpcCluster,
-  hpcClusterJobs,
   type HpcClusterState,
   type HpcClusterTest,
   hpcClusterTrash,
@@ -71,35 +78,35 @@ import {
   signOutHpcCluster,
   testHpcCluster
 } from './hpc-cluster'
+import { $hpcConnection, $hpcViewOn, connectToHpc, disconnectFromHpc, forgetHpcUser } from './hpc-connection'
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
+import { hpcStatusSentence } from './hpc-status-item'
+import { HPC_TRASH, HpcEmptyTrash } from './hpc-trash'
+import { $hpcBridge } from './local-models'
+import { canDisconnect } from './local-models-status'
+
+// Where it was before the HPC page shared it (hpc-trash.tsx).
+export { hpcTrashSize } from './hpc-trash'
 
 export const HPC_SETTINGS = {
   account: 'Default account',
-  cancelJobs: 'Cancel all Athena jobs',
-  cancelJobsConfirm: (count: number) => `Cancel ${count === 1 ? 'the job' : `${count} jobs`}`,
-  cancelJobsKeep: 'Keep them',
-  jobs: 'Athena jobs',
-  jobsCancelled: (cancelled: number, left: number) =>
-    `Cancelled ${cancelled === 1 ? '1 job' : `${cancelled} jobs`}.` +
-    (left > 0 ? ` ${left === 1 ? '1 job is' : `${left} jobs are`} still in the queue.` : ''),
-  jobsCount: (count: number) =>
-    count === 0
-      ? 'No job Athena submitted is in your queue.'
-      : `${count === 1 ? '1 job' : `${count} jobs`} Athena submitted ${count === 1 ? 'is' : 'are'} in your queue.`,
-  jobsFailed: 'Athena could not read your queue on the cluster. Try again.',
-  jobsHint:
-    'Cancels every job Athena submitted for you that is still waiting or running, from every chat, and none of your other jobs. Jobs that a Snakemake or Nextflow run submitted itself are not covered: stop the run, then cancel them on the cluster.',
-  jobsSignIn: 'Test the connection to see your jobs.',
+  ...HPC_ATHENA_JOBS,
+  ...HPC_TRASH,
+  jobsOnPage: 'Your jobs, and "Cancel all Athena jobs", are on the HPC page.',
+  openPage: 'Open HPC',
+  trashOnPage: 'What is in the trash, and Restore, are on the HPC page.',
   accountHint: 'The Slurm account your jobs are charged to.',
+  connect: 'Connect',
   delete: 'Delete settings',
-  emptyTrash: 'Empty trash',
-  emptyTrashCancel: 'Keep',
-  emptyTrashConfirm: 'Delete for good',
+  disconnect: 'Disconnect',
+  disconnectHint: 'Disconnecting forgets your password and disconnects local models too.',
   failed: 'Athena could not save the settings. Try again.',
   folderList: 'One folder per line',
   forget: 'Forget',
   forgetHint:
     'Your password is saved on this computer. Forget removes it and signs you out, of local models too; Athena asks for it again at the next sign-in.',
+  forgetUser: 'Forget user name',
+  forgetUserHint: 'Filled in for you the next time you connect. Forgetting it also disconnects.',
   groupAccess: 'Access',
   groupAccount: 'Account',
   groupFolders: 'Folders',
@@ -125,6 +132,7 @@ export const HPC_SETTINGS = {
   projectFolder: 'Project folder',
   projectFolderHint: 'Where Athena works on the cluster: the full path of a folder of your own.',
   readWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
+  rememberedUser: 'Remembered HPC username',
   save: 'Save',
   saved: 'Saved.',
   signOut: 'Sign out',
@@ -143,13 +151,6 @@ export const HPC_SETTINGS = {
   testUnsaved: 'Save your changes to test them.',
   testing: 'Testing…',
   title: 'HPC cluster',
-  trash: 'Trash',
-  trashEmpty: 'The trash is empty.',
-  trashFailed: 'Athena could not look at the trash. Try again.',
-  trashHint:
-    'Files the agent deletes on the cluster go to a trash folder (.athena/trash) and can be restored. They count against your quota until you empty the trash.',
-  trashSignIn: 'Test the connection to see the trash.',
-  trashSize: (kilobytes: number) => `The trash holds ${hpcTrashSize(kilobytes)}.`,
   username: 'HPC username',
   usernameHint: 'The name you sign in to the cluster with. Local models use the same one.',
   writeFolders: 'More write folders',
@@ -163,17 +164,6 @@ export const HPC_SETTINGS_EXAMPLES: Readonly<Record<'account' | 'partition' | 'p
   partition: 'gpu',
   projectFolder: defaultProjectFolder('jdoe'),
   username: 'jdoe'
-}
-
-/** A size on the cluster in plain words, from kilobytes. */
-export function hpcTrashSize(kilobytes: number): string {
-  if (kilobytes < 1024) {
-    return `${kilobytes} KB`
-  }
-
-  const megabytes = kilobytes / 1024
-
-  return megabytes < 1024 ? `${Math.round(megabytes)} MB` : `${(megabytes / 1024).toFixed(1)} GB`
 }
 
 /** What the form says of a list of folders main would refuse. */
@@ -215,20 +205,51 @@ interface Note {
  * The strip at the top: the state of the connection in a word and a sentence, the login host, and what the last test
  * said, with "Test connection" beside it. Under it, while main is signed in or a password is saved on this computer,
  * the sign-out. It says only what main's state says.
+ *
+ * With row F20 on (`view`, F20 slice 04) the strip is the one place in Settings for the connection to the HPC as a
+ * whole, local models included (hpc-connection.ts), and Settings › Model › Local models only links here:
+ * - "Connect" beside "Test connection" while the HPC is not connected. It works before the cluster settings are
+ *   saved, for a user who has only local models;
+ * - one line with the state of that connection while the cluster's own line does not say it;
+ * - the sign-out is "Disconnect" ("Forget" while a password is saved), and is also there while only the local
+ *   models are connected;
+ * - the user name the sign-in remembers, with "Forget user name", until the settings are saved (from then on it is
+ *   the field below, and "Delete settings" forgets it).
+ * With the row off the strip is as F19 built it.
  */
 function HpcStatusStrip({
   outcome,
   state,
   test,
-  testHint
+  testHint,
+  view
 }: {
   outcome: HpcClusterTest['outcome']
   state: HpcClusterState
   test: ReactNode
   testHint: null | string
+  view: boolean
 }) {
-  const passwordSaved = state.passwordSaving?.saved === true
+  const connection = useStore($hpcConnection)
+  const bridgeNow = useStore($hpcBridge)
+  // The local models' side counts only with row F20 on, and only while the role has local models.
+  const bridge = view && connection.localModels ? bridgeNow : null
+  const [busy, setBusy] = useState(false)
+  const passwordSaved = state.passwordSaving?.saved === true || bridge?.passwordSaving?.saved === true
   const paused = state.paused === true
+  const offerConnect = view && connection.shown && (connection.state === 'not_connected' || connection.state === 'lost')
+  const offerSignOut = state.signedIn || passwordSaved || canDisconnect(bridge)
+  const rememberedUser = !state.saved && bridge?.username ? bridge.username : null
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+
+    try {
+      await action()
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const [tone, word, sentence] = paused
     ? (['warn', HPC_SETTINGS.statusPaused, HPC_SETTINGS.statusPausedHint] as const)
@@ -266,9 +287,34 @@ function HpcStatusStrip({
           <p className="text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
             {HPC_SETTINGS.host(state.host)}
           </p>
+          {view && connection.shown && connection.localModels && !state.signedIn ? (
+            <p
+              className="text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)"
+              data-athena-hpc-state={connection.state}
+              data-testid="athena-hpc-connection"
+              role="status"
+            >
+              {hpcStatusSentence(connection)}
+            </p>
+          ) : null}
         </div>
         <div className="grid justify-items-start gap-1 @lg:justify-items-end">
-          {test}
+          {offerConnect ? (
+            <span className="flex flex-wrap items-center gap-2">
+              <Button
+                data-testid="athena-hpc-connect"
+                disabled={bridge?.state === 'host_key_unknown'}
+                onClick={() => connectToHpc()}
+                size="sm"
+                type="button"
+              >
+                {HPC_SETTINGS.connect}
+              </Button>
+              {test}
+            </span>
+          ) : (
+            test
+          )}
           {testHint ? (
             <p className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{testHint}</p>
           ) : null}
@@ -288,7 +334,7 @@ function HpcStatusStrip({
               : HPC_TEST_FAILURES[outcome]}
         </p>
       ) : null}
-      {state.signedIn || passwordSaved ? (
+      {offerSignOut ? (
         <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) pt-3 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-center">
           <p className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
             {passwordSaved ? (
@@ -296,18 +342,43 @@ function HpcStatusStrip({
                 <span className="font-medium text-foreground">{HPC_SETTINGS.passwordSaved}.</span>{' '}
                 <span data-testid="athena-hpc-password-saved">{HPC_SETTINGS.forgetHint}</span>
               </>
+            ) : view ? (
+              HPC_SETTINGS.disconnectHint
             ) : (
               HPC_SETTINGS.signOutHint
             )}
           </p>
           <Button
             className="justify-self-start @lg:justify-self-end"
-            onClick={() => void signOutHpcCluster()}
+            data-testid="athena-hpc-sign-out"
+            disabled={busy}
+            // With row F20 on it is the HPC as a whole, local models included, whichever of the two is connected.
+            onClick={() => void run(view ? disconnectFromHpc : signOutHpcCluster)}
             size="sm"
             type="button"
             variant="outline"
           >
-            {passwordSaved ? HPC_SETTINGS.forget : HPC_SETTINGS.signOut}
+            {passwordSaved ? HPC_SETTINGS.forget : view ? HPC_SETTINGS.disconnect : HPC_SETTINGS.signOut}
+          </Button>
+        </div>
+      ) : null}
+      {rememberedUser ? (
+        <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) pt-3 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-center">
+          <p className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
+            <span className="font-medium text-foreground">{HPC_SETTINGS.rememberedUser}:</span>{' '}
+            <span data-testid="athena-hpc-remembered-user">{rememberedUser}</span>
+            {`. ${HPC_SETTINGS.forgetUserHint}`}
+          </p>
+          <Button
+            className="justify-self-start @lg:justify-self-end"
+            data-testid="athena-hpc-forget-user"
+            disabled={busy}
+            onClick={() => void run(forgetHpcUser)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {HPC_SETTINGS.forgetUser}
           </Button>
         </div>
       ) : null}
@@ -319,12 +390,14 @@ function HpcSettingsForm({
   note,
   onNote,
   outcome,
-  state
+  state,
+  view
 }: {
   note: Note | null
   onNote: (note: Note | null) => void
   outcome: HpcClusterTest['outcome']
   state: HpcClusterState
+  view: boolean
 }) {
   const { settings } = state
 
@@ -430,6 +503,7 @@ function HpcSettingsForm({
           </Button>
         }
         testHint={state.saved && unsaved ? HPC_SETTINGS.testUnsaved : null}
+        view={view}
       />
       <HpcFieldGroup data-testid="athena-hpc-group-account" title={HPC_SETTINGS.groupAccount}>
         <HpcField
@@ -503,31 +577,29 @@ function HpcSettingsForm({
 
 /**
  * The trash of the agent's deletes on the cluster (slice 23): its size, and "Empty trash", which asks once more
- * before main removes it for good. The size is asked when the row shows and main is signed in.
+ * before main removes it for good (hpc-trash.tsx). The size is asked when the row shows and main is signed in.
+ * With the HPC page (row F20, `pageOn`) the items are listed there, with Restore: the row says so and leads there.
  */
-function HpcTrashRow({ signedIn }: { signedIn: boolean }) {
+function HpcTrashRow({ pageOn, signedIn }: { pageOn: boolean; signedIn: boolean }) {
   const [size, setSize] = useState<'failed' | 'unknown' | number>('unknown')
   const [busy, setBusy] = useState(false)
-  const [confirming, setConfirming] = useState(false)
 
-  const ask = async (action: 'empty' | 'size') => {
-    setBusy(true)
-    const result = await hpcClusterTrash(action)
-    setBusy(false)
-    setConfirming(false)
+  const said = (result: Awaited<ReturnType<typeof hpcClusterTrash>>) =>
     setSize(result?.ok ? result.kilobytes : result && result.failure !== 'failed' ? 'unknown' : 'failed')
-  }
 
   useEffect(() => {
     if (signedIn) {
-      void ask('size')
+      setBusy(true)
+      void hpcClusterTrash('size').then(result => {
+        setBusy(false)
+        said(result)
+      })
     } else {
       setSize('unknown')
-      setConfirming(false)
     }
   }, [signedIn])
 
-  const said =
+  const text =
     size === 'failed'
       ? HPC_SETTINGS.trashFailed
       : size === 'unknown'
@@ -538,141 +610,65 @@ function HpcTrashRow({ signedIn }: { signedIn: boolean }) {
           ? HPC_SETTINGS.trashEmpty
           : HPC_SETTINGS.trashSize(size)
 
+  const empty = <HpcEmptyTrash disabled={busy || size === 0} onAnswer={said} signedIn={signedIn} />
+
   return (
     <ListRow
       action={
-        confirming ? (
+        pageOn ? (
           <span className="flex items-center gap-2">
-            <Button disabled={busy} onClick={() => setConfirming(false)} size="sm" type="button" variant="ghost">
-              {HPC_SETTINGS.emptyTrashCancel}
-            </Button>
             <Button
-              data-testid="athena-hpc-trash-confirm"
-              disabled={busy}
-              onClick={() => void ask('empty')}
+              data-testid="athena-hpc-trash-open-page"
+              onClick={() => requestRoute(HPC_PAGE_ROUTE)}
               size="sm"
               type="button"
-              variant="destructive"
+              variant="outline"
             >
-              {HPC_SETTINGS.emptyTrashConfirm}
+              {HPC_SETTINGS.openPage}
             </Button>
+            {empty}
           </span>
         ) : (
-          <Button
-            data-testid="athena-hpc-trash-empty"
-            disabled={busy || !signedIn || size === 0}
-            onClick={() => setConfirming(true)}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {HPC_SETTINGS.emptyTrash}
-          </Button>
+          empty
         )
       }
       below={
-        said ? (
+        text ? (
           <p
             className={size === 'failed' ? 'mt-1 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}
             data-testid="athena-hpc-trash-size"
             role={size === 'failed' ? 'alert' : 'status'}
           >
-            {said}
+            {text}
           </p>
         ) : null
       }
       className="border-t border-(--ui-stroke-tertiary)"
-      description={HPC_SETTINGS.trashHint}
+      description={pageOn ? `${HPC_SETTINGS.trashHint} ${HPC_SETTINGS.trashOnPage}` : HPC_SETTINGS.trashHint}
       title={HPC_SETTINGS.trash}
     />
   )
 }
 
 /**
- * "Cancel all Athena jobs" (slice 30): how many jobs Athena submitted are in the user's queue, and a button that
- * asks once more before main cancels them. Main counts and cancels; with no sign-in the row says so.
+ * Where "Cancel all Athena jobs" went while the HPC page is there (F20 slice 07): one line, and the way to the page.
  */
-function HpcJobsRow({ signedIn }: { signedIn: boolean }) {
-  const [count, setCount] = useState<'failed' | 'unknown' | number>('unknown')
-  const [cancelled, setCancelled] = useState<null | number>(null)
-  const [busy, setBusy] = useState(false)
-  const [confirming, setConfirming] = useState(false)
-
-  const ask = async (action: 'cancel' | 'count') => {
-    setBusy(true)
-    const result = await hpcClusterJobs(action)
-    setBusy(false)
-    setConfirming(false)
-    setCount(result?.ok ? result.count : result && result.failure !== 'failed' ? 'unknown' : 'failed')
-    setCancelled(result?.ok && action === 'cancel' ? result.cancelled : null)
-  }
-
-  useEffect(() => {
-    if (signedIn) {
-      void ask('count')
-    } else {
-      setCount('unknown')
-      setCancelled(null)
-      setConfirming(false)
-    }
-  }, [signedIn])
-
-  const said =
-    count === 'failed'
-      ? HPC_SETTINGS.jobsFailed
-      : count === 'unknown'
-        ? signedIn
-          ? null
-          : HPC_SETTINGS.jobsSignIn
-        : cancelled !== null
-          ? HPC_SETTINGS.jobsCancelled(cancelled, count)
-          : HPC_SETTINGS.jobsCount(count)
-
+function HpcJobsOnPageRow() {
   return (
     <ListRow
       action={
-        confirming && typeof count === 'number' ? (
-          <span className="flex items-center gap-2">
-            <Button disabled={busy} onClick={() => setConfirming(false)} size="sm" type="button" variant="ghost">
-              {HPC_SETTINGS.cancelJobsKeep}
-            </Button>
-            <Button
-              data-testid="athena-hpc-jobs-confirm"
-              disabled={busy}
-              onClick={() => void ask('cancel')}
-              size="sm"
-              type="button"
-              variant="destructive"
-            >
-              {HPC_SETTINGS.cancelJobsConfirm(count)}
-            </Button>
-          </span>
-        ) : (
-          <Button
-            data-testid="athena-hpc-jobs-cancel"
-            disabled={busy || !signedIn || typeof count !== 'number' || count === 0}
-            onClick={() => setConfirming(true)}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {HPC_SETTINGS.cancelJobs}
-          </Button>
-        )
-      }
-      below={
-        said ? (
-          <p
-            className={count === 'failed' ? 'mt-1 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}
-            data-testid="athena-hpc-jobs-count"
-            role={count === 'failed' ? 'alert' : 'status'}
-          >
-            {said}
-          </p>
-        ) : null
+        <Button
+          data-testid="athena-hpc-jobs-open-page"
+          onClick={() => requestRoute(HPC_PAGE_ROUTE)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {HPC_SETTINGS.openPage}
+        </Button>
       }
       className="border-t border-(--ui-stroke-tertiary)"
-      description={HPC_SETTINGS.jobsHint}
+      description={HPC_SETTINGS.jobsOnPage}
       title={HPC_SETTINGS.jobs}
     />
   )
@@ -683,6 +679,8 @@ export function AthenaHpcSettings() {
   const on = useStore($hpcClusterOn)
   const listed = useFeatureEntry(HPC_CLUSTER_SETTINGS_ENTRY)
   const state = useStore($hpcCluster)
+  // The HPC page is there: row F20 on (and row F19, which this section already asks).
+  const pageOn = useStore($hpcViewOn)
   const { outcome } = useStore($hpcClusterTest)
   // Kept here: the form starts again from what main holds after each save.
   const [note, setNote] = useState<Note | null>(null)
@@ -715,6 +713,7 @@ export function AthenaHpcSettings() {
         onNote={setNote}
         outcome={outcome}
         state={state}
+        view={pageOn}
       />
       <HpcFieldGroup className="gap-0 py-1" data-testid="athena-hpc-group-access" title={HPC_SETTINGS.groupAccess}>
         <ListRow
@@ -740,8 +739,9 @@ export function AthenaHpcSettings() {
           }
           title={HPC_SETTINGS.pause}
         />
-        {state.saved ? <HpcTrashRow signedIn={state.signedIn} /> : null}
-        {state.saved ? <HpcJobsRow signedIn={state.signedIn} /> : null}
+        {state.saved ? <HpcTrashRow pageOn={pageOn} signedIn={state.signedIn} /> : null}
+        {/* With the HPC page (row F20) the jobs are there, "Cancel all Athena jobs" too (hpc-jobs-section.tsx). */}
+        {state.saved ? pageOn ? <HpcJobsOnPageRow /> : <HpcAthenaJobsRow signedIn={state.signedIn} /> : null}
       </HpcFieldGroup>
       <div className="text-xs text-muted-foreground" data-testid="athena-hpc-limits">
         <p className="font-medium text-foreground">{HPC_SETTINGS.limitsTitle}</p>

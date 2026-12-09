@@ -1518,7 +1518,7 @@ export function ChatBar({
                       row's free space and pins a contributed action to the row
                       start, detached from the cluster (#116332). */}
                     <div className="flex min-w-0 items-center justify-end gap-(--composer-control-gap) [grid-area:controls]">
-                      <ContribSlot area={COMPOSER_AREAS.actions} />
+                      <ComposerTopSlot area={COMPOSER_AREAS.actions} sessionId={sessionId} />
                       {controls}
                     </div>
                   </div>

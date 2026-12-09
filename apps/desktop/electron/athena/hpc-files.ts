@@ -381,7 +381,11 @@ function stepProblem(answer: HpcFilesAnswer): HpcFilesProblem | null {
 }
 
 /** The start of bytes that is whole UTF-8 text, for bytes that may be cut inside a character at either end. */
-function wholeText(bytes: Buffer, cutAtStart: boolean, cutAtEnd: boolean): { skipped: number; text: string } | null {
+export function wholeText(
+  bytes: Buffer,
+  cutAtStart: boolean,
+  cutAtEnd: boolean
+): { skipped: number; text: string } | null {
   let from = 0
 
   // A read that starts inside a character starts after it.
@@ -400,6 +404,157 @@ function wholeText(bytes: Buffer, cutAtStart: boolean, cutAtEnd: boolean): { ski
   }
 
   return null
+}
+
+/** One item as the `trash` step names it: with what it is and its size on disk (null: the node did not say). */
+export interface HpcTrashListed extends HpcTrashItem {
+  /** When it was deleted, in ms: the time in the name of its delete's folder. Null when that is not one. */
+  deleted_at: null | number
+  kilobytes: null | number
+  kind: 'file' | 'folder' | 'other'
+}
+
+/** When a delete's folder of the trash was made, from its name; null when the name is not one. */
+function trashStampTime(stamp: string): null | number {
+  const at = TRASH_STAMP.test(stamp)
+    ? Date.parse(stamp.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z.*$/, '$1-$2-$3T$4:$5:$6Z'))
+    : NaN
+
+  return Number.isFinite(at) ? at : null
+}
+
+/** The items the `trash` step answered with, in its order. */
+export function hpcTrashListing(answer: HpcFilesAnswer): HpcTrashListed[] {
+  const items: HpcTrashListed[] = []
+
+  for (const line of answer.lines) {
+    const [word, item, origin, kind, size] = line.split(':')
+    const trashPath = word === 'item' ? physical(item) : null
+
+    if (trashPath) {
+      const recorded = pathValue(origin ?? '')?.replace(/\n$/, '')
+      const kilobytes = size ? Number(size) : NaN
+
+      items.push({
+        deleted_at: trashStampTime(trashPath.split('/').at(-2) ?? ''),
+        kilobytes: Number.isSafeInteger(kilobytes) && kilobytes >= 0 ? kilobytes : null,
+        kind: kind === 'file' || kind === 'folder' ? kind : 'other',
+        original_path: recorded?.startsWith('/') ? hpcFilePath(recorded, '/') : null,
+        trash_path: trashPath
+      })
+    }
+  }
+
+  return items
+}
+
+/** How a restore is run: how long each step may take, the denied folders now, and what a refusal answers. */
+export interface HpcRestoreOptions {
+  denied: readonly string[]
+  refused: (code: HpcFilesRefusalCode) => HpcFilesResult
+  timeoutMs: number
+}
+
+/**
+ * Put an item of the trash back where it was deleted from. `path` names the item, and `folders.write` the folders
+ * whose trash it may be in: the item must be `<one of them>/.athena/trash/<a delete's folder>/<name>` once every
+ * link is followed, and the place the trash recorded must be inside that same folder, under no denied folder and
+ * not in its `.athena` folder. Never over something that is there. The file tool's `restore`, and the HPC page's
+ * (hpc-trash.ts), are both this.
+ */
+export async function hpcRestoreFromTrash(
+  client: Client,
+  path: string,
+  folders: HpcSessionFolders,
+  options: HpcRestoreOptions
+): Promise<HpcFilesResult> {
+  const { denied, refused, timeoutMs } = options
+
+  const item = await hpcResolve(client, 'nofollow', path, folders, timeoutMs, denied)
+
+  if ('failure' in item) {
+    return { status: item.failure }
+  }
+
+  if (!item.path) {
+    return { status: 'unresolvable' }
+  }
+
+  if (deniedFolderOf(item.path, item.denied)) {
+    return refused('denied_path')
+  }
+
+  // An item of the trash is `<write folder>/.athena/trash/<a delete's folder>/<name>`, and nothing else is.
+  const root = item.write.find(candidate => {
+    const [stamp, name, ...more] = item.path!.startsWith(`${trashFolder(candidate)}/`)
+      ? item.path!.slice(trashFolder(candidate).length + 1).split('/')
+      : []
+
+    return stamp !== undefined && TRASH_STAMP.test(stamp) && Boolean(name) && more.length === 0
+  })
+
+  if (!root) {
+    // A path outside the write folders is refused as one; a path inside them that is no item is just not one.
+    return item.write.some(candidate => insideFolder(item.path!, candidate))
+      ? { path: item.path, status: 'not_in_trash' }
+      : refused('outside_write_folders')
+  }
+
+  const told = await hpcFilesStep(client, 'origin', [item.path, path], { timeoutMs })
+
+  if ('failure' in told) {
+    return { status: told.failure }
+  }
+
+  const problem = stepProblem(told)
+
+  if (problem) {
+    return { path: item.path, status: problem }
+  }
+
+  // What the trash says is a file on the cluster, which anything there can write: it is a path to check like any
+  // other, and no more.
+  const recorded = pathValue(lineValue(told, 'origin') ?? '')?.replace(/\n$/, '')
+  const origin = recorded?.startsWith('/') ? hpcFilePath(recorded, '/') : null
+
+  if (!origin) {
+    return { path: item.path, status: 'not_in_trash' }
+  }
+
+  const target = await hpcResolve(client, 'nofollow', origin, folders, timeoutMs, denied)
+
+  if ('failure' in target) {
+    return { status: target.failure }
+  }
+
+  if (!target.path) {
+    return { status: 'unresolvable' }
+  }
+
+  if (deniedFolderOf(target.path, target.denied)) {
+    return refused('denied_path')
+  }
+
+  // Back into the write folder it came from: the trash and the place are then on one file system.
+  if (!insideFolder(target.path, root) || target.path === root) {
+    return refused('outside_write_folders')
+  }
+
+  if (insideFolder(target.path, athenaFolder(root))) {
+    return refused('athena_folder')
+  }
+
+  const answer = await hpcFilesStep(client, 'restore', [item.path, path, target.path, origin], { timeoutMs })
+
+  if ('failure' in answer) {
+    return { status: answer.failure }
+  }
+
+  if (!answer.lines.includes('restored')) {
+    return { path: target.path, status: stepProblem(answer) ?? 'failed' }
+  }
+
+  return { path: target.path, status: 'restored', trash_path: item.path }
 }
 
 export function hpcFilesOp(
@@ -613,94 +768,6 @@ export function hpcFilesOp(
     return { path: resolved.path, status: 'deleted', trash_path: trashed }
   }
 
-  const restore = async (client: Client, path: string, folders: HpcSessionFolders): Promise<HpcFilesResult> => {
-    const item = await hpcResolve(client, 'nofollow', path, folders, timeoutMs, denied())
-
-    if ('failure' in item) {
-      return { status: item.failure }
-    }
-
-    if (!item.path) {
-      return { status: 'unresolvable' }
-    }
-
-    if (deniedFolderOf(item.path, item.denied)) {
-      return refused('denied_path', 'restore')
-    }
-
-    // An item of the trash is `<write folder>/.athena/trash/<a delete's folder>/<name>`, and nothing else is.
-    const root = item.write.find(candidate => {
-      const [stamp, name, ...more] = item.path!.startsWith(`${trashFolder(candidate)}/`)
-        ? item.path!.slice(trashFolder(candidate).length + 1).split('/')
-        : []
-
-      return stamp !== undefined && TRASH_STAMP.test(stamp) && Boolean(name) && more.length === 0
-    })
-
-    if (!root) {
-      // A path outside the write folders is refused as one; a path inside them that is no item is just not one.
-      return item.write.some(candidate => insideFolder(item.path!, candidate))
-        ? { path: item.path, status: 'not_in_trash' }
-        : refused('outside_write_folders', 'restore')
-    }
-
-    const told = await hpcFilesStep(client, 'origin', [item.path, path], { timeoutMs })
-
-    if ('failure' in told) {
-      return { status: told.failure }
-    }
-
-    const problem = stepProblem(told)
-
-    if (problem) {
-      return { path: item.path, status: problem }
-    }
-
-    // What the trash says is a file on the cluster, which anything there can write: it is a path to check like any
-    // other, and no more.
-    const recorded = pathValue(lineValue(told, 'origin') ?? '')?.replace(/\n$/, '')
-    const origin = recorded?.startsWith('/') ? hpcFilePath(recorded, '/') : null
-
-    if (!origin) {
-      return { path: item.path, status: 'not_in_trash' }
-    }
-
-    const target = await hpcResolve(client, 'nofollow', origin, folders, timeoutMs, denied())
-
-    if ('failure' in target) {
-      return { status: target.failure }
-    }
-
-    if (!target.path) {
-      return { status: 'unresolvable' }
-    }
-
-    if (deniedFolderOf(target.path, target.denied)) {
-      return refused('denied_path', 'restore')
-    }
-
-    // Back into the write folder it came from: the trash and the place are then on one file system.
-    if (!insideFolder(target.path, root) || target.path === root) {
-      return refused('outside_write_folders', 'restore')
-    }
-
-    if (insideFolder(target.path, athenaFolder(root))) {
-      return refused('athena_folder', 'restore')
-    }
-
-    const answer = await hpcFilesStep(client, 'restore', [item.path, path, target.path, origin], { timeoutMs })
-
-    if ('failure' in answer) {
-      return { status: answer.failure }
-    }
-
-    if (!answer.lines.includes('restored')) {
-      return { path: target.path, status: stepProblem(answer) ?? 'failed' }
-    }
-
-    return { path: target.path, status: 'restored', trash_path: item.path }
-  }
-
   /** The session's write folders, where the cluster says they are: the trash is in each. */
   const writeRoots = async (
     client: Client,
@@ -744,21 +811,7 @@ export function hpcFilesOp(
       return { folders: sizes.length, kilobytes, status: 'emptied' }
     }
 
-    const items: HpcTrashItem[] = []
-
-    for (const line of answer.lines) {
-      const [word, item, origin] = line.split(':')
-      const trashPath = word === 'item' ? physical(item) : null
-
-      if (trashPath) {
-        const recorded = pathValue(origin ?? '')?.replace(/\n$/, '')
-
-        items.push({
-          original_path: recorded?.startsWith('/') ? hpcFilePath(recorded, '/') : null,
-          trash_path: trashPath
-        })
-      }
-    }
+    const items = hpcTrashListing(answer).map(({ original_path, trash_path }) => ({ original_path, trash_path }))
 
     return { items, kilobytes, more: answer.lines.includes('more'), status: 'trash' }
   }
@@ -807,7 +860,11 @@ export function hpcFilesOp(
         return read(client, path, folders, request)
 
       case 'restore':
-        return restore(client, path, folders)
+        return hpcRestoreFromTrash(client, path, folders, {
+          denied: denied(),
+          refused: code => refused(code, 'restore'),
+          timeoutMs
+        })
 
       case 'write':
         return write(client, path, folders, request)

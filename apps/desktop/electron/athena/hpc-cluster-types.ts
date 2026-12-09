@@ -21,7 +21,10 @@ export const HPC_CLUSTER_CHANNELS = Object.freeze({
   signOut: 'athena:hpc:sign-out',
   status: 'athena:hpc:status',
   test: 'athena:hpc:test',
-  /** renderer → main: `{ action: 'size' | 'empty' }`, the trash of the agent's deletes (slice 23). */
+  /**
+   * renderer → main: `{ action: 'size' | 'empty' }`, the trash of the agent's deletes (slice 23). With row F20 on
+   * also `{ action: 'list' }` and `{ action: 'restore', item }` (F20 slice 11).
+   */
   trash: 'athena:hpc:trash',
   /** renderer → main: `{ action: 'count' | 'cancel' }`, "Cancel all Athena jobs" (slice 30). */
   jobs: 'athena:hpc:jobs'
@@ -164,13 +167,56 @@ export type HpcTrashResult =
   | { emptied: boolean; folders: number; kilobytes: number; ok: true }
   | { failure: 'failed' | 'not_configured' | 'not_signed_in'; ok: false }
 
+/** One item of the trash, as the HPC page lists it (F20 slice 11). */
+export interface HpcTrashListItem {
+  /** When it was deleted, in ms; null when the trash does not say. */
+  deletedAt: null | number
+  /** Names the item to main for a restore. The page sends it back as it is and shows nothing of it. */
+  item: string
+  /** Its size on the cluster's disk; null when the cluster did not say. */
+  kilobytes: null | number
+  kind: 'file' | 'folder' | 'other'
+  /** Where it was deleted from; null when the trash does not say (it cannot be restored then). */
+  originalPath: null | string
+}
+
+/**
+ * The trash as the HPC page lists it (F20 slice 11, `{ action: 'list' }`): the items of every trash folder the
+ * settings row covers, newest first, and their size together. `more`: there are more items than one list names.
+ * The failures are the trash row's.
+ */
+export type HpcTrashListResult =
+  | { items: HpcTrashListItem[]; kilobytes: number; more: boolean; ok: true }
+  | { failure: 'failed' | 'not_configured' | 'not_signed_in'; ok: false }
+
+/**
+ * Why an item was not put back (F20 slice 11):
+ * - `exists`: something is at its place now, and nothing was overwritten;
+ * - `denied_path`: its place is in a folder the administrator keeps Athena out of;
+ * - `outside_write_folders`: its place is not inside the folder whose trash it is in;
+ * - `athena_folder`: its place is inside a `.athena` folder;
+ * - `not_in_trash`: it is not an item of a trash the page covers, or is no longer there;
+ * - `failed`, `not_configured`, `not_signed_in`: as for the trash row.
+ */
+export type HpcTrashRestoreFailure =
+  | 'athena_folder'
+  | 'denied_path'
+  | 'exists'
+  | 'failed'
+  | 'not_configured'
+  | 'not_in_trash'
+  | 'not_signed_in'
+  | 'outside_write_folders'
+
+/** What main says of a restore (`{ action: 'restore', item }`): where the item is again, or why it is not. */
+export type HpcTrashRestoreResult = { failure: HpcTrashRestoreFailure; ok: false } | { ok: true; path: string }
+
 /**
  * What main says of Athena's jobs in the user's queue (slice 30): how many there are (after cancelling them, when
  * that was asked: those left), and how many it cancelled. Or why it could not look, as for the trash.
  */
 export type HpcAthenaJobsResult =
-  | { cancelled: number; count: number; ok: true }
-  | { failure: 'failed' | 'not_configured' | 'not_signed_in'; ok: false }
+  { cancelled: number; count: number; ok: true } | { failure: 'failed' | 'not_configured' | 'not_signed_in'; ok: false }
 
 /** `window.athenaDesktop.hpcCluster` (preload-bridge.ts). Every call is refused while feature row F19 is off. */
 export interface AthenaHpcClusterApi {
@@ -192,6 +238,12 @@ export interface AthenaHpcClusterApi {
    * answer what is left. It covers the trash of every folder the settings and the remembered sessions name.
    */
   trash: (action: 'empty' | 'size') => Promise<HpcTrashResult>
+  /**
+   * The items of that trash, newest first (F20 slice 11). With feature row F20 off main answers `failed`.
+   */
+  trashList: () => Promise<HpcTrashListResult>
+  /** Put one item of that list back where it was deleted from, never over something (F20 slice 11). */
+  trashRestore: (item: string) => Promise<HpcTrashRestoreResult>
   /**
    * The jobs Athena submitted that are in the user's queue (slice 30): how many (`count`), or cancel them all
    * (`cancel`) and answer how many it cancelled and how many are left. No other job of the user's is touched.

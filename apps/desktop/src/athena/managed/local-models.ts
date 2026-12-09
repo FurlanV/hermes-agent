@@ -175,6 +175,18 @@ export async function signInToLocalModels(signIn: HpcBridgeSignIn): Promise<HpcB
   }
 }
 
+/**
+ * Disconnect: main closes the bridge and forgets the password, a saved one too. It is a sign-out of the HPC as a
+ * whole, so the HPC cluster is signed out with it. The bridge stays off until the user connects again.
+ */
+export async function disconnectLocalModels(): Promise<void> {
+  try {
+    setStatus(await bridgeApi()?.disconnect())
+  } catch {
+    // main said nothing: the status is as it was
+  }
+}
+
 // ── A pick of a local model that is not connected ───────────────────────────
 
 /** How long a pick waits for its model's server to come up before it is dropped. */

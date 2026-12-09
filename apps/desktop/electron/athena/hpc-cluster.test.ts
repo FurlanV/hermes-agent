@@ -413,13 +413,13 @@ describe('the channels of feature row F19', () => {
 
     applyMainPolicies(source.snapshot())
 
+    // One window of the app: the channels answer its main frame only.
+    const mainFrame = { name: 'main frame' }
+    const webContents = { isDestroyed: () => false, mainFrame, send: (...args: unknown[]) => sent.push(args) }
+    const event = { sender: webContents, senderFrame: mainFrame }
+
     installAthenaHpcCluster({
-      allWindows: () => [
-        {
-          isDestroyed: () => false,
-          webContents: { isDestroyed: () => false, send: (...args: unknown[]) => sent.push(args) }
-        } as never
-      ],
+      allWindows: () => [{ isDestroyed: () => false, webContents } as never],
       app: { on: () => {} },
       athenaDir,
       clientConfig: () => source,
@@ -435,10 +435,10 @@ describe('the channels of feature row F19', () => {
         throw new Error(`No handler registered for '${channel}'`)
       }
 
-      return payload === undefined ? handler({}) : handler({}, payload)
+      return payload === undefined ? handler(event) : handler(event, payload)
     }
 
-    return { handlers, invoke, sent }
+    return { handlers, invoke, sent, webContents }
   }
 
   test('with the row on (the default) the form reads, saves and deletes over IPC, and every window is told', () => {
@@ -466,6 +466,37 @@ describe('the channels of feature row F19', () => {
     expect(app.invoke(HPC_CLUSTER_CHANNELS.delete)).toMatchObject({ saved: false })
     expect(app.sent).toHaveLength(2)
     expect(existsSync(settingsFile())).toBe(false)
+  })
+
+  test('only the main frame of one of the app`s own windows is answered: a frame in the page and another sender are refused', () => {
+    const app = install({})
+    const { webContents } = app
+    const channels = Object.values(HPC_CLUSTER_CHANNELS).filter(name => name !== HPC_CLUSTER_CHANNELS.changed)
+
+    for (const event of [
+      // A frame inside the window.
+      { sender: webContents, senderFrame: { name: 'a frame in the page' } },
+      // Another sender, which is none of the app's windows, from its own main frame and with this window's.
+      { sender: { mainFrame: webContents.mainFrame }, senderFrame: webContents.mainFrame },
+      { sender: { mainFrame: { name: 'theirs' } }, senderFrame: webContents.mainFrame },
+      // No frame, no sender, no event.
+      { sender: webContents },
+      {},
+      undefined
+    ]) {
+      for (const channel of channels) {
+        expect(
+          () => app.handlers.get(channel)!(event, { paused: true, projectFolder: FOLDER, username: USER }),
+          `${channel} ${JSON.stringify(event)}`
+        ).toThrow(/refused_by_policy: ipc/)
+      }
+    }
+
+    // Nothing was saved, paused or sent, and the window's own main frame is still answered.
+    expect([existsSync(settingsFile()), readBridgeUser(athenaDir)]).toEqual([false, null])
+    expect(app.sent).toEqual([])
+    expect(app.invoke(HPC_CLUSTER_CHANNELS.status)).toMatchObject({ saved: false })
+    expect(app.invoke(HPC_CLUSTER_CHANNELS.status)).not.toHaveProperty('paused')
   })
 
   test('with the row off no channel is registered, and nothing is saved', () => {

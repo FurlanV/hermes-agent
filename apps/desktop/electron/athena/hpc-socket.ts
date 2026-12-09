@@ -32,7 +32,7 @@ import type { BrowserWindow, IpcMain } from 'electron'
 
 import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
-import { type HpcAgentSessionTimings, installAthenaHpcAgentSessions } from './hpc-agent-session'
+import { type HpcAgentSessionTimings, hpcToldEnded, installAthenaHpcAgentSessions } from './hpc-agent-session'
 import { hpcAskFirstOp } from './hpc-ask-first'
 import type { HpcCluster } from './hpc-cluster'
 import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths } from './hpc-cluster-config'
@@ -66,6 +66,7 @@ import {
 } from './hpc-socket-types'
 import { hpcStatusOp } from './hpc-status'
 import { hpcTransferOp } from './hpc-transfer'
+import { installAthenaHpcView } from './hpc-view'
 import { onMainPoliciesChanged } from './main-policy'
 
 export interface HpcSocketTimings {
@@ -579,6 +580,23 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     ...options.watchTimings
   })
 
+  // What the windows are shown of the cluster (F20, hpc-view.ts): the user's jobs, one job's output and its cancel,
+  // and the agent's sessions with the user's acts on one (stop its command, end it, change it).
+  // The user's own, so not behind the socket and not stopped by the pause; each call asks rows F19 and F20.
+  installAthenaHpcView({
+    allWindows: options.allWindows,
+    athenaDir: options.athenaDir,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    ipcMain: options.ipcMain,
+    log: options.log,
+    sessions,
+    shell
+  })
+
+  // A session the user ended in the window (F20 slice 08): the chat's next request that needs one says so, once.
+  const toldEnded = (op: HpcSocketOp) => hpcToldEnded(op, sessions, options.athenaDir)
+
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
     enabled,
@@ -599,12 +617,14 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         writeFolders
       }),
       // The agent's file tool (slices 22 and 23): only inside the folders of the chat's accepted session.
-      files: hpcFilesOp(options.cluster, {
-        athenaDir: options.athenaDir,
-        deniedPaths,
-        onRefused: refusal => recordRefusal('hpc_files', refusal),
-        sessions
-      }),
+      files: toldEnded(
+        hpcFilesOp(options.cluster, {
+          athenaDir: options.athenaDir,
+          deniedPaths,
+          onRefused: refusal => recordRefusal('hpc_files', refusal),
+          sessions
+        })
+      ),
       run: hpcRunOp(options.cluster, shell, {
         athenaDir: options.athenaDir,
         check: hpcCommandCheck({
@@ -619,7 +639,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       }),
       session: sessions.op(),
       // A job with the resources the user approved (slice 27).
-      submit: jobs.op(),
+      submit: toldEnded(jobs.op()),
       // The user's jobs (slice 29): listed, and cancelled by id, never another user's.
       jobs: hpcJobsOp(options.cluster, { athenaDir: options.athenaDir, watch }),
       cancel: hpcCancelOp(options.cluster, {
@@ -632,12 +652,14 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) }),
       // One file between this computer and the cluster (slice 38): the cluster side inside the session's folders,
       // the side on this computer inside the chat's working folder and never in a protected place.
-      transfer: hpcTransferOp(options.cluster, {
-        athenaDir: options.athenaDir,
-        deniedPaths,
-        onRefused: refusal => recordRefusal('hpc_transfer', refusal),
-        sessions
-      })
+      transfer: toldEnded(
+        hpcTransferOp(options.cluster, {
+          athenaDir: options.athenaDir,
+          deniedPaths,
+          onRefused: refusal => recordRefusal('hpc_transfer', refusal),
+          sessions
+        })
+      )
     },
     paused,
     platform: options.platform,

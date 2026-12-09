@@ -65,10 +65,10 @@ async function signedIn(
 }
 
 /** The ids of the jobs Athena submitted on this computer. */
-const keptIds = (athenaDir: string): Set<string> => new Set(readHpcKeptJobs(athenaDir).map(job => job.id))
+export const keptIds = (athenaDir: string): Set<string> => new Set(readHpcKeptJobs(athenaDir).map(job => job.id))
 
 /** Whether a job in the queue is one Athena submitted: an id kept here, or the Athena tag. */
-const athenaQueued = (job: HpcQueuedJob, kept: ReadonlySet<string>): boolean =>
+export const athenaQueued = (job: Pick<HpcQueuedJob, 'comment' | 'jobId'>, kept: ReadonlySet<string>): boolean =>
   kept.has(job.jobId) || job.comment.startsWith(TAG)
 
 export interface HpcJobListOptions {

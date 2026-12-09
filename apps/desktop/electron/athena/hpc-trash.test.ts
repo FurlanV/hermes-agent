@@ -4,6 +4,12 @@
 // something; what the trash says of an item's place is checked like any path; the agent lists and empties the
 // trash of its session; and the settings page's "Empty trash" (`athena:hpc:trash`, feature row F19) removes the
 // trash of every folder this computer knows of. The folder rules themselves are hpc-files.test.ts.
+//
+// F20 slice 11: with row F20 on the same channel lists the items of those trash folders for the HPC page, newest
+// first with where each was, when it was deleted and its size, and puts one back with the file tool's own checks:
+// never over something, never under a denied folder (a link followed), never outside the folder the trash is in,
+// never into `.athena`, and only an item of a covered trash, whatever the window names. It works while the agent
+// is paused, asks for no sign-in, and with row F20 off both are unknown actions.
 import { execFile } from 'node:child_process'
 import {
   existsSync,
@@ -26,9 +32,14 @@ import { AthenaClientConfig } from './client-config'
 import type { HpcSessionFolders } from './hpc-agent-session'
 import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper'
 import { installAthenaHpcCluster } from './hpc-cluster'
-import { HPC_CLUSTER_CHANNELS, type HpcTrashResult } from './hpc-cluster-types'
+import {
+  HPC_CLUSTER_CHANNELS,
+  type HpcTrashListResult,
+  type HpcTrashRestoreResult,
+  type HpcTrashResult
+} from './hpc-cluster-types'
 import { HPC_FILES_REFUSALS, hpcFilesOp, type HpcFilesRecord, type HpcFilesResult } from './hpc-files'
-import { HPC_TRASH_ORIGIN_FILE } from './hpc-files-node'
+import { HPC_TRASH_MAX_ITEMS, HPC_TRASH_ORIGIN_FILE } from './hpc-files-node'
 import { saveHpcSession } from './hpc-saved-sessions'
 import {
   realHomeTouched,
@@ -401,60 +412,82 @@ describe.skipIf(!posix)('`files`: delete goes to the trash, and restore puts it 
   })
 })
 
+/**
+ * The trash channel as main installs it over the harness's sessions, with feature rows F19 and F20 as given and
+ * the folders the administrator keeps Athena out of.
+ */
+function install(h: ShellHarness, feature: 'off' | 'on' = 'on', more: { denied?: string[]; f20?: 'off' | 'on' } = {}) {
+  const handlers = new Map<string, (...args: unknown[]) => unknown>()
+
+  const ipc = {
+    handle: (channel: string, listener: (...args: unknown[]) => unknown) => void handlers.set(channel, listener),
+    on: () => ipc,
+    removeHandler: (channel: string) => void handlers.delete(channel),
+    removeListener: () => ipc
+  }
+
+  installIpcPolicyGuard(ipc as never, isPolicyIpcChannel)
+
+  const source = new AthenaClientConfig({
+    athenaDir: h.athenaDir,
+    bundledDefault: {
+      ...bundled,
+      features: { ...(bundled.features as object), F19: feature, F20: more.f20 ?? 'on' },
+      hpc: { denied_paths: more.denied ?? [], login_host: '127.0.0.1', login_port: h.node.port },
+      managed: { ...(bundled.managed as object), features: 'enforce' }
+    },
+    onChange: snapshot => applyMainPolicies(snapshot)
+  })
+
+  applyMainPolicies(source.snapshot())
+
+  // One window of the app: the channel answers its main frame only.
+  const mainFrame = { name: 'main frame' }
+  const webContents = { isDestroyed: () => false, mainFrame, send: () => {} }
+  const event = { sender: webContents, senderFrame: mainFrame }
+
+  const cluster = installAthenaHpcCluster({
+    allWindows: () => [{ isDestroyed: () => false, webContents } as never],
+    app: { on: () => {} },
+    athenaDir: h.athenaDir,
+    clientConfig: () => source,
+    ipcMain: ipc as never,
+    log: () => {},
+    sessions: h.sessions
+  })
+
+  closers.push(() => cluster.stop())
+
+  const trash = (action: unknown) =>
+    handlers.get(HPC_CLUSTER_CHANNELS.trash)!(event, { action }) as Promise<HpcTrashResult>
+
+  // The two actions of the HPC page (F20 slice 11), as the preload sends them.
+  const list = () => handlers.get(HPC_CLUSTER_CHANNELS.trash)!(event, { action: 'list' }) as Promise<HpcTrashListResult>
+
+  const restore = (item: unknown) =>
+    handlers.get(HPC_CLUSTER_CHANNELS.trash)!(event, { action: 'restore', item }) as Promise<HpcTrashRestoreResult>
+
+  return { cluster, event, handlers, list, restore, trash }
+}
+
+/** Something in the trash of a folder, as a delete of the file tool leaves it. */
+function fillTrash(
+  folder: string,
+  name: string,
+  bytes: number,
+  stamp = '20261205T211503Z-0a1b2c',
+  origin = path.join(folder, name)
+) {
+  const dated = path.join(folder, '.athena', 'trash', stamp)
+
+  mkdirSync(dated, { recursive: true })
+  writeFileSync(path.join(dated, name), 'x'.repeat(bytes))
+  writeFileSync(path.join(dated, HPC_TRASH_ORIGIN_FILE), `${origin}\n`)
+
+  return path.join(dated, name)
+}
+
 describe.skipIf(!posix)('the trash in the settings page', () => {
-  /** The trash channel as main installs it over the harness's sessions, with feature row F19 as given. */
-  function install(h: ShellHarness, feature: 'off' | 'on' = 'on') {
-    const handlers = new Map<string, (...args: unknown[]) => unknown>()
-
-    const ipc = {
-      handle: (channel: string, listener: (...args: unknown[]) => unknown) => void handlers.set(channel, listener),
-      on: () => ipc,
-      removeHandler: (channel: string) => void handlers.delete(channel),
-      removeListener: () => ipc
-    }
-
-    installIpcPolicyGuard(ipc as never, isPolicyIpcChannel)
-
-    const source = new AthenaClientConfig({
-      athenaDir: h.athenaDir,
-      bundledDefault: {
-        ...bundled,
-        features: { ...(bundled.features as object), F19: feature },
-        hpc: { login_host: '127.0.0.1', login_port: h.node.port },
-        managed: { ...(bundled.managed as object), features: 'enforce' }
-      },
-      onChange: snapshot => applyMainPolicies(snapshot)
-    })
-
-    applyMainPolicies(source.snapshot())
-
-    const cluster = installAthenaHpcCluster({
-      allWindows: () => [],
-      app: { on: () => {} },
-      athenaDir: h.athenaDir,
-      clientConfig: () => source,
-      ipcMain: ipc as never,
-      log: () => {},
-      sessions: h.sessions
-    })
-
-    closers.push(() => cluster.stop())
-
-    const trash = (action: unknown) =>
-      handlers.get(HPC_CLUSTER_CHANNELS.trash)!({}, { action }) as Promise<HpcTrashResult>
-
-    return { cluster, handlers, trash }
-  }
-
-  /** Something in the trash of a folder, as a delete of the file tool leaves it. */
-  function fillTrash(folder: string, name: string, bytes: number) {
-    const dated = path.join(folder, '.athena', 'trash', '20261205T211503Z-0a1b2c')
-
-    mkdirSync(dated, { recursive: true })
-    writeFileSync(path.join(dated, name), 'x'.repeat(bytes))
-    writeFileSync(path.join(dated, HPC_TRASH_ORIGIN_FILE), `${path.join(folder, name)}\n`)
-  }
-
   test('"Empty trash" removes the trash of every folder the settings and the remembered sessions name', async () => {
     const h = await startShellHarness()
 
@@ -561,6 +594,414 @@ describe.skipIf(!posix)('the trash in the settings page', () => {
     open.push(h)
 
     expect(install(h, 'off').handlers.has(HPC_CLUSTER_CHANNELS.trash)).toBe(false)
+  })
+})
+
+// ── The HPC page (F20 slice 11) ──────────────────────────────────────────────
+
+describe.skipIf(!posix)('the trash on the HPC page: its items, and one put back', () => {
+  type Listed = Extract<HpcTrashListResult, { ok: true }>
+
+  // Where the node says a path is: the made-up computer is under `/tmp`, which macOS keeps as a link.
+  const real = (file: string) => file.replace(/^\/tmp\//, process.platform === 'darwin' ? '/private/tmp/' : '/tmp/')
+  const trashOf = (folder: string) => path.join(folder, '.athena', 'trash')
+
+  /** The channel, signed in, with a remembered session elsewhere, and the agent's file tool over the project. */
+  async function page(more: { denied?: (h: ShellHarness) => string[] } = {}) {
+    const h = await startShellHarness()
+
+    open.push(h)
+
+    const elsewhere = path.join(h.home, 'cluster', 'projects', 'side-project')
+    const outside = path.join(h.home, 'cluster', 'other-lab')
+
+    mkdirSync(elsewhere, { recursive: true })
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(path.join(outside, 'theirs.txt'), 'not yours\n')
+
+    const app = install(h, 'on', { denied: more.denied?.(h) })
+
+    app.cluster.save({ projectFolder: h.project, username: SHELL_USER })
+    h.sessions.signIn.enter(SHELL_USER, SHELL_PASSWORD)
+    saveHpcSession(h.athenaDir, {
+      account: null,
+      environmentSetup: '',
+      partition: null,
+      workingDirectory: elsewhere,
+      writeFolders: []
+    })
+
+    let clock = Date.UTC(2026, 11, 5, 21, 15, 2)
+
+    // The agent's deletes are the real ones: the `delete` step of `hpc_files`, each a second after the last.
+    const op = hpcFilesOp(app.cluster, {
+      athenaDir: h.athenaDir,
+      now: () => new Date((clock += 1000)),
+      sessions: { folders: () => ({ workingDirectory: h.project, write: [h.project, elsewhere] }) }
+    })
+
+    const files = (args: Record<string, unknown>) =>
+      op.run({ chat: 'chat-1', ...args }, { signal: new AbortController().signal }) as Promise<HpcFilesResult>
+
+    const items = async () => ((await app.list()) as Listed).items
+
+    return { ...app, elsewhere, files, h, items, outside }
+  }
+
+  test('a file the agent deleted is listed with where it was, when and its size, newest first; restore puts it back', async () => {
+    const { elsewhere, files, h, list, restore } = await page()
+
+    mkdirSync(path.join(h.project, 'results', 'run1'), { recursive: true })
+    writeFileSync(path.join(h.project, 'results', 'run1', 'counts.tsv'), 'x'.repeat(300_000))
+    writeFileSync(path.join(h.project, 'results', 'summary.txt'), 'all good\n')
+    writeFileSync(path.join(elsewhere, 'notes.md'), 'side\n')
+
+    const file = (await files({ action: 'delete', path: 'results/summary.txt' })) as Deleted
+    const folder = (await files({ action: 'delete', path: 'results/run1' })) as Deleted
+    const side = (await files({ action: 'delete', path: path.join(elsewhere, 'notes.md') })) as Deleted
+
+    const listed = (await list()) as Listed
+
+    // Every covered trash folder (the project folder's and the remembered session's), the last delete first.
+    expect(listed).toEqual({
+      items: [
+        {
+          deletedAt: Date.UTC(2026, 11, 5, 21, 15, 5),
+          item: side.trash_path,
+          kilobytes: expect.any(Number),
+          kind: 'file',
+          originalPath: real(path.join(elsewhere, 'notes.md'))
+        },
+        {
+          deletedAt: Date.UTC(2026, 11, 5, 21, 15, 4),
+          item: folder.trash_path,
+          kilobytes: expect.any(Number),
+          kind: 'folder',
+          originalPath: real(path.join(h.project, 'results', 'run1'))
+        },
+        {
+          deletedAt: Date.UTC(2026, 11, 5, 21, 15, 3),
+          item: file.trash_path,
+          kilobytes: expect.any(Number),
+          kind: 'file',
+          originalPath: real(path.join(h.project, 'results', 'summary.txt'))
+        }
+      ],
+      kilobytes: expect.any(Number),
+      more: false,
+      ok: true
+    })
+    expect(listed.items[1]!.kilobytes).toBeGreaterThanOrEqual(290)
+    expect(listed.items[2]!.kilobytes).toBeLessThan(64)
+    expect(listed.kilobytes).toBeGreaterThanOrEqual(listed.items[1]!.kilobytes!)
+    // Looking changes nothing.
+    expect(existsSync(file.trash_path)).toBe(true)
+
+    // Put back where each was, with the reference the list gave and nothing else.
+    expect(await restore(listed.items[2]!.item)).toEqual({ ok: true, path: file.path })
+    expect(await restore(listed.items[0]!.item)).toEqual({ ok: true, path: side.path })
+    expect(readFileSync(path.join(h.project, 'results', 'summary.txt'), 'utf8')).toBe('all good\n')
+    expect(readFileSync(path.join(elsewhere, 'notes.md'), 'utf8')).toBe('side\n')
+    expect(readdirSync(trashOf(elsewhere))).toEqual([])
+    expect(((await list()) as Listed).items.map(item => item.item)).toEqual([folder.trash_path])
+
+    // Twice: it is no longer in the trash.
+    expect(await restore(file.trash_path)).toEqual({ failure: 'not_in_trash', ok: false })
+
+    // The agent's own list of its session's trash is as before: where each item is and was, and no more.
+    expect(await files({ action: 'trash' })).toMatchObject({
+      items: [{ original_path: folder.path, trash_path: folder.trash_path }],
+      status: 'trash'
+    })
+  })
+
+  test('with a file now at that path nothing is overwritten, the answer says so and the item stays', async () => {
+    const { files, h, items, restore } = await page()
+    const place = path.join(h.project, 'summary.txt')
+
+    writeFileSync(place, 'the old one\n')
+
+    const deleted = (await files({ action: 'delete', path: 'summary.txt' })) as Deleted
+
+    writeFileSync(place, 'written since\n')
+
+    expect(await restore(deleted.trash_path)).toEqual({ failure: 'exists', ok: false })
+    expect(readFileSync(place, 'utf8')).toBe('written since\n')
+    expect(readFileSync(deleted.trash_path, 'utf8')).toBe('the old one\n')
+    expect((await items()).map(item => item.item)).toEqual([deleted.trash_path])
+  })
+
+  test('an item whose place is under a denied folder, also through a link, is not restored', async () => {
+    const { h, items, restore } = await page({ denied: h => [path.join(h.project, 'patients')] })
+    const denied = path.join(h.project, 'patients')
+
+    mkdirSync(denied)
+    symlinkSync(denied, path.join(h.project, 'shortcut'))
+
+    // The trash says each was deleted from the denied folder: one by its name, one through a link that leads there.
+    const direct = fillTrash(h.project, 'a.txt', 10, '20261205T211503Z-0a1b2c', path.join(denied, 'a.txt'))
+
+    const linked = fillTrash(
+      h.project,
+      'b.txt',
+      10,
+      '20261205T211504Z-0a1b2c',
+      path.join(h.project, 'shortcut', 'b.txt')
+    )
+
+    expect(await restore(real(direct))).toEqual({ failure: 'denied_path', ok: false })
+    expect(await restore(real(linked))).toEqual({ failure: 'denied_path', ok: false })
+    expect(readdirSync(denied)).toEqual([])
+    expect(existsSync(direct) && existsSync(linked)).toBe(true)
+    expect(await items()).toHaveLength(2)
+  })
+
+  test('an item whose place is outside the folder its trash is in, or inside `.athena`, is not restored', async () => {
+    const { elsewhere, h, items, outside, restore } = await page()
+
+    symlinkSync(outside, path.join(h.project, 'way-out'))
+
+    const cases: [string, string, string][] = [
+      // Somewhere the settings never named.
+      ['a.txt', path.join(outside, 'a.txt'), 'outside_write_folders'],
+      // The same, through a link inside the project folder.
+      ['b.txt', path.join(h.project, 'way-out', 'b.txt'), 'outside_write_folders'],
+      // A folder the page covers, but not the one this trash belongs to.
+      ['c.txt', path.join(elsewhere, 'c.txt'), 'outside_write_folders'],
+      // The folder itself.
+      ['d.txt', h.project, 'outside_write_folders'],
+      // Athena's own folder.
+      ['e.txt', path.join(h.project, '.athena', 'audit', 'e.txt'), 'athena_folder']
+    ]
+
+    for (const [index, [name, origin, failure]] of cases.entries()) {
+      const item = fillTrash(h.project, name, 10, `2026120${index + 1}T000000Z-0a1b2c`, origin)
+
+      expect(await restore(real(item)), origin).toEqual({ failure, ok: false })
+      expect(existsSync(item), origin).toBe(true)
+    }
+
+    // A place the trash does not say, or says with `..`: there is nowhere to put it.
+    const lost = fillTrash(h.project, 'f.txt', 10, '20261207T000000Z-0a1b2c', 'nowhere')
+    const dots = fillTrash(h.project, 'g.txt', 10, '20261208T000000Z-0a1b2c', `${h.project}/x/../g.txt`)
+
+    expect(await restore(real(lost))).toEqual({ failure: 'not_in_trash', ok: false })
+    expect(await restore(real(dots))).toEqual({ failure: 'not_in_trash', ok: false })
+
+    expect(readdirSync(outside)).toEqual(['theirs.txt'])
+    expect(readdirSync(elsewhere)).toEqual([])
+    expect(existsSync(path.join(h.project, 'g.txt'))).toBe(false)
+    expect(await items()).toHaveLength(7)
+    expect((await items()).filter(item => item.originalPath === null).map(item => item.item)).toEqual([
+      real(dots),
+      real(lost)
+    ])
+  })
+
+  test('the window cannot name a path: only an item of a covered trash is put back', async () => {
+    const { h, items, outside, restore } = await page()
+    const trash = trashOf(h.project)
+    const item = fillTrash(h.project, 'a.txt', 10)
+
+    writeFileSync(path.join(h.project, 'kept.txt'), 'kept')
+
+    // A trash the settings never named, whole and well formed, and two links that lead to it.
+    const theirs = fillTrash(outside, 'b.txt', 10, '20261205T211503Z-0a1b2c', path.join(h.project, 'b.txt'))
+
+    symlinkSync(outside, path.join(h.project, 'way-out'))
+    symlinkSync(path.dirname(theirs), path.join(trash, '20261206T000000Z-0a1b2c'))
+
+    const forged: [unknown, string][] = [
+      // A file outside every covered folder, and that other trash by its own name.
+      [real(path.join(outside, 'theirs.txt')), 'outside_write_folders'],
+      [real(theirs), 'outside_write_folders'],
+      // The same trash through a link in the project folder, and through a link in place of a delete's folder.
+      [
+        path.join(real(h.project), 'way-out', '.athena', 'trash', '20261205T211503Z-0a1b2c', 'b.txt'),
+        'outside_write_folders'
+      ],
+      [path.join(real(trash), '20261206T000000Z-0a1b2c', 'b.txt'), 'outside_write_folders'],
+      // `..` is refused, not worked out.
+      [`${real(trash)}/20261205T211503Z-0a1b2c/../../../kept.txt`, 'not_in_trash'],
+      [`${real(item)}/../a.txt`, 'not_in_trash'],
+      // Inside a covered folder, and no item: a file, the trash, a delete's folder, the record of the place, deeper.
+      [real(path.join(h.project, 'kept.txt')), 'not_in_trash'],
+      [real(trash), 'not_in_trash'],
+      [real(path.dirname(item)), 'not_in_trash'],
+      [`${real(item)}/deeper`, 'not_in_trash'],
+      // Not a full path, or no path at all.
+      ['.athena/trash/20261205T211503Z-0a1b2c/a.txt', 'not_in_trash'],
+      ['', 'not_in_trash'],
+      [undefined, 'not_in_trash'],
+      [{ path: real(item) }, 'not_in_trash'],
+      [[real(item)], 'not_in_trash']
+    ]
+
+    for (const [reference, failure] of forged) {
+      expect(await restore(reference), String(reference)).toEqual({ failure, ok: false })
+    }
+
+    // Nothing moved: not the item, not the other lab's things, not the file beside the trash.
+    expect(existsSync(item)).toBe(true)
+    expect(existsSync(theirs)).toBe(true)
+    expect(existsSync(path.join(h.project, 'b.txt'))).toBe(false)
+    expect(readFileSync(path.join(outside, 'theirs.txt'), 'utf8')).toBe('not yours\n')
+    expect(readFileSync(path.join(h.project, 'kept.txt'), 'utf8')).toBe('kept')
+    // The list names the one real item, and nothing reached through the link.
+    expect((await items()).map(listed => listed.item)).toEqual([real(item)])
+  })
+
+  test('a place sent with the request is ignored: the item goes where the trash recorded', async () => {
+    const { event, h, handlers, outside } = await page()
+    const item = fillTrash(h.project, 'a.txt', 10)
+
+    const answer = await (handlers.get(HPC_CLUSTER_CHANNELS.trash)!(event, {
+      action: 'restore',
+      destination: path.join(outside, 'a.txt'),
+      item: real(item),
+      original_path: path.join(outside, 'a.txt'),
+      originalPath: path.join(outside, 'a.txt'),
+      path: path.join(outside, 'a.txt')
+    }) as Promise<HpcTrashRestoreResult>)
+
+    expect(answer).toEqual({ ok: true, path: real(path.join(h.project, 'a.txt')) })
+    expect(readdirSync(outside)).toEqual(['theirs.txt'])
+  })
+
+  test('a link in place of the Athena folder is no trash: nothing is listed or restored through it', async () => {
+    const { h, list, outside, restore } = await page()
+    const theirs = fillTrash(outside, 'b.txt', 10, '20261205T211503Z-0a1b2c', path.join(h.project, 'b.txt'))
+
+    symlinkSync(path.join(outside, '.athena'), path.join(h.project, '.athena'))
+
+    expect(await list()).toEqual({ items: [], kilobytes: 0, more: false, ok: true })
+    expect(await restore(path.join(real(h.project), '.athena', 'trash', '20261205T211503Z-0a1b2c', 'b.txt'))).toEqual({
+      failure: 'outside_write_folders',
+      ok: false
+    })
+    expect(existsSync(theirs)).toBe(true)
+  })
+
+  test('a list names at most a maximum of items, and says there are more', async () => {
+    const { h, list } = await page()
+
+    for (let index = 0; index <= HPC_TRASH_MAX_ITEMS; index += 1) {
+      fillTrash(
+        h.project,
+        `f${index}`,
+        1,
+        `20261205T2115${String(index % 60).padStart(2, '0')}Z-${index.toString(16).padStart(6, '0')}`
+      )
+    }
+
+    const listed = (await list()) as Listed
+
+    expect(listed.items).toHaveLength(HPC_TRASH_MAX_ITEMS)
+    expect(listed.more).toBe(true)
+    expect(listed.kilobytes).toBeGreaterThan(0)
+
+    const times = listed.items.map(item => item.deletedAt!)
+
+    expect(times).toEqual([...times].sort((a, b) => b - a))
+  }, 60_000)
+
+  test('both are the user`s own act: they work while the agent`s cluster access is paused', async () => {
+    const { cluster, files, h, items, restore } = await page()
+
+    writeFileSync(path.join(h.project, 'summary.txt'), 'all good\n')
+
+    const deleted = (await files({ action: 'delete', path: 'summary.txt' })) as Deleted
+
+    cluster.setPaused({ paused: true })
+    expect(cluster.state().paused).toBe(true)
+
+    expect((await items()).map(item => item.originalPath)).toEqual([deleted.path])
+    expect(await restore(deleted.trash_path)).toEqual({ ok: true, path: deleted.path })
+    expect(readFileSync(path.join(h.project, 'summary.txt'), 'utf8')).toBe('all good\n')
+    expect(cluster.state().paused).toBe(true)
+  })
+
+  test('not signed in, both say so and ask for nothing; with nothing saved there is nothing to look at', async () => {
+    const h = await startShellHarness()
+
+    open.push(h)
+
+    const app = install(h)
+    const item = fillTrash(h.project, 'a.txt', 10)
+
+    expect(await app.list()).toEqual({ failure: 'not_configured', ok: false })
+    expect(await app.restore(real(item))).toEqual({ failure: 'not_configured', ok: false })
+
+    app.cluster.save({ projectFolder: h.project, username: SHELL_USER })
+
+    // Main holds nothing to sign in with, and does not ask: no connection is opened to the node.
+    const before = [h.node.connections, h.node.passwords.length]
+
+    expect(await app.list()).toEqual({ failure: 'not_signed_in', ok: false })
+    expect(await app.restore(real(item))).toEqual({ failure: 'not_signed_in', ok: false })
+    expect([h.node.connections, h.node.passwords.length]).toEqual(before)
+    expect(app.cluster.state().signedIn).toBe(false)
+    expect(existsSync(item)).toBe(true)
+  })
+
+  test('with row F20 off the channel is as before: `list` and `restore` are unknown actions', async () => {
+    const h = await startShellHarness()
+
+    open.push(h)
+
+    const app = install(h, 'on', { f20: 'off' })
+
+    app.cluster.save({ projectFolder: h.project, username: SHELL_USER })
+    h.sessions.signIn.enter(SHELL_USER, SHELL_PASSWORD)
+
+    const item = fillTrash(h.project, 'a.txt', 10)
+
+    expect(await app.list()).toEqual({ failure: 'failed', ok: false })
+    expect(await app.restore(real(item))).toEqual({ failure: 'failed', ok: false })
+    expect(existsSync(item)).toBe(true)
+    expect(existsSync(path.join(h.project, 'a.txt'))).toBe(false)
+
+    // The size and "Empty trash" are row F19's, and work as they did.
+    expect(await app.trash('size')).toMatchObject({ emptied: false, folders: 1, ok: true })
+    expect(await app.trash('empty')).toEqual({ emptied: true, folders: 1, kilobytes: 0, ok: true })
+
+    // Called without the row's say (as before this slice), it does not know them either.
+    expect(await hpcTrash(app.cluster, { action: 'list' }, { athenaDir: h.athenaDir })).toEqual({
+      failure: 'failed',
+      ok: false
+    })
+  })
+
+  test('with row F19 off there is no channel to ask', async () => {
+    const h = await startShellHarness()
+
+    open.push(h)
+
+    expect(install(h, 'off', { f20: 'on' }).handlers.has(HPC_CLUSTER_CHANNELS.trash)).toBe(false)
+  })
+
+  test('the password is in no answer', async () => {
+    const { files, h, list, outside, restore } = await page()
+
+    writeFileSync(path.join(h.project, 'login.txt'), `user ${SHELL_USER}\npass ${SHELL_PASSWORD}\n`)
+    writeFileSync(path.join(h.project, 'other.txt'), 'x')
+
+    const deleted = (await files({ action: 'delete', path: 'login.txt' })) as Deleted
+    const other = (await files({ action: 'delete', path: 'other.txt' })) as Deleted
+
+    writeFileSync(path.join(h.project, 'other.txt'), 'there again')
+
+    const answers = [
+      await list(),
+      await restore(other.trash_path),
+      await restore(real(path.join(outside, 'theirs.txt'))),
+      await restore('nothing'),
+      await restore(deleted.trash_path),
+      await list()
+    ]
+
+    expect(answers.map(answer => answer.ok)).toEqual([true, false, false, false, true, true])
+    expect(JSON.stringify(answers)).not.toContain(SHELL_PASSWORD)
   })
 })
 

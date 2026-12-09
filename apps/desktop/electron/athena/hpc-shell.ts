@@ -21,6 +21,11 @@
 //   and when the app quits, the cluster's tools are turned off or the user pauses the agent's cluster access
 //   (`stop`). While access is paused (`HpcShellOptions.paused`, slice 36) nothing is started either: a command or a
 //   reset that got this far is answered as a connection that went.
+// - What a window is shown (F20 slice 08, hpc-view-sessions.ts): each command keeps its own text, with the HPC
+//   password taken out, and when it started (`running`, `runningCommands`), and listeners are told when one starts
+//   or ends (`onChange`). The user can stop a chat's command from the window (`interruptByUser`): whoever waits for
+//   it, or reads how it ended, is answered `interrupted` with `by: 'user'`. And the user ending a chat's session
+//   there resets its shell while the agent's access is paused (`reset` with `own`).
 // - State folders no command touched for 30 days are removed, once per connection, beside the first command on it.
 //   A failure there is nobody's problem.
 //
@@ -84,6 +89,11 @@ export interface HpcShellStart {
 }
 
 export interface HpcShellRun {
+  /**
+   * Hermes's id of the chat the command is run for; null for the Profile's shell. Kept in memory with the command,
+   * for the windows (`runningCommands`). It is never sent to the cluster.
+   */
+  chat?: null | string
   /** The live connection to the login host. */
   client: Client
   command: string
@@ -118,7 +128,8 @@ export interface HpcShellRun {
  */
 export type HpcShellOutcome =
   | ({ elapsedMs: number; status: 'running' } & HpcOutputSlice)
-  | ({ exitCode: null | number; status: 'interrupted' } & HpcOutputSlice)
+  /** `by: 'user'`: the user stopped it in the Athena window; without it, whoever asked over the socket did. */
+  | ({ by?: 'user'; exitCode: null | number; status: 'interrupted' } & HpcOutputSlice)
   | ({ exitCode: number; status: 'done' } & HpcOutputSlice)
   | ({ status: 'cut_off' } & HpcOutputSlice)
   | {
@@ -131,6 +142,14 @@ type End = { closed: 'cut' | 'not_started' } | { word: string }
 
 type Pauses = Pick<HpcShellTimings, 'interruptMs' | 'killMs' | 'terminateMs'>
 
+/** A command that runs, as a window is shown it. */
+export interface HpcRunningCommand {
+  /** When it was started (ms since the epoch). */
+  startedAt: number
+  /** The command's own text, with the HPC password taken out. */
+  text: string
+}
+
 /** One command on its channel. */
 class ShellCommand {
   readonly collector: HpcOutputCollector
@@ -141,6 +160,8 @@ class ShellCommand {
   end: End | null = null
   /** An interrupt was asked for. */
   interrupted = false
+  /** The interrupt was the user's, in the Athena window. */
+  byUser = false
   /** Forgets how the command ended, when nobody came to read it. */
   forgetting: ReturnType<typeof setTimeout> | undefined
   private channel: ClientChannel | null = null
@@ -151,11 +172,18 @@ class ShellCommand {
   /** The next step of an interrupt that is under way. */
   private escalation: ReturnType<typeof setTimeout> | undefined
 
+  /** The command's own text, with the HPC password taken out. */
+  readonly text: string
+
   constructor(
     token: string,
     limits: HpcOutputLimits,
-    private readonly scrubber: HpcScrubber
+    private readonly scrubber: HpcScrubber,
+    text: string,
+    /** Hermes's id of the chat; null for the Profile's shell; undefined when whoever started it did not say. */
+    readonly chat?: null | string
   ) {
+    this.text = scrubber.text(text)
     this.collector = new HpcOutputCollector(limits)
     this.ended = new Promise(resolve => {
       this.settle = resolve
@@ -246,6 +274,8 @@ export class HpcShell {
   private readonly commands = new Map<string, ShellCommand>()
   /** The connections old state folders were already removed on. */
   private readonly pruned = new WeakSet<Client>()
+  /** Told when a command starts or ends. */
+  private readonly listeners = new Set<() => void>()
 
   constructor(private readonly options: HpcShellOptions) {
     this.limits = { ...HPC_SHELL_OUTPUT_LIMITS, ...options.limits }
@@ -271,7 +301,7 @@ export class HpcShell {
     clearTimeout(before?.forgetting)
 
     const token = randomBytes(16).toString('hex')
-    const command = new ShellCommand(token, this.limits, this.options.scrubber())
+    const command = new ShellCommand(token, this.limits, this.options.scrubber(), run.command, run.chat)
 
     this.commands.set(run.key, command)
 
@@ -291,6 +321,9 @@ export class HpcShell {
 
       return { status: refused }
     }
+
+    this.changed()
+    void command.ended.then(() => this.changed())
 
     if (this.options.paused?.()) {
       // The switch was turned while the channel was being opened: the command is hung up like the others.
@@ -328,18 +361,98 @@ export class HpcShell {
     return this.follow(key, command, interruptMs + terminateMs + killMs + closeMs, signal)
   }
 
+  /** The chat's command that runs now; null when none does. */
+  running(key: string): HpcRunningCommand | null {
+    const command = this.commands.get(key)
+
+    return command && !command.end ? { startedAt: command.startedAt, text: command.text } : null
+  }
+
+  /** Every command that runs now, with the key of its chat, and the chat's id when whoever started it said. */
+  runningCommands(): ({ chat: null | string | undefined; key: string } & HpcRunningCommand)[] {
+    return [...this.commands]
+      .filter(([, command]) => !command.end)
+      .map(([key, command]) => ({ chat: command.chat, key, startedAt: command.startedAt, text: command.text }))
+  }
+
+  /**
+   * The user stops a chat's command in the Athena window. Answers whether one was running. It takes nothing of the
+   * output: whoever waits for the command (the agent's `hpc_run`), or reads how it ended later, is answered
+   * `interrupted` with `by: 'user'`. Not stopped by the pause: it starts nothing.
+   */
+  interruptByUser(key: string): boolean {
+    const command = this.commands.get(key)
+
+    if (!command || command.end) {
+      return false
+    }
+
+    if (!command.interrupted) {
+      command.byUser = true
+    }
+
+    command.interrupt(this.timings)
+
+    return true
+  }
+
+  /**
+   * Resolves when the chat has no running command: at once when none runs, else when the one that runs ends, or
+   * after the longest an interrupt takes. Answers whether none runs then.
+   */
+  async idle(key: string): Promise<boolean> {
+    const command = this.commands.get(key)
+
+    if (!command || command.end) {
+      return true
+    }
+
+    const { closeMs, interruptMs, killMs, terminateMs } = this.timings
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    await Promise.race([
+      command.ended,
+      new Promise(resolve => {
+        timer = setTimeout(resolve, interruptMs + terminateMs + killMs + closeMs)
+      })
+    ])
+    clearTimeout(timer)
+
+    return command.end !== null
+  }
+
+  /** Tell `listener` when a command starts or ends. Returns the removal. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener)
+
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private changed(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener()
+      } catch {
+        // A listener's failure is not the command's.
+      }
+    }
+  }
+
   /**
    * Forget a chat's shell: its state on the cluster is removed, so the chat's next command is a first one. Not
-   * while a command of the chat runs (`busy`): that command would write the state back when it ends.
+   * while a command of the chat runs (`busy`): that command would write the state back when it ends. `own`: the
+   * user's own act in the Athena window (ending a session), which the pause does not stop.
    */
-  async reset(client: Client, key: string): Promise<'busy' | 'connection_lost' | 'ok'> {
+  async reset(client: Client, key: string, how: { own?: boolean } = {}): Promise<'busy' | 'connection_lost' | 'ok'> {
     const before = this.commands.get(key)
 
     if (!/^[0-9a-f]+$/.test(key)) {
       throw new Error('not a shell key')
     }
 
-    if (this.options.paused?.()) {
+    if (!how.own && this.options.paused?.()) {
       return 'connection_lost'
     }
 
@@ -367,9 +480,15 @@ export class HpcShell {
    * that is running is hung up.
    */
   stop(): void {
+    const had = this.commands.size > 0
+
     for (const [key, command] of this.commands) {
       command.hangUp()
       this.forget(key, command)
+    }
+
+    if (had) {
+      this.changed()
     }
   }
 
@@ -451,7 +570,7 @@ export class HpcShell {
     const output = command.collector.take(true)
 
     if (command.interrupted) {
-      return { ...output, exitCode: code, status: 'interrupted' }
+      return { ...output, ...(command.byUser ? { by: 'user' as const } : {}), exitCode: code, status: 'interrupted' }
     }
 
     return code === null ? { ...output, status: 'cut_off' } : { ...output, exitCode: code, status: 'done' }

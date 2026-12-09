@@ -8,6 +8,9 @@
  *   model's status, Connect or Disconnect (which also forgets the password), and the remembered user name with
  *   Forget. While the HPC cluster is on, a link opens Settings › HPC cluster (F19 slice 45): the user name is the
  *   same one there.
+ * - With rows F19 and F20 on and Settings › HPC cluster there for the user (F20 slice 04), the connection is shown
+ *   once, there: this section keeps each model's status and one link, "HPC connection", and leaves out its own
+ *   Connect, Disconnect and Forget. With either row off it is as above.
  *
  * Everything is read from main's bridge status (`$hpcBridge`) and the role's list; main pushes each change, so the
  * words follow the bridge as it goes down and comes back. Nothing shows while local models are off.
@@ -21,10 +24,13 @@ import { Button } from '@/components/ui/button'
 import { Network } from '@/lib/icons'
 
 import type { AthenaHpcBridgeApi, HpcBridgeStatus } from '../../../electron/athena/hpc-bridge-types'
+import { HPC_CLUSTER_SETTINGS_ENTRY } from '../../../electron/athena/hpc-cluster-types'
 import { findModelEntry } from '../../../electron/athena/model-policy'
 
-import { $hpcClusterOn } from './hpc-cluster'
-import { openHpcSettings } from './hpc-settings-page'
+import { useFeatureEntry } from './features'
+import { $hpcCluster, $hpcClusterOn } from './hpc-cluster'
+import { $hpcViewOn } from './hpc-connection'
+import { HPC_SETTINGS_VIEW, openHpcSettings } from './hpc-settings-page'
 import { $hpcBridge, offerConnect } from './local-models'
 import {
   bridgeStatus,
@@ -35,6 +41,7 @@ import {
   statusTag
 } from './local-models-status'
 import { $managedModels, enforcedModels } from './model-policy'
+import { isSettingsPageAllowed } from './settings-entries'
 
 /** The picker dialog's row: the status after a local model's name (src/components/model-picker.tsx). */
 export function AthenaLocalModelStatus({ model, provider }: { model: string; provider: string }) {
@@ -64,8 +71,13 @@ export const LOCAL_MODELS_SETTINGS = {
   connection: 'Connection to the HPC',
   disconnect: 'Disconnect',
   forget: 'Forget',
+  /** The one link while the connection is shown in Settings › HPC cluster (F20 slice 04). */
+  hpcConnection: 'HPC connection',
   /** The link to Settings › HPC cluster, shown while the HPC cluster is on (F19 slice 45). */
   hpcSettings: 'HPC cluster settings',
+  /** Said while the connection is shown in Settings › HPC cluster (F20 slice 04). */
+  introElsewhere:
+    'Local models run on the HPC. Athena connects to them from this computer while it is open. Connect and disconnect in Settings › HPC cluster.',
   intro:
     'Local models run on the HPC. Athena connects to them from this computer while it is open. Disconnecting also forgets your password; Athena never saves it.',
   /** Added while the HPC cluster settings are there (F19 slice 14): it is one sign-in for both. */
@@ -86,7 +98,13 @@ export function AthenaLocalModelsSettings() {
   const status = useStore($hpcBridge)
   const models = enforcedModels(useStore($managedModels))
   const cluster = useStore($hpcClusterOn)
+  const view = useStore($hpcViewOn)
+  const hpcSettingsListed = useFeatureEntry(HPC_CLUSTER_SETTINGS_ENTRY)
+  const clusterKnown = useStore($hpcCluster) !== null
   const [busy, setBusy] = useState(false)
+  // The connection is shown once, in Settings › HPC cluster (F20 slice 04): rows F19 and F20 on, and that page is
+  // there for the user and has main's answer, so it does show its Connect and Disconnect.
+  const elsewhere = view && cluster && hpcSettingsListed && clusterKnown && isSettingsPageAllowed(HPC_SETTINGS_VIEW)
 
   if (!models || !models.localModels.on || models.localModels.configured.length === 0) {
     return null
@@ -109,6 +127,31 @@ export function AthenaLocalModelsSettings() {
         () => {}
       )
       .finally(() => setBusy(false))
+  }
+
+  const modelRows = models.localModels.configured.map(entry => (
+    <ListRow
+      action={
+        <span className="text-xs text-muted-foreground" data-testid={`athena-local-model-${entry.configId}`}>
+          {statusLine(localModelStatus(entry, status, Boolean(findModelEntry(models, entry.id))))}
+        </span>
+      }
+      key={entry.configId}
+      title={entry.label}
+    />
+  ))
+
+  if (elsewhere) {
+    return (
+      <section data-athena-hpc-connection="elsewhere" data-testid="athena-local-models-settings">
+        <SectionHeading icon={Network} title={LOCAL_MODELS_SETTINGS.title} />
+        <p className="mb-3 text-xs text-muted-foreground">{LOCAL_MODELS_SETTINGS.introElsewhere}</p>
+        <div className="grid gap-1">{modelRows}</div>
+        <Button data-testid="athena-local-models-hpc-connection" onClick={openHpcSettings} size="inline" variant="link">
+          {LOCAL_MODELS_SETTINGS.hpcConnection}
+        </Button>
+      </section>
+    )
   }
 
   return (
@@ -143,17 +186,7 @@ export function AthenaLocalModelsSettings() {
           }
           title={LOCAL_MODELS_SETTINGS.connection}
         />
-        {models.localModels.configured.map(entry => (
-          <ListRow
-            action={
-              <span className="text-xs text-muted-foreground" data-testid={`athena-local-model-${entry.configId}`}>
-                {statusLine(localModelStatus(entry, status, Boolean(findModelEntry(models, entry.id))))}
-              </span>
-            }
-            key={entry.configId}
-            title={entry.label}
-          />
-        ))}
+        {modelRows}
         {status?.username ? (
           <ListRow
             action={

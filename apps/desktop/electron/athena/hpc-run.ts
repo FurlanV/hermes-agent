@@ -24,6 +24,9 @@
 //   shell starts and with what (`HpcRunSessions.prepare`); a session whose environment setup failed is told once,
 //   as `session_setup_failed`, before the chat's next command runs.
 // - The answer never carries the HPC password: the shell takes it out of the output before it gets here.
+// - The user can stop a chat's command in the Athena window (F20 slice 08, hpc-view-sessions.ts): the answer is then
+//   `interrupted` with `by: 'user'`. And they can end the chat's session there: the chat's next request that needs
+//   one is answered `session_required` with `ended_by: 'user'`, once (`hpcToldEnded` in hpc-agent-session.ts).
 // - Each request is told to `HpcRunOptions.record`, with how it went and never with its output: where the list of
 //   what the agent did is written from.
 
@@ -94,6 +97,11 @@ export interface HpcRunSessions {
   accepted: (key: string) => boolean
   /** Start the chat's shell from its session if that is still to do, and answer what its commands start from. */
   prepare: (key: string, client: Client) => Promise<HpcShellReady>
+  /**
+   * Whether the user ended the chat's session in the Athena window and its agent was not told yet (F20 slice 08).
+   * Asking is telling: it answers true once.
+   */
+  toldEnded?: (key: string) => boolean
 }
 
 export interface HpcRunOptions {
@@ -117,6 +125,8 @@ export interface HpcRunOptions {
 export type HpcRunResult =
   | {
       binary: boolean
+      /** Only with `interrupted`, and only `user`: the user stopped the command in the Athena window. */
+      by?: 'user'
       dropped_bytes: number
       /** Only with `running`: how long the command has run. */
       elapsed_seconds?: number
@@ -128,7 +138,9 @@ export type HpcRunResult =
     }
   | { code: string; message: string; program: null | string; status: 'refused' }
   | { exit_code: null | number; output: string; status: 'session_setup_failed' }
-  | { status: 'busy' | 'connection_lost' | 'failed_to_start' | 'no_command' | 'session_required' | 'too_many' }
+  /** `ended_by: 'user'`: the chat had a session, and the user ended it in the Athena window. Said once. */
+  | { ended_by?: 'user'; status: 'session_required' }
+  | { status: 'busy' | 'connection_lost' | 'failed_to_start' | 'no_command' | 'too_many' }
   | { status: 'start_folder_missing'; working_directory: string }
   | { status: Exclude<HpcStatusWord, 'connected'> }
 
@@ -198,6 +210,7 @@ function answer(outcome: HpcShellOutcome, shell: 'chat' | 'profile', folder: str
     case 'running':
       return {
         binary: outcome.binary,
+        ...(outcome.status === 'interrupted' && outcome.by ? { by: outcome.by } : {}),
         dropped_bytes: outcome.droppedBytes,
         ...(outcome.status === 'running' ? { elapsed_seconds: Math.round(outcome.elapsedMs / 1000) } : {}),
         exit_code: 'exitCode' in outcome ? outcome.exitCode : null,
@@ -244,7 +257,9 @@ export function hpcRunOp(
 
     // Asked before the connection: a chat with no session is told to propose one, whatever else is wrong.
     if (!options.sessions.accepted(key)) {
-      return { status: 'session_required' }
+      return options.sessions.toldEnded?.(key)
+        ? { ended_by: 'user', status: 'session_required' }
+        : { status: 'session_required' }
     }
 
     if (failure || !client) {
@@ -258,6 +273,7 @@ export function hpcRunOp(
     }
 
     const outcome = await shell.run({
+      chat: request.chat,
       client,
       command: request.command,
       cpuSeconds: options.cpuSeconds ?? 0,
