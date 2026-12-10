@@ -2700,3 +2700,18 @@ asks it for each answer. The row gates the sentences on waiting jobs, and
 later the `scratch` field of `hpc_submit` and the wall-time tiers;
 corrected texts and the companion skill are not behind it. With the row
 off, what it gates is as before (`electron/athena/hpc-facts.test.ts`).
+
+- **Sentences on waiting jobs (slice 08).** `electron/athena/hpc-wait-reasons.ts`
+  holds the one list of Slurm reasons with a sentence, matched by name (a
+  limit per user or per account such as `QOSMaxJobsPerUserLimit` or
+  `AssocMaxJobsLimit`; `DependencyNeverSatisfied`; `Resources` and
+  `Priority`), and the three sentences, with no number in them. With row
+  `F23` on, main adds the sentence to a job that waits on a listed reason:
+  `reasonSentence` and `reasonKind` beside `reason` in the HPC page's list
+  (`hpc-view.ts`), and `reason_sentence` beside `reason` in the `jobs`
+  answer that `hpc_jobs` passes on (`hpc-job-list.ts`; athena's plugin
+  passes the field on from `athena_hpc` 0.14.2). Slurm's word stays. The
+  Jobs section shows the sentence on a line under the job's row, with the
+  row's Cancel (`HpcJobCancel`, which asks first) beside it for a
+  dependency that failed. With the row off, neither field is sent, and
+  both are as before.

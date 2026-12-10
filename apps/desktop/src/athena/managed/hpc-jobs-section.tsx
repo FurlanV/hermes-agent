@@ -253,30 +253,17 @@ async function cancelOrSay(id: string): Promise<void> {
 }
 
 /**
- * What can be done with one job, in the last cell of its row: "Output" for a job that has started (slice 07),
- * "Cancel" for one that runs or waits (it asks once), and "Open chat" for a job submitted from a chat.
+ * "Cancel" for a job that runs or waits (slice 07): it asks once, then has main cancel that job and nothing else.
+ * In the job's row, and beside the sentence of a job whose dependency failed (F23 slice 08).
  */
-export function HpcJobRowActions({ job }: { job: HpcViewJob }) {
-  const [open, setOpen] = useState<'cancel' | 'output' | null>(null)
+export function HpcJobCancel({ job }: { job: Pick<HpcViewJob, 'array' | 'id' | 'name'> }) {
+  const [open, setOpen] = useState(false)
 
   return (
-    <div className="flex items-center justify-end gap-1.5" data-testid={`athena-hpc-job-actions-${job.id}`}>
-      {job.phase !== 'waiting' ? (
-        <Button onClick={() => setOpen('output')} size="sm" variant="outline">
-          {HPC_JOBS.output}
-        </Button>
-      ) : null}
-      {job.phase !== 'ended' ? (
-        <Button onClick={() => setOpen('cancel')} size="sm" variant="outline">
-          {HPC_JOBS.cancel}
-        </Button>
-      ) : null}
-      {job.chat ? (
-        <Button onClick={() => openHpcJobChat(job.chat!)} size="sm" variant="outline">
-          {HPC_JOBS.openChat}
-        </Button>
-      ) : null}
-      {open === 'output' ? <HpcJobOutputDialog job={job} onClose={() => setOpen(null)} /> : null}
+    <>
+      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
+        {HPC_JOBS.cancel}
+      </Button>
       <ConfirmDialog
         busyLabel={HPC_JOBS.cancelling}
         cancelLabel={HPC_JOBS.cancelKeep}
@@ -284,11 +271,36 @@ export function HpcJobRowActions({ job }: { job: HpcViewJob }) {
         description={job.array ? `${job.name}\n${HPC_JOBS.cancelArray}` : job.name}
         destructive
         doneLabel={HPC_JOBS.cancelDone}
-        onClose={() => setOpen(null)}
+        onClose={() => setOpen(false)}
         onConfirm={() => cancelOrSay(job.id)}
-        open={open === 'cancel'}
+        open={open}
         title={HPC_JOBS.cancelTitle(job.id)}
       />
+    </>
+  )
+}
+
+/**
+ * What can be done with one job, in the last cell of its row: "Output" for a job that has started (slice 07),
+ * "Cancel" for one that runs or waits (it asks once), and "Open chat" for a job submitted from a chat.
+ */
+export function HpcJobRowActions({ job }: { job: HpcViewJob }) {
+  const [output, setOutput] = useState(false)
+
+  return (
+    <div className="flex items-center justify-end gap-1.5" data-testid={`athena-hpc-job-actions-${job.id}`}>
+      {job.phase !== 'waiting' ? (
+        <Button onClick={() => setOutput(true)} size="sm" variant="outline">
+          {HPC_JOBS.output}
+        </Button>
+      ) : null}
+      {job.phase !== 'ended' ? <HpcJobCancel job={job} /> : null}
+      {job.chat ? (
+        <Button onClick={() => openHpcJobChat(job.chat!)} size="sm" variant="outline">
+          {HPC_JOBS.openChat}
+        </Button>
+      ) : null}
+      {output ? <HpcJobOutputDialog job={job} onClose={() => setOutput(false)} /> : null}
     </div>
   )
 }
@@ -296,40 +308,68 @@ export function HpcJobRowActions({ job }: { job: HpcViewJob }) {
 const CELL = 'px-2 py-1.5 align-middle'
 const HEAD = 'px-2 py-1.5 text-left font-normal text-(--ui-text-tertiary)'
 
+/** The number of columns of the table, for a line that spans it. */
+const COLUMNS = 7
+
+/**
+ * Under a waiting job's row, what its reason means (F23 slice 08): main's sentence, with row F23 on and a reason on
+ * main's list (electron/athena/hpc-wait-reasons.ts). Slurm's word stays in the row. For a dependency that failed,
+ * the row's Cancel is beside it: nothing is cancelled without the user.
+ */
+function HpcJobWaitLine({ job }: { job: HpcViewJob }) {
+  if (job.phase !== 'waiting' || !job.reasonSentence) {
+    return null
+  }
+
+  return (
+    <tr data-testid={`athena-hpc-job-wait-${job.id}`}>
+      <td className="px-2 pb-1.5" colSpan={COLUMNS}>
+        <div className="flex flex-wrap items-center gap-2 text-(--ui-text-secondary)">
+          <span data-testid={`athena-hpc-job-wait-sentence-${job.id}`}>{job.reasonSentence}</span>
+          {job.reasonKind === 'dependency' ? <HpcJobCancel job={job} /> : null}
+        </div>
+      </td>
+    </tr>
+  )
+}
+
 function HpcJobRow({ job }: { job: HpcViewJob }) {
   const more = [job.account ? `Account ${job.account}` : '', job.nodes ? `Nodes ${job.nodes}` : '']
     .filter(Boolean)
     .join(' · ')
 
   return (
-    <tr
-      className="border-t border-(--ui-stroke-tertiary)"
-      data-athena-hpc-job-phase={job.phase}
-      data-testid={`athena-hpc-job-${job.id}`}
-    >
-      <td className={`${CELL} whitespace-nowrap tabular-nums text-foreground`}>
-        {job.id}
-        {job.array ? <span className="text-(--ui-text-tertiary)"> (array)</span> : null}
-      </td>
-      <td className={`${CELL} max-w-56 truncate text-foreground`} title={job.name}>
-        {job.name}
-      </td>
-      <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`}>{job.state}</td>
-      <td className={`${CELL} whitespace-nowrap tabular-nums text-(--ui-text-secondary)`}>{hpcJobProgress(job)}</td>
-      <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`} title={more || undefined}>
-        {job.partition}
-      </td>
-      <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`}>
-        {job.athena ? (
-          <span data-testid={`athena-hpc-job-athena-${job.id}`} title={HPC_JOBS.athenaHint}>
-            {HPC_JOBS.athena}
-          </span>
-        ) : null}
-      </td>
-      <td className={CELL}>
-        <HpcJobRowActions job={job} />
-      </td>
-    </tr>
+    <>
+      <tr
+        className="border-t border-(--ui-stroke-tertiary)"
+        data-athena-hpc-job-phase={job.phase}
+        data-testid={`athena-hpc-job-${job.id}`}
+      >
+        <td className={`${CELL} whitespace-nowrap tabular-nums text-foreground`}>
+          {job.id}
+          {job.array ? <span className="text-(--ui-text-tertiary)"> (array)</span> : null}
+        </td>
+        <td className={`${CELL} max-w-56 truncate text-foreground`} title={job.name}>
+          {job.name}
+        </td>
+        <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`}>{job.state}</td>
+        <td className={`${CELL} whitespace-nowrap tabular-nums text-(--ui-text-secondary)`}>{hpcJobProgress(job)}</td>
+        <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`} title={more || undefined}>
+          {job.partition}
+        </td>
+        <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`}>
+          {job.athena ? (
+            <span data-testid={`athena-hpc-job-athena-${job.id}`} title={HPC_JOBS.athenaHint}>
+              {HPC_JOBS.athena}
+            </span>
+          ) : null}
+        </td>
+        <td className={CELL}>
+          <HpcJobRowActions job={job} />
+        </td>
+      </tr>
+      <HpcJobWaitLine job={job} />
+    </>
   )
 }
 

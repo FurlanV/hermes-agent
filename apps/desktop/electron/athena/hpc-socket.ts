@@ -38,6 +38,7 @@ import type { HpcCluster } from './hpc-cluster'
 import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
+import { hpcFactsOn } from './hpc-facts'
 import { hpcFilesOp } from './hpc-files'
 import { hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
 import { installHpcJobNotices } from './hpc-job-notice'
@@ -641,7 +642,12 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       // A job with the resources the user approved (slice 27).
       submit: toldEnded(jobs.op()),
       // The user's jobs (slice 29): listed, and cancelled by id, never another user's.
-      jobs: hpcJobsOp(options.cluster, { athenaDir: options.athenaDir, watch }),
+      // With row F23 on, a waiting job's reason gets a plain sentence beside it (F23 slice 08).
+      jobs: hpcJobsOp(options.cluster, {
+        athenaDir: options.athenaDir,
+        facts: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null),
+        watch
+      }),
       cancel: hpcCancelOp(options.cluster, {
         athenaDir: options.athenaDir,
         log: options.log,
