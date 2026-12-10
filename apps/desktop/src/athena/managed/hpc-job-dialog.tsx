@@ -21,6 +21,8 @@
  *   the agent declared the run will submit at most: those numbers are not fields, because they live in the
  *   workflow's own files. It says that Athena does not check each job of the run, and has Submit and Decline only.
  * - The layout is the session dialog's (hpc-field.tsx).
+ * - Local scratch (F23 slice 04): a field under the wall time, only when main offers it (`offersScratch`, row F23 on).
+ *   Empty asks for none, which gets the cluster's small default. Without the offer the dialog is as before F23.
  */
 
 import { useStore } from '@nanostores/react'
@@ -76,6 +78,9 @@ export const HPC_JOB_DIALOG = {
   partition: 'Slurm partition',
   partitionHint: 'Leave empty for the session’s.',
   reason: 'Why these numbers',
+  scratch: 'Local scratch per node',
+  scratchHint:
+    'Such as 20G or 500M: the job’s own space on the node, exactly this size, gone when the job ends. Leave empty for the cluster’s small default. A large amount can mean a longer wait.',
   script: 'Job script',
   startsIn: 'Runs from',
   submit: 'Submit',
@@ -105,6 +110,17 @@ export const HPC_JOB_PROBLEMS: Readonly<Record<HpcJobProblem, string>> = {
 }
 
 type Values = Record<HpcJobField, string>
+
+/** The fields as main is sent them: without the scratch line when main did not offer it (F23 slice 04). */
+function answered(values: Values, request: HpcJobRequest): Partial<Values> {
+  if (request.offersScratch) {
+    return values
+  }
+
+  const { scratch: _scratch, ...rest } = values
+
+  return rest
+}
 
 function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number }) {
   const [values, setValues] = useState<Values>(() => hpcJobTexts(request.values))
@@ -152,7 +168,7 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
       return
     }
 
-    const checked = checkHpcJobValues(values)
+    const checked = checkHpcJobValues(answered(values, request))
 
     if ('problems' in checked) {
       refuse(checked.problems)
@@ -164,7 +180,12 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
     setFailed(false)
 
     // The values as typed: main is the one that checks them and submits the job with them.
-    const result = await answerHpcJob({ action: 'submit', dontAskAgain, id: request.id, values })
+    const result = await answerHpcJob({
+      action: 'submit',
+      dontAskAgain,
+      id: request.id,
+      values: answered(values, request)
+    })
 
     setBusy(false)
 
@@ -236,6 +257,15 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
             <HpcField {...field('gpus')} label={HPC_JOB_DIALOG.gpus} width="name" />
           </HpcFieldRow>
           <HpcField {...field('time')} hint={HPC_JOB_DIALOG.timeHint} label={HPC_JOB_DIALOG.time} mono width="name" />
+          {request.offersScratch ? (
+            <HpcField
+              {...field('scratch')}
+              hint={HPC_JOB_DIALOG.scratchHint}
+              label={HPC_JOB_DIALOG.scratch}
+              optional
+              width="name"
+            />
+          ) : null}
         </HpcFieldGroup>
         <HpcFieldGroup title={HPC_JOB_DIALOG.groupArray}>
           <HpcFieldRow>

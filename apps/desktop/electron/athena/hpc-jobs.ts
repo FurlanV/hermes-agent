@@ -42,6 +42,9 @@
 //   cluster access (`closeDialogs`), and no new one opens while it is paused.
 // - The log says that a job was proposed, submitted or declined, with its id once submitted; never a value.
 // - The HPC password is in none of this: a reason or a script path that holds it is refused.
+// - Local scratch (F23 slice 04) is one more number, `scratch`, sent as `--tmp`, while row F23 is on (`facts`). With
+//   the row off a proposal that asks for it is answered `scratch_unavailable` before anything else, rather than
+//   submitted without it, and the dialog has no scratch line; a proposal without it is as before F23.
 
 import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -57,6 +60,7 @@ import type { HpcCluster } from './hpc-cluster'
 import { deniedFolderOf, insideFolder } from './hpc-cluster-types'
 import { hpcStartsWorkflow } from './hpc-deny-list'
 import { shellQuote } from './hpc-exec'
+import { hpcFactsOn } from './hpc-facts'
 import { hpcFilePath, hpcResolve } from './hpc-files'
 import { hpcFilesStep, lineValue } from './hpc-files-node'
 import {
@@ -138,6 +142,7 @@ const WIRE: Readonly<Record<HpcJobField, string>> = {
   gpus: 'gpus',
   memory: 'memory',
   partition: 'partition',
+  scratch: 'scratch',
   tasks: 'tasks',
   time: 'time'
 }
@@ -167,6 +172,8 @@ const wire = (values: HpcJobValues): HpcWireJob => {
     gpus: values.gpus,
     memory: texts.memory,
     partition: values.partition,
+    // Only when the job asks for it (F23 slice 04): a job without it is told as before.
+    ...(values.scratchMb === undefined ? {} : { scratch: texts.scratch }),
     tasks: values.tasks,
     time: texts.time
   }
@@ -205,6 +212,8 @@ export type HpcSubmitResult =
         | 'declined'
         | 'failed_to_start'
         | 'no_window'
+        // The proposal asks for local scratch while row F23 is off (F23 slice 04): nothing was asked or submitted.
+        | 'scratch_unavailable'
         | 'session_required'
         | 'submit_unknown'
         | 'timed_out'
@@ -281,6 +290,11 @@ export interface HpcJobsOptions {
   /** Draw the user's eye to the Athena window without taking the focus (a new request opened). */
   attention?: () => void
   cluster: Pick<HpcCluster, 'client' | 'scrubber' | 'signInQuietly'>
+  /**
+   * Whether row F23 is on (`hpcFactsOn`), asked per request: it lets a job ask for local scratch (F23 slice 04).
+   * Default: off, as before F23.
+   */
+  facts?: () => boolean
   /** `hpc.denied_paths` as the signed client config says now. */
   deniedPaths?: () => readonly string[]
   /** Whether an Athena window is there to show a dialog in. */
@@ -442,8 +456,9 @@ export class HpcJobs {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcJobRequest[] {
-    return [...this.open.values()].map(({ id, reason, script, values, workflow, workingDirectory }) => ({
+    return [...this.open.values()].map(({ id, offersScratch, reason, script, values, workflow, workingDirectory }) => ({
       id,
+      ...(offersScratch ? { offersScratch } : {}),
       reason,
       script,
       values,
@@ -484,7 +499,13 @@ export class HpcJobs {
       return { ok: true }
     }
 
-    const checked = checkHpcJobValues(given.values)
+    // A dialog that offered no scratch line takes no scratch amount (F23 slice 04).
+    const answered =
+      request.offersScratch || !given.values || typeof given.values !== 'object'
+        ? given.values
+        : { ...given.values, scratch: undefined }
+
+    const checked = checkHpcJobValues(answered)
 
     if ('problems' in checked) {
       return { ok: false, problems: checked.problems }
@@ -519,6 +540,11 @@ export class HpcJobs {
     if (had) {
       this.changed()
     }
+  }
+
+  /** Whether row F23 is on now (F23 slice 04). */
+  private facts(): boolean {
+    return this.options.facts?.() ?? false
   }
 
   private changed(): void {
@@ -635,6 +661,11 @@ export class HpcJobs {
       if (proposal.given.array !== undefined || proposal.given.arrayParallel !== undefined) {
         problems.array = 'invalid'
       }
+
+      // Nor local scratch (F23 slice 04): the workflow's own profile sets it for its jobs.
+      if (proposal.given.scratch !== undefined) {
+        problems.scratch = 'invalid'
+      }
     }
 
     const checked = checkHpcJobValues({
@@ -718,7 +749,10 @@ export class HpcJobs {
     }
 
     const scrubber = this.options.cluster.scrubber()
-    const options = hpcScriptOptionsRefused(text, values).map(option => scrubber.text(option).slice(0, 100))
+
+    const options = hpcScriptOptionsRefused(text, values, { scratch: this.facts() }).map(option =>
+      scrubber.text(option).slice(0, 100)
+    )
 
     return options.length > 0 ? { options, problem: 'sbatch_lines', script, status: 'script_refused' } : null
   }
@@ -745,6 +779,15 @@ export class HpcJobs {
 
   private async propose(args: Record<string, unknown>, signal: AbortSignal): Promise<HpcSubmitResult> {
     const proposal = this.readArgs(args)
+    const scratch = proposal.given.scratch
+
+    // Local scratch while row F23 is off (F23 slice 04): said, never dropped, before anything else is done.
+    if (scratch !== undefined && String(scratch).trim() !== '' && !this.facts()) {
+      this.log('[athena] hpc job: asks for local scratch, which row F23 does not offer; refused')
+
+      return { status: 'scratch_unavailable' }
+    }
+
     const key = hpcChatKey(this.options.athenaDir, proposal.chat)
     const first = await this.ready(key)
 
@@ -1092,6 +1135,8 @@ export class HpcJobs {
     const request: Open = {
       id: randomBytes(16).toString('hex'),
       key,
+      // The scratch line, for a job script while row F23 is on (F23 slice 04).
+      ...(workflow === null && this.facts() ? { offersScratch: true as const } : {}),
       reason: proposal.reason,
       script,
       settle,
@@ -1137,6 +1182,8 @@ export function installAthenaHpcJobs(options: InstallHpcJobsOptions): HpcJobs {
     attention: options.attention,
     cluster: options.cluster,
     deniedPaths: options.deniedPaths,
+    // Row F23, asked per request (F23 slice 04).
+    facts: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null),
     hasWindow: () => live().length > 0,
     log: options.log,
     onChange: requests => {

@@ -1,8 +1,9 @@
 // F23: a stand-in cluster and main's pieces as they are installed, for the tests of what row F23 gates
-// (hpc-facts.test.ts, hpc-wait-reasons.test.ts). The login node runs real commands in a throwaway home
-// (hpc-shell.test-helper.ts), with stand-in `squeue` and `sacct` on its PATH that print little files there, as in
-// hpc-job-list.test.ts and hpc-view.test.ts. The node's commands run as this computer's user.
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+// (hpc-facts.test.ts, hpc-wait-reasons.test.ts, hpc-job-scratch.test.ts). The login node runs real commands in a
+// throwaway home (hpc-shell.test-helper.ts), with stand-in `squeue`, `sacct` and `sbatch` on its PATH that print
+// little files there or write down how they were called, as in hpc-job-list.test.ts, hpc-view.test.ts and
+// hpc-jobs.test.ts. The node's commands run as this computer's user.
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import path from 'node:path'
 
@@ -10,7 +11,8 @@ import { expect, vi } from 'vitest'
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
-import { fakeAthenaWindow } from './hpc-agent-session.test-helper'
+import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper'
+import { HPC_JOB_CHANNELS, type HpcJobAnswerResult, type HpcJobRequest } from './hpc-job-types'
 import { type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { readPointer, request } from './hpc-socket.test-helper'
@@ -39,6 +41,39 @@ const SACCT = String.raw`#!/bin/bash
 exit 0
 `
 
+/**
+ * `sbatch` (F23 slice 04): each call is a block of `sbatch.log`, its arguments one per line; `--test-only` answers as
+ * Slurm does, a submission a new job id.
+ */
+const SBATCH = String.raw`#!/bin/bash
+{ echo "---"; printf '%s\n' "$@"; } >> "$HOME/sbatch.log"
+for a in "$@"; do [ "$a" = --test-only ] && { echo "sbatch: Job 4242 to start at 2026-12-10T03:00:00" >&2; exit 0; }; done
+n=$(( $(cat "$HOME/sbatch.n" 2>/dev/null || echo 3000) + 1 ))
+echo "$n" > "$HOME/sbatch.n"
+echo "$n"
+`
+
+/** The calls of the stand-in `sbatch`, each as its arguments. */
+export function sbatchCalls(h: ShellHarness): string[][] {
+  const file = path.join(h.clusterHome, 'sbatch.log')
+
+  return existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .split('---\n')
+        .filter(Boolean)
+        .map(block => block.trimEnd().split('\n'))
+    : []
+}
+
+/** A job script in the project folder with these `#SBATCH` lines; answers its path as the cluster resolves it. */
+export function jobScript(h: ShellHarness, directives: readonly string[] = [], name = 'job.sh'): string {
+  const file = path.join(h.project, name)
+
+  writeFileSync(file, `#!/bin/bash\n${directives.map(line => `#SBATCH ${line}\n`).join('')}sort big.tsv > out.tsv\n`)
+
+  return realpathSync(file)
+}
+
 /** A node with the stand-ins, signed in. Close it with `h.close()`. */
 export async function factsNode(): Promise<ShellHarness> {
   const h = await startShellHarness({ profile: 'export PATH="$HOME/bin:$PATH"\n' })
@@ -47,7 +82,8 @@ export async function factsNode(): Promise<ShellHarness> {
 
   for (const [name, text] of [
     ['squeue', SQUEUE],
-    ['sacct', SACCT]
+    ['sacct', SACCT],
+    ['sbatch', SBATCH]
   ] as const) {
     writeFileSync(path.join(h.clusterHome, 'bin', name), text)
     chmodSync(path.join(h.clusterHome, 'bin', name), 0o755)
@@ -108,6 +144,11 @@ export const QUEUE: readonly FactsQueued[] = [
 export interface FactsSetup {
   /** Row F23's flag in the config; unset, the build default. */
   f23?: 'off' | 'on'
+  /**
+   * The socket's dialogs go to an Athena window (F23 slice 04: `submit`), whose answers come over its IPC. Unset, the
+   * socket has no window, as for `jobs`.
+   */
+  window?: boolean
 }
 
 /**
@@ -152,19 +193,31 @@ export async function installFacts(h: ShellHarness, setup: FactsSetup = {}) {
   })
 
   const server = installAthenaHpcSocket({
-    allWindows: () => [],
+    allWindows: setup.window ? window.allWindows : () => [],
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,
     clientConfig,
     cluster: h.cluster,
-    ipcMain: { handle: () => {} },
+    ipcMain: setup.window ? window.ipcMain : { handle: () => {} },
+    ...(setup.window ? { jobTimings: { waitMs: 10_000 }, sessionTimings: { waitMs: 10_000 } } : {}),
     log: () => {},
     timings: { handshakeMs: 500, pingMs: 20 }
   })
 
   await vi.waitFor(() => expect(server.listening).toBe(true))
 
+  /** The job the window shows now, if any. */
+  const shownJob = () =>
+    (
+      window.sent.filter(message => message.channel === HPC_JOB_CHANNELS.changed).at(-1)?.payload as
+        HpcJobRequest[] | undefined
+    )?.[0]
+
   return {
+    /** Accept a session for the chat in the window (needs `window`). */
+    accept: (chat = 'chat-1') => acceptSession(readPointer(h.athenaDir), window, { chat }),
+    /** The user's answer to a job dialog, from the window's main frame (needs `window`). */
+    answerJob: (answer: unknown) => window.invoke(HPC_JOB_CHANNELS.answer, answer) as HpcJobAnswerResult,
     close: () => quit.forEach(listener => listener()),
     /** What `hpc_jobs` is answered over the socket. */
     jobs: async (args: Record<string, unknown> = {}) =>
@@ -172,6 +225,18 @@ export async function installFacts(h: ShellHarness, setup: FactsSetup = {}) {
         string,
         unknown
       >,
+    /** The job the window shows now, if any (needs `window`). */
+    shownJob,
+    /** What `hpc_submit` is answered over the socket (needs `window` for a dialog). */
+    submit: async (args: Record<string, unknown>) =>
+      (await request(readPointer(h.athenaDir), 'submit', { chat: 'chat-1', reason: 'Sorts a 300 GB file.', ...args }))
+        .result?.result as Record<string, unknown>,
+    /** Wait until the window shows a job (needs `window`). */
+    waitForJob: async (): Promise<HpcJobRequest> => {
+      await vi.waitFor(() => expect(shownJob()).toBeDefined(), { timeout: 15_000 })
+
+      return shownJob()!
+    },
     /** The HPC page's list. */
     view: () => window.invoke(HPC_VIEW_CHANNELS.jobs, { refresh: true }) as Promise<HpcViewJobsResult>
   }

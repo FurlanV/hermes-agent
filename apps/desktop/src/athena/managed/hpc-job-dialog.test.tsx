@@ -311,3 +311,76 @@ describe('the HPC job dialog', () => {
     expect(main.api.pending).not.toHaveBeenCalled()
   })
 })
+
+// F23 slice 04: local scratch, offered by main only while row F23 is on (`offersScratch`).
+describe('the scratch line of the HPC job dialog (F23 slice 04)', () => {
+  const offered = (id: string, values: Partial<HpcJobValues> = {}): HpcJobRequest => ({
+    ...request(id, values),
+    offersScratch: true
+  })
+
+  test('shows the agent`s amount under the wall time; the user`s amount is sent and follows the totals', async () => {
+    const main = fakeMain([offered('j1', { array: null, arrayParallel: null, scratchMb: 100 * 1024 })])
+
+    open(main)
+
+    const dialog = await shown()
+
+    expect(field('scratch').value).toBe('100G')
+    expect(dialog.textContent).toContain(HPC_JOB_DIALOG.scratch)
+    expect(dialog.textContent).toContain('Leave empty for the cluster’s small default')
+    expect(totals()).toContain('100G of local scratch')
+
+    type('scratch', '150G')
+    expect(totals()).toContain('150G of local scratch')
+
+    submit()
+    await gone()
+    expect(main.answers).toEqual([
+      expect.objectContaining({ action: 'submit', id: 'j1', values: expect.objectContaining({ scratch: '150G' }) })
+    ])
+    expect(main.submitted).toEqual([{ ...VALUES, array: null, arrayParallel: null, scratchMb: 150 * 1024 }])
+  })
+
+  test('empty asks for none; a wrong amount is said at its field and nothing is sent', async () => {
+    const main = fakeMain([offered('j1')])
+
+    open(main)
+    await shown()
+    expect(field('scratch').value).toBe('')
+    expect(totals()).not.toContain('scratch')
+
+    type('scratch', 'lots')
+    submit()
+    expect((await screen.findByTestId('athena-hpc-job-problem-scratch')).textContent).toBe(HPC_JOB_PROBLEMS.invalid)
+    expect(main.answers).toEqual([])
+
+    type('scratch', '')
+    submit()
+    await gone()
+    expect(main.submitted).toEqual([VALUES])
+  })
+
+  test('with row F23 off main offers no scratch line: the dialog is as before', async () => {
+    const main = fakeMain([request('j1')])
+
+    open(main)
+
+    const dialog = await shown()
+
+    expect(field('scratch')).toBeNull()
+    expect(dialog.textContent).not.toContain(HPC_JOB_DIALOG.scratch)
+    expect(
+      [...window.document.querySelectorAll<HTMLInputElement>('[name^="athena-hpc-job-"]')].map(input => input.name)
+    ).toEqual(
+      ['tasks', 'cpusPerTask', 'memory', 'gpus', 'time', 'array', 'arrayParallel', 'account', 'partition'].map(
+        name => `athena-hpc-job-${name}`
+      )
+    )
+
+    submit()
+    await gone()
+    expect(main.answers[0]).toMatchObject({ action: 'submit', id: 'j1' })
+    expect((main.answers[0] as { values: object }).values).not.toHaveProperty('scratch')
+  })
+})

@@ -13,6 +13,9 @@
 // - GPUs are asked for with `--gres=gpu:<n>`, per node, which every Slurm of the last years takes.
 // - An array is Slurm's `--array` list (`0-99`, `1,3,5`, `0-99:2`); how many of its tasks run at once is a field of
 //   its own, written as `%<n>` after the list. A list typed with `%<n>` is split into the two.
+// - Local scratch (F23 slice 04, behind row F23) is `--tmp`, per node, read like the memory. The cluster turns it into
+//   its GRES `localhd` and gives the job a file system of exactly that size on the node, `$SCRATCH` and `$TMPDIR`
+//   inside the job. A job that asks for none sends no flag and gets the cluster's small default.
 
 import { slurmName } from './hpc-cluster-types'
 
@@ -48,7 +51,7 @@ export type HpcJobNoticeOutcome = 'delivered' | 'failed' | 'unknown'
 
 /** The values of a job the user may change in the dialog. */
 export type HpcJobField =
-  'account' | 'array' | 'arrayParallel' | 'cpusPerTask' | 'gpus' | 'memory' | 'partition' | 'tasks' | 'time'
+  'account' | 'array' | 'arrayParallel' | 'cpusPerTask' | 'gpus' | 'memory' | 'partition' | 'scratch' | 'tasks' | 'time'
 
 export const HPC_JOB_FIELDS: readonly HpcJobField[] = [
   'tasks',
@@ -56,6 +59,7 @@ export const HPC_JOB_FIELDS: readonly HpcJobField[] = [
   'memory',
   'gpus',
   'time',
+  'scratch',
   'array',
   'arrayParallel',
   'account',
@@ -76,6 +80,11 @@ export interface HpcJobValues {
   /** Memory per node, in MiB. */
   memoryMb: number
   partition: null | string
+  /**
+   * Local scratch per node, in MiB (F23 slice 04): `--tmp`. Absent when the job asks for none, which gets the
+   * cluster's small default; so a job without it is the same object as before F23.
+   */
+  scratchMb?: number
   tasks: number
   /** The wall time, in seconds. */
   timeSeconds: number
@@ -106,6 +115,11 @@ export const HPC_WORKFLOW_MAX_JOBS = 10_000
 export interface HpcJobRequest {
   /** Made by main for this request; an answer names it. */
   id: string
+  /**
+   * Whether the dialog offers local scratch (F23 slice 04): set, and only then, for a job script while row F23 is on.
+   * Absent, the dialog has no scratch line and main takes no scratch amount in the answer.
+   */
+  offersScratch?: true
   /** Why the agent asks for these numbers, in its own words. */
   reason: string
   /** The job script, a full path on the cluster; empty for a workflow run. */
@@ -162,6 +176,8 @@ export const HPC_JOB_LIMITS = Object.freeze({
   cpusPerTask: 4096,
   gpus: 64,
   memoryMb: 64 * 1024 * 1024,
+  // As the memory's: no node's own disk comes near it, and `100T` typed for `100G` is refused.
+  scratchMb: 64 * 1024 * 1024,
   tasks: 100_000,
   timeSeconds: 365 * 24 * 3600
 })
@@ -187,12 +203,12 @@ function count(value: unknown, min: number, max: number): HpcJobProblem | null |
   return number > max ? 'too_large' : number
 }
 
-/** Memory as Slurm reads it (a number of MiB, or with K, M, G or T), in MiB; rounded up. */
-export function hpcJobMemory(value: unknown): HpcJobProblem | number {
+/** A size as Slurm reads it (a number of MiB, or with K, M, G or T), in MiB; rounded up. Undefined when empty. */
+function size(value: unknown, max: number): HpcJobProblem | number | undefined {
   const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : ''
 
   if (text === '') {
-    return 'required'
+    return undefined
   }
 
   const match = /^(\d+(?:\.\d+)?)\s*([KMGT])?B?$/i.exec(text)
@@ -208,7 +224,17 @@ export function hpcJobMemory(value: unknown): HpcJobProblem | number {
     return 'invalid'
   }
 
-  return mb > HPC_JOB_LIMITS.memoryMb ? 'too_large' : mb
+  return mb > max ? 'too_large' : mb
+}
+
+/** Memory as Slurm reads it (a number of MiB, or with K, M, G or T), in MiB; rounded up. */
+export function hpcJobMemory(value: unknown): HpcJobProblem | number {
+  return size(value, HPC_JOB_LIMITS.memoryMb) ?? 'required'
+}
+
+/** Local scratch (F23 slice 04), read as the memory is, in MiB; null when empty: none asked for. */
+export function hpcJobScratch(value: unknown): HpcJobProblem | null | number {
+  return size(value, HPC_JOB_LIMITS.scratchMb) ?? null
 }
 
 /** Memory as it is shown and passed to Slurm: whole GiB with `G`, else MiB with `M`. */
@@ -328,6 +354,7 @@ export function checkHpcJobValues(input: unknown): { problems: HpcJobProblems } 
   const cpus = count(given.cpusPerTask ?? 1, 1, HPC_JOB_LIMITS.cpusPerTask) ?? 1
   const gpus = count(given.gpus ?? 0, 0, HPC_JOB_LIMITS.gpus) ?? 0
   const memory = hpcJobMemory(given.memory)
+  const scratch = hpcJobScratch(given.scratch)
   const time = hpcJobTime(given.time)
   const array = hpcJobArray(arrayText)
   const parallel = count(parallelText, 1, HPC_JOB_LIMITS.arrayTasks)
@@ -339,6 +366,7 @@ export function checkHpcJobValues(input: unknown): { problems: HpcJobProblems } 
     ['cpusPerTask', cpus],
     ['gpus', gpus],
     ['memory', memory],
+    ['scratch', scratch],
     ['time', time],
     ['arrayParallel', parallel]
   ] as const) {
@@ -375,6 +403,7 @@ export function checkHpcJobValues(input: unknown): { problems: HpcJobProblems } 
       gpus: gpus as number,
       memoryMb: memory as number,
       partition: partition as null | string,
+      ...(typeof scratch === 'number' ? { scratchMb: scratch } : {}),
       tasks: tasks as number,
       timeSeconds: time as number
     }
@@ -391,6 +420,7 @@ export function hpcJobTexts(values: HpcJobValues): Record<HpcJobField, string> {
     gpus: String(values.gpus),
     memory: hpcJobMemoryText(values.memoryMb),
     partition: values.partition ?? '',
+    scratch: values.scratchMb === undefined ? '' : hpcJobMemoryText(values.scratchMb),
     tasks: String(values.tasks),
     time: hpcJobTimeText(values.timeSeconds)
   }
@@ -401,6 +431,9 @@ export function sameHpcJobField(a: HpcJobValues, b: HpcJobValues, field: HpcJobF
   switch (field) {
     case 'memory':
       return a.memoryMb === b.memoryMb
+
+    case 'scratch':
+      return a.scratchMb === b.scratchMb
 
     case 'time':
       return a.timeSeconds === b.timeSeconds
@@ -441,11 +474,14 @@ export function hpcJobTotals(values: HpcJobValues): HpcJobTotals {
 /** The totals in one sentence, as the dialog and the agent are told them. */
 export function hpcJobTotalsText(values: HpcJobValues): string {
   const totals = hpcJobTotals(values)
+  // Local scratch the tasks at once hold together (F23 slice 04); said only when the job asks for some.
+  const scratchMb = totals.atOnce * (values.scratchMb ?? 0)
 
   const held = [
     `${totals.cpus} CPU${totals.cpus === 1 ? '' : 's'}`,
     `${hpcJobMemoryText(totals.memoryMb)} of memory`,
-    ...(totals.gpus > 0 ? [`${totals.gpus} GPU${totals.gpus === 1 ? '' : 's'}`] : [])
+    ...(totals.gpus > 0 ? [`${totals.gpus} GPU${totals.gpus === 1 ? '' : 's'}`] : []),
+    ...(scratchMb > 0 ? [`${hpcJobMemoryText(scratchMb)} of local scratch`] : [])
   ].join(', ')
 
   const hours = `at most ${totals.cpuHours.toLocaleString('en-US')} CPU-hour${totals.cpuHours === 1 ? '' : 's'}`
@@ -464,6 +500,7 @@ export function hpcSbatchFlags(values: HpcJobValues): string[] {
     `--cpus-per-task=${values.cpusPerTask}`,
     `--mem=${hpcJobMemoryText(values.memoryMb)}`,
     `--time=${hpcJobTimeText(values.timeSeconds)}`,
+    ...(values.scratchMb === undefined ? [] : [`--tmp=${hpcJobMemoryText(values.scratchMb)}`]),
     ...(values.gpus > 0 ? [`--gres=gpu:${values.gpus}`] : []),
     ...(values.array === null
       ? []
@@ -476,7 +513,8 @@ export function hpcSbatchFlags(values: HpcJobValues): string[] {
 /**
  * Whether a job is at or under what the user allowed with "Do not ask again" (slice 33): every number at or below,
  * an array of no more tasks and no more at once, and the same account and partition. Job by job: nothing is added
- * up across the queue (the Slurm account does that).
+ * up across the queue (the Slurm account does that). Local scratch (F23 slice 04) counts as a number: none asked for
+ * is the least, so a job that asks for some is not within an approval that asked for none.
  */
 export function hpcJobWithin(values: HpcJobValues, allowed: HpcJobValues): boolean {
   const job = hpcJobTotals(values)
@@ -487,6 +525,7 @@ export function hpcJobWithin(values: HpcJobValues, allowed: HpcJobValues): boole
     values.cpusPerTask <= allowed.cpusPerTask &&
     values.memoryMb <= allowed.memoryMb &&
     values.gpus <= allowed.gpus &&
+    (values.scratchMb ?? 0) <= (allowed.scratchMb ?? 0) &&
     values.timeSeconds <= allowed.timeSeconds &&
     job.arrayTasks <= limit.arrayTasks &&
     job.atOnce <= limit.atOnce &&
@@ -520,6 +559,9 @@ export function hpcWorkflowTotalsText(values: HpcJobValues, maxJobs: number): st
 // change what the job holds. Anything else, or a word that is no option, refuses the script, and the agent moves it
 // into hpc_submit's fields. Slurm reads these lines up to the first line that is neither blank nor a comment, as this
 // does; it also takes a long option's abbreviation, which is refused here: only full names are known.
+//
+// Local scratch (F23 slice 04) is a resource too: `--tmp` is not on the list, and with row F23 on a `--gres` that asks
+// for the cluster's `localhd` is refused even when main sends GPUs, so the agent moves it into the `scratch` field.
 
 /** Long options a script may set: whether each takes a value. Those main always sets come last. */
 const HPC_SCRIPT_OPTIONS: Readonly<Record<string, boolean>> = {
@@ -575,6 +617,9 @@ const HPC_SCRIPT_SHORT: Readonly<Record<string, string>> = {
   q: 'qos',
   t: 'time'
 }
+
+/** What the cluster calls local scratch in a GRES request (`--gres=localhd:<MB>`). */
+const HPC_SCRATCH_GRES = /localhd/i
 
 /** The most refused options named back. */
 const HPC_SCRIPT_MAX_REFUSED = 20
@@ -640,9 +685,14 @@ export function hpcScriptDirectives(script: string): string[][] {
 /**
  * The options of a script's `#SBATCH` lines that main's flags would not cover for these values, as the script writes
  * them (`--nodes`, `-G`), each once; empty when every line is covered. A word that is no option is named too, unless
- * it comes after a comment (`# memory for bwa`).
+ * it comes after a comment (`# memory for bwa`). With `rules.scratch` (row F23 on), a `--gres` that asks for local
+ * scratch is refused whatever the values.
  */
-export function hpcScriptOptionsRefused(script: string, values: HpcJobValues): string[] {
+export function hpcScriptOptionsRefused(
+  script: string,
+  values: HpcJobValues,
+  rules: { scratch?: boolean } = {}
+): string[] {
   const refused = new Set<string>()
 
   for (const words of hpcScriptDirectives(script)) {
@@ -674,12 +724,16 @@ export function hpcScriptOptionsRefused(script: string, values: HpcJobValues): s
       const sent = name !== undefined && Object.hasOwn(HPC_SCRIPT_SENT_OPTIONS, name)
       const takesValue = free ? HPC_SCRIPT_OPTIONS[name!] : sent ? true : undefined
       const inline = long ? equals >= 0 : word.length > 2
+      const next = !inline && at + 1 < words.length && !words[at + 1]!.startsWith('-') ? words[at + 1]! : ''
+      const value = inline ? (long ? word.slice(equals + 1) : word.slice(2)) : next
 
       const allowed =
         takesValue !== undefined &&
         (free || HPC_SCRIPT_SENT_OPTIONS[name!]!(values)) &&
         // A flag with something after it (`-Hn4`, `--hold=1`) is not read here.
-        (takesValue || !inline)
+        (takesValue || !inline) &&
+        // Local scratch goes in its own field, never in a GRES line (F23 slice 04).
+        !(rules.scratch && name === 'gres' && HPC_SCRATCH_GRES.test(value))
 
       if (!allowed) {
         refused.add(written)

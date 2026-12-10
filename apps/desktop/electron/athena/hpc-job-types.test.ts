@@ -9,6 +9,7 @@ import {
   hpcJobArray,
   hpcJobMemory,
   hpcJobMemoryText,
+  hpcJobScratch,
   hpcJobTexts,
   hpcJobTime,
   hpcJobTimeText,
@@ -353,5 +354,107 @@ describe('a script`s own #SBATCH lines (slice 07: flags win only for what they s
     expect(
       hpcScriptOptionsRefused(`${lines('--nodes 2 --exclusive', '-N 3')}#SBATCH --gpus=8\n`, ONE)
     ).toEqual(['--nodes', '--exclusive', '-N'])
+  })
+})
+
+describe('local scratch (F23 slice 04)', () => {
+  const lines = (...directives: string[]) =>
+    `#!/bin/bash\n${directives.map(d => `#SBATCH ${d}`).join('\n')}\nsort big.tsv\n`
+
+  test('is read as the memory is; empty is none, which the cluster gives its small default', () => {
+    expect(hpcJobScratch('100G')).toBe(100 * 1024)
+    expect(hpcJobScratch('500M')).toBe(500)
+    expect(hpcJobScratch('2t')).toBe(2 * 1024 * 1024)
+    expect(hpcJobScratch(' 20G ')).toBe(20 * 1024)
+    expect(hpcJobScratch(1024)).toBe(1024)
+
+    for (const none of ['', '  ', null, undefined]) {
+      expect(hpcJobScratch(none)).toBeNull()
+    }
+
+    expect(hpcJobScratch('lots')).toBe('invalid')
+    expect(hpcJobScratch('0')).toBe('invalid')
+    expect(hpcJobScratch('-1G')).toBe('invalid')
+    // A typing mistake, not a disk: past the same bound as the memory's.
+    expect(hpcJobScratch('100T')).toBe('too_large')
+    expect(hpcJobScratch('64T')).toBe(64 * 1024 * 1024)
+  })
+
+  test('is a field of the job`s values, absent when the job asks for none', () => {
+    expect(HPC_JOB_FIELDS).toContain('scratch')
+
+    const none = checkHpcJobValues({ cpusPerTask: 4, memory: '16G', time: '2:00:00', scratch: '' })
+
+    expect(none).toEqual({ values: ONE })
+    expect('values' in none && Object.hasOwn(none.values, 'scratchMb')).toBe(false)
+    expect(checkHpcJobValues({ cpusPerTask: 4, memory: '16G', time: '2:00:00', scratch: '100G' })).toEqual({
+      values: { ...ONE, scratchMb: 100 * 1024 }
+    })
+    expect(checkHpcJobValues({ cpusPerTask: 4, memory: '16G', time: '2:00:00', scratch: '100 gigs' })).toEqual({
+      problems: { scratch: 'invalid' }
+    })
+  })
+
+  test('goes to the dialog`s field and back unchanged', () => {
+    const job = { ...ONE, scratchMb: 1536 }
+
+    expect(hpcJobTexts(job).scratch).toBe('1536M')
+    expect(hpcJobTexts(ONE).scratch).toBe('')
+    expect(checkHpcJobValues(hpcJobTexts(job))).toEqual({ values: job })
+    expect(checkHpcJobValues(hpcJobTexts(ONE))).toEqual({ values: ONE })
+  })
+
+  test('is sent as --tmp after the wall time; a job without it sends no flag', () => {
+    expect(hpcSbatchFlags({ ...ONE, scratchMb: 100 * 1024 })).toEqual([
+      '--ntasks=1',
+      '--cpus-per-task=4',
+      '--mem=16G',
+      '--time=02:00:00',
+      '--tmp=100G'
+    ])
+    expect(hpcSbatchFlags(ONE).some(flag => flag.startsWith('--tmp'))).toBe(false)
+  })
+
+  test('is in the totals, for the tasks at once, only when asked for', () => {
+    expect(hpcJobTotalsText({ ...ONE, scratchMb: 100 * 1024 })).toBe(
+      'One job: up to 4 CPUs, 16G of memory, 100G of local scratch for up to 02:00:00, at most 8 CPU-hours.'
+    )
+    expect(hpcJobTotalsText({ ...ONE, array: '0-9', arrayParallel: 2, scratchMb: 1024 })).toContain(
+      '32G of memory, 2G of local scratch at the same time'
+    )
+    expect(hpcJobTotalsText(ONE)).not.toContain('scratch')
+  })
+
+  test('"Do not ask again" counts it: none is the least, more than allowed is not within', () => {
+    const allowed = { ...ONE, scratchMb: 100 * 1024 }
+
+    expect(hpcJobWithin(allowed, allowed)).toBe(true)
+    expect(hpcJobWithin({ ...ONE, scratchMb: 50 * 1024 }, allowed)).toBe(true)
+    expect(hpcJobWithin(ONE, allowed)).toBe(true)
+    expect(hpcJobWithin({ ...ONE, scratchMb: 100 * 1024 + 1 }, allowed)).toBe(false)
+    expect(hpcJobWithin({ ...ONE, scratchMb: 1 }, ONE)).toBe(false)
+  })
+
+  test('a script`s --tmp is refused; with the row on, so is a --gres that asks for localhd, GPUs or not', () => {
+    const gpu = { ...ONE, gpus: 1 }
+
+    expect(hpcScriptOptionsRefused(lines('--tmp=50G'), { ...ONE, scratchMb: 1024 }, { scratch: true })).toEqual([
+      '--tmp'
+    ])
+    expect(hpcScriptOptionsRefused(lines('--tmp=50G'), ONE)).toEqual(['--tmp'])
+
+    for (const directive of [
+      '--gres=localhd:1024',
+      '--gres=gpu:1,localhd:1024',
+      '--gres localhd:1024',
+      '--gres=LOCALHD:10'
+    ]) {
+      expect(hpcScriptOptionsRefused(lines(directive), gpu, { scratch: true }), directive).toEqual(['--gres'])
+    }
+
+    // A GPU line alone is covered by main's GPUs, as before; and with the row off, a GPU job's --gres is as before.
+    expect(hpcScriptOptionsRefused(lines('--gres=gpu:1'), gpu, { scratch: true })).toEqual([])
+    expect(hpcScriptOptionsRefused(lines('--gres=gpu:1,localhd:1024'), gpu)).toEqual([])
+    expect(hpcScriptOptionsRefused(lines('--gres=localhd:1024'), ONE)).toEqual(['--gres'])
   })
 })
