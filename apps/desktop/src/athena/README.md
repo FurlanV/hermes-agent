@@ -1292,7 +1292,9 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     field is `HpcField` (`src/athena/managed/hpc-field.tsx`, shared with the
     session dialog): the label above it, a problem directly under it, the hint
     below, an example as placeholder (`HPC_SETTINGS_EXAMPLES`, values the
-    form's rules take), "Optional" as a tag, a mark on a field that is needed.
+    form's rules take; the partition has none since F23, and its hint says to
+    leave it empty unless the HPC team gave the user one: the cluster chooses
+    from what a job asks for), "Optional" as a tag, a mark on a field that is needed.
     Names are about 18rem wide; paths and lists of folders take the panel's
     width, in the monospace font. The box of a field uses the app's own stroke
     and surface tokens (`--ui-stroke-secondary`,

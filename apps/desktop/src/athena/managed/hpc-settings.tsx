@@ -127,7 +127,7 @@ export const HPC_SETTINGS = {
     'Stops the agent from using the cluster at once and cuts off a command it is running. Jobs already on the cluster keep running, you stay signed in, and local models keep working.',
   pausedHint:
     'Cluster access is paused: the agent cannot use the cluster until you turn this off. Jobs already on the cluster keep running, you stay signed in, and local models keep working. Test connection still works.',
-  partitionHint: 'The Slurm partition your jobs go to.',
+  partitionHint: 'Leave empty unless the HPC team gave you one. The cluster chooses from what a job asks for.',
   passwordSaved: 'Password saved on this computer',
   projectFolder: 'Project folder',
   projectFolderHint: 'Where Athena works on the cluster: the full path of a folder of your own.',
@@ -157,10 +157,13 @@ export const HPC_SETTINGS = {
   writeFoldersHint: 'Folders the agent may also write and delete files in, beside the working directory.'
 } as const
 
-/** What a field shows while it is empty: a value the form's own rules take (`checkHpcSettings`). */
-export const HPC_SETTINGS_EXAMPLES: Readonly<Record<'account' | 'partition' | 'projectFolder' | 'username', string>> = {
+/**
+ * What a field shows while it is empty: a value the form's own rules take (`checkHpcSettings`). The partition has
+ * none (F23): the cluster chooses one from what a job asks for, so the field is left empty unless the HPC team
+ * gave the user one, and a made-up name would read as one to type.
+ */
+export const HPC_SETTINGS_EXAMPLES: Readonly<Record<'account' | 'projectFolder' | 'username', string>> = {
   account: 'mylab',
-  partition: 'gpu',
   projectFolder: defaultProjectFolder('jdoe'),
   username: 'jdoe'
 }
@@ -527,7 +530,6 @@ function HpcSettingsForm({
             hint={HPC_SETTINGS.partitionHint}
             label={HPC_SETTINGS.partition}
             optional
-            placeholder={HPC_SETTINGS_EXAMPLES.partition}
             width="name"
           />
         </HpcFieldRow>

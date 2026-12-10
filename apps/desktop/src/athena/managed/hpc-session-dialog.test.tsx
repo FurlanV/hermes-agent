@@ -609,7 +609,8 @@ describe('the HPC session dialog: how it reads', () => {
     for (const [name, label, hint] of labels) {
       expect(screen.getByLabelText(label), name).toBe(field(name))
       expect(described(name), name).toContain(hint)
-      expect(field(name).getAttribute('placeholder'), name).toBeTruthy()
+      // The partition has no example (F23), as in the settings form.
+      expect(field(name).getAttribute('placeholder'), name)[name === 'partition' ? 'toBeNull' : 'toBeTruthy']()
     }
 
     // The fields come in the order of the groups.
@@ -635,7 +636,7 @@ describe('the HPC session dialog: how it reads', () => {
 
   test('the examples are values the dialog itself takes', () => {
     expect(checkHpcSessionValues({ ...HPC_SESSION_EXAMPLES, writeFolders: '' })).toEqual({
-      values: { ...HPC_SESSION_EXAMPLES, writeFolders: [] }
+      values: { ...HPC_SESSION_EXAMPLES, partition: null, writeFolders: [] }
     })
   })
 
@@ -757,5 +758,18 @@ describe('the HPC session dialog: what it says of the cluster (F23)', () => {
 
     expect(field('writeFolders').value).toBe('')
     expect(dialog.textContent).not.toMatch(/scratch/i)
+  })
+
+  test('the partition says when to leave it empty and shows no example', async () => {
+    open(fakeMain([request('r1', { partition: null })]))
+
+    const dialog = await shown()
+
+    expect(dialog.textContent).toContain(
+      'Leave empty unless the HPC team gave you one. The cluster chooses from what a job asks for.'
+    )
+    expect(field('partition').value).toBe('')
+    expect(field('partition').getAttribute('placeholder')).toBeNull()
+    expect(dialog.innerHTML).not.toMatch(/\bgpu\b/i)
   })
 })

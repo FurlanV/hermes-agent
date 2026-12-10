@@ -1278,7 +1278,8 @@ describe('Settings › HPC cluster: how the form reads', () => {
     for (const [name, label, hint] of labels) {
       // A real <label> for the field: a click on it, and a screen reader, find the field.
       expect(screen.getByLabelText(label), name).toBe(control(name))
-      expect(control(name).getAttribute('placeholder'), name).toBeTruthy()
+      // The partition has no example (F23): a made-up name would read as one to type.
+      expect(control(name).getAttribute('placeholder'), name)[name === 'partition' ? 'toBeNull' : 'toBeTruthy']()
       expect(described(name), name).toContain(hint)
       expect(control(name).getAttribute('aria-invalid'), name).toBeNull()
     }
@@ -1292,7 +1293,7 @@ describe('Settings › HPC cluster: how the form reads', () => {
 
   test('the examples are values the form itself takes', () => {
     expect(checkHpcSettings({ ...HPC_SETTINGS_EXAMPLES, writeFolders: '' })).toEqual({
-      settings: { ...HPC_SETTINGS_EXAMPLES, writeFolders: [] }
+      settings: { ...HPC_SETTINGS_EXAMPLES, partition: null, writeFolders: [] }
     })
   })
 
@@ -1446,5 +1447,27 @@ describe('Settings › HPC cluster: what the form says of the cluster (F23)', ()
 
     expect(section.textContent).toContain(HPC_SETTINGS.writeFoldersHint)
     expect(section.textContent).not.toMatch(/scratch/i)
+  })
+
+  test('"Default partition" says when to leave it empty, shows no example, and an empty one is saved as none', async () => {
+    const main = fakeMain()
+
+    open(main)
+
+    const section = await shown()
+
+    expect(screen.getByLabelText('Default partition')).toBe(field('partition'))
+    expect(section.textContent).toContain(
+      'Leave empty unless the HPC team gave you one. The cluster chooses from what a job asks for.'
+    )
+    expect(section.textContent).not.toContain('The Slurm partition your jobs go to.')
+    expect(field('partition').getAttribute('placeholder')).toBeNull()
+    expect(section.innerHTML).not.toMatch(/\bgpu\b/i)
+
+    type('username', USER)
+    save()
+    await waitFor(() => expect(screen.getByTestId('athena-hpc-note').textContent).toBe(HPC_SETTINGS.saved))
+    expect(main.api.save).toHaveBeenCalledWith(expect.objectContaining({ partition: '' }))
+    expect(main.settings).toMatchObject({ partition: null, username: USER })
   })
 })
