@@ -154,8 +154,7 @@ export const HPC_SETTINGS = {
   username: 'HPC username',
   usernameHint: 'The name you sign in to the cluster with. Local models use the same one.',
   writeFolders: 'More write folders',
-  writeFoldersHint:
-    'Folders the agent may also write and delete files in, beside the working directory and your /scratch folder.'
+  writeFoldersHint: 'Folders the agent may also write and delete files in, beside the working directory.'
 } as const
 
 /** What a field shows while it is empty: a value the form's own rules take (`checkHpcSettings`). */

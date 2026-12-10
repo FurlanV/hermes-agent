@@ -29,6 +29,7 @@ import {
   type HpcFilesResult
 } from './hpc-files'
 import { hpcFilesCommandLine, hpcFilesStep } from './hpc-files-node'
+import { saveHpcSession } from './hpc-saved-sessions'
 import { HPC_SCRUBBED } from './hpc-scrub'
 import {
   realHomeTouched,
@@ -39,6 +40,7 @@ import {
 } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { readPointer, request } from './hpc-socket.test-helper'
+import { hpcTrashFolders } from './hpc-trash'
 import { applyMainPolicies } from './main-policy'
 import { POLICY_DECISIONS_FILE } from './policy-decisions'
 import { setMainPolicySeams } from './policy-seams'
@@ -895,5 +897,57 @@ describe.skipIf(!posix)('`files` on the socket in main, with the session the use
       // An argument the plugin cannot use never reaches main.
       expect(await plugin(h, 'hpc_files', { action: 'write', path: target })).toMatchObject({ status: 'bad_arguments' })
     })
+  })
+})
+
+// F23 slice 03: the cluster has no `/scratch` folder of the user's own (scratch is local to a job), so no proposal
+// names one and the trash list does not look under one. A session remembered from before still holds it, as the
+// user accepted it, and the file tool says the folder is not there. The test computer has no `/scratch` either.
+const SCRATCH = `/scratch/${SHELL_USER}`
+
+describe.skipIf(!posix || existsSync(SCRATCH))('no `/scratch` folder of the user`s own (F23)', () => {
+  test('a proposal that names no write folders shows the extra folders of the settings, and no `/scratch` folder', async () => {
+    const { h, pointer, window } = await install()
+    const results = `${h.project}/results`
+
+    expect(
+      h.cluster.save({ projectFolder: h.project, username: SHELL_USER, writeFolders: `${results}\n` })
+    ).toMatchObject({ ok: true })
+
+    const asked = request(pointer(), 'session', { chat: 'chat-1' })
+    const shown = await waitForRequest(window)
+
+    expect(shown.values.writeFolders).toEqual([results])
+    expect(window.answer({ action: 'cancel', id: shown.id })).toEqual({ ok: true })
+    await asked
+
+    // The trash list covers the folders of the settings, and nothing under `/scratch`.
+    expect(hpcTrashFolders(h.athenaDir, h.cluster.state().settings)).toEqual([h.project, results])
+  })
+
+  test('a session saved with a `/scratch` folder is still accepted, and the file tool says the folder is missing', async () => {
+    const { ask, h, pointer, window } = await install()
+
+    saveHpcSession(h.athenaDir, {
+      account: null,
+      environmentSetup: '',
+      partition: null,
+      workingDirectory: h.project,
+      writeFolders: [SCRATCH]
+    })
+
+    const asked = request(pointer(), 'session', { chat: 'chat-1' })
+    const shown = await waitForRequest(window)
+
+    expect(shown).toMatchObject({ sameAsLast: true, values: { workingDirectory: h.project, writeFolders: [SCRATCH] } })
+    expect(window.answer({ action: 'accept', id: shown.id, values: shown.values })).toEqual({ ok: true })
+    expect((await asked).result).toMatchObject({
+      result: { session: { write_folders: [SCRATCH] }, status: 'accepted' }
+    })
+
+    expect(await ask('files', { action: 'list', path: SCRATCH })).toMatchObject({ status: 'not_found' })
+    expect(await ask('files', { action: 'read', path: `${SCRATCH}/notes.txt` })).toMatchObject({ status: 'not_found' })
+    // The trash list still covers the folders of a remembered session, that one too.
+    expect(hpcTrashFolders(h.athenaDir, h.cluster.state().settings)).toEqual([h.project, SCRATCH])
   })
 })

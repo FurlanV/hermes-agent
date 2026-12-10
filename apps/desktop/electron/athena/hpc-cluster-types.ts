@@ -49,8 +49,8 @@ export interface HpcClusterSettings {
   /** The HPC user name: the one the local-models sign-in remembers too. */
   username: string
   /**
-   * More folders the agent may write to (slice 22), beside the working directory and the user's `/scratch` folder:
-   * proposed in every new session.
+   * More folders the agent may write to (slice 22), beside the working directory: proposed in every new session.
+   * The cluster has no per-user scratch folder to add to them (F23): scratch is local to a job.
    */
   writeFolders: string[]
 }
@@ -306,12 +306,6 @@ export function projectFolder(value: unknown): { folder: string } | { problem: H
 
 /** The most folders one list holds: a few lab data folders, not a file system. */
 export const HPC_MAX_FOLDERS = 16
-
-/**
- * A cluster fact the plan still has open (question 3), kept here in one place until the lab confirms it: where a
- * user's `/scratch` folder is. A folder that is not on the cluster gives the agent nothing.
- */
-export const defaultScratchFolder = (username: string): string => `/scratch/${username}`
 
 /** The lines of a list of folders kept as text. */
 export const hpcFolderLines = (text: null | string | undefined): string[] =>

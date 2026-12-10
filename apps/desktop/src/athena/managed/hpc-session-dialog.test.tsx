@@ -748,3 +748,14 @@ describe('the HPC session dialog: how it reads', () => {
     expect(said({ environmentSetup: 'module load R/4.3\nconda activate rna' })[4]).toEqual(['module load R/4.3…', true])
   })
 })
+
+describe('the HPC session dialog: what it says of the cluster (F23)', () => {
+  test('a proposal with no write folders shows none, and the dialog names no scratch folder', async () => {
+    open(fakeMain([request('r1', { writeFolders: [] })]))
+
+    const dialog = await shown()
+
+    expect(field('writeFolders').value).toBe('')
+    expect(dialog.textContent).not.toMatch(/scratch/i)
+  })
+})

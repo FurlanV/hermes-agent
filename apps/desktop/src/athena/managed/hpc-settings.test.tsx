@@ -1437,3 +1437,14 @@ describe('Settings › HPC cluster: how the form reads', () => {
     )
   })
 })
+
+describe('Settings › HPC cluster: what the form says of the cluster (F23)', () => {
+  test('it names no scratch folder of the user`s own: the cluster has none, scratch is local to a job', async () => {
+    open(fakeMain({ account: null, partition: null, projectFolder: FOLDER, username: USER }))
+
+    const section = await shown()
+
+    expect(section.textContent).toContain(HPC_SETTINGS.writeFoldersHint)
+    expect(section.textContent).not.toMatch(/scratch/i)
+  })
+})

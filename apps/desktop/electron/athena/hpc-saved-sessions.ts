@@ -3,7 +3,7 @@
 // `$HERMES_HOME/athena/hpc-saved-sessions.json`, beside `hpc.json`, readable by the user only, written whole and
 // renamed into place:
 //
-//   { "v": 2, "sessions": [ { "workingDirectory": "/hpf/…/project", "writeFolders": ["/scratch/<name>"],
+//   { "v": 2, "sessions": [ { "workingDirectory": "/hpf/…/project", "writeFolders": ["/hpf/…/results"],
 //                             "account": "<name>", "partition": "<name>", "environmentSetup": "module load R" },
 //                           … ] }
 //

@@ -1828,10 +1828,11 @@ init`). `hpc-deny-list.test.ts` lists what it is known to miss. It stops
     `hpc-cluster-types.ts`). The agent may write in the working directory
     and the write folders (`hpcWriteFolders`). On the socket they are
     `write_folders`; `status` reports them.
-  - A proposal that names none is shown with the user's `/scratch` folder
-    and the form's "More write folders" to write to (`defaultScratchFolder`:
-    **a cluster fact the plan still has open**, kept in one place). The
-    settings form saves the extra list in `hpc.json`; the state carries it
+  - A proposal that names none is shown with the form's "More write
+    folders" to write to. Until F23 it also proposed `/scratch/<user>`; the
+    cluster has no such folder (scratch is local to a job), so that default
+    is gone. A remembered session that names a `/scratch` folder keeps it.
+    The settings form saves the extra list in `hpc.json`; the state carries it
     as text, one folder per line. The session dialog has a field for it.
   - Folders take effect on Accept, like every value: a proposal that waits
     in the dialog changes nothing (`HpcAgentSessions.folders`). A change of
@@ -1915,7 +1916,7 @@ init`). `hpc-deny-list.test.ts` lists what it is known to miss. It stops
     `athena:hpc:trash` (`{ action: 'size' | 'empty' }`, row `F19`), preload
     `hpcCluster.trash(action)`. (With row `F20` on the channel also lists the
     items and restores one: "The trash on the page (slice 11)", below.) It covers the trash of the project folder,
-    the `/scratch` folder, the form's extra write folders and the working
+    the form's extra write folders and the working
     directory and write folders of each remembered session. It is the
     user's own act: it works while cluster access is paused.
   - Tests: `electron/athena/hpc-trash.test.ts`,
