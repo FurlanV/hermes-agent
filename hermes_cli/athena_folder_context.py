@@ -231,6 +231,11 @@ def entry_lines(entries: Sequence[ContextEntry], limit: int) -> tuple[list[str],
     return lines, len(entries) - len(lines)
 
 
+def without_front_matter(text: str) -> str:
+    """The file's text as the model reads it (hermes strips the front matter); slice 32's note gives it."""
+    return text.removeprefix(_FRONT_MATTER)
+
+
 def _plural(n: int, one: str, many: str, **values: str) -> str:
     return (one if n == 1 else many).format(n=n, **values)
 

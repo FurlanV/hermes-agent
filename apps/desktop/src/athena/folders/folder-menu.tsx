@@ -20,6 +20,7 @@ import type { Translations } from '@/i18n/types'
 import { canAddFiles, FILES_TEXT, pickFilesForFolder } from './files'
 import { FolderDeleteDialog } from './folder-delete-dialog'
 import { useAthenaFolders } from './gate'
+import { MOVE_WORDS } from './move-words'
 import { $managedFolders } from './store'
 
 type SidebarText = Translations['sidebar']
@@ -30,7 +31,8 @@ export const FOLDER_WORDS = {
   back: 'All folders',
   deleteConfirm: 'This removes the folder from Athena. The folder on your disk and its files stay untouched.',
   newButton: 'New folder',
-  sectionLabel: 'Folders'
+  sectionLabel: 'Folders',
+  ...MOVE_WORDS
 } as const satisfies Partial<ProjectsText>
 
 export const FOLDER_MENU_TEXT = {

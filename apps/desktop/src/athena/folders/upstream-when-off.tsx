@@ -34,6 +34,7 @@ import { FOLDER_MENU_TEXT, useFolderSidebarText } from './folder-menu'
 import { FolderPage, folderPagePath, installFolderPages, openFolderPage } from './folder-page'
 import { athenaFoldersActive } from './gate'
 import { FoldersLocationSetting } from './location-setting'
+import { folderErrorCopy, moveTextNow, useFolderI18n } from './move-words'
 import { $managedFolders } from './store'
 
 const en = TRANSLATIONS.en.sidebar
@@ -229,5 +230,18 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
 
         expect(container.innerHTML).toBe('')
       })
+  },
+  {
+    // Slice 32: moving a chat keeps upstream's words ("Move to project"), also on the gone-folder card.
+    name: 'moving a chat says "project"',
+    run: () => {
+      const { t } = renderHook(() => useFolderI18n()).result.current
+      const card = TRANSLATIONS.en.assistant.thread.errorCodes.workspace_unavailable
+
+      expect(t.sidebar.projects.moveToProject).toBe(en.projects.moveToProject)
+      expect(t.sidebar.projects.moveNoProjects).toBe(en.projects.moveNoProjects)
+      expect(moveTextNow('moveNoFolder')).toBe(en.projects.moveNoFolder)
+      expect(folderErrorCopy('workspace_unavailable', card)).toBe(card)
+    }
   }
 ]

@@ -2991,6 +2991,33 @@ upstream's "project".
   `files/` by hand are not uploads. No hermes core file changes. Tests: the
   fork's `tests/hermes_cli/test_athena_folder_notes.py` (hermes's real agent
   loop: the Desktop's path with a fresh agent per turn, and a kept agent).
+- **Move a chat into a folder (slice 32).** Upstream's moves stay: "Move
+  to project" in the chat's menu and a drag onto a project
+  (`moveSessionToProject`, `session.workspace.move`), the composer's folder
+  picker on an open chat (`session.cwd.set`), and the agent's
+  `desktop_project` tool; the chat is listed under the folder that holds its
+  working folder. While Athena's folders are on (`folders/move-words.ts`):
+  the words say "folder" ("Move to folder", "No other folders", "That
+  folder has no disk folder to move into", and "use Move to folder" on the
+  card for a chat whose working folder is gone), and before the menu, a
+  drag or the picker moves a chat into a managed folder, `checkFolderMove`
+  calls `folders.prepare` (`folders/folder-move.ts`; it scans `files/` as
+  `folders.files.list` does and always writes the folder's context file
+  again) before the move, and a folder
+  whose disk folder is gone is refused with slice 30's message, the chat
+  staying where it was (the backend also refuses a working folder that does
+  not exist). What the moved chat knows: on the Desktop's path (the gateway
+  daemon) a move drops the cached agent and the next turn rebuilds the
+  system prompt from the new working folder, so it has the new folder's
+  context file and not the old one (upstream's one cache break). A route
+  that keeps the prompt (the TUI gateway's `session.workspace.move` /
+  `session.cwd.set`, and `desktop_project` there) gets one note at the next
+  turn instead (fork, `hermes_cli/athena_folder_notes.py`, through slice
+  12's mechanism): that the chat left its old folder, and the new folder's
+  name, instructions and files as its context file has them. On the
+  gateway daemon `desktop_project` does not move the chat at all (upstream:
+  no workspace callback there). Tests: `folders/folder-move.test.tsx`, and
+  the fork's `tests/hermes_cli/test_athena_folder_move_notes.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
@@ -3009,11 +3036,14 @@ ones.
 | File                                     | Change                                                                                                                                                                      |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01). The one-profile Project flag is a stored choice (`STORED_CHOICE`, null until picked); with none `$sidebarAgentsGrouped` reads `$foldersFirst`; `$sidebarViewCustomized` compares with the scope's shipped grouping; "Reset view" clears the choice (F18 slice 06) |
-| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05). `deleteProject(id, { rpcMethod, params })` picks the delete RPC (`folders.delete` with `delete_files`) (F18 slice 13). `updateProject` sends `projectUpdateRpc()`: `folders.update` while Athena's folders are on, else `projects.update` (F18 slice 28) |
+| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05). `deleteProject(id, { rpcMethod, params })` picks the delete RPC (`folders.delete` with `delete_files`) (F18 slice 13). `updateProject` sends `projectUpdateRpc()`: `folders.update` while Athena's folders are on, else `projects.update` (F18 slice 28). `moveSessionToProject` throws `moveTextNow('moveNoFolder')` and, while `athenaFoldersActive()`, awaits `checkFolderMove(cwd)` before `session.workspace.move` (F18 slice 32) |
 | `src/app/settings/sessions-settings.tsx` | Renders Athena's `FoldersLocationSetting` ("Where folders are kept", null unless row F18 is on in the Athena build) after the default project directory, in the main view and the "Default directory" subpage (F18 slice 07) |
 | `src/app/chat/sidebar/project-dialog.tsx` | `ProjectDialog` renders Athena's `FolderCreateDialog` while `useAthenaFolderCreate()`, else upstream's dialog, now `UpstreamProjectDialog` (F18 slice 05) |
 | `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
 | `src/app/chat/sidebar/index.tsx`         | `s` comes from Athena's `useFolderSidebar(t.sidebar, …)` (the projects' words say "folder"), and `onEnterProject` calls `enterFolder(id)` (upstream's `enterProject`, then `openFolderPage`) in place of `enterProject`, whose import goes (F18 slice 08). The project tree's new-chat handlers are that hook's `newChat` (`useFolderNewChatGuard`) (F18 slice 30). Net zero lines |
 | `src/app/chat/sidebar/projects/project-menu.tsx` | `useProjectActions` puts `useFolderMenu`'s items ("Add files…") first and uses its delete and dialog for a managed folder; `p` is `useFolderProjectText(...)` (F18 slices 08, 13) |
 | `src/app/chat/sidebar/projects/overview-row.tsx` | The row's wrapper spreads `useFolderFileDrop(project)` and adds `FOLDER_DROP_CLASS` (F18 slice 09) |
+| `src/app/chat/sidebar/session-actions-menu.tsx` | `MoveToProjectItems` and `useSessionActions` take `t` from Athena's `useFolderI18n()` (the move's words say "folder" while Athena's folders are on); one changed line each (F18 slice 32) |
+| `src/app/session/hooks/use-cwd-actions.ts` | `changeSessionCwd` on an open chat sends `session.cwd.set` through Athena's `afterFolderMoveCheck(cwd, …)` (after `checkFolderMove` while `athenaFoldersActive()`, at once otherwise) (F18 slice 32) |
+| `src/lib/error-surface-copy.ts` | `errorCardText` reads a code's copy through `folderErrorCopy` ("Move to folder" in the `workspace_unavailable` card while Athena's folders are on) (F18 slice 32) |
 | `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |

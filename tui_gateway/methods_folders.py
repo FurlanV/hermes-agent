@@ -172,6 +172,16 @@ def _(params, af, conn) -> dict:
     return _folders_files_payload(folder, conn=conn)
 
 
+@_folders_method("folders.prepare")
+def _(params, af, conn) -> dict:
+    """Before a chat moves into the folder (F18 slice 32): scan files/ and write the context file again, as before a
+    new chat (``on_session_open``), so a prompt rebuilt from the new working folder reads it as it is now."""
+    folder = _folders_require(af, conn, params)
+    _folders_scan(conn, folder)
+    _folders_write_context(conn, folder.project_id)
+    return _folders_files_payload(folder, conn=conn)
+
+
 @_folders_method("folders.files.add")
 def _(params, af, conn) -> dict:
     from hermes_cli import athena_folder_files as aff

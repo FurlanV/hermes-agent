@@ -136,6 +136,12 @@ method("folders.files.list", params=FoldersFilesParams, result=FoldersFilesResul
            "missing; never makes the disk folder.")
 
 
+method("folders.prepare", params=FoldersFilesParams, result=FoldersFilesResult,
+       doc="Before a chat moves into a managed folder (F18 slice 32): look at files/ (as folders.files.list does) "
+           "and write the folder's context file again, so the prompt hermes builds at the chat's next turn reads it "
+           "as it is now. Answers as folders.files.list; status missing when the disk folder is gone.")
+
+
 class FoldersFilesAddParams(FoldersFilesParams):
     """``paths``: full paths on the backend's machine (the Desktop's own: a local gateway). A directory is copied
     with its sub-folders."""

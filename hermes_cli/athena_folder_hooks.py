@@ -17,8 +17,8 @@ hermes hooks, which hermes already fires; no hermes turn code is changed:
 Each runs in the chat's own context, so the working folder is the one hermes reads the file from. A write that would
 not change the file leaves it untouched (no new time, no prompt change), so a chat whose file nobody touched is not
 affected. Callbacks return ``None``. Before a turn, the chat's note (slice 12: files uploaded to its folder since
-its last message) is put on hermes's own per-turn note of the agent (:func:`_stage_note`); a chat with nothing to be
-told gets nothing added to its user message.
+its last message; slice 32: a move on a route that kept its system prompt) is put on hermes's own per-turn note of
+the agent (:func:`_stage_note`); a chat with nothing to be told gets nothing added to its user message.
 
 **Where they live.** Not a plugin: :func:`register` is called by hermes's plugin discovery for each profile's
 plugin manager (one line in ``hermes_cli/plugins.py``) and adds the callbacks to that manager's hook table, as the
@@ -65,17 +65,30 @@ def on_session_open(session_id: Optional[str] = None, **_: Any) -> None:
         logger.warning("Athena folder context not written at session open (%s)", session_id, exc_info=True)
 
 
+def _prompt_elsewhere(prompt: Optional[str]) -> bool:
+    """Whether ``prompt`` was built for another working folder: hermes's own check for a stored prompt
+    (``agent/conversation_loop.py``, ``_stored_prompt_matches_runtime``), on its ``Current working directory`` line."""
+    if not prompt:
+        return False
+    from agent.runtime_cwd import resolve_agent_cwd
+    from agent.surface_switch import runtime_host_value
+    stored = runtime_host_value(prompt, "Current working directory")
+    return bool(stored) and stored != str(resolve_agent_cwd())
+
+
 def _stage_note(session_id: Optional[str], cwd: Optional[str]) -> None:
-    """Before a turn (F18 slice 12): put what the chat must be told (files uploaded to its folder since its last
-    message, ``hermes_cli/athena_folder_notes.py``) on hermes's one-shot per-turn note of the agent running this
-    turn, which ``agent/turn_context.py`` appends to this turn's user message. A delegated child is told nothing."""
+    """Before a turn (F18 slices 12, 32): put what the chat must be told (files uploaded to its folder since its last
+    message; a move on a route that kept its system prompt; ``hermes_cli/athena_folder_notes.py``) on hermes's one-shot
+    per-turn note of the agent running this turn, which ``agent/turn_context.py`` appends to this turn's user message.
+    A delegated child is told nothing."""
     from agent.subagent_lifecycle import get_active_subagent_parent
     agent = get_active_subagent_parent()
     if agent is None or getattr(agent, "platform", None) == "subagent":
         return
     from hermes_cli.athena_folder_notes import note_for_turn
-    note = note_for_turn(session_id or getattr(agent, "session_id", None), cwd,
-                         getattr(agent, "_cached_system_prompt", None))
+    prompt = getattr(agent, "_cached_system_prompt", None)
+    note = note_for_turn(session_id or getattr(agent, "session_id", None), cwd, prompt,
+                         prompt_elsewhere=_prompt_elsewhere(prompt))
     if note:
         from agent.onboarding_session import append_turn_note
         append_turn_note(agent, note)

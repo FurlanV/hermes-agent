@@ -3,6 +3,7 @@ import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 
 import { openSession } from '@/app/open-session'
+import { useFolderI18n } from '@/athena/folders/move-words'
 import {
   closeAllTreeTabs,
   closeOtherTreeTabs,
@@ -222,7 +223,7 @@ function SessionColorSwatches({ sessionId }: { sessionId: string }) {
 // owner and folderless projects (the Home bucket) are excluded: there is
 // nothing to move into.
 function MoveToProjectItems({ kit, sessionId, profile }: { kit: MenuKit; sessionId: string; profile?: string }) {
-  const { t } = useI18n()
+  const { t } = useFolderI18n()
   const p = t.sidebar.projects
   const tree = useStore($projectTree)
   const session = useStore($sessions).find(s => sessionMatchesStoredId(s, sessionId))
@@ -281,7 +282,7 @@ function useSessionActions({
   surface = 'row',
   tabPaneId
 }: SessionActions) {
-  const { t } = useI18n()
+  const { t } = useFolderI18n()
   const r = t.sidebar.row
   const [renameOpen, setRenameOpen] = useState(false)
   // The rename item opens a Dialog. When a menu closes, Radix restores focus to

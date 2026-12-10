@@ -77,6 +77,10 @@ export const FOLDERS_INSTRUCTIONS_GET_RPC = 'folders.instructions.get'
 /** The RPC that stores a managed folder's instructions and writes its context file again (F18 slice 11). */
 export const FOLDERS_INSTRUCTIONS_SET_RPC = 'folders.instructions.set'
 
+/** The RPC that, before a chat moves into a managed folder, looks at its `files/` and writes its context file again;
+ *  it answers as `folders.files.list` (F18 slice 32). */
+export const FOLDERS_PREPARE_RPC = 'folders.prepare'
+
 /** The folder page: a page in the main area for one managed folder, `/folder?id=<project id>` (F18 slice 08). */
 export const FOLDER_PAGE_ROUTE = '/folder'
 

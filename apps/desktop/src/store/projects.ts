@@ -9,7 +9,8 @@ import {
   projectOwnerBySessionId,
   type SidebarProjectTree
 } from '@/app/chat/sidebar/projects/workspace-groups'
-import { projectDialogAllowed, projectUpdateRpc } from '@/athena/folders/gate'
+import { athenaFoldersActive, projectDialogAllowed, projectUpdateRpc } from '@/athena/folders/gate'
+import { checkFolderMove, moveTextNow } from '@/athena/folders/move-words'
 import type { HermesGitBaseBranch, HermesGitBranch } from '@/global'
 import { getHermesConfig, hermesApi, type HermesGateway, type SessionInfo } from '@/hermes'
 import { translateNow } from '@/i18n'
@@ -803,7 +804,11 @@ export async function moveSessionToProject(
   const cwd = projectRootCwd($projectTree.get().find(node => node.id === projectId))
 
   if (!cwd) {
-    throw new Error(translateNow('sidebar.projects.moveNoFolder'))
+    throw new Error(moveTextNow('moveNoFolder'))
+  }
+
+  if (athenaFoldersActive()) {
+    await checkFolderMove(cwd)
   }
 
   // The shared owner refuses a move while a turn runs (its frozen policy would change under it).

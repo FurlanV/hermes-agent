@@ -6657,6 +6657,8 @@ export interface RpcMethods {
   'folders.list': { params: ProfileParams; result: FoldersListResult }
   /** "Where folders are kept": the location new folders are made in, and who set it. */
   'folders.location': { params: ProfileParams; result: FoldersLocationInfo }
+  /** Before a chat moves into a managed folder (F18 slice 32): look at files/ (as folders.files.list does) and write the folder's context file again, so the prompt hermes builds at the chat's next turn reads it as it is now. Answers as folders.files.list; status missing when the disk folder is gone. */
+  'folders.prepare': { params: FoldersFilesParams; result: FoldersFilesResult }
   /** Store the user's "Where folders are kept"; refused (5063) when it is not a full path or an administrator locked it. */
   'folders.set_location': { params: FoldersSetLocationParams; result: FoldersLocationInfo }
   /** projects.update (the name and look of any project), then, for a managed folder, its context file (.hermes.md) written again with the new name. The disk folder is never renamed or moved, so the folder's chats stay with it. An unknown project answers 5063. */
@@ -7148,6 +7150,7 @@ export const RPC_METHODS = [
   'folders.instructions.set',
   'folders.list',
   'folders.location',
+  'folders.prepare',
   'folders.set_location',
   'folders.update',
   'free_tier.ack_notice',
