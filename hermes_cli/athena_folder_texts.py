@@ -243,7 +243,8 @@ def convert_file(conn, project_id: str, folder_path: str, path: str) -> Optional
     record = TextRecord(file.path, FAILED, int(file.size), float(file.modified), reason=result.reason)
     if result.text is not None:
         if write_copy(folder_path, file.path, result.text):
-            record = TextRecord(file.path, READY, int(file.size), float(file.modified))
+            record = TextRecord(file.path, READY, int(file.size), float(file.modified),
+                                no_text_pages=result.no_text_pages)
         else:
             record = TextRecord(file.path, FAILED, int(file.size), float(file.modified),
                                 reason="the text copy could not be written")

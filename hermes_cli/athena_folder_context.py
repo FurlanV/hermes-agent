@@ -206,8 +206,8 @@ def _entry_line(entry: ContextEntry) -> str:
     if entry.markdown:
         line += f"; its text: {_code(entry.markdown)}"
     if entry.no_text_pages:
-        pages = ", ".join(str(p) for p in entry.no_text_pages)
-        line += f"; pages with no text (scanned, not readable): {pages}"
+        from hermes_cli.athena_folder_convert import page_list
+        line += f"; pages with no text (scanned, not readable): {page_list(entry.no_text_pages)}"
     return line
 
 

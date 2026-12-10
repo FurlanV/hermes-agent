@@ -15,6 +15,9 @@ This module is the conversion only: bytes in, markdown out. It reads nothing fro
 - **No network.** anydoc reaches a server only with ``ocr="hosted"``, which is never passed here; pypdf and hermes's
   stdlib extractors make no request. A converter that is not installed is not installed here either: the file then
   has no text copy (hermes's own loader would try to install it).
+- **Pages with no text (slice 16).** Every PDF is also read page by page with pypdf; the pages where it finds no
+  text (scanned pages, pictures) are listed at the top of the markdown (:func:`pages_header`) and returned in
+  :attr:`Converted.no_text_pages`. Reading them is left out of this version (decision 8).
 """
 
 from __future__ import annotations
@@ -47,6 +50,8 @@ class Converted:
     reason: str = ""
     route: str = ""
     """``anydoc``, ``pypdf`` (page by page) or ``hermes`` (``extract_document_bytes``)."""
+    no_text_pages: tuple[int, ...] = ()
+    """A PDF's pages (1-based) where pypdf finds no text (slice 16)."""
 
 
 def extension(path: str) -> str:
@@ -106,23 +111,50 @@ def pages_markdown(pages: list[str]) -> str:
     return "\n".join(parts)
 
 
+def page_list(pages) -> str:
+    """``(1, 2, 3, 5)`` -> ``1-3, 5``."""
+    runs: list[list[int]] = []
+    for page in sorted(set(pages)):
+        if runs and page == runs[-1][1] + 1:
+            runs[-1][1] = page
+        else:
+            runs.append([page, page])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def pages_header(no_text: tuple[int, ...], total: int) -> str:
+    """The lines that open the markdown of a PDF with pages that have no text (slice 16)."""
+    return (f"> **Pages with no text: {page_list(no_text)} of {total}.** They are scanned images or pictures with no "
+            "text layer, so what they show is not in this file and cannot be read here. When a question needs them, "
+            "tell the user which pages these are; do not guess what they say.\n\n")
+
+
+def _empty_pages(pages: Optional[list[str]]) -> tuple[int, ...]:
+    return tuple(n for n, text in enumerate(pages or (), 1) if not text.strip())
+
+
 def convert_pdf(data: bytes) -> Converted:
-    """A PDF's markdown: anydoc's, or, when anydoc refuses it, one built from each page's text with pypdf."""
+    """A PDF's markdown: anydoc's, or, when anydoc refuses it, one built from each page's text with pypdf. Either
+    way it starts with the pages where pypdf finds no text, when there are any (slice 16): anydoc's own list of
+    pages "needing OCR" is not used, because it names some pages that have text."""
     mod = _anydoc()
-    refused = "the PDF converter is not installed"
+    refused, text = "the PDF converter is not installed", None
     if mod is not None:
         try:
             text = mod.to_markdown_bytes(data)  # ocr="reject" (the default): nothing leaves this machine
         except Exception as exc:  # health: allow BLE001 -- NeedsOcrError, "no extractable text", a damaged file...
             refused = _short(exc)
         else:
-            if isinstance(text, str) and text.strip():
-                return Converted(text.rstrip("\n") + "\n", route="anydoc")
-            refused = "the PDF has no text"
+            if not (isinstance(text, str) and text.strip()):
+                text, refused = None, "the PDF has no text"
     pages = pdf_page_texts(data)
+    no_text = _empty_pages(pages)
+    header = pages_header(no_text, len(pages)) if no_text else ""
+    if text is not None:
+        return Converted(header + text.rstrip("\n") + "\n", route="anydoc", no_text_pages=no_text)
     if not pages:
         return Converted(None, reason=refused)
-    return Converted(pages_markdown(pages), route="pypdf")
+    return Converted(header + pages_markdown(pages), route="pypdf", no_text_pages=no_text)
 
 
 def _convert_other(data: bytes, name: str) -> Converted:

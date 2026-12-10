@@ -2948,6 +2948,17 @@ upstream's "project".
   and the fork's `tests/hermes_cli/test_athena_folder_convert.py`
   (including the network blocked), `test_athena_folder_texts.py`,
   `test_athena_folder_text_jobs.py`, `tests/tui_gateway/test_folders_text_rpc.py`.
+- **Report scanned pages of a PDF (slice 16).** Every PDF is also read page
+  by page with `pypdf`; the pages where it finds no text (scans, pictures)
+  are listed at the top of the file's markdown ("Pages with no text: 2-3 of
+  4", and to tell the user rather than guess), in the context file's line
+  for the file ("pages with no text (scanned, not readable): 2-3") and on
+  the folder page ("Scanned: no text on pages 2-3", `FileTextMark`). These
+  are pypdf's empty pages, not the pages anydoc flags (it flags some text
+  pages). Reading them is left out (decision 8). Tests:
+  `folders/scanned-mark.test.tsx`, and the fork's
+  `tests/hermes_cli/test_athena_folder_scanned_pages.py`,
+  `tests/tui_gateway/test_folders_scanned_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
