@@ -46,7 +46,13 @@ import {
   hpcTrashSize
 } from './hpc-settings'
 import { $hpcBridge, $localModelsDialog, openLocalModelsDialog, resetLocalModels } from './local-models'
-import { AthenaLocalModelsDialog, HPC_CLUSTER_DIALOG, LOCAL_MODELS_DIALOG, SAVE_PASSWORD } from './local-models-dialog'
+import {
+  AthenaLocalModelsDialog,
+  HPC_CLUSTER_DIALOG,
+  LOCAL_MODELS_DIALOG,
+  SAVE_PASSWORD,
+  SIGN_IN_ERRORS
+} from './local-models-dialog'
 import { AthenaLocalModelsSettings, LOCAL_MODELS_SETTINGS } from './local-models-settings'
 import { LUNA, managedSnapshot, QWEN } from './managed-models-fixture'
 
@@ -830,6 +836,128 @@ describe('Settings › HPC cluster: saving the password on this computer', () =>
 
     act(() => $hpcBridge.set({ since: '2026-12-05T00:00:00Z', state: 'connected' }))
     expect(text()).toContain(LOCAL_MODELS_SETTINGS.intro)
+  })
+})
+
+// F23 slice 12: the connection messages name the usual causes. Off the network: the hospital network and its VPN.
+// A refused password: the yearly expiry and the Research Help Desk. A saved password the cluster refused: main
+// removed it, and the dialog that asks again says why.
+describe('Settings › HPC cluster: why a connection failed (F23 slice 12)', () => {
+  const SAVED = { account: 'tcag', partition: 'gpu', projectFolder: FOLDER, username: USER }
+  const NETWORK = 'The cluster is reached only from the hospital network or its VPN (GlobalProtect).'
+
+  const EXPIRY =
+    'If the password is right, it may have expired (the cluster asks for a new one every year). The Research Help Desk resets it.'
+
+  const testButton = () => screen.getByText(HPC_SETTINGS.test).closest('button')!
+  const password = () => window.document.querySelector<HTMLInputElement>('input[name="athena-hpc-password"]')!
+  const dialog = () => screen.findByTestId('athena-local-models-dialog')
+  const refusedLine = () => screen.queryByTestId('athena-hpc-saved-refused')
+
+  function openWithDialog(main: FakeMain) {
+    ;(window as { athenaDesktop?: unknown }).athenaDesktop = { hpcCluster: main.api }
+    setClientConfigSnapshot(snapshot())
+    render(
+      <>
+        <AthenaHpcSettings />
+        <AthenaLocalModelsDialog />
+      </>
+    )
+  }
+
+  test('Test connection off the network names the hospital network and the VPN', async () => {
+    const main = fakeMain(SAVED)
+    main.outcomes = ['unreachable']
+    open(main)
+    await shown()
+    fireEvent.click(testButton())
+
+    const line = await screen.findByTestId('athena-hpc-test-result')
+
+    expect(line.textContent).toContain(NETWORK)
+    expect(line.textContent).toBe(HPC_TEST_FAILURES.unreachable)
+  })
+
+  test('a refused password names the yearly expiry and the Research Help Desk; no text asks for a password', async () => {
+    expect(HPC_TEST_FAILURES.wrong_password).toContain(EXPIRY)
+    expect(SIGN_IN_ERRORS.auth_failed).toContain(EXPIRY)
+    expect(SAVE_PASSWORD.refused).toContain(EXPIRY)
+
+    for (const reason of ['unreachable', 'timeout', 'connection_lost']) {
+      expect(SIGN_IN_ERRORS[reason]).toContain(NETWORK)
+    }
+
+    const main = fakeMain(SAVED)
+    main.outcomes = ['sign_in_needed', 'wrong_password']
+    openWithDialog(main)
+    await shown()
+    fireEvent.click(testButton())
+    await dialog()
+    // Nothing was refused yet: the dialog does not say a saved password was.
+    expect(refusedLine()).toBeNull()
+
+    fireEvent.change(password(), { target: { value: 'not it' } })
+    fireEvent.submit(screen.getByTestId('athena-local-models-form'))
+
+    expect((await screen.findByTestId('athena-local-models-error')).textContent).toBe(HPC_TEST_FAILURES.wrong_password)
+    expect(refusedLine()).toBeNull()
+  })
+
+  test('after a saved password was refused, the dialog that asks again says it was refused and removed', async () => {
+    const main = fakeMain(SAVED)
+    // As main says it once the cluster refused the saved password: removed, and nothing entered since.
+    main.passwordSaving = { canSave: true, refused: true, saved: false }
+    main.outcomes = ['sign_in_needed', 'wrong_password']
+    openWithDialog(main)
+    await shown()
+    fireEvent.click(testButton())
+
+    const box = await dialog()
+    const line = refusedLine()!
+
+    expect(line.textContent).toBe(SAVE_PASSWORD.refused)
+    expect(line.textContent).toContain('password saved on this computer')
+    expect(line.textContent).toContain('removed it')
+    expect(line.textContent).toContain(EXPIRY)
+    expect(line.getAttribute('role')).toBe('status')
+    expect(box.textContent).toContain(SAVE_PASSWORD.save)
+
+    // A password typed now that is refused too: main no longer says the saved one was (it is the typed one), and
+    // the dialog says only that this one was not accepted.
+    main.passwordSaving = { canSave: true, saved: false }
+    fireEvent.change(password(), { target: { value: 'not it either' } })
+    fireEvent.submit(screen.getByTestId('athena-local-models-form'))
+
+    expect((await screen.findByTestId('athena-local-models-error')).textContent).toBe(HPC_TEST_FAILURES.wrong_password)
+    expect(refusedLine()).toBeNull()
+  })
+
+  test('the local-models dialog says the same when main says the saved password was refused', async () => {
+    ;(window as { athenaDesktop?: unknown }).athenaDesktop = { hpcBridge: { connect: vi.fn() } }
+    $hpcBridge.set({
+      credential: 'none',
+      passwordSaving: { canSave: true, refused: true, saved: false },
+      reason: 'auth_failed',
+      since: '2026-12-05T00:00:00Z',
+      state: 'down',
+      username: USER
+    })
+    render(<AthenaLocalModelsDialog />)
+    act(() => openLocalModelsDialog())
+    await dialog()
+
+    expect(refusedLine()?.textContent).toBe(SAVE_PASSWORD.refused)
+
+    act(() =>
+      $hpcBridge.set({
+        credential: 'none',
+        passwordSaving: { canSave: true, saved: false },
+        since: '2026-12-05T00:00:00Z',
+        state: 'no_key',
+        username: USER
+      })
+    )
+    expect(refusedLine()).toBeNull()
   })
 })
 

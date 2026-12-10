@@ -118,6 +118,13 @@ export class HpcSignIn {
   private keyHeld = false
   /** The user ticked "Save on this computer" for the password in memory, and no login host has accepted it yet. */
   private saveAsked = false
+  /** The password in memory was read from this computer's saved one, not entered in this run (F23 slice 12). */
+  private fromSaved = false
+  /**
+   * A login host refused the password saved on this computer, and it was removed; nothing was entered since
+   * (F23 slice 12). The dialog that asks again says why. In memory only: it is about this run.
+   */
+  private savedRefused = false
 
   constructor(private readonly options: HpcSignInOptions) {
     this.log = options.log ?? (() => {})
@@ -133,9 +140,14 @@ export class HpcSignIn {
     return this.keyHeld ? 'key' : this.password.held ? 'password' : 'none'
   }
 
-  /** Whether the password can be, and is, saved on this computer; undefined while that is not offered. */
+  /**
+   * Whether the password can be, and is, saved on this computer; undefined while that is not offered. `refused`
+   * when the saved one was refused and removed, until a password is entered or accepted, or the user signs out.
+   */
   saving(): HpcPasswordSaving | undefined {
-    return this.options.saved?.state()
+    const state = this.options.saved?.state()
+
+    return state && this.savedRefused ? { ...state, refused: true } : state
   }
 
   /**
@@ -147,6 +159,8 @@ export class HpcSignIn {
     this.name = username
     this.password.set(password)
     this.saveAsked = save
+    this.fromSaved = false
+    this.savedRefused = false
 
     if (!save && this.saving()?.saved) {
       this.options.saved?.forget()
@@ -169,11 +183,13 @@ export class HpcSignIn {
   forgetPassword(): void {
     this.password.forget()
     this.saveAsked = false
+    this.fromSaved = false
   }
 
   /** The user signs out: the password is forgotten, in memory and on this computer. */
   signOut(): void {
     this.forgetPassword()
+    this.savedRefused = false
     this.options.saved?.forget()
   }
 
@@ -245,6 +261,7 @@ export class HpcSignIn {
 
       if (saved !== null) {
         this.password.set(saved)
+        this.fromSaved = true
       }
     }
 
@@ -261,6 +278,8 @@ export class HpcSignIn {
     if (held.key) {
       return
     }
+
+    this.savedRefused = false
 
     if (this.saveAsked && held.password !== null && held.password === this.password.use()) {
       this.saveAsked = false
@@ -281,14 +300,19 @@ export class HpcSignIn {
   /**
    * A login host refused the password: it is not kept, and so cannot be sent again, by this session or another.
    * A saved password goes too: it is the one that was refused, or one the user has just replaced. The user name
-   * falls back to the one an accepted sign-in left (if any).
+   * falls back to the one an accepted sign-in left (if any). When the refused one was the saved one, `saving()`
+   * says so (`refused`) until the next password, so the dialog that asks again can say why (F23 slice 12).
    */
   refused(): void {
+    const saved = this.fromSaved
+
     this.forgetPassword()
 
     if (this.saving()) {
       this.options.saved?.forget()
     }
+
+    this.savedRefused = saved
 
     this.name = readBridgeUser(this.options.athenaDir)
   }

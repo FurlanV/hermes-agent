@@ -317,7 +317,7 @@ describe('a sign-in that does not go through', () => {
     await submit()
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'The HPC did not accept that username and password. Check them and try again.'
+      'The HPC did not accept that username and password. Check them and try again. If the password is right, it may have expired (the cluster asks for a new one every year). The Research Help Desk resets it.'
     )
     expect(field('password').value).toBe('')
     expect(field('username').value).toBe(USER)
@@ -334,7 +334,10 @@ describe('a sign-in that does not go through', () => {
   })
 
   test.each([
-    ['unreachable', 'Athena could not reach the HPC login node. Check your network connection and try again.'],
+    [
+      'unreachable',
+      'Athena could not reach the HPC login node. The cluster is reached only from the hospital network or its VPN (GlobalProtect). Check your connection and try again.'
+    ],
     ['timeout', SIGN_IN_ERRORS.unreachable],
     [
       'host_key_mismatch',

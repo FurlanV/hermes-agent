@@ -65,6 +65,11 @@ export interface HpcPasswordSaving {
   canSave: boolean
   /** Why not, when it may not. */
   reason?: HpcSaveBlocked
+  /**
+   * Present, and true, when the login host refused the password saved on this computer and it was removed, and no
+   * password was entered since (F23 slice 12): the sign-in dialog says why it asks again. Never the password.
+   */
+  refused?: true
   /** Whether a password is saved on this computer now. */
   saved: boolean
 }
