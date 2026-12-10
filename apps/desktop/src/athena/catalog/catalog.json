@@ -1033,11 +1033,11 @@
         "trainee",
         "admin"
       ],
-      "sha256": "8e586d21c5ddeeb7a2e68e599a3994f79382cd92fa8b30a714c6cbe296c7e182",
+      "sha256": "20e539dbd4b10a44fcf05349ec3d337fe1690f623cf3498f1e915261296d2b65",
       "skill": {
         "name": "hpc",
         "path": "skills/hpc-cluster",
-        "sha256": "1a2be5455a247c5e478e13b07d764b50643230c613de0e32ebcd386cfda2be6e"
+        "sha256": "667d8d16092a1f44225cc1c43672329b629be973f4c25f4cdae90bdb124147cc"
       },
       "source": {
         "package": "athena_hpc",
