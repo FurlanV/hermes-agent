@@ -2718,3 +2718,25 @@ off, what it gates is as before (`electron/athena/hpc-facts.test.ts`).
   row's Cancel (`HpcJobCancel`, which asks first) beside it for a
   dependency that failed. With the row off, neither field is sent, and
   both are as before.
+- **Wall-time tiers (slice 06).** On the cluster a job that names no
+  partition gets a QoS from its wall time. `electron/athena/hpc-tier-types.ts`
+  names the tiers once (`HPC_WALL_TIME_TIERS`: `short`, `medium`, `long`,
+  `extralong`, the QoSes the cluster check of 2026-12-10 saw it choose) and
+  reads them from `sacctmgr -nP show qos format=name,maxwall,maxjobspu,maxsubmitpu`:
+  every other QoS is left out, and so is a tier with no longest time. Every
+  number is the cluster's; `electron/athena/hpc-faq-figures.test.ts` searches
+  the HPC sources for the FAQ's limits. `electron/athena/hpc-tiers.ts`
+  (`HpcTierReader`) reads them, with `sinfo -h -o %P` for the default
+  partition, in one plain `sh -c` exec (no login shell: one costs seconds on
+  the cluster), with a 5 s limit, once per connection (per ssh2 `Client`):
+  the first tool that asks on a connection starts it, and a read that failed
+  is not sent again on that connection. It is started by a tool, not by the
+  sign-in, so connecting and Test connection are as before. `hpc_status`
+  (`hpc-status.ts`) runs it beside `hostname`, waits for it at most 1 s, and
+  adds `tiers` (`name`, `max_time`, `max_running_per_user`,
+  `max_submitted_per_user`) while connected and known; athena's plugin
+  passes them on from `athena_hpc` 0.14.8 with a sentence on what they mean.
+  With row `F23` off nothing is read and the answer is as before. The
+  stand-in node takes folders for the `PATH` of every command
+  (`pathInHome`), so the facts helper's `sacctmgr` and `sinfo` are found
+  without a login shell, as on the cluster.

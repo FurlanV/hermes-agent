@@ -7,14 +7,28 @@
 //   Slice 04: `hpc_submit` with a scratch amount is answered `scratch_unavailable` before anything runs, rather than
 //   submitted without it (the plugin's schema is fixed when hermes loads it, so the field is always there); without
 //   one it is as with the row on, byte for byte, and the dialog is offered no scratch line.
+//   Slice 06: `hpc_status` reads no QoS list and tells no tiers: byte for byte what main answered before.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 
 import type { ClientConfigSnapshot } from './client-config-types'
 import { HPC_FACTS_FEATURE, hpcFactsOn } from './hpc-facts'
-import { factsNode, installFacts, jobScript, QUEUE, queue, sbatchCalls } from './hpc-facts.test-helper'
+import {
+  factsNode,
+  installFacts,
+  jobScript,
+  PARTITIONS,
+  partitions,
+  QOS,
+  qos,
+  QUEUE,
+  queue,
+  sacctmgrCalls,
+  sbatchCalls
+} from './hpc-facts.test-helper'
 import { hpcJobsOp } from './hpc-job-list'
 import { hpcJobTexts } from './hpc-job-types'
 import { realHomeTouched, type ShellHarness } from './hpc-shell.test-helper'
+import { hpcStatusOp } from './hpc-status'
 import { HpcViewJobs } from './hpc-view'
 import type { HpcViewJobsResult } from './hpc-view-types'
 import { setMainPolicySeams } from './policy-seams'
@@ -227,4 +241,35 @@ describe('with row F23 off, what it gates is as before', () => {
       ])
     }
   )
+
+  // Slice 06: the wall-time tiers.
+  test.skipIf(!posix)('`hpc_status` reads no QoS list and tells no tiers, byte for byte as before', async () => {
+    const h = await factsNode()
+
+    open.push(h)
+    qos(h, QOS)
+    partitions(h, PARTITIONS)
+
+    const main = await installFacts(h, { f23: 'off' })
+
+    closers.push(main.close)
+
+    // What main answered before F23: the operation with no tiers to tell.
+    const before = await hpcStatusOp(h.cluster).run({ chat: 'chat-1' }, { signal: new AbortController().signal })
+
+    for (let i = 0; i < 2; i++) {
+      const answer = await main.status()
+
+      expect(answer).toMatchObject({ connected: true, status: 'connected' })
+
+      // The chat's session is the socket's to add (no session is accepted here); the rest is the operation's own.
+      const { session: _session, session_dialog_open: _open, ...rest } = answer
+
+      expect(JSON.stringify(rest)).toBe(JSON.stringify(before))
+      expect(JSON.stringify(answer)).not.toContain('tiers')
+    }
+
+    expect(sacctmgrCalls(h)).toEqual([])
+    expect(h.node.commands.filter(command => command.includes('sacctmgr') || command.includes('sinfo'))).toEqual([])
+  })
 })

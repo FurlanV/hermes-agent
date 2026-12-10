@@ -66,6 +66,7 @@ import {
   type HpcSocketRequest
 } from './hpc-socket-types'
 import { hpcStatusOp } from './hpc-status'
+import { HpcTierReader } from './hpc-tiers'
 import { hpcTransferOp } from './hpc-transfer'
 import { installAthenaHpcView } from './hpc-view'
 import { onMainPoliciesChanged } from './main-policy'
@@ -501,6 +502,10 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   const username = () => options.cluster.state().settings.username
   const recordRefusal = hpcRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
+  // The cluster's wall-time tiers (F23 slice 06): read once per connection, the first time a tool asks, while row F23
+  // is on.
+  const tiers = new HpcTierReader({ on: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null) })
+
   // The sessions the user accepts for the agent (slice 19): proposed over the socket, accepted only in a window.
   const sessions = installAthenaHpcAgentSessions({
     allWindows: options.allWindows,
@@ -655,7 +660,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       }),
       // Whether a job is one Athena submitted: the plugin's hook asks, to cancel it with no card (slice 29).
       cancel_ask: hpcCancelAskOp({ athenaDir: options.athenaDir }),
-      status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) }),
+      // With row F23 on, the cluster's wall-time tiers too (F23 slice 06).
+      status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat), tiers }),
       // One file between this computer and the cluster (slice 38): the cluster side inside the session's folders,
       // the side on this computer inside the chat's working folder and never in a protected place.
       transfer: toldEnded(

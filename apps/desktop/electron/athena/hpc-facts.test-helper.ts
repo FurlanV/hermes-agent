@@ -1,8 +1,9 @@
 // F23: a stand-in cluster and main's pieces as they are installed, for the tests of what row F23 gates
-// (hpc-facts.test.ts, hpc-wait-reasons.test.ts, hpc-job-scratch.test.ts). The login node runs real commands in a
-// throwaway home (hpc-shell.test-helper.ts), with stand-in `squeue`, `sacct` and `sbatch` on its PATH that print
-// little files there or write down how they were called, as in hpc-job-list.test.ts, hpc-view.test.ts and
-// hpc-jobs.test.ts. The node's commands run as this computer's user.
+// (hpc-facts.test.ts, hpc-wait-reasons.test.ts, hpc-job-scratch.test.ts, hpc-tiers.test.ts). The login node runs
+// real commands in a throwaway home (hpc-shell.test-helper.ts), with stand-in `squeue`, `sacct` and `sbatch` on its
+// login PATH that print little files there or write down how they were called, as in hpc-job-list.test.ts,
+// hpc-view.test.ts and hpc-jobs.test.ts. Its `sacctmgr` and `sinfo` (F23 slice 06) are on the PATH of every command,
+// login shell or not, as on the cluster. The node's commands run as this computer's user.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import path from 'node:path'
@@ -53,6 +54,59 @@ echo "$n" > "$HOME/sbatch.n"
 echo "$n"
 `
 
+/**
+ * `sacctmgr` (F23 slice 06): each call is a line of `sacctmgr.log`; it prints `qos.txt`, after `qos.sleep` seconds if
+ * that file is there, and fails when `qos.fail` is there.
+ */
+const SACCTMGR = String.raw`#!/bin/bash
+echo "$*" >> "$HOME/sacctmgr.log"
+[ -f "$HOME/qos.sleep" ] && sleep "$(cat "$HOME/qos.sleep")"
+[ -f "$HOME/qos.fail" ] && { echo "sacctmgr: error: Problem talking to the database" >&2; exit 1; }
+[ -f "$HOME/qos.txt" ] && cat "$HOME/qos.txt"
+exit 0
+`
+
+/** `sinfo` (F23 slice 06): the lines of `partitions.txt` (for `-o %P`, the default marked with `*`), or nothing. */
+const SINFO = String.raw`#!/bin/bash
+[ -f "$HOME/partitions.txt" ] && cat "$HOME/partitions.txt"
+exit 0
+`
+
+/** The QoS list of the stand-in cluster, as `sacctmgr -nP show qos format=name,maxwall,maxjobspu,maxsubmitpu`. */
+export function qos(h: ShellHarness, lines: readonly string[]): void {
+  writeFileSync(path.join(h.clusterHome, 'qos.txt'), lines.map(line => `${line}\n`).join(''))
+}
+
+/** The partitions of the stand-in cluster, as `sinfo -h -o %P` prints them. */
+export function partitions(h: ShellHarness, lines: readonly string[]): void {
+  writeFileSync(path.join(h.clusterHome, 'partitions.txt'), lines.map(line => `${line}\n`).join(''))
+}
+
+/** How the stand-in `sacctmgr` was called, one line per call. */
+export function sacctmgrCalls(h: ShellHarness): string[] {
+  const file = path.join(h.clusterHome, 'sacctmgr.log')
+
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []
+}
+
+/**
+ * The stand-in's QoS list: its tiers and QoSes no wall time chooses. Made-up numbers: neither the HPC team's FAQ's
+ * nor the cluster's.
+ */
+export const QOS: readonly string[] = [
+  'normal|||',
+  'short|04:00:00|120|900',
+  'gen_gpu_q|5-00:00:00|4|20',
+  'medium|2-00:00:00|80|600',
+  'long|4-00:00:00|60|400',
+  'interactive|1-00:00:00|2|8',
+  'extralong|12-00:00:00|7|35',
+  'priority_lab|30-00:00:00|9|99'
+]
+
+/** The stand-in's partitions, its default marked as `sinfo` marks it. */
+export const PARTITIONS: readonly string[] = ['main*', 'gpu_part', 'bigmem_part']
+
 /** The calls of the stand-in `sbatch`, each as its arguments. */
 export function sbatchCalls(h: ShellHarness): string[][] {
   const file = path.join(h.clusterHome, 'sbatch.log')
@@ -76,17 +130,20 @@ export function jobScript(h: ShellHarness, directives: readonly string[] = [], n
 
 /** A node with the stand-ins, signed in. Close it with `h.close()`. */
 export async function factsNode(): Promise<ShellHarness> {
-  const h = await startShellHarness({ profile: 'export PATH="$HOME/bin:$PATH"\n' })
+  const h = await startShellHarness({ pathInHome: ['slurm'], profile: 'export PATH="$HOME/bin:$PATH"\n' })
 
   mkdirSync(path.join(h.clusterHome, 'bin'))
+  mkdirSync(path.join(h.clusterHome, 'slurm'))
 
-  for (const [name, text] of [
-    ['squeue', SQUEUE],
-    ['sacct', SACCT],
-    ['sbatch', SBATCH]
+  for (const [folder, name, text] of [
+    ['bin', 'squeue', SQUEUE],
+    ['bin', 'sacct', SACCT],
+    ['bin', 'sbatch', SBATCH],
+    ['slurm', 'sacctmgr', SACCTMGR],
+    ['slurm', 'sinfo', SINFO]
   ] as const) {
-    writeFileSync(path.join(h.clusterHome, 'bin', name), text)
-    chmodSync(path.join(h.clusterHome, 'bin', name), 0o755)
+    writeFileSync(path.join(h.clusterHome, folder, name), text)
+    chmodSync(path.join(h.clusterHome, folder, name), 0o755)
   }
 
   h.setUp()
@@ -152,8 +209,8 @@ export interface FactsSetup {
 }
 
 /**
- * Main's socket (`jobs`, as `hpc_jobs` asks it) and the HPC page's list (`athena:hpc:view:jobs`), installed as main
- * installs them, with this config. `close` must be called.
+ * Main's socket (`jobs`, as `hpc_jobs` asks it; `status`; `submit`) and the HPC page's list (`athena:hpc:view:jobs`),
+ * installed as main installs them, with this config. `close` must be called.
  */
 export async function installFacts(h: ShellHarness, setup: FactsSetup = {}) {
   const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
@@ -227,6 +284,12 @@ export async function installFacts(h: ShellHarness, setup: FactsSetup = {}) {
       >,
     /** The job the window shows now, if any (needs `window`). */
     shownJob,
+    /** What `hpc_status` is answered over the socket (F23 slice 06). */
+    status: async (args: Record<string, unknown> = {}) =>
+      (await request(readPointer(h.athenaDir), 'status', { chat: 'chat-1', ...args })).result?.result as Record<
+        string,
+        unknown
+      >,
     /** What `hpc_submit` is answered over the socket (needs `window` for a dialog). */
     submit: async (args: Record<string, unknown>) =>
       (await request(readPointer(h.athenaDir), 'submit', { chat: 'chat-1', reason: 'Sorts a 300 GB file.', ...args }))

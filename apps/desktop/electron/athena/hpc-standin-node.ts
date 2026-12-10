@@ -56,6 +56,11 @@ export interface ShellNodeOptions {
   /** How many sessions one connection may have open, like sshd's `MaxSessions` (default: no limit). */
   maxSessions?: number
   password: string
+  /**
+   * Folders put before the node's own on the `PATH` of every command, as a cluster's system folders are (F23 slice
+   * 06: Slurm's commands are on the cluster's path without a login shell). Default: none.
+   */
+  path?: readonly string[]
   /** The port on 127.0.0.1 to listen on (default: one the system picks). */
   port?: number
   username: string
@@ -109,7 +114,7 @@ export async function startShellNode(options: ShellNodeOptions): Promise<ShellNo
     HOME: home,
     LANG: 'C',
     LOGNAME: options.username,
-    PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+    PATH: [...(options.path ?? []), '/usr/bin:/bin:/usr/sbin:/sbin'].join(':'),
     SHELL: '/bin/bash',
     USER: options.username
   }

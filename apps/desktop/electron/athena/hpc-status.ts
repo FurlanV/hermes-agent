@@ -12,6 +12,10 @@
 // - While the cluster is configured the answer also says where the asking chat stands with its session (slice 19,
 //   hpc-agent-session.ts): the session the user accepted, or that there is none, and whether a proposed one is
 //   waiting in the Athena window. This needs no connection. The chat is named as for `run` (`chat`).
+// - While connected and row F23 is on (F23 slice 06), the answer also carries the cluster's wall-time tiers, read once
+//   per connection (hpc-tiers.ts). The first status of a connection starts the read beside `hostname` and waits for it
+//   a little (`tiersWaitMs`); a read that failed or has not ended leaves them out, and is no error. With the row off
+//   nothing is read and the answer is as before.
 
 import { randomBytes } from 'node:crypto'
 
@@ -22,6 +26,8 @@ import type { HpcCluster } from './hpc-cluster'
 import type { HpcTestFailure } from './hpc-cluster-types'
 import { hpcExec, shellQuote } from './hpc-exec'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
+import { hpcTiersWire, type HpcTierWire } from './hpc-tier-types'
+import type { HpcTierReader } from './hpc-tiers'
 
 /**
  * Where the cluster stands, as a stable word:
@@ -60,6 +66,8 @@ export type HpcStatusResult =
       /** The node that answered (`hostname` there); null when it did not say. */
       login_node: null | string
       status: 'connected'
+      /** The cluster's wall-time tiers, the shortest first (F23 slice 06): only while row F23 is on and they are known. */
+      tiers?: HpcTierWire[]
     } & HpcStatusSettings &
       Partial<HpcSessionReport>)
   | { configured: false; connected: false; status: 'not_configured' }
@@ -71,6 +79,10 @@ export interface HpcStatusOptions {
   deadlineMs?: number
   /** What to say of the asking chat's session (`HpcAgentSessions.report`). */
   session?: (chat: null | string) => HpcSessionReport
+  /** The cluster's wall-time tiers (F23 slice 06): the reader asks row F23 itself. Without it, none are told. */
+  tiers?: Pick<HpcTierReader, 'within'>
+  /** How long a status waits for a read of the tiers that has not ended. */
+  tiersWaitMs?: number
 }
 
 const MAX_CHAT_LENGTH = 256
@@ -96,6 +108,8 @@ function chatOf(args: Record<string, unknown>): null | string {
 
 const COMMAND_TIMEOUT_MS = 10_000
 const DEADLINE_MS = 40_000
+/** About as long as the read takes on the cluster, with room; it runs beside `hostname`, so most of it is not felt. */
+const TIERS_WAIT_MS = 1000
 
 /** A host name as a node reports its own: nothing else is passed on to the agent. */
 const NODE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/
@@ -183,7 +197,19 @@ export function hpcStatusOp(
         return { ...saved, configured: true, connected: false, status: statusOf(failure ?? 'unreachable') }
       }
 
-      return { ...saved, configured: true, connected: true, login_node: await loginNode(client), status: 'connected' }
+      const [node, known] = await Promise.all([
+        loginNode(client),
+        options.tiers?.within(client, options.tiersWaitMs ?? TIERS_WAIT_MS) ?? null
+      ])
+
+      return {
+        ...saved,
+        configured: true,
+        connected: true,
+        login_node: node,
+        status: 'connected',
+        ...(known ? { tiers: hpcTiersWire(known.tiers) } : {})
+      }
     }
   }
 }
