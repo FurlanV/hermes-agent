@@ -2740,3 +2740,17 @@ off, what it gates is as before (`electron/athena/hpc-facts.test.ts`).
   stand-in node takes folders for the `PATH` of every command
   (`pathInHome`), so the facts helper's `sacctmgr` and `sinfo` are found
   without a login shell, as on the cluster.
+- **The tier in the job dialog (slice 07).** For a job script, `hpc-jobs.ts`
+  asks the same reader for the connection's tiers as soon as the chat's
+  shell is ready, so the read runs beside the path check and the dry run,
+  and waits at most 1 s for it from there; the request carries them as
+  `tiers` (`{ defaultPartition, tiers }`) only while row `F23` is on and
+  they are known. A workflow run gets none. Under the wall time the dialog
+  (`hpc-job-dialog.tsx`, through `HpcField`'s `callout`, so it is part of
+  the field's `aria-describedby`) says "Tier <name> (up to <time>): up to
+  <n> of your jobs run at once.", following the time as it is typed
+  (`hpcTierFor`: the shortest tier whose longest time covers it); a time
+  longer than every tier says so, and an array with more tasks than the
+  tier's submitted-jobs limit says the cluster will refuse it. Only for a
+  job in the default partition: the partition field empty, or naming the
+  one `sinfo` marked (`hpcTiersHold`). Without tiers there is no line.

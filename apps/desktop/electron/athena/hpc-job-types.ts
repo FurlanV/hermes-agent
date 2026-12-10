@@ -16,8 +16,11 @@
 // - Local scratch (F23 slice 04, behind row F23) is `--tmp`, per node, read like the memory. The cluster turns it into
 //   its GRES `localhd` and gives the job a file system of exactly that size on the node, `$SCRATCH` and `$TMPDIR`
 //   inside the job. A job that asks for none sends no flag and gets the cluster's small default.
+// - The wall-time tiers (F23 slice 07, behind row F23) come with a request for the dialog to show, not as a value:
+//   they change nothing that is submitted.
 
 import { slurmName } from './hpc-cluster-types'
+import type { HpcClusterTiers } from './hpc-tier-types'
 
 export const HPC_JOB_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can submit a job. */
@@ -124,6 +127,12 @@ export interface HpcJobRequest {
   reason: string
   /** The job script, a full path on the cluster; empty for a workflow run. */
   script: string
+  /**
+   * The cluster's wall-time tiers and default partition (F23 slice 07), read on this connection (hpc-tiers.ts): set,
+   * and only then, for a job script while row F23 is on and they are known. The dialog says under the wall time which
+   * tier it falls in. Absent, the dialog has no such line.
+   */
+  tiers?: HpcClusterTiers
   /** For a workflow run, the largest job it will submit; for a job script, the job's own numbers. */
   values: HpcJobValues
   /** A workflow run (slice 28); null for a job script. */

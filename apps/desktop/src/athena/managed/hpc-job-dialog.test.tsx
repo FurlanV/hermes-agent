@@ -15,6 +15,7 @@ import {
   type HpcJobRequest,
   type HpcJobValues
 } from '../../../electron/athena/hpc-job-types'
+import type { HpcClusterTiers } from '../../../electron/athena/hpc-tier-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { $hpcJobRequests } from './hpc-job'
@@ -384,3 +385,149 @@ describe('the scratch line of the HPC job dialog (F23 slice 04)', () => {
     expect((main.answers[0] as { values: object }).values).not.toHaveProperty('scratch')
   })
 })
+
+// F23 slice 07: the wall-time tier under the wall time, from the tiers main read on this connection (`tiers`, row F23
+// on). Made-up numbers: neither the HPC team's FAQ's nor the cluster's.
+describe('the wall-time tier line of the HPC job dialog (F23 slice 07)', () => {
+  const TIERS: HpcClusterTiers = {
+    defaultPartition: 'main',
+    tiers: [
+      { maxRunning: 120, maxSeconds: 4 * 3600, maxSubmitted: 900, name: 'short' },
+      { maxRunning: 80, maxSeconds: 2 * 86_400, maxSubmitted: 600, name: 'medium' },
+      { maxRunning: null, maxSeconds: 12 * 86_400, maxSubmitted: 35, name: 'extralong' }
+    ]
+  }
+
+  /** A job main sent with the tiers, in no partition, not an array, unless the values say otherwise. */
+  const tiered = (id: string, values: Partial<HpcJobValues> = {}, tiers: unknown = TIERS): HpcJobRequest =>
+    ({
+      ...request(id, { array: null, arrayParallel: null, partition: null, ...values }),
+      tiers
+    }) as HpcJobRequest
+
+  const line = () => screen.queryByTestId('athena-hpc-job-tier')
+  const refused = () => screen.queryByTestId('athena-hpc-job-tier-refused')
+
+  test('names the tier the proposed time falls in, with the cluster`s numbers, under the wall time', async () => {
+    open(fakeMain([tiered('j1')]))
+    await shown()
+
+    expect(line()?.textContent).toBe('Tier short (up to 4 h): up to 120 of your jobs run at once.')
+    expect(refused()).toBeNull()
+    // Under the wall-time field, in its own field block.
+    expect(field('time').closest('[data-athena-hpc-field]')?.contains(line())).toBe(true)
+  })
+
+  test('follows the time as the user edits it, across a tier`s limit, at once', async () => {
+    open(fakeMain([tiered('j1')]))
+    await shown()
+
+    type('time', '4:00:00')
+    expect(line()?.textContent).toBe('Tier short (up to 4 h): up to 120 of your jobs run at once.')
+    type('time', '4:00:01')
+    expect(line()?.textContent).toBe('Tier medium (up to 2 days): up to 80 of your jobs run at once.')
+    type('time', '3-00:00:00')
+    expect(line()?.textContent).toBe('Tier extralong (up to 12 days): no limit on how many of your jobs run at once.')
+    // A time Slurm would not read: no line until it is one.
+    type('time', 'soon')
+    expect(line()).toBeNull()
+    type('time', '30')
+    expect(line()?.textContent).toContain('Tier short')
+  })
+
+  test('a time longer than every tier is named as such', async () => {
+    open(fakeMain([tiered('j1', { timeSeconds: 20 * 86_400 })]))
+    await shown()
+
+    expect(line()?.textContent).toBe('Longer than the cluster’s longest tier, extralong (up to 12 days).')
+    type('time', '12-00:00:00')
+    expect(line()?.textContent).toContain('Tier extralong')
+  })
+
+  test('an array with more tasks than the tier takes submitted from one user says the cluster will refuse it', async () => {
+    open(fakeMain([tiered('j1', { array: '0-899', timeSeconds: 3600 })]))
+    await shown()
+
+    // 900 tasks: as many as short takes.
+    expect(refused()).toBeNull()
+    type('array', '0-900')
+    expect(refused()?.textContent).toBe(
+      'The cluster will refuse this array: this tier takes at most 900 submitted jobs from you, and each task counts.'
+    )
+    // A longer time: medium takes fewer.
+    type('array', '0-599')
+    type('time', '1-00:00:00')
+    expect(refused()).toBeNull()
+    type('array', '0-600')
+    expect(refused()?.textContent).toContain('at most 600 submitted jobs')
+    type('array', '')
+    expect(refused()).toBeNull()
+  })
+
+  test('only for a job in the cluster`s default partition: empty, or naming it', async () => {
+    open(fakeMain([tiered('j1', { partition: 'gpu_part' })]))
+    await shown()
+
+    expect(line()).toBeNull()
+    type('partition', 'MAIN')
+    expect(line()?.textContent).toContain('Tier short')
+    type('partition', 'bigmem_part')
+    expect(line()).toBeNull()
+    type('partition', ' ')
+    expect(line()?.textContent).toContain('Tier short')
+  })
+
+  test('with no default partition known, only a job that names none gets the line', async () => {
+    open(fakeMain([tiered('j1', { partition: 'main' }, { ...TIERS, defaultPartition: null })]))
+    await shown()
+
+    expect(line()).toBeNull()
+    type('partition', '')
+    expect(line()?.textContent).toContain('Tier short')
+  })
+
+  test('a screen reader reads the line with the wall-time field', async () => {
+    open(fakeMain([tiered('j1', { array: '0-999' })]))
+    await shown()
+
+    const described = (field('time').getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+    const read = described.map(id => window.document.getElementById(id)?.textContent ?? '').join(' ')
+
+    expect(read).toContain('Tier short (up to 4 h): up to 120 of your jobs run at once.')
+    expect(read).toContain('The cluster will refuse this array')
+    expect(read).toContain(HPC_JOB_DIALOG.timeHint)
+  })
+
+  test('with no tiers (row F23 off, or not known), or tiers that are not well formed, no line: as before', async () => {
+    for (const tiers of [undefined, null, { defaultPartition: 'main', tiers: [] }, { tiers: [{ name: 'short' }] }]) {
+      // Set over the helper's tiers: `undefined` is a main that sent none.
+      const main = fakeMain([{ ...tiered('j1'), tiers } as HpcJobRequest])
+
+      open(main)
+
+      const dialog = await shown()
+
+      expect(line()).toBeNull()
+      expect(dialog.textContent).not.toContain('Tier ')
+      expect(field('time').getAttribute('aria-describedby')?.split(' ')).toHaveLength(1)
+      cleanup()
+      $hpcJobRequests.set([])
+    }
+  })
+
+  test('a workflow run gets no line, whatever main sent', async () => {
+    const run = {
+      ...tiered('w1'),
+      script: '',
+      workflow: { command: 'snakemake --profile slurm', configFile: null, maxJobs: 20 }
+    }
+
+    open(fakeMain([run]))
+
+    const dialog = await shown()
+
+    expect(line()).toBeNull()
+    expect(dialog.textContent).not.toContain('Tier ')
+  })
+})
+

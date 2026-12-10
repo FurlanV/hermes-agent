@@ -502,8 +502,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   const username = () => options.cluster.state().settings.username
   const recordRefusal = hpcRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
-  // The cluster's wall-time tiers (F23 slice 06): read once per connection, the first time a tool asks, while row F23
-  // is on.
+  // The cluster's wall-time tiers (F23 slices 06 and 07): read once per connection, the first time `hpc_status` or a
+  // job proposal asks, while row F23 is on.
   const tiers = new HpcTierReader({ on: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null) })
 
   // The sessions the user accepts for the agent (slice 19): proposed over the socket, accepted only in a window.
@@ -558,6 +558,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       writeFolders: chat => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
     }),
     shell,
+    // With row F23 on, the dialog says which wall-time tier the job falls in (F23 slice 07).
+    tiers,
     timings: options.jobTimings
   })
 

@@ -8,6 +8,7 @@
 //   submitted without it (the plugin's schema is fixed when hermes loads it, so the field is always there); without
 //   one it is as with the row on, byte for byte, and the dialog is offered no scratch line.
 //   Slice 06: `hpc_status` reads no QoS list and tells no tiers: byte for byte what main answered before.
+//   Slice 07: the job dialog is sent no tiers, so it has no tier line, and no QoS list is read for it.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 
 import type { ClientConfigSnapshot } from './client-config-types'
@@ -271,5 +272,24 @@ describe('with row F23 off, what it gates is as before', () => {
 
     expect(sacctmgrCalls(h)).toEqual([])
     expect(h.node.commands.filter(command => command.includes('sacctmgr') || command.includes('sinfo'))).toEqual([])
+  })
+
+  // Slice 07: the tier line of the job dialog.
+  test.skipIf(!posix)('the job dialog is sent no tiers, and no QoS list is read for it', async () => {
+    const { h, main } = await submitting('off')
+
+    qos(h, QOS)
+    partitions(h, PARTITIONS)
+    jobScript(h)
+
+    const asked = main.submit({ script: 'job.sh', ...RESOURCES })
+    const shown = await main.waitForJob()
+
+    expect(shown).not.toHaveProperty('tiers')
+    expect(JSON.stringify(shown)).not.toContain('tiers')
+    expect(main.answerJob({ action: 'decline', id: shown.id })).toEqual({ ok: true })
+    expect(await asked).toEqual({ status: 'declined' })
+    expect(sacctmgrCalls(h)).toEqual([])
+    expect(h.node.commands.filter(command => command.includes('sacctmgr'))).toEqual([])
   })
 })

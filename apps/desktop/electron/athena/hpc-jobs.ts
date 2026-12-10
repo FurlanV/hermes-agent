@@ -45,6 +45,10 @@
 // - Local scratch (F23 slice 04) is one more number, `scratch`, sent as `--tmp`, while row F23 is on (`facts`). With
 //   the row off a proposal that asks for it is answered `scratch_unavailable` before anything else, rather than
 //   submitted without it, and the dialog has no scratch line; a proposal without it is as before F23.
+// - The wall-time tiers (F23 slice 07): for a job script, main asks for the connection's tiers (hpc-tiers.ts, read
+//   once per connection while row F23 is on) as soon as the chat's shell is ready, so the read runs beside the path
+//   check and the dry run, and the request carries them when they are known by then (`tiers`). The dialog says which
+//   tier the wall time falls in. Nothing waits for them past a short while: without them the dialog has no such line.
 
 import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -86,6 +90,8 @@ import { HPC_RUN_MAX_COMMAND_BYTES, hpcChatKey, type HpcCommandCheck, type HpcRu
 import type { HpcShell } from './hpc-shell'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { type HpcStatusWord, statusOf } from './hpc-status'
+import type { HpcClusterTiers } from './hpc-tier-types'
+import type { HpcTierReader } from './hpc-tiers'
 
 export interface HpcJobsTimings {
   /** How long main waits for a workflow run it started, before it answers that the run goes on (slice 28). */
@@ -128,6 +134,12 @@ const SCRIPT_MAX_BYTES = 256 * 1024
 
 /** How long main waits for Slurm to say where a submitted job's output goes. */
 const OUTPUT_FILE_MS = 8000
+
+/**
+ * How long a proposal waits for the wall-time tiers, from when the shell is ready (F23 slice 07). The read runs beside
+ * the path check and the dry run, which take longer: it is rarely waited for at all.
+ */
+const TIERS_WAIT_MS = 1000
 
 /** The jobs Athena submitted, kept on this computer. */
 export const HPC_JOBS_FILE = 'hpc-jobs.json'
@@ -311,6 +323,8 @@ export interface HpcJobsOptions {
    */
   workflowCheck?: HpcCommandCheck
   shell: Pick<HpcShell, 'interrupt' | 'run'>
+  /** The cluster's wall-time tiers for the dialog (F23 slice 07): the reader asks row F23 itself. Default: none. */
+  tiers?: Pick<HpcTierReader, 'within'>
   timings?: Partial<HpcJobsTimings>
 }
 
@@ -456,15 +470,18 @@ export class HpcJobs {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcJobRequest[] {
-    return [...this.open.values()].map(({ id, offersScratch, reason, script, values, workflow, workingDirectory }) => ({
-      id,
-      ...(offersScratch ? { offersScratch } : {}),
-      reason,
-      script,
-      values,
-      workflow,
-      workingDirectory
-    }))
+    return [...this.open.values()].map(
+      ({ id, offersScratch, reason, script, tiers, values, workflow, workingDirectory }) => ({
+        id,
+        ...(offersScratch ? { offersScratch } : {}),
+        reason,
+        script,
+        ...(tiers ? { tiers } : {}),
+        values,
+        workflow,
+        workingDirectory
+      })
+    )
   }
 
   /**
@@ -821,6 +838,8 @@ export class HpcJobs {
       return this.proposeWorkflow(key, proposal, checked.values, session, signal)
     }
 
+    // The wall-time tiers for the dialog (F23 slice 07), asked for now so the read runs beside what follows.
+    const tiers = this.options.tiers?.within(first.client, TIERS_WAIT_MS) ?? Promise.resolve(null)
     const script = await this.script(first.client, proposal.script!, folders)
 
     if (!('path' in script)) {
@@ -884,7 +903,7 @@ export class HpcJobs {
       return this.submit(key, proposal.chat, { proposed: checked.values, script: script.path }, checked.values, false)
     }
 
-    const request = this.ask(key, proposal, script.path, checked.values, folders.workingDirectory, null)
+    const request = this.ask(key, proposal, script.path, checked.values, folders.workingDirectory, null, await tiers)
 
     if ('status' in request) {
       return request
@@ -951,7 +970,7 @@ export class HpcJobs {
       maxJobs: workflow.maxJobs as number
     }
 
-    const request = this.ask(key, proposal, '', values, session.workingDirectory, run)
+    const request = this.ask(key, proposal, '', values, session.workingDirectory, run, null)
 
     if ('status' in request) {
       return request
@@ -1116,7 +1135,8 @@ export class HpcJobs {
     script: string,
     values: HpcJobValues,
     workingDirectory: string,
-    workflow: HpcWorkflowRun | null
+    workflow: HpcWorkflowRun | null,
+    tiers: HpcClusterTiers | null
   ): HpcSubmitResult | Open {
     if (!this.options.hasWindow()) {
       return { status: 'no_window' }
@@ -1141,6 +1161,8 @@ export class HpcJobs {
       script,
       settle,
       settled,
+      // The wall-time tiers, for a job script (F23 slice 07): the reader gives none with row F23 off.
+      ...(workflow === null && tiers ? { tiers } : {}),
       values,
       workflow,
       workingDirectory
@@ -1170,6 +1192,8 @@ export interface InstallHpcJobsOptions {
   log: (line: string) => void
   sessions: HpcJobSessions
   shell: HpcShell
+  /** The connection's wall-time tiers for the dialog (F23 slice 07). */
+  tiers?: Pick<HpcTierReader, 'within'>
   timings?: Partial<HpcJobsTimings>
   workflowCheck?: HpcCommandCheck
 }
@@ -1194,6 +1218,7 @@ export function installAthenaHpcJobs(options: InstallHpcJobsOptions): HpcJobs {
     paused: () => options.cluster.paused,
     sessions: options.sessions,
     shell: options.shell,
+    tiers: options.tiers,
     timings: options.timings,
     workflowCheck: options.workflowCheck
   })
