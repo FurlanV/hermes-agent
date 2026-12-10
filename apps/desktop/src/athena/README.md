@@ -2686,3 +2686,17 @@ each handler also asks row F20's flag.
     job's output and cancel, Edit, End and the trash's list and restore
     work while every operation of the socket answers `paused`. Stop then
     answers `no_command`: the pause already hung up the command.
+
+## Cluster facts (F23)
+
+Plan: okf `backlog/2026-12-09-hpc-faq-cluster-facts`. Feature row `F23`,
+"Cluster facts", keep (on by default), just before `F19` in
+`electron/athena/feature-registry.ts` (so `F19` and `F20` stay the last two
+rows) and in athena's copy of `features.json`. It has no entries.
+`electron/athena/hpc-facts.ts` names the row (`HPC_FACTS_FEATURE`) and
+answers whether it is on (`hpcFactsOn(snapshot)`): the Athena build with
+rows `F19` and `F23` on, so the row cannot be on while `F19` is off. Main
+asks it for each answer. The row gates the sentences on waiting jobs, and
+later the `scratch` field of `hpc_submit` and the wall-time tiers;
+corrected texts and the companion skill are not behind it. With the row
+off, what it gates is as before (`electron/athena/hpc-facts.test.ts`).
