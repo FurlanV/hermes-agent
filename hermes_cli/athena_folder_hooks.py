@@ -55,9 +55,10 @@ def _turn_cwd() -> Optional[str]:
 
 
 def on_session_open(session_id: Optional[str] = None, **_: Any) -> None:
-    """Before a new or reopened chat's first turn: write its folder's context file."""
+    """Before a new or reopened chat's first turn: look at its folder's ``files/`` (slice 31: files arranged by hand
+    are queued for conversion, never waited for) and write its folder's context file."""
     try:
-        sync.rewrite_for_path(_session_cwd(session_id))
+        sync.scan_and_rewrite_for_path(_session_cwd(session_id))
     except Exception:  # health: allow BLE001 -- fail-open: a chat never fails on the folder's context file
         logger.warning("Athena folder context not written at session open (%s)", session_id, exc_info=True)
 

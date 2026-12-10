@@ -2959,6 +2959,20 @@ upstream's "project".
   `folders/scanned-mark.test.tsx`, and the fork's
   `tests/hermes_cli/test_athena_folder_scanned_pages.py`,
   `tests/tui_gateway/test_folders_scanned_rpc.py`.
+- **Use files the user arranged on disk (slice 31).** Backend only; the
+  folder page already lists what is on disk and asks again when it opens
+  and on focus. `folders.files.list` and the `on_session_open` hook (before
+  a new chat in the folder) look at `files/` (fork,
+  `athena_folder_sync.scan`, `athena_folder_texts.reconcile`; the
+  directory is not watched): a document put there by hand is queued for
+  conversion (never waited for: until its copy is made the context file
+  lists it with no markdown path), one moved or renamed by hand (same
+  size, time and extension) keeps its copy, moved to the matching path,
+  one deleted by hand loses its copy, and one changed by hand is converted
+  again. Links that lead outside `files/` are not listed or read, and a
+  link under `.athena/` stops any write, move or delete there. Tests: the
+  fork's `tests/tui_gateway/test_folders_by_hand_rpc.py`,
+  `tests/hermes_cli/test_athena_folder_by_hand_session.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs

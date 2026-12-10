@@ -215,6 +215,25 @@ def delete_copy(folder_path: str, path: str) -> bool:
     return True
 
 
+def move_copy(folder_path: str, old: str, new: str) -> bool:
+    """Move the copy of the file that was at ``old`` to the place of ``new`` (the file was moved or renamed by hand,
+    slice 31); ``True`` when moved. Both places are checked as for a write: nothing moves through a link."""
+    source = copy_file(folder_path, old)
+    directory = _copy_dir(folder_path, new, create=True) if source else None
+    if source is None or directory is None:
+        return False
+    target = os.path.join(directory, str(new).split("/")[-1] + ".md")
+    if os.path.lexists(target) and not (os.path.isfile(target) or os.path.islink(target)):
+        return False
+    try:
+        os.replace(source, target)
+    except OSError as exc:
+        logger.warning("Athena folder text not moved to %s: %s", target, exc)
+        return False
+    _prune(folder_path, os.path.dirname(source))
+    return True
+
+
 # ── converting one file ─────────────────────────────────────────────────────────
 
 
@@ -318,3 +337,50 @@ def to_convert(conn, folder, files: Iterable) -> list[str]:
                 record.status == READY and copy_file(folder.path, file.path) is None):
             out.append(file.path)
     return out
+
+
+# ── files arranged by hand (slice 31) ───────────────────────────────────────────
+
+
+def _same_file_key(record_or_file) -> tuple[int, float, str]:
+    from hermes_cli.athena_folder_convert import extension
+    return int(record_or_file.size), float(record_or_file.modified), extension(record_or_file.path)
+
+
+def _moved(conn, folder, files: list, known: dict[str, TextRecord], gone: dict[str, TextRecord]) -> bool:
+    """Give a file that has no record the record (and copy) of a gone file with the same size, time and extension:
+    the same file, moved or renamed by hand. Takes the moved records out of ``gone``."""
+    by_key: dict[tuple[int, float, str], list[TextRecord]] = {}
+    for record in gone.values():
+        if record.status == FAILED or copy_file(folder.path, record.path) is not None:
+            by_key.setdefault(_same_file_key(record), []).append(record)
+    changed = False
+    for file in files:
+        candidates = by_key.get(_same_file_key(file)) if needs_text(file.path) and file.path not in known else None
+        if not candidates:
+            continue
+        record = candidates.pop(0)
+        if record.status == READY and not move_copy(folder.path, record.path, file.path):
+            continue
+        save(conn, folder.project_id, TextRecord(file.path, record.status, record.size, record.modified,
+                                                 record.reason, record.no_text_pages))
+        forget(conn, folder.project_id, record.path)
+        gone.pop(record.path, None)
+        changed = True
+    return changed
+
+
+def reconcile(conn, folder, files: Iterable) -> tuple[list[str], bool]:
+    """Bring the folder's copies in line with ``files`` (what is under ``files/`` now, from
+    :func:`hermes_cli.athena_folder_files.list_files`): a file moved or renamed by hand keeps its copy at its new path,
+    the copy of a file deleted by hand goes. Returns the paths to convert (new, changed by hand, or with no copy) and
+    whether a copy was moved or removed. Quick: nothing is converted here."""
+    files = list(files)
+    known = records(conn, folder.project_id)
+    listed = {file.path for file in files}
+    gone = {path: record for path, record in known.items() if path not in listed}
+    changed = _moved(conn, folder, files, known, gone) if gone else False
+    for path in gone:
+        remove_text(conn, folder.project_id, folder.path, path)
+        changed = True
+    return to_convert(conn, folder, files), changed

@@ -24,6 +24,10 @@ So :func:`context_files_on` is true only in an Athena install with row ``F18`` o
 - the background conversion, once the folder's documents queued by :func:`queue_texts` have their markdown
   (``hermes_cli/athena_folder_text_jobs.py``, slice 15). The file then lists each copy's path beside its file.
 
+**Files arranged by hand (slice 31).** :func:`scan` looks at ``files/`` when the folder page lists the files and
+before a new chat starts in the folder (:func:`scan_and_rewrite_for_path`, from the ``on_session_open`` hook); the
+directory is not watched.
+
 Only managed folders (``hermes_cli/athena_folders.py``): a project made from an existing disk folder is never
 written into. A disk folder that is gone gets nothing (it is never made again).
 """
@@ -103,6 +107,22 @@ def queue_texts(conn, folder, paths: Iterable[str]) -> list[str]:
     return jobs.queue(_db_path(conn), folder.project_id, folder.path, wanted) if wanted else []
 
 
+def scan(conn, folder) -> bool:
+    """Look at the folder's ``files/`` (F18 slice 31): a file put there, moved, changed or deleted by hand gets its
+    markdown copy made, moved or removed (``athena_folder_texts.reconcile``); conversions are queued, never waited
+    for. Only when :func:`context_files_on`. ``True`` when the context file needs writing again."""
+    if not context_files_on():
+        return False
+    from hermes_cli import athena_folder_files as aff
+    from hermes_cli.athena_folder_texts import reconcile
+    try:
+        files = aff.list_files(folder.path)
+    except ValueError:  # FolderMissing / FolderFileError: gone or unusable; nothing is read or deleted
+        return False
+    paths, changed = reconcile(conn, folder, files)
+    return bool(queue_texts(conn, folder, paths)) or changed
+
+
 def rewrite(conn, folder) -> bool:
     """Write ``folder``'s context file from the store; ``True`` when the file changed."""
     from hermes_cli.athena_folder_context import write_context_file
@@ -129,6 +149,22 @@ def folder_at(conn, path: str):
     from hermes_cli import athena_folders as af
     key = _key(path)
     return next((f for f in af.managed_folders(conn) if _key(f.path) == key), None)
+
+
+def scan_and_rewrite_for_path(path: Optional[str]) -> bool:
+    """Before a new chat in the managed folder whose disk folder is ``path``: :func:`scan` its ``files/``, then write
+    its context file. Files still converting are listed without a markdown path; ``True`` when the file changed."""
+    if not path or not context_files_on() or not os.path.isdir(path):
+        return False
+    from hermes_cli import projects_db as pdb
+    if not pdb.projects_db_path().exists():
+        return False
+    with pdb.connect_closing() as conn:
+        folder = folder_at(conn, path)
+        if folder is None:
+            return False
+        scan(conn, folder)
+        return rewrite(conn, folder)
 
 
 def rewrite_for_path(path: Optional[str], *, force: bool = False) -> bool:

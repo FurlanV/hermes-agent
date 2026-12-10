@@ -140,9 +140,23 @@ def _folders_files_payload(folder, files=None, conn=None) -> dict:
             "files": [{**f.to_dict(), **({"text": infos[f.path]} if infos.get(f.path) else {})} for f in listed]}
 
 
+def _folders_scan(conn, folder) -> None:
+    """Look at the folder's files/ for files arranged by hand (F18 slice 31): convert, move or remove their markdown
+    copies (conversions in the background), then write the context file if that changed it. Never fails the list."""
+    try:
+        from hermes_cli.athena_folder_sync import scan
+        if scan(conn, folder):
+            _folders_write_context(conn, folder.project_id)
+    except Exception:  # health: allow BLE001 -- the list itself is still answered
+        import logging
+        logging.getLogger(__name__).warning("folder files not scanned for %s", folder.path, exc_info=True)
+
+
 @_folders_method("folders.files.list")
 def _(params, af, conn) -> dict:
-    return _folders_files_payload(_folders_require(af, conn, params), conn=conn)
+    folder = _folders_require(af, conn, params)
+    _folders_scan(conn, folder)
+    return _folders_files_payload(folder, conn=conn)
 
 
 @_folders_method("folders.files.add")
