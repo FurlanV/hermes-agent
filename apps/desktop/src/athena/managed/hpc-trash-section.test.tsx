@@ -266,6 +266,24 @@ describe('the "Trash" section of the HPC page', () => {
     expect(screen.getByTestId<HTMLButtonElement>('athena-hpc-trash-empty').disabled).toBe(true)
   })
 
+  // F23 slice 11: what is in the trash takes space of the user's quota, said once, with items and with none.
+  test('the section says once that the trash counts against the quota until it is emptied, also when empty', async () => {
+    const quota = 'They count against your quota until you empty the trash.'
+
+    expect(HPC_TRASH_SECTION.hint).toContain(quota)
+
+    await boot()
+    expect(rows()).toHaveLength(3)
+    expect(screen.getAllByText(HPC_TRASH_SECTION.hint)).toHaveLength(1)
+    cleanup()
+    offs.forEach(off => off())
+
+    await boot({ cluster: { trash: [] } })
+    expect(screen.getByTestId('athena-hpc-trash-empty-state')).toBeTruthy()
+    expect(screen.getAllByText(HPC_TRASH_SECTION.hint)).toHaveLength(1)
+    expect(screen.getByTestId('athena-hpc-trash').textContent).toContain(quota)
+  })
+
   test('more items than main lists: the section says so', async () => {
     await boot()
     expect(screen.queryByTestId('athena-hpc-trash-more')).toBeNull()

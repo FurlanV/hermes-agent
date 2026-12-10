@@ -9,7 +9,17 @@
 // throwaway folder.
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync
+} from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 
@@ -818,6 +828,71 @@ describe.skipIf(!posix)('`transfer` on the socket in main', () => {
         status: 'no_local_folder'
       })
       expect(h.node.commands.length).toBe(sent)
+    })
+
+    // F23 slice 11: a write the cluster refused names the quota command for that path; a file over the limit, or a
+    // folder, is for the user to copy through the data-mover host or the lab's SMB share, not for the agent.
+    test('a refused write names `df -h` for the folder, and a large file or a folder names the data-mover host', async () => {
+      const { h, pointer, project, window } = await install()
+
+      await acceptSession(pointer(), window, { chat: 'chat-1' })
+
+      // The stand-in cluster refuses the write: a folder of the session that the account may not write in.
+      const locked = path.join(h.project, 'locked')
+
+      mkdirSync(locked)
+      chmodSync(locked, 0o555)
+      closers.push(() => chmodSync(locked, 0o755))
+      writeFileSync(path.join(project, 'a.txt'), 'a\n')
+
+      const quota = /df -h <that folder> \(with hpc_run\) shows the quota of that path.*plain df does not/
+
+      expect(
+        await tool(h, { cluster_path: 'locked/a.txt', direction: 'upload', local_path: 'a.txt' }, project)
+      ).toEqual({ message: expect.stringMatching(quota), status: 'failed' })
+
+      const files = (await python(
+        h,
+        'json.loads(tools.hpc_files(args, session_id="chat-1", task_id="chat-1"))',
+        { action: 'write', content: 'x\n', path: 'locked/b.txt' },
+        null
+      )) as Record<string, unknown>
+
+      expect(files).toMatchObject({ message: expect.stringMatching(quota), status: 'failed' })
+      expect(existsSync(path.join(locked, 'a.txt')) || existsSync(path.join(locked, 'b.txt'))).toBe(false)
+
+      const byHand =
+        /data-mover host data\.ccm\.sickkids\.ca \(rsync or scp\) or the lab's SMB share\. Do not try this yourself\.$/
+
+      // Over the limit: a sparse file, so nothing of its size is written to the disk.
+      const big = path.join(project, 'big.bin')
+
+      writeFileSync(big, '')
+      truncateSync(big, HPC_TRANSFER_MAX_BYTES + 1)
+
+      const sent = h.node.commands.length
+
+      expect(await tool(h, { cluster_path: 'big.bin', direction: 'upload', local_path: 'big.bin' }, project)).toEqual({
+        limit_bytes: HPC_TRANSFER_MAX_BYTES,
+        message: expect.stringMatching(byHand),
+        size: HPC_TRANSFER_MAX_BYTES + 1,
+        status: 'too_large'
+      })
+      expect(existsSync(path.join(h.project, 'big.bin'))).toBe(false)
+
+      // A folder, on either side.
+      mkdirSync(path.join(project, 'run1'))
+      mkdirSync(path.join(h.project, 'results'))
+      expect(await tool(h, { cluster_path: 'run1', direction: 'upload', local_path: 'run1' }, project)).toEqual({
+        message: expect.stringMatching(byHand),
+        status: 'local_not_a_file'
+      })
+      expect(
+        await tool(h, { cluster_path: 'results', direction: 'download', local_path: 'results.txt' }, project)
+      ).toEqual({ message: expect.stringMatching(byHand), status: 'is_folder' })
+
+      // The copy is left to the user: no command the login node ran for these names the data-mover host.
+      expect(h.node.commands.slice(sent).join('\n')).not.toContain('data.ccm')
     })
   })
 })
