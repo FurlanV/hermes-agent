@@ -71,6 +71,19 @@ def _activated(proj, task_id: Optional[str]) -> str:
         "primary_path": primary})
 
 
+def _athena_folder(conn, name: str):
+    """Athena with project folders on: ``create`` with no path makes a managed folder (F18 slice 33,
+    ``hermes_cli/athena_folder_agent.py``). ``None`` elsewhere: upstream's pathless project."""
+    from hermes_cli.athena_folder_agent import make_agent_folder
+    return make_agent_folder(conn, name)
+
+
+def _schema_overrides() -> dict:
+    """Athena's wording of this tool while its project folders are on (F18 slice 33); ``{}`` (this schema) elsewhere."""
+    from hermes_cli.athena_folder_agent import tool_schema_overrides
+    return tool_schema_overrides(registry.get_entry("desktop_project").schema) or {}
+
+
 def _calling_session_project_id(conn, task_id: Optional[str]) -> tuple[bool, Optional[str]]:
     """``(scoped, project_id)`` for the calling session. The GUI gateway registers each session's
     workspace (``cwd_source``) in the terminal override table; a caller it never registered (CLI,
@@ -117,6 +130,8 @@ def project_create(name: str, path: Optional[str] = None, task_id: Optional[str]
                 # Idempotent create: the folder already belongs to a project. Reusing it beats minting
                 # a duplicate — duplicated projects render N identical sidebar subtrees (#75820).
                 proj = existing
+            elif not folder and (managed := _athena_folder(conn, name)) is not None:
+                proj = managed  # Athena (F18): a folder made without a path is a managed one
             else:
                 pid = pdb.create_project(conn, name=name, folders=[folder] if folder else [], primary_path=folder or None)
                 proj = pdb.get_project(conn, pid)
@@ -184,4 +199,5 @@ registry.register(
         },
     },
     handler=_handle_project,
+    dynamic_schema_overrides=_schema_overrides,
 )

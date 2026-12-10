@@ -3018,6 +3018,27 @@ upstream's "project".
   gateway daemon `desktop_project` does not move the chat at all (upstream:
   no workspace callback there). Tests: `folders/folder-move.test.tsx`, and
   the fork's `tests/hermes_cli/test_athena_folder_move_notes.py`.
+- **Let the agent make a managed folder (slice 33).** Backend only. In an
+  Athena install with row `F18` on, the agent's `desktop_project` `create`
+  with no path makes a managed folder (fork,
+  `hermes_cli/athena_folder_agent.py`, `make_agent_folder`): the same
+  `make_managed_folder(conn, name)` as the create dialog's `folders.create`,
+  with no location, so the folders location (the user's setting, an
+  administrator's location and lock), the rules for names ("Lab 2") and the
+  managed record are the same; its context file is written, and the tool
+  then moves the chat into it as it does for a path (one hook in upstream
+  `tools/project_tools.py`). A location that cannot be written is the tool's
+  error, with nothing left behind. With no live chat (the CLI) the folder
+  is made and becomes the active project; nothing moves. `create` with a
+  path, `switch` and `list` are upstream's, and so is the whole tool with
+  row `F18` off or in a stock hermes. Athena's description of the tool
+  ("Leave path out to make a new folder") comes from
+  `dynamic_schema_overrides`, only while the folders are on; hermes pins a
+  chat's tool definitions, so a chat keeps the ones it started with. On the
+  gateway daemon (the Desktop's local backend) the tool does not move the
+  chat, as upstream (no workspace callback there): the folder is made and
+  listed, the chat stays. Tests: the fork's
+  `tests/hermes_cli/test_athena_folder_agent.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
