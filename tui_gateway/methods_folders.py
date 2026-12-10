@@ -117,6 +117,19 @@ def _folders_queue_texts(conn, folder, paths) -> None:
         logging.getLogger(__name__).warning("folder text conversion not queued for %s", folder.path, exc_info=True)
 
 
+def _folders_note_uploads(conn, folder, paths) -> None:
+    """Record the files just uploaded, for the chats open in the folder (F18 slice 12: they are told on their next
+    message); only in an Athena install with row F18 on. Never fails the request."""
+    try:
+        from hermes_cli.athena_folder_sync import context_files_on
+        if paths and context_files_on():
+            from hermes_cli.athena_folder_notes import record_uploads
+            record_uploads(conn, folder.project_id, paths)
+    except Exception:  # health: allow BLE001 -- the files were added; an open chat still finds them in files/
+        import logging
+        logging.getLogger(__name__).warning("folder uploads not recorded for %s", folder.path, exc_info=True)
+
+
 def _folders_text_infos(conn, folder, listed) -> dict:
     """Each listed file's text copy as the folder page shows it (F18 slice 15); empty unless Athena's folders are on."""
     from hermes_cli.athena_folder_sync import context_files_on
@@ -169,6 +182,7 @@ def _(params, af, conn) -> dict:
     result = aff.add_files(folder.path, paths)
     _folders_queue_texts(conn, folder, [f.path for f in result.added])
     _folders_write_context(conn, folder.project_id)
+    _folders_note_uploads(conn, folder, [f.path for f in result.added])
     return {**_folders_files_payload(folder, conn=conn), **result.to_dict()}
 
 

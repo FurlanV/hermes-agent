@@ -2973,6 +2973,24 @@ upstream's "project".
   link under `.athena/` stops any write, move or delete there. Tests: the
   fork's `tests/tui_gateway/test_folders_by_hand_rpc.py`,
   `tests/hermes_cli/test_athena_folder_by_hand_session.py`.
+- **Tell an open chat about a file added to its folder (slice 12).**
+  Backend only. `folders.files.add` records each upload (fork,
+  `hermes_cli/athena_folder_notes.py`, table `athena_folder_uploads`), and
+  each chat in a managed folder has a row (`athena_folder_chats`: its
+  folder, the last upload it was told about). Before each turn the
+  `pre_llm_call` hook (`around_turn`) puts the uploads to the chat's folder
+  since its last message that are still on disk in one note ("[System note:
+  File added to this folder: `files/…` (size, type; its text: …)]") on
+  hermes's own one-shot per-turn note of the agent running the turn
+  (`agent._gateway_turn_context_notes`, found with
+  `get_active_subagent_parent()`), which hermes appends to the user message
+  and stores in its `api_content`, so later turns replay it byte for byte.
+  The system prompt is not rebuilt. Each file is announced once per chat;
+  chats in another folder or in none get nothing (nothing is kept about a
+  chat outside every folder), and files the agent writes or a person puts in
+  `files/` by hand are not uploads. No hermes core file changes. Tests: the
+  fork's `tests/hermes_cli/test_athena_folder_notes.py` (hermes's real agent
+  loop: the Desktop's path with a fresh agent per turn, and a kept agent).
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs

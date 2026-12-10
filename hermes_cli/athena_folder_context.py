@@ -218,6 +218,19 @@ def _shown_entry(entry: ContextEntry) -> tuple[Optional[str], bool]:
     return (shown or None), changed
 
 
+def entry_lines(entries: Sequence[ContextEntry], limit: int) -> tuple[list[str], int]:
+    """The entries' lines as the file shows them (slice 12's note uses them), within ``limit`` characters, and how
+    many were left out (past the limit, or no form passes hermes's scan)."""
+    lines: list[str] = []
+    used = 0
+    for entry in entries:
+        shown, _changed = _shown_entry(entry)
+        if shown is not None and used + len(shown) + 1 <= limit:
+            lines.append(shown)
+            used += len(shown) + 1
+    return lines, len(entries) - len(lines)
+
+
 def _plural(n: int, one: str, many: str, **values: str) -> str:
     return (one if n == 1 else many).format(n=n, **values)
 

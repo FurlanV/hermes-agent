@@ -16,7 +16,9 @@ hermes hooks, which hermes already fires; no hermes turn code is changed:
 
 Each runs in the chat's own context, so the working folder is the one hermes reads the file from. A write that would
 not change the file leaves it untouched (no new time, no prompt change), so a chat whose file nobody touched is not
-affected. Callbacks return ``None``: nothing is added to the user message.
+affected. Callbacks return ``None``. Before a turn, the chat's note (slice 12: files uploaded to its folder since
+its last message) is put on hermes's own per-turn note of the agent (:func:`_stage_note`); a chat with nothing to be
+told gets nothing added to its user message.
 
 **Where they live.** Not a plugin: :func:`register` is called by hermes's plugin discovery for each profile's
 plugin manager (one line in ``hermes_cli/plugins.py``) and adds the callbacks to that manager's hook table, as the
@@ -63,12 +65,37 @@ def on_session_open(session_id: Optional[str] = None, **_: Any) -> None:
         logger.warning("Athena folder context not written at session open (%s)", session_id, exc_info=True)
 
 
-def around_turn(**_: Any) -> None:
-    """Before and after each turn (``pre_llm_call``, ``post_llm_call``): write the chat's folder's context file."""
+def _stage_note(session_id: Optional[str], cwd: Optional[str]) -> None:
+    """Before a turn (F18 slice 12): put what the chat must be told (files uploaded to its folder since its last
+    message, ``hermes_cli/athena_folder_notes.py``) on hermes's one-shot per-turn note of the agent running this
+    turn, which ``agent/turn_context.py`` appends to this turn's user message. A delegated child is told nothing."""
+    from agent.subagent_lifecycle import get_active_subagent_parent
+    agent = get_active_subagent_parent()
+    if agent is None or getattr(agent, "platform", None) == "subagent":
+        return
+    from hermes_cli.athena_folder_notes import note_for_turn
+    note = note_for_turn(session_id or getattr(agent, "session_id", None), cwd,
+                         getattr(agent, "_cached_system_prompt", None))
+    if note:
+        from agent.onboarding_session import append_turn_note
+        append_turn_note(agent, note)
+
+
+def around_turn(**kwargs: Any) -> None:
+    """Before and after each turn (``pre_llm_call``, ``post_llm_call``): write the chat's folder's context file.
+    Before a turn (only ``pre_llm_call`` passes ``is_first_turn``) also stage the chat's note (:func:`_stage_note`)."""
+    cwd = None
     try:
-        sync.rewrite_for_path(_turn_cwd())
+        cwd = _turn_cwd()
+        sync.rewrite_for_path(cwd)
     except Exception:  # health: allow BLE001 -- fail-open: a turn never fails on the folder's context file
         logger.warning("Athena folder context not written around a turn", exc_info=True)
+    if "is_first_turn" not in kwargs or "assistant_response" in kwargs:
+        return
+    try:
+        _stage_note(kwargs.get("session_id"), cwd)
+    except Exception:  # health: allow BLE001 -- fail-open: a turn never fails on the folder's note
+        logger.warning("Athena folder note not staged before a turn", exc_info=True)
 
 
 CALLBACKS = (("on_session_open", on_session_open), ("pre_llm_call", around_turn), ("post_llm_call", around_turn))
