@@ -20,7 +20,9 @@ So :func:`context_files_on` is true only in an Athena install with row ``F18`` o
 - the ``folders.*`` RPCs, after a folder is made, a file added or removed, the folder renamed, its instructions
   changed (``tui_gateway/methods_folders.py``);
 - the hooks, before a new chat's first turn and around each turn of a chat in a managed folder
-  (``hermes_cli/athena_folder_hooks.py``).
+  (``hermes_cli/athena_folder_hooks.py``);
+- the background conversion, once the folder's documents queued by :func:`queue_texts` have their markdown
+  (``hermes_cli/athena_folder_text_jobs.py``, slice 15). The file then lists each copy's path beside its file.
 
 Only managed folders (``hermes_cli/athena_folders.py``): a project made from an existing disk folder is never
 written into. A disk folder that is gone gets nothing (it is never made again).
@@ -30,7 +32,8 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +78,29 @@ def folder_context(conn, folder):
     except ValueError as exc:  # FolderMissing / FolderFileError: gone or unusable between the checks
         logger.info("Athena folder context skipped for %s: %s", folder.path, exc)
         return None
-    return afc.build_context(project.name, _instructions(conn, folder.project_id), afc.entries_from_files(files))
+    from hermes_cli.athena_folder_texts import context_entries
+    return afc.build_context(project.name, _instructions(conn, folder.project_id),
+                             context_entries(conn, folder, files))
+
+
+def _db_path(conn) -> Path:
+    """The file ``conn`` is open on (the profile's ``projects.db``)."""
+    for row in conn.execute("PRAGMA database_list").fetchall():
+        if row[1] == "main" and row[2]:
+            return Path(row[2])
+    from hermes_cli import projects_db as pdb
+    return pdb.projects_db_path()
+
+
+def queue_texts(conn, folder, paths: Iterable[str]) -> list[str]:
+    """Convert the folder's files at ``paths`` (from ``files/``) to markdown in the background (F18 slice 15); only
+    when :func:`context_files_on`. Returns the paths newly queued; never waits for a conversion."""
+    if not context_files_on():
+        return []
+    from hermes_cli import athena_folder_text_jobs as jobs
+    from hermes_cli.athena_folder_convert import needs_text
+    wanted = [p for p in paths if needs_text(p)]
+    return jobs.queue(_db_path(conn), folder.project_id, folder.path, wanted) if wanted else []
 
 
 def rewrite(conn, folder) -> bool:

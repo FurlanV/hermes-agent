@@ -85,13 +85,26 @@ method("folders.set_location", params=FoldersSetLocationParams, result=FoldersLo
            "administrator locked it.")
 
 
+class FolderTextInfo(Result):
+    """A document's markdown copy (F18 slice 15, ``hermes_cli/athena_folder_texts.py::text_info``). ``status``:
+    ``converting`` (queued or running, in the background), ``ready`` (``markdown``: the copy's path from the disk
+    folder), ``failed`` (no copy; ``reason`` says why) or ``waiting`` (not converted yet)."""
+
+    status: str
+    markdown: str | None = None
+    reason: str | None = None
+    no_text_pages: list[int] | None = None
+
+
 class FolderFileInfo(Result):
-    """``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``."""
+    """``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``. ``text``
+    only for a document (PDF, Word, ...), and only in an Athena install with row F18 on."""
 
     path: str
     name: str
     size: int
     modified: float
+    text: FolderTextInfo | None = None
 
 
 class FolderFailedCopy(Result):

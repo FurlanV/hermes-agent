@@ -339,6 +339,26 @@ def _relative_parts(path: str) -> list[str]:
     return parts
 
 
+def find_file(folder_path: str, path: str) -> FolderFile | None:
+    """The listed file at ``path`` (its path from ``files/``), or ``None``: a path that leaves ``files/``, a hidden
+    one, a directory, a link leading outside, or nothing there. Raises :class:`FolderMissing` when the disk folder is
+    gone. The same check :func:`remove_file` makes, for code that reads a file (F18 slice 15)."""
+    root = files_root(folder_path)
+    try:
+        full = os.path.join(root, *_relative_parts(path))
+    except FolderFileError:
+        return None
+    root_key = _key(root)
+    if not _inside(os.path.dirname(full), root_key):
+        return None
+    return _listed(full, root, root_key)
+
+
+def file_location(folder_path: str, path: str) -> str:
+    """The full path on disk of the listed file at ``path``; call :func:`find_file` first."""
+    return os.path.join(files_root(folder_path), *_relative_parts(path))
+
+
 def remove_file(folder_path: str, path: str) -> None:
     """Delete the listed file at ``path`` (its path from ``files/``). Only that file: its sub-folder stays.
     Raises :class:`FolderFileError` for a path that leaves ``files/``, is hidden, is not a file, or is a

@@ -27,6 +27,17 @@ import {
 
 import { foldersRequest, type ManagedFolderInfo } from './store'
 
+/**
+ * A document's markdown copy (slice 15, `hermes_cli/athena_folder_texts.py::text_info`): `converting` (in the
+ * background), `ready` (`markdown`: its path from the disk folder), `failed` (`reason`) or `waiting`.
+ */
+export interface FolderTextInfo {
+  markdown?: null | string
+  no_text_pages?: null | number[]
+  reason?: null | string
+  status: 'converting' | 'failed' | 'ready' | 'waiting'
+}
+
 /** `hermes_cli/athena_folder_files.py::FolderFile.to_dict`: one file, with its path from `files/`. */
 export interface FolderFileInfo {
   /** Modified time, seconds since the epoch. */
@@ -35,6 +46,8 @@ export interface FolderFileInfo {
   /** From `files/`, `/`-separated: `2026/spring/a.pdf`. */
   path: string
   size: number
+  /** Only for a document, and only from a backend with Athena's folders on (slice 15). */
+  text?: FolderTextInfo | null
 }
 
 /** `folders.files.list`'s answer. */

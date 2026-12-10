@@ -2923,6 +2923,31 @@ upstream's "project".
   `folders/folder-instructions.test.tsx`, and the fork's
   `tests/tui_gateway/test_folders_instructions_rpc.py`,
   `tests/hermes_cli/test_athena_folder_instructions.py`.
+- **Convert uploaded documents to markdown (slice 15).** A document added to
+  a folder (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB) gets a
+  markdown copy at `.athena/text/<its path under files/>.md` in the disk
+  folder, made on this computer in the background (fork,
+  `hermes_cli/athena_folder_convert.py`, `athena_folder_texts.py`,
+  `athena_folder_text_jobs.py`): `folders.files.add` answers at once and
+  one gateway thread converts in turn, then writes the context file again,
+  which lists each copy beside its file and says to search `.athena/text/`
+  (hermes's `search_files` skips hidden directories). PDFs go to
+  `firecrawl-anydoc` (never `ocr="hosted"`); when it refuses a PDF (a page
+  it takes for a scan, often wrongly), each page's text is taken with
+  `pypdf` (decision 12; `pypdf==6.21.4` is now a core dependency of the
+  fork, so every Payload has it). Other formats go through hermes's
+  `extract_document_bytes`. `.csv`, `.txt` and other text files get no
+  copy. Removing a file removes its copy. What is known about each copy
+  (the file's size and time, made or not and why) is in `projects.db`
+  (`athena_folder_texts`); a copy is listed only while it is of the file
+  as it is. Links on the way under `.athena/` are never followed. The
+  folder page marks a file while it converts ("Making a text copy…",
+  asking again every 2 s) and one that has no copy ("No text copy";
+  `folders/file-text.tsx`). `folders.files.*` sends `file.text` only in
+  an Athena install with row `F18` on. Tests: `folders/file-text.test.tsx`,
+  and the fork's `tests/hermes_cli/test_athena_folder_convert.py`
+  (including the network blocked), `test_athena_folder_texts.py`,
+  `test_athena_folder_text_jobs.py`, `tests/tui_gateway/test_folders_text_rpc.py`.
 - **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
   their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
   in a stock build), and `folders/upstream-when-off.test.tsx`, which runs

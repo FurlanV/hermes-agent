@@ -68,6 +68,12 @@ dependencies = [
   # has long expired). PM's doc-extract extra repairs lean/broken installs
   # from this same dependency declaration.
   "firecrawl-anydoc==0.2.4; python_version >= '3.14'",
+  # Per-page PDF text for Athena's project folders (F18). anydoc refuses a
+  # whole PDF when it takes any page for a scan, and it takes some real text
+  # pages for scans; the folder's converter then reads each page with pypdf
+  # and lists only the pages that have no text. Pure Python, no network.
+  # Pinned as in the documents extra below.
+  "pypdf==6.21.4; python_version >= '3.14'",
   # Bumped from 2.12.5 to 2.13.4 to pull in pydantic-core 2.46.4.
   # pydantic-core 2.41.5 (pulled by 2.12.5) segfaults when the OpenAI SDK's
   # Responses API resource is exercised from a non-main thread, which is the

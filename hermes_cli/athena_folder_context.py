@@ -32,7 +32,9 @@ Rules the text keeps (found by slice 02 of the plan):
   out and to list ``files/``.
 
 Slices 15 and 16 add a markdown path and the pages with no text to each entry
-(:attr:`ContextEntry.markdown`, :attr:`ContextEntry.no_text_pages`); the text already shows them when given.
+(:attr:`ContextEntry.markdown`, :attr:`ContextEntry.no_text_pages`), from ``hermes_cli/athena_folder_texts.py``. When
+any entry has a copy, the list says where the copies are and to search there: hermes's ``search_files`` skips hidden
+directories such as ``.athena/`` unless asked to search one.
 """
 
 from __future__ import annotations
@@ -68,6 +70,9 @@ _FRONT_MATTER = (
 )
 _INTRO = ('This chat works in the folder "{name}". The user\'s files for it are in `files/`, listed below. '
           "Nothing is attached to the chat: when a question needs a file, read it with your file tools.")
+_TEXT_NOTE = ("A document with \"its text\" below has a markdown copy of its text under `.athena/text/`, made on this "
+              "computer when the file was added. Read the copy rather than the document, and search `.athena/text/` "
+              "to find words inside the documents (a search of the folder skips that hidden directory).")
 _TAIL_RESERVE = 400
 """Room kept for the closing lines (files left out, names shown changed) while the list is filled."""
 
@@ -251,6 +256,9 @@ def build_context(name: str, instructions: str, entries: Sequence[ContextEntry],
     used = sum(len(part) + 1 for part in head)
     total = len(entries)
     if entries:
+        if any(entry.markdown for entry in entries):
+            head += [_TEXT_NOTE, ""]
+            used += len(_TEXT_NOTE) + 2
         head.append(_plural(total, "1 file in `files/`:", "{n} files in `files/`:"))
         head.append("")
         used += sum(len(part) + 1 for part in head[-2:])

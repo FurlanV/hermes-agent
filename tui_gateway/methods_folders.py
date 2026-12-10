@@ -106,19 +106,43 @@ def _folders_require(af, conn, params: dict):
     return folder
 
 
-def _folders_files_payload(folder, files=None) -> dict:
+def _folders_queue_texts(conn, folder, paths) -> None:
+    """Convert the folder's new documents to markdown in the background (F18 slice 15); only in an Athena install
+    with row F18 on. Never fails or holds the request."""
+    try:
+        from hermes_cli.athena_folder_sync import queue_texts
+        queue_texts(conn, folder, paths)
+    except Exception:  # health: allow BLE001 -- the files were added; their text copies are made later
+        import logging
+        logging.getLogger(__name__).warning("folder text conversion not queued for %s", folder.path, exc_info=True)
+
+
+def _folders_text_infos(conn, folder, listed) -> dict:
+    """Each listed file's text copy as the folder page shows it (F18 slice 15); empty unless Athena's folders are on."""
+    from hermes_cli.athena_folder_sync import context_files_on
+    if conn is None or not context_files_on():
+        return {}
+    from hermes_cli import athena_folder_text_jobs as jobs
+    from hermes_cli import athena_folder_texts as texts
+    return texts.file_infos(conn, folder, listed, jobs.converting(folder.path))
+
+
+def _folders_files_payload(folder, files=None, conn=None) -> dict:
     """``{folder, status, files}``: ``status`` is ``missing`` when the disk folder is gone (no files then; nothing
-    is made at its path), else ``ok`` with every file under ``files/`` (made again if only it was missing)."""
+    is made at its path), else ``ok`` with every file under ``files/`` (made again if only it was missing). With
+    ``conn``, in an Athena install with row F18 on, each document also has ``text``: its markdown copy's state."""
     from hermes_cli import athena_folder_files as aff
     if not aff.disk_folder_present(folder.path):
         return {"folder": folder.to_dict(), "status": "missing", "files": []}
     listed = aff.list_files(folder.path) if files is None else files
-    return {"folder": folder.to_dict(), "status": "ok", "files": [f.to_dict() for f in listed]}
+    infos = _folders_text_infos(conn, folder, listed)
+    return {"folder": folder.to_dict(), "status": "ok",
+            "files": [{**f.to_dict(), **({"text": infos[f.path]} if infos.get(f.path) else {})} for f in listed]}
 
 
 @_folders_method("folders.files.list")
 def _(params, af, conn) -> dict:
-    return _folders_files_payload(_folders_require(af, conn, params))
+    return _folders_files_payload(_folders_require(af, conn, params), conn=conn)
 
 
 @_folders_method("folders.files.add")
@@ -129,17 +153,21 @@ def _(params, af, conn) -> dict:
     if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
         raise ValueError("paths must be a non-empty list of full paths")
     result = aff.add_files(folder.path, paths)
+    _folders_queue_texts(conn, folder, [f.path for f in result.added])
     _folders_write_context(conn, folder.project_id)
-    return {**_folders_files_payload(folder), **result.to_dict()}
+    return {**_folders_files_payload(folder, conn=conn), **result.to_dict()}
 
 
 @_folders_method("folders.files.remove")
 def _(params, af, conn) -> dict:
     from hermes_cli import athena_folder_files as aff
     folder = _folders_require(af, conn, params)
-    aff.remove_file(folder.path, str(params.get("path") or ""))
+    from hermes_cli.athena_folder_texts import remove_text
+    path = str(params.get("path") or "")
+    aff.remove_file(folder.path, path)
+    remove_text(conn, folder.project_id, folder.path, path)
     _folders_write_context(conn, folder.project_id)
-    return _folders_files_payload(folder)
+    return _folders_files_payload(folder, conn=conn)
 
 
 # ── a managed folder's instructions (F18 slice 11) ────────────────────────────

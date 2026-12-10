@@ -9,7 +9,8 @@
  *   has no page: `openFolderPage` does nothing for it.
  * - **What it shows.** The folder's name, its disk folder's path, "New chat" (a chat in the folder's disk folder,
  *   upstream's `requestStartWorkSession`), "Add files" (`pickFilesForFolder`) and the file list: every file under
- *   `files/` with its path from there, size and date, and Remove. Under the list, the folder's instructions
+ *   `files/` with its path from there, size and date, and Remove; a document being converted to text, or one that
+ *   has no text copy, is marked (`FileTextMark`, slice 15). Under the list, the folder's instructions
  *   (`FolderInstructions`, slice 11). No chats: they stay in the left panel.
  * - **A disk folder that is gone (slice 30).** The page says so with the path, offers no "New chat" and no "Add
  *   files", and offers "Check again" and "Remove folder" (the project only, upstream's `deleteProject`: nothing on
@@ -33,6 +34,7 @@ import { requestRoute } from '@/store/recovery-requests'
 
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
 
+import { FileTextMark, useTextCopyRefresh } from './file-text'
 import {
   $folderFiles,
   canAddFiles,
@@ -136,6 +138,7 @@ function FileRow({ file, onRemove }: { file: FolderFileInfo; onRemove: () => voi
         {folder ? <span className="text-(--ui-text-tertiary)">{folder}</span> : null}
         <span className="text-foreground">{file.name}</span>
       </span>
+      <FileTextMark text={file.text} />
       <span className="w-20 shrink-0 text-right text-xs text-(--ui-text-tertiary)">{formatFileSize(file.size)}</span>
       <span className="w-40 shrink-0 text-right text-xs text-(--ui-text-tertiary)">{formatDate(file.modified)}</span>
       <Button aria-label={`${FOLDER_PAGE_TEXT.remove} ${file.path}`} onClick={onRemove} size="sm" variant="ghost">
@@ -252,6 +255,8 @@ export function FolderPage() {
 
     return () => window.removeEventListener('focus', load)
   }, [load, on])
+
+  useTextCopyRefresh(view, load)
 
   if (!on) {
     return null

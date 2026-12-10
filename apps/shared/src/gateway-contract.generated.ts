@@ -4827,12 +4827,20 @@ export interface FoldersFilesResult {
   status: string
   files: FolderFileInfo[]
 }
-/** ``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``. */
+/** ``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``. ``text`` only for a document (PDF, Word, ...), and only in an Athena install with row F18 on. */
 export interface FolderFileInfo {
   path: string
   name: string
   size: number
   modified: number
+  text?: FolderTextInfo | null
+}
+/** A document's markdown copy (F18 slice 15, ``hermes_cli/athena_folder_texts.py::text_info``). ``status``: ``converting`` (queued or running, in the background), ``ready`` (``markdown``: the copy's path from the disk folder), ``failed`` (no copy; ``reason`` says why) or ``waiting`` (not converted yet). */
+export interface FolderTextInfo {
+  status: string
+  markdown?: string | null
+  reason?: string | null
+  no_text_pages?: number[] | null
 }
 /** ``paths``: full paths on the backend's machine (the Desktop's own: a local gateway). A directory is copied with its sub-folders. */
 export interface FoldersFilesAddParams {
