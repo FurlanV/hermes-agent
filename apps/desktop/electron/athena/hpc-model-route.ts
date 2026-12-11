@@ -12,11 +12,19 @@
 // - for a bridge (local) model: the name its model server knows it by (`local_models.models.<id>.name`) and the
 //   forward main holds to that server now (its own bridge record, the snapshot's `hpcBridge`). The route's address
 //   must be a loopback `http` address on that forward's port;
-// - for a gateway model an admin listed (slice 13): its alias, on the Model gateway's address (`gatewayUrl`).
+// - for a gateway model an admin listed (slice 13): its alias, on the Model gateway's address (`gatewayUrl`): the
+//   `providers.athena-gateway.base_url` of the Profile's own `config.yaml`, which the launcher writes and both
+//   gateway providers use (`profileGatewayUrl`). The laptop cannot see what serves an alias: that is the gateway's
+//   word.
 //
 // A request with no route (an older plugin, a program that is not the plugin) is refused, and so is anything this
 // cannot read. The route's `provider` is never asked for: hermes names it differently on different paths (F26
 // slice 01).
+
+import { readFileSync, statSync } from 'node:fs'
+import path from 'node:path'
+
+import { parse as parseYaml } from 'yaml'
 
 import type { ClientConfigSnapshot } from './client-config-types'
 import { bridgePorts, DEFAULT_MODEL_SERVER } from './hpc-bridge-record'
@@ -95,15 +103,8 @@ function allowedEntries(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): 
   return out
 }
 
-/**
- * The id of the allowed model `route` is a request to, or null. `gateway`: whether a listed gateway model counts
- * (slice 13; before it, only the local models do).
- */
-export function hpcRouteModel(
-  route: HpcModelRoute | null,
-  state: HpcModelRouteState,
-  options: { gateway?: boolean } = {}
-): null | string {
+/** The id of the allowed model `route` is a request to, or null. */
+export function hpcRouteModel(route: HpcModelRoute | null, state: HpcModelRouteState): null | string {
   if (!route) {
     return null
   }
@@ -130,10 +131,49 @@ export function hpcRouteModel(
       if (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname) && port > 0 && ports[entry.server] === port) {
         return entry.id
       }
-    } else if (options.gateway && gateway && normalizeUrl(route.base_url) === gateway) {
+    } else if (gateway && normalizeUrl(route.base_url) === gateway) {
       return entry.id
     }
   }
 
   return null
+}
+
+let profileCache: { key: string; url: null | string } | null = null
+
+/**
+ * The Model gateway's address as the Profile names it: `providers.athena-gateway.base_url` of `$HERMES_HOME/config.yaml`
+ * (`athenaDir` is `$HERMES_HOME/athena`), an `http` or `https` address; null when the file, the entry or the address
+ * is missing or cannot be read. Read again when the file changes.
+ */
+export function profileGatewayUrl(athenaDir: string): null | string {
+  const file = path.join(path.dirname(athenaDir), 'config.yaml')
+  let key: string
+
+  try {
+    const info = statSync(file)
+    key = `${file}:${info.mtimeMs}:${info.size}`
+  } catch {
+    return null
+  }
+
+  if (profileCache?.key === key) {
+    return profileCache.url
+  }
+
+  let url: null | string = null
+
+  try {
+    const doc: unknown = parseYaml(readFileSync(file, 'utf8'))
+    const providers = isRecord(doc) && isRecord(doc.providers) ? doc.providers : {}
+    const entry = isRecord(providers['athena-gateway']) ? providers['athena-gateway'] : {}
+    const value = typeof entry.base_url === 'string' ? entry.base_url.trim() : ''
+    url = /^https?:\/\//.test(value) ? normalizeUrl(value) : null
+  } catch {
+    url = null
+  }
+
+  profileCache = { key, url }
+
+  return url
 }

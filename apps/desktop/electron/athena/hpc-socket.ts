@@ -44,7 +44,7 @@ import { hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
 import { installHpcJobNotices } from './hpc-job-notice'
 import { HpcJobWatch, type HpcJobWatchOptions } from './hpc-job-watch'
 import { type HpcJobsTimings, installAthenaHpcJobs } from './hpc-jobs'
-import { hpcRouteModel, readModelRoute } from './hpc-model-route'
+import { hpcRouteModel, profileGatewayUrl, readModelRoute } from './hpc-model-route'
 import { type HpcRefusalRecorder, hpcRefusalRecorder, type HpcRefusedTool } from './hpc-refusal-record'
 import { hpcChatKey, hpcRunOp } from './hpc-run'
 import { HpcShell } from './hpc-shell'
@@ -690,7 +690,10 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   const modelAllowed =
     options.modelAllowed ??
     ((request: HpcSocketRequest) =>
-      hpcRouteModel(request.route, { snapshot: options.clientConfig()?.snapshot() ?? null }) !== null)
+      hpcRouteModel(request.route, {
+        gatewayUrl: profileGatewayUrl(options.athenaDir),
+        snapshot: options.clientConfig()?.snapshot() ?? null
+      }) !== null)
 
   const onModelRefused = hpcModelRefusedHandler({
     allWindows: options.allWindows,

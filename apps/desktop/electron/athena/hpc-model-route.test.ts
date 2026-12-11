@@ -1,13 +1,13 @@
 // F26 slice 05: main checks again that the model which asked for an HPC request may use the HPC tools. The plugin
 // sends the route it admitted (where the model request went); main admits it only when it is a model the verified
 // client config allows, on the forward main holds. Anything else is answered `model_not_allowed` and recorded.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { type HpcModelRoute, hpcRouteModel, readModelRoute } from './hpc-model-route'
+import { type HpcModelRoute, hpcRouteModel, profileGatewayUrl, readModelRoute } from './hpc-model-route'
 import { hpcRefusalRecorder } from './hpc-refusal-record'
 import { hpcModelRefusedHandler, HpcSocketServer } from './hpc-socket'
 import { HPC_SOCKET_ERRORS, type HpcSocketRequest } from './hpc-socket-types'
@@ -82,10 +82,16 @@ describe('hpcRouteModel', () => {
     expect(hpcRouteModel(LOCAL, state({ allowed_models: ['qwen'] }))).toBe('qwen')
   })
 
-  test('a listed gateway model is not admitted before slice 13', () => {
-    expect(hpcRouteModel(GATEWAY, { ...state({ allowed_models: ['gpt-6-luna'] }), gatewayUrl: GATEWAY.base_url })).toBe(
-      null
-    )
+  test('a gateway model an admin listed is admitted on the gateway address only (slice 13)', () => {
+    const listed = { ...state({ allowed_models: ['gpt-6-luna'] }), gatewayUrl: `${GATEWAY.base_url}/` }
+
+    expect(hpcRouteModel(GATEWAY, listed)).toBe('gpt-6-luna')
+    expect(hpcRouteModel({ ...GATEWAY, model: 'gpt-6-sol' }, listed)).toBeNull() // another alias on the same address
+    expect(hpcRouteModel({ ...GATEWAY, base_url: 'https://elsewhere.example/v1' }, listed)).toBeNull()
+    expect(hpcRouteModel(GATEWAY, { ...state({ allowed_models: ['gpt-6-luna'] }), gatewayUrl: null })).toBeNull()
+    expect(hpcRouteModel(GATEWAY, { ...state(), gatewayUrl: GATEWAY.base_url })).toBeNull() // not listed
+    // Taken off the list: refused at its next request.
+    expect(hpcRouteModel(GATEWAY, { ...state({ allowed_models: ['qwen'] }), gatewayUrl: GATEWAY.base_url })).toBeNull()
   })
 
   test('with no snapshot, nothing is allowed', () => {
@@ -240,5 +246,30 @@ describe('hpcModelRefusedHandler', () => {
     handle({ args: { chat: 'chat-1' }, id: '1', op: 'status', route: null })
     expect(recorded).toHaveLength(1)
     expect(win.sent).toEqual([])
+  })
+})
+
+describe('profileGatewayUrl', () => {
+  test("reads the Profile's gateway address, and again when the file changes", () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'hgw-'))
+    const athena = path.join(home, 'athena')
+
+    try {
+      expect(profileGatewayUrl(athena)).toBeNull()
+      writeFileSync(
+        path.join(home, 'config.yaml'),
+        `providers:\n  athena-gateway:\n    base_url: ${GATEWAY.base_url}/\n`
+      )
+      expect(profileGatewayUrl(athena)).toBe(GATEWAY.base_url)
+      writeFileSync(
+        path.join(home, 'config.yaml'),
+        'providers:\n  athena-gateway:\n    base_url: not-a-url-but-longer\n'
+      )
+      expect(profileGatewayUrl(athena)).toBeNull()
+      writeFileSync(path.join(home, 'config.yaml'), ': [')
+      expect(profileGatewayUrl(athena)).toBeNull()
+    } finally {
+      rmSync(home, { force: true, recursive: true })
+    }
   })
 })
