@@ -729,6 +729,7 @@ include = [
   "hermes_platform.*",
   "hermes_agent",
   "hermes_agent.*",
+  "locales",
   "pm",
   "pm.*",
   "persistence",
@@ -760,6 +761,11 @@ gateway = ["assets/**/*"]
 # The remote config backend checks its vendored config-plane conformance fixtures (secret-key
 # list) at runtime: plugins/config_backends/remote/values.py.
 plugins = ["**/plugin.yaml", "**/plugin.yml", "config_backends/remote/vendor/**/*"]
+# locales/ holds the i18n catalogs, read as files from <site-packages>/locales (agent/i18n.py
+# _locales_dir). Without this a wheel install has no catalog and every t() call returns its bare
+# key: a chat shows "display.review.summary_callback". The _keys.*.json files are what
+# `hermes plugin validate-locales` checks a pack against.
+locales = ["*.yaml", "_keys.*.json"]
 # pm/lock.json is the runtime pin table (uv/python/tool versions + sha256s).
 # Without it a sealed wheel installs the pm package but has no pins to
 # realize — the pm store would be empty.
