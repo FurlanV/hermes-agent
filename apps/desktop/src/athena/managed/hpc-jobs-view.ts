@@ -14,10 +14,14 @@
  * - One job (slice 07): `readHpcJobOutput` asks main for the end of its output file, and `cancelHpcViewJob` has main
  *   cancel it, then reads the list again. Each sends the job's id and nothing else. The output is kept in no store:
  *   it is for the dialog that asked.
+ * - `$hpcJobsPageSize` is how many jobs a page of the table holds (F25): 10, 15 or 25, the user's choice, kept on
+ *   this computer.
  */
 
 import { useStore } from '@nanostores/react'
 import { atom, computed } from 'nanostores'
+
+import { Codecs, persistentAtom } from '@/lib/persisted'
 
 import {
   type AthenaHpcViewApi,
@@ -39,6 +43,25 @@ export const HPC_JOBS_STATUS_PACE_MS = 120_000
 
 /** How often it is read while the HPC page is open and visible. */
 export const HPC_JOBS_PAGE_PACE_MS = 60_000
+
+/** How many jobs a page of the Jobs table can hold (F25); the first is the default. */
+export const HPC_JOBS_PAGE_SIZES = [10, 15, 25] as const
+
+export type HpcJobsPageSize = (typeof HPC_JOBS_PAGE_SIZES)[number]
+
+/** A page size that is one of the three; anything else is the default. */
+export const hpcJobsPageSize = (value: unknown): HpcJobsPageSize =>
+  HPC_JOBS_PAGE_SIZES.find(size => size === value) ?? HPC_JOBS_PAGE_SIZES[0]
+
+/** Where the choice is kept on this computer. */
+export const HPC_JOBS_PAGE_SIZE_KEY = 'athena.desktop.hpc.jobsPageSize'
+
+/** The user's choice of page size, kept across restarts. */
+export const $hpcJobsPageSize = persistentAtom<HpcJobsPageSize>(
+  HPC_JOBS_PAGE_SIZE_KEY,
+  HPC_JOBS_PAGE_SIZES[0],
+  Codecs.json(hpcJobsPageSize)
+)
 
 export interface HpcJobsView {
   /** False: the accounting did not answer, so the ended jobs are missing. */
