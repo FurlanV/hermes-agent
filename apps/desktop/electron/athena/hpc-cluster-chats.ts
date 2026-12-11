@@ -5,7 +5,7 @@
 // `cancel_ask`), the plugin's refusal notice (`model_refused`), and `status` while main is not signed in (it then
 // says only that the cluster is not connected). What the agent read there may be in the chat from then on, so the
 // chat stays on models allowed to use the HPC cluster (athena `client/athena_hpc/src/athena_hpc/cluster_chats.py`,
-// the plugin's half; the window's picker, hpc-model-line.tsx).
+// the plugin's half; the window's picker, hpc-model-dialog.tsx).
 //
 // The mark is kept in `$HERMES_HOME/athena/hpc-cluster-chats.json` (0600, written atomically), so it outlives the app
 // and the backend. The chat's id is not written (as F20 keeps it out of every file): its key is, a hash of it

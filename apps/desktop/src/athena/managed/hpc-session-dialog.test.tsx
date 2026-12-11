@@ -25,7 +25,7 @@ import {
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { HPC_FIELD } from './hpc-field'
-import { hpcReadSentence } from './hpc-model-line'
+import { hpcReadSentence } from './hpc-model-note'
 import { $hpcSessionRequests } from './hpc-session'
 import {
   AthenaHpcSessionDialog,

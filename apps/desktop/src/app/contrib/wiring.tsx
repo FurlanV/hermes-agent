@@ -15,6 +15,7 @@ import { useLocation, useNavigate } from 'react-router'
 
 import { isFeatureAllowed, useFeatureEntry } from '@/athena/managed/features'
 import { AthenaHpcJobDialog } from '@/athena/managed/hpc-job-dialog'
+import { AthenaHpcModelDialog } from '@/athena/managed/hpc-model-dialog'
 import { AthenaHpcSessionDialog } from '@/athena/managed/hpc-session-dialog'
 import { AthenaLocalModelsDialog } from '@/athena/managed/local-models-dialog'
 import { useManagedReasoningReset } from '@/athena/managed/model-reasoning-reset'
@@ -1327,6 +1328,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       <AthenaHpcSessionDialog />
       {/* Athena (F19 slice 27): a job the agent proposes, with its resources; only this dialog submits one. */}
       <AthenaHpcJobDialog />
+      {/* Athena (F26 slice 23): a chat whose model may not use the HPC tools is offered the models that may. */}
+      <AthenaHpcModelDialog />
       <ModelPickerOverlay
         gateway={gateway || undefined}
         onSelect={selectModel}

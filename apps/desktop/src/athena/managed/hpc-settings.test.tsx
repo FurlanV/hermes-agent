@@ -38,7 +38,7 @@ import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } fro
 import { installFeaturePolicy } from './feature-policy'
 import { $hpcCluster, $hpcClusterTest } from './hpc-cluster'
 import { HPC_FIELD } from './hpc-field'
-import { HPC_MODEL_LINE } from './hpc-model-line'
+import { HPC_MODEL_LINE } from './hpc-model-note'
 import {
   AthenaHpcSettings,
   HPC_SETTINGS,

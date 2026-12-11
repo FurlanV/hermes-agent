@@ -1,5 +1,5 @@
 // Athena HPC cluster (F26 slice 02): which models may call the HPC tools (`hpc.allowed_models`). Pure, with no
-// imports, so main (hpc-cluster-config.ts re-exports it) and the renderer (hpc-model-line.tsx) read the same rule.
+// imports, so main (hpc-cluster-config.ts re-exports it) and the renderer (hpc-model-dialog.tsx) read the same rule.
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)

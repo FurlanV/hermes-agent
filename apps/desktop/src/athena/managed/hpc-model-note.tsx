@@ -1,6 +1,6 @@
 /**
  * The HPC texts the settings and the session dialog show (F26 slices 07 and 14), in a module with few imports, so
- * the settings pages do not load the composer's modules. The line above the composer is hpc-model-line.tsx.
+ * the settings pages do not load the composer's modules. The dialog of a chat on a model that may not use the tools is hpc-model-dialog.tsx.
  */
 
 import { useStore } from '@nanostores/react'
@@ -10,17 +10,11 @@ import { hpcAllowedModelIds } from '../../../electron/athena/hpc-allowed-models'
 import { $clientConfig } from './client-config'
 
 export const HPC_MODEL_LINE = {
-  clusterChat: 'This chat used the HPC cluster, so it continues only on a model allowed for it.',
-  clusterChatNone: 'Connect to the HPC to use one, or ask your administrator.',
-  connect: 'Connect',
   noModel: 'No model may use the cluster: the agent has no HPC access.',
   notLocal: 'not local',
   readsGoTo: (labels: readonly string[]) => `What the agent reads on the cluster goes only to: ${labels.join(', ')}.`,
-  connectFor: 'Connect to the HPC to use a model that can.',
-  notAllowed: 'HPC tools do not work with this model.',
   settings:
-    'The agent uses the HPC cluster only with the models your administrator allows for it. In a chat on another model, the HPC tools refuse.',
-  switchTo: (labels: readonly string[]) => `Switch to ${labels.join(', ')}.`
+    'The agent uses the HPC cluster only with the models your administrator allows for it. In a chat on another model, the HPC tools refuse.'
 } as const
 
 /**

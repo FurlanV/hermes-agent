@@ -50,12 +50,16 @@ import { $clientConfig } from './client-config'
 import { $clusterChats, clusterAllowed, clusterChatBlocked, storedChatOf } from './hpc-cluster-chat'
 import { HPC_CONNECT_OFFER, hpcOfferForChat, useHpcComposerOffer } from './hpc-connect-offers'
 import { connectToHpc } from './hpc-connection'
+import { openHpcModelDialog, setHpcModelDialogSelector } from './hpc-model-dialog'
 import { $hpcBridge, localModelGrace, offlineLocalModel, reconnectSession, setLocalModelSelector } from './local-models'
 import { $managedModels, enforcedModels } from './model-policy'
 
 export const NO_MODEL_MESSAGE = 'No model available. Contact your administrator.'
 
-/** F26 slice 20: a send in a chat that used the HPC cluster, on a model that may not be used there. */
+/**
+ * F26 slice 20: a send in a chat that used the HPC cluster, on a model that may not be used there. Said by a toast
+ * only where the dialog is not in the build (F20's view off); else the dialog says it (slice 24, hpc-model-dialog.tsx).
+ */
 export const CLUSTER_CHAT_MESSAGE =
   'This chat used the HPC cluster. Switch to a model allowed for the HPC cluster to continue.'
 
@@ -276,9 +280,12 @@ const middleware: ComposerMiddleware = {
       return draft
     }
 
-    // F26 slice 20: a chat that used the HPC cluster sends only on a model allowed for it.
+    // F26 slices 20 and 24: a chat that used the HPC cluster sends only on a model allowed for it. The dialog says
+    // so and offers those models; the draft stays in the input for the user to send again.
     if (clusterChatBlocked(enforcedModels(), $currentModel.get())) {
-      notify({ id: 'athena-cluster-chat', kind: 'warning', message: CLUSTER_CHAT_MESSAGE })
+      if (!openHpcModelDialog('clusterChat')) {
+        notify({ id: 'athena-cluster-chat', kind: 'warning', message: CLUSTER_CHAT_MESSAGE })
+      }
 
       return null
     }
@@ -351,6 +358,8 @@ export function useManagedModelSwitch(select: SelectModel): void {
     const run = () => reconcileModelSessions(selection => selectRef.current(selection))
     // F05 slice 07: a pick that waited for the HPC bridge is made with the same pick, once its model is listed.
     setLocalModelSelector(selection => selectRef.current(selection))
+    // F26 slice 23: the HPC model dialog switches a chat with the same pick.
+    setHpcModelDialogSelector(selection => selectRef.current(selection))
 
     const offs = [$managedModels, $sessionStates, $currentModel, $currentProvider, $activeSessionId, $hpcBridge].map(
       store => store.listen(run)
@@ -361,6 +370,7 @@ export function useManagedModelSwitch(select: SelectModel): void {
     return () => {
       offs.forEach(off => off())
       setLocalModelSelector(null)
+      setHpcModelDialogSelector(null)
       removeGate()
     }
   }, [])

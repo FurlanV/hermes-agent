@@ -13,7 +13,7 @@ import { installHiddenRowsStyle } from './hidden-rows'
 import { connectHpcClusterChats } from './hpc-cluster-chat'
 import { installHpcConnectOffers } from './hpc-connect-offers'
 import { installHpcJobsView } from './hpc-jobs-section'
-import { connectHpcModelRefusals, installHpcModelLine } from './hpc-model-line'
+import { connectHpcModelRefusals } from './hpc-model-dialog'
 import { installHpcPage } from './hpc-page'
 import { installHpcSessionChip } from './hpc-session-chip'
 import { installHpcSessionsSection } from './hpc-sessions-section'
@@ -45,8 +45,7 @@ installHpcTrashSection()
 installHpcSessionChip()
 // F20 slice 02: Connect on the home page, and above the composer of a chat on a local model.
 installHpcConnectOffers()
-// F26 slice 07: why the HPC tools refuse in a chat on a model that may not use them, above its composer.
-installHpcModelLine()
+// F26 slices 07 and 23: the chats main refused an HPC call of for their model; their dialog says why.
 connectHpcModelRefusals()
 // F26 slice 20: which open chats used the HPC cluster (they continue only on models allowed for it).
 connectHpcClusterChats()
