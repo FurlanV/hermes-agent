@@ -705,6 +705,68 @@ describe('cancelling one job (slice 07)', () => {
   })
 })
 
+// F25 slice 01: the two dialogs are the section's, so one stays when its job's row leaves the table.
+describe('a dialog whose job leaves the table (F25 slice 01)', () => {
+  const inRow = (id: string, name: string) => within(row(id)).getByRole('button', { name })
+
+  test('the Output dialog stays, with the job`s id and name, when a read no longer holds the job', async () => {
+    await boot()
+    await show()
+    view.main.output = { at: Date.now(), ok: true, size: 5, text: 'done\n', truncated: false }
+
+    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.output)))
+    expect(screen.getByTestId('athena-hpc-job-output').textContent).toContain(HPC_JOBS.outputTitle('1001'))
+
+    // The section's Refresh, behind the dialog.
+    view.main.jobs = [WAITING, FAILED, DONE]
+    await act(async () => void fireEvent.click(screen.getByTestId('athena-hpc-jobs-refresh')))
+    await flush()
+
+    expect(screen.queryByTestId('athena-hpc-job-1001')).toBeNull()
+    expect(screen.getByTestId('athena-hpc-job-output').textContent).toContain(HPC_JOBS.outputTitle('1001'))
+    expect(screen.getByTestId('athena-hpc-job-output').textContent).toContain('align')
+    expect(screen.getByTestId('athena-hpc-job-output-text').textContent).toBe('done\n')
+  })
+
+  test('the Cancel confirm reaches "Cancelled" when the read after the cancel no longer holds the job', async () => {
+    await boot()
+    await show()
+    // Main cancels the job, and the cluster then lists it nowhere.
+    view.api.jobCancel.mockImplementationOnce(async id => {
+      view.main.jobs = view.main.jobs.filter(queued => queued.id !== id)
+
+      return { ok: true }
+    })
+
+    await act(async () => void fireEvent.click(inRow('1002', HPC_JOBS.cancel)))
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: HPC_JOBS.cancelConfirm })))
+    await flush()
+
+    expect(view.api.jobCancel.mock.calls).toEqual([['1002']])
+    expect(screen.queryByTestId('athena-hpc-job-1002')).toBeNull()
+    expect(screen.getByRole('dialog').textContent).toContain('Cancel job 1002?')
+    expect(screen.getByRole('dialog').textContent).toContain(HPC_JOBS.cancelDone)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  test('one Output dialog and one Cancel confirm at most', async () => {
+    await boot()
+    await show()
+
+    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.output)))
+    expect(screen.getAllByTestId('athena-hpc-job-output')).toHaveLength(1)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Close' })))
+
+    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.cancel)))
+    await press(HPC_JOBS.cancelKeep)
+    await act(async () => void fireEvent.click(inRow('1002', HPC_JOBS.cancel)))
+
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.getByRole('dialog').textContent).toContain('Cancel job 1002?')
+    expect(view.api.jobCancel).not.toHaveBeenCalled()
+  })
+})
+
 describe('"Cancel all Athena jobs" on the page (F19 slice 30, moved by slice 07)', () => {
   const said = () => screen.getByTestId('athena-hpc-jobs-count')
   const cancelAll = () => screen.getByTestId<HTMLButtonElement>('athena-hpc-jobs-cancel')
@@ -994,7 +1056,7 @@ describe('for later slices', () => {
   })
 
   test('the row`s actions are one cell', () => {
-    render(<HpcJobRowActions job={WAITING} />)
+    render(<HpcJobRowActions job={WAITING} onCancel={() => {}} onOutput={() => {}} />)
 
     expect(screen.getByTestId('athena-hpc-job-actions-1002').textContent).toBe('Cancel')
     expect(hpcJobProgress(WAITING)).toBe('Waiting: Priority')

@@ -9,6 +9,8 @@
  * - **One job (slice 07)**, in the last cell of its row (`HpcJobRowActions`): "Output" opens a dialog with the end
  *   of the job's output file, as main read it, with Refresh; "Cancel", on a job that runs or waits, asks once and
  *   has main cancel that job. Each sends the job's id only. The output is shown in the dialog and kept nowhere.
+ *   The two dialogs are the section's, not the row's (F25 slice 01): the section knows which job's output is open
+ *   and which job is being asked about, so a dialog stays when its job's row leaves the table.
  * - **"Cancel all Athena jobs"** (F19 slice 30, `HpcAthenaJobsRow`) is under the table, moved here from Settings.
  * - **The status item**: "· 2 jobs" after the label while the user has jobs running or waiting
  *   (`HPC_STATUS_AREAS.detail`), and up to five of them in the popover (`HPC_STATUS_AREAS.sections`).
@@ -252,55 +254,68 @@ async function cancelOrSay(id: string): Promise<void> {
   }
 }
 
-/**
- * "Cancel" for a job that runs or waits (slice 07): it asks once, then has main cancel that job and nothing else.
- * In the job's row, and beside the sentence of a job whose dependency failed (F23 slice 08).
- */
-export function HpcJobCancel({ job }: { job: Pick<HpcViewJob, 'array' | 'id' | 'name'> }) {
-  const [open, setOpen] = useState(false)
+/** The job a dialog is about: what the dialog shows of it, kept from when it was opened. */
+export type HpcJobAsked = Pick<HpcViewJob, 'array' | 'id' | 'name'>
 
+/** What a row tells the section: which job's output to show, and which job to ask about. */
+export interface HpcJobRowHandlers {
+  onCancel: (job: HpcJobAsked) => void
+  onOutput: (job: HpcJobAsked) => void
+}
+
+const asked = (job: HpcJobAsked): HpcJobAsked => ({ array: job.array, id: job.id, name: job.name })
+
+/**
+ * "Cancel" for a job that runs or waits (slice 07): it tells the section, which asks once before main cancels that
+ * job and nothing else. In the job's row, and beside the sentence of a job whose dependency failed (F23 slice 08).
+ */
+export function HpcJobCancel({ job, onCancel }: { job: HpcJobAsked; onCancel: HpcJobRowHandlers['onCancel'] }) {
   return (
-    <>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-        {HPC_JOBS.cancel}
-      </Button>
-      <ConfirmDialog
-        busyLabel={HPC_JOBS.cancelling}
-        cancelLabel={HPC_JOBS.cancelKeep}
-        confirmLabel={HPC_JOBS.cancelConfirm}
-        description={job.array ? `${job.name}\n${HPC_JOBS.cancelArray}` : job.name}
-        destructive
-        doneLabel={HPC_JOBS.cancelDone}
-        onClose={() => setOpen(false)}
-        onConfirm={() => cancelOrSay(job.id)}
-        open={open}
-        title={HPC_JOBS.cancelTitle(job.id)}
-      />
-    </>
+    <Button onClick={() => onCancel(asked(job))} size="sm" variant="outline">
+      {HPC_JOBS.cancel}
+    </Button>
+  )
+}
+
+/**
+ * The question before one job is cancelled (slice 07), held by the section: one for the table. It stays, and
+ * reaches "Cancelled", when the job is no longer in the list.
+ */
+export function HpcJobCancelConfirm({ job, onClose, open }: { job: HpcJobAsked; onClose: () => void; open: boolean }) {
+  return (
+    <ConfirmDialog
+      busyLabel={HPC_JOBS.cancelling}
+      cancelLabel={HPC_JOBS.cancelKeep}
+      confirmLabel={HPC_JOBS.cancelConfirm}
+      description={job.array ? `${job.name}\n${HPC_JOBS.cancelArray}` : job.name}
+      destructive
+      doneLabel={HPC_JOBS.cancelDone}
+      onClose={onClose}
+      onConfirm={() => cancelOrSay(job.id)}
+      open={open}
+      title={HPC_JOBS.cancelTitle(job.id)}
+    />
   )
 }
 
 /**
  * What can be done with one job, in the last cell of its row: "Output" for a job that has started (slice 07),
- * "Cancel" for one that runs or waits (it asks once), and "Open chat" for a job submitted from a chat.
+ * "Cancel" for one that runs or waits (the section asks once), and "Open chat" for a job submitted from a chat.
  */
-export function HpcJobRowActions({ job }: { job: HpcViewJob }) {
-  const [output, setOutput] = useState(false)
-
+export function HpcJobRowActions({ job, onCancel, onOutput }: HpcJobRowHandlers & { job: HpcViewJob }) {
   return (
     <div className="flex items-center justify-end gap-1.5" data-testid={`athena-hpc-job-actions-${job.id}`}>
       {job.phase !== 'waiting' ? (
-        <Button onClick={() => setOutput(true)} size="sm" variant="outline">
+        <Button onClick={() => onOutput(asked(job))} size="sm" variant="outline">
           {HPC_JOBS.output}
         </Button>
       ) : null}
-      {job.phase !== 'ended' ? <HpcJobCancel job={job} /> : null}
+      {job.phase !== 'ended' ? <HpcJobCancel job={job} onCancel={onCancel} /> : null}
       {job.chat ? (
         <Button onClick={() => openHpcJobChat(job.chat!)} size="sm" variant="outline">
           {HPC_JOBS.openChat}
         </Button>
       ) : null}
-      {output ? <HpcJobOutputDialog job={job} onClose={() => setOutput(false)} /> : null}
     </div>
   )
 }
@@ -316,7 +331,7 @@ const COLUMNS = 7
  * main's list (electron/athena/hpc-wait-reasons.ts). Slurm's word stays in the row. For a dependency that failed,
  * the row's Cancel is beside it: nothing is cancelled without the user.
  */
-function HpcJobWaitLine({ job }: { job: HpcViewJob }) {
+function HpcJobWaitLine({ job, onCancel }: Pick<HpcJobRowHandlers, 'onCancel'> & { job: HpcViewJob }) {
   if (job.phase !== 'waiting' || !job.reasonSentence) {
     return null
   }
@@ -326,14 +341,14 @@ function HpcJobWaitLine({ job }: { job: HpcViewJob }) {
       <td className="px-2 pb-1.5" colSpan={COLUMNS}>
         <div className="flex flex-wrap items-center gap-2 text-(--ui-text-secondary)">
           <span data-testid={`athena-hpc-job-wait-sentence-${job.id}`}>{job.reasonSentence}</span>
-          {job.reasonKind === 'dependency' ? <HpcJobCancel job={job} /> : null}
+          {job.reasonKind === 'dependency' ? <HpcJobCancel job={job} onCancel={onCancel} /> : null}
         </div>
       </td>
     </tr>
   )
 }
 
-function HpcJobRow({ job }: { job: HpcViewJob }) {
+function HpcJobRow({ job, onCancel, onOutput }: HpcJobRowHandlers & { job: HpcViewJob }) {
   const more = [job.account ? `Account ${job.account}` : '', job.nodes ? `Nodes ${job.nodes}` : '']
     .filter(Boolean)
     .join(' · ')
@@ -365,10 +380,10 @@ function HpcJobRow({ job }: { job: HpcViewJob }) {
           ) : null}
         </td>
         <td className={CELL}>
-          <HpcJobRowActions job={job} />
+          <HpcJobRowActions job={job} onCancel={onCancel} onOutput={onOutput} />
         </td>
       </tr>
-      <HpcJobWaitLine job={job} />
+      <HpcJobWaitLine job={job} onCancel={onCancel} />
     </>
   )
 }
@@ -378,6 +393,10 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
   const view = useStore($hpcJobsView)
   const readable = useStore($hpcJobsReadable)
   const [onlyAthena, setOnlyAthena] = useState(false)
+  // The dialogs are the section's (F25 slice 01): a job's row can leave the table while one is open.
+  const [output, setOutput] = useState<HpcJobAsked | null>(null)
+  // The job last asked about stays after the question closes, so the dialog closes as it always did.
+  const [cancelling, setCancelling] = useState<{ job: HpcJobAsked; open: boolean } | null>(null)
   const reads = connected && readable
 
   // While the section is on the screen the list is read once a minute.
@@ -394,6 +413,7 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
 
   const jobs = onlyAthena ? view.jobs.filter(job => job.athena) : view.jobs
   const listed = view.at !== null
+  const askCancel = (job: HpcJobAsked) => setCancelling({ job, open: true })
 
   return (
     <div className="grid gap-2" data-testid="athena-hpc-jobs">
@@ -441,7 +461,7 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
             </thead>
             <tbody>
               {jobs.map(job => (
-                <HpcJobRow job={job} key={job.id} />
+                <HpcJobRow job={job} key={job.id} onCancel={askCancel} onOutput={setOutput} />
               ))}
             </tbody>
           </table>
@@ -463,6 +483,14 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
           .map(job => job.id)
           .join(' ')}
       />
+      {output ? <HpcJobOutputDialog job={output} onClose={() => setOutput(null)} /> : null}
+      {cancelling ? (
+        <HpcJobCancelConfirm
+          job={cancelling.job}
+          onClose={() => setCancelling(asking => (asking ? { ...asking, open: false } : asking))}
+          open={cancelling.open}
+        />
+      ) : null}
     </div>
   )
 }
