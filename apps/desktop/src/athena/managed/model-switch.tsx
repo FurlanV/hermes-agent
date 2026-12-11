@@ -43,14 +43,21 @@ import { notify } from '@/store/notifications'
 import { $activeSessionId, $currentModel, $currentProvider } from '@/store/session'
 import { $sessionStates } from '@/store/session-states'
 
+import { hpcAllowedModelIds } from '../../../electron/athena/hpc-allowed-models'
 import { findModelEntry, type ManagedModels } from '../../../electron/athena/model-policy'
 
+import { $clientConfig } from './client-config'
+import { $clusterChats, clusterAllowed, clusterChatBlocked, storedChatOf } from './hpc-cluster-chat'
 import { HPC_CONNECT_OFFER, hpcOfferForChat, useHpcComposerOffer } from './hpc-connect-offers'
 import { connectToHpc } from './hpc-connection'
 import { $hpcBridge, localModelGrace, offlineLocalModel, reconnectSession, setLocalModelSelector } from './local-models'
 import { $managedModels, enforcedModels } from './model-policy'
 
 export const NO_MODEL_MESSAGE = 'No model available. Contact your administrator.'
+
+/** F26 slice 20: a send in a chat that used the HPC cluster, on a model that may not be used there. */
+export const CLUSTER_CHAT_MESSAGE =
+  'This chat used the HPC cluster. Switch to a model allowed for the HPC cluster to continue.'
 
 /** The key of the primary composer while it has no live session. */
 const DRAFT = 'draft'
@@ -69,6 +76,18 @@ export const $noModelAvailable = computed(
 )
 
 /** The model a session moves to: the role default when users may pick it, else the first listed model. */
+/** The model a chat that used the HPC cluster moves to: the first listed model allowed for it, or none. */
+export function clusterTarget(models: ManagedModels, allowed: readonly string[]): null | string {
+  return models.visible.find(entry => allowed.includes(entry.configId))?.id ?? null
+}
+
+/** The cluster-chat key of an open session (`$activeClusterKey` for the active one; '' for others not marked). */
+function clusterKeyOf(sessionId: null | string | undefined): string {
+  const stored = storedChatOf(sessionId ?? null)
+
+  return stored && $clusterChats.get().has(stored) ? hpcAllowedModelIds($clientConfig.get()).join('\n') || '\n' : ''
+}
+
 export function switchTarget(models: ManagedModels): null | string {
   const visible = models.visible.map(entry => entry.id)
 
@@ -170,12 +189,15 @@ export function reconcileModelSessions(select: SelectModel): void {
   clearGraceTimer()
   let wait = 0
 
-  const target = switchTarget(models)
-  // The provider that serves the target, read from its entry (never a constant: F05 slice 02).
-  const targetProvider = target ? findModelEntry(models, target)?.provider : undefined
+  const roleTarget = switchTarget(models)
 
   for (const session of openSessions()) {
     const model = session.model.trim()
+    // F26 slice 20: a chat that used the HPC cluster moves only to a model allowed for it, or not at all.
+    const allowed = clusterAllowed(clusterKeyOf(session.sessionId))
+    const target = allowed ? clusterTarget(models, allowed) : roleTarget
+    // The provider that serves the target, read from its entry (never a constant: F05 slice 02).
+    const targetProvider = target ? findModelEntry(models, target)?.provider : undefined
 
     // Only the model id is compared: hermes may report the gateway entry as `custom`.
     if (!model || findModelEntry(models, model)) {
@@ -250,7 +272,18 @@ export function reconcileModelSessions(select: SelectModel): void {
 
 const middleware: ComposerMiddleware = {
   handler: (draft: ComposerDraft) => {
-    if (!$noModelAvailable.get() || draft.text.trim().startsWith('/')) {
+    if (draft.text.trim().startsWith('/')) {
+      return draft
+    }
+
+    // F26 slice 20: a chat that used the HPC cluster sends only on a model allowed for it.
+    if (clusterChatBlocked(enforcedModels(), $currentModel.get())) {
+      notify({ id: 'athena-cluster-chat', kind: 'warning', message: CLUSTER_CHAT_MESSAGE })
+
+      return null
+    }
+
+    if (!$noModelAvailable.get()) {
       return draft
     }
 

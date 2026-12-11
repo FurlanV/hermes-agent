@@ -30,11 +30,14 @@ import type { AthenaHpcViewApi } from '../../../electron/athena/hpc-view-types'
 import type { ManagedModels } from '../../../electron/athena/model-policy'
 
 import { $clientConfig } from './client-config'
+import { $clusterChats } from './hpc-cluster-chat'
 import { $hpcViewOn, connectToHpc } from './hpc-connection'
 import { $hpcSessionsView, hpcSessionOfChat } from './hpc-view'
 import { $managedModels, enforcedModels } from './model-policy'
 
 export const HPC_MODEL_LINE = {
+  clusterChat: 'This chat used the HPC cluster, so it continues only on a model allowed for it.',
+  clusterChatNone: 'Connect to the HPC to use one, or ask your administrator.',
   connect: 'Connect',
   noModel: 'No model may use the cluster: the agent has no HPC access.',
   notLocal: 'not local',
@@ -123,9 +126,12 @@ export function HpcModelLine() {
   useStore($managedModels)
   const sessions = useStore($hpcSessionsView)
   const refused = useStore($hpcRefusedChats)
+  const clusterChats = useStore($clusterChats)
 
   const chat = storedSessionId ?? null
-  const touched = Boolean(chat && (refused.has(chat) || hpcSessionOfChat(sessions, chat)))
+  // F26 slice 20: a chat that used the cluster says so in its own words.
+  const clusterChat = Boolean(chat && clusterChats.has(chat))
+  const touched = Boolean(chat && (clusterChat || refused.has(chat) || hpcSessionOfChat(sessions, chat)))
 
   const line = hpcModelLine(
     modelOfChat(sessionId ?? null),
@@ -145,8 +151,12 @@ export function HpcModelLine() {
       role="status"
     >
       <span className="min-w-0">
-        {HPC_MODEL_LINE.notAllowed}{' '}
-        {line.labels.length ? HPC_MODEL_LINE.switchTo(line.labels) : HPC_MODEL_LINE.connectFor}
+        {clusterChat ? HPC_MODEL_LINE.clusterChat : HPC_MODEL_LINE.notAllowed}{' '}
+        {line.labels.length
+          ? HPC_MODEL_LINE.switchTo(line.labels)
+          : clusterChat
+            ? HPC_MODEL_LINE.clusterChatNone
+            : HPC_MODEL_LINE.connectFor}
       </span>
       {line.labels.length ? null : (
         <button

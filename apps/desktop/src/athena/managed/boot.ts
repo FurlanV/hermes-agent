@@ -10,6 +10,7 @@ import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
 import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
+import { connectHpcClusterChats } from './hpc-cluster-chat'
 import { installHpcConnectOffers } from './hpc-connect-offers'
 import { installHpcJobsView } from './hpc-jobs-section'
 import { connectHpcModelRefusals, installHpcModelLine } from './hpc-model-line'
@@ -47,6 +48,8 @@ installHpcConnectOffers()
 // F26 slice 07: why the HPC tools refuse in a chat on a model that may not use them, above its composer.
 installHpcModelLine()
 connectHpcModelRefusals()
+// F26 slice 20: which open chats used the HPC cluster (they continue only on models allowed for it).
+connectHpcClusterChats()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

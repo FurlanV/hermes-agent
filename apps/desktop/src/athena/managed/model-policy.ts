@@ -57,6 +57,7 @@ import {
 } from '../../../electron/athena/model-policy'
 
 import { $clientConfig, type ClientConfigSnapshot } from './client-config'
+import { $activeClusterKey, clusterAllowed, clusterChatAllows } from './hpc-cluster-chat'
 import {
   $hpcBridge,
   connectHpcBridge,
@@ -86,8 +87,15 @@ export function useManagedModels(): ManagedModels | null {
   return useStore($managedModels)
 }
 
-/** The selector policy for a managed list: restrictive under `enforce`, allow-all otherwise. */
-export function modelPolicyFor(models: ManagedModels | null): ModelPolicy {
+/**
+ * The selector policy for a managed list: restrictive under `enforce`, allow-all otherwise. `clusterAllowed` (F26
+ * slice 20): in a chat that used the HPC cluster, the config ids of the models allowed for it, and only those are
+ * listed and may be picked; null in any other chat.
+ */
+export function modelPolicyFor(
+  models: ManagedModels | null,
+  clusterAllowed: null | readonly string[] = null
+): ModelPolicy {
   const enforced = enforcedModels(models)
 
   if (!enforced) {
@@ -95,7 +103,10 @@ export function modelPolicyFor(models: ManagedModels | null): ModelPolicy {
   }
 
   // What the pickers list: the models that can be called, and the local models that are not connected (F05 slice 07).
-  const listed = pickerModels(enforced)
+  const picked = pickerModels(enforced)
+  const listed = clusterAllowed
+    ? { ...picked, visible: picked.visible.filter(entry => clusterAllowed.includes(entry.configId)) }
+    : picked
   // One cached result per catalog reference, so memoized pickers keep their rows.
   let lastCatalog: null | readonly ModelOptionProvider[] = null
   let lastRows: readonly ModelOptionProvider[] = []
@@ -110,7 +121,10 @@ export function modelPolicyFor(models: ManagedModels | null): ModelPolicy {
 
       return lastRows
     },
-    selectable: choice => isModelSubcommand(choice.model) || isAllowedModel(enforced, choice)
+    selectable: choice =>
+      isModelSubcommand(choice.model) ||
+      (isAllowedModel(enforced, choice) &&
+        (!clusterAllowed || clusterChatAllows(enforced, clusterAllowed, choice.model)))
   }
 }
 
@@ -187,10 +201,15 @@ export function installModelPolicy(): () => void {
   const offBridge = connectHpcBridge()
 
   const offModels = $managedModels.subscribe(models => {
-    setModelPolicy(modelPolicyFor(models))
+    setModelPolicy(modelPolicyFor(models, clusterAllowed($activeClusterKey.get())))
     setManagedModelLabels(labelsFor(models))
     settlePendingPick(enforcedModels(models))
     removeNotes = registerBadges()
+  })
+
+  // F26 slice 20: entering or leaving a chat that used the HPC cluster narrows or widens the pickers.
+  const offCluster = $activeClusterKey.listen(key => {
+    setModelPolicy(modelPolicyFor($managedModels.get(), clusterAllowed(key)))
   })
 
   const offVersion = $clientConfig.subscribe(snapshot => {
@@ -210,6 +229,7 @@ export function installModelPolicy(): () => void {
 
   return () => {
     offModels()
+    offCluster()
     offVersion()
     offBridge()
     offStatus()
