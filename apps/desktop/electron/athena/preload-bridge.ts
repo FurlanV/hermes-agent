@@ -57,6 +57,8 @@ const HPC_VIEW_JOB_CANCEL = 'athena:hpc:view:job-cancel'
 const HPC_VIEW_SESSIONS = 'athena:hpc:view:sessions'
 const HPC_VIEW_CHANGED = 'athena:hpc:view:changed'
 const HPC_VIEW_MODEL_REFUSED = 'athena:hpc:view:model-refused'
+const HPC_CLUSTER_CHATS = 'athena:hpc:view:cluster-chats'
+const HPC_CLUSTER_CHATS_CHANGED = 'athena:hpc:view:cluster-chats-changed'
 const HPC_VIEW_INTERRUPT = 'athena:hpc:view:interrupt'
 const HPC_VIEW_END = 'athena:hpc:view:end'
 const HPC_VIEW_EDIT = 'athena:hpc:view:edit'
@@ -207,6 +209,17 @@ export function exposeAthenaBridge(): void {
 
         return () => {
           ipcRenderer.removeListener(HPC_VIEW_MODEL_REFUSED, listener)
+        }
+      },
+      // F26 slice 16: the chats that used the cluster, and following that list.
+      clusterChats: (chats: readonly string[]) =>
+        ipcRenderer.invoke(HPC_CLUSTER_CHATS, { chats: Array.isArray(chats) ? chats.map(String) : [] }),
+      onClusterChats: (callback: () => void) => {
+        const listener = () => callback()
+        ipcRenderer.on(HPC_CLUSTER_CHATS_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(HPC_CLUSTER_CHATS_CHANGED, listener)
         }
       },
       interrupt: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_INTERRUPT, { chat }),

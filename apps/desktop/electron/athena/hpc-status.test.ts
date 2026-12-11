@@ -17,6 +17,7 @@ import { fakeAthenaWindow } from './hpc-agent-session.test-helper'
 import type { BridgeKeyProvider } from './hpc-bridge-keys'
 import { keyLine, newKeyPair } from './hpc-bridge.test-helper'
 import { HpcCluster } from './hpc-cluster'
+import { HPC_CLUSTER_CHATS_FILE, HpcClusterChats } from './hpc-cluster-chats'
 import {
   type ClusterAccount,
   type ClusterNode,
@@ -32,6 +33,7 @@ import { HpcSocketServer, installAthenaHpcSocket } from './hpc-socket'
 import { HPC_SOCKET_POINTER_FILE } from './hpc-socket-types'
 import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { hpcStatusOp, type HpcStatusResult } from './hpc-status'
+import { HPC_CLUSTER_CHATS_CHANNELS } from './hpc-view-types'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
 import type { DesktopVariant } from './variant'
@@ -403,6 +405,7 @@ describe.skipIf(!posix)('the socket in main', () => {
       log,
       quit: quitApp,
       server,
+      window,
       /** The admin's flag for row F19 changes, as a new client config does it. */
       setFeature: (feature: 'off' | 'on') => {
         current.config = document(feature)
@@ -412,6 +415,34 @@ describe.skipIf(!posix)('the socket in main', () => {
   }
 
   const pointerFile = () => path.join(athenaDir, HPC_SOCKET_POINTER_FILE)
+
+  test('F26 slice 16: an admitted request that reaches the cluster marks its chat; forget_chat removes the mark', async () => {
+    const h = saved()
+    const app = install(h)
+    const pointer = () => readPointer(athenaDir)
+    const marked = () =>
+      existsSync(path.join(athenaDir, HPC_CLUSTER_CHATS_FILE))
+        ? new HpcClusterChats(athenaDir).which(['c-status', 'c-jobs'])
+        : []
+
+    await vi.waitFor(() => expect(app.server.listening).toBe(true))
+    // Not signed in: a status says nothing of the cluster, so the chat is not marked.
+    await request(pointer(), 'status', { chat: 'c-status' })
+    expect(marked()).toEqual([])
+    // An operation that reaches the cluster marks it, whatever it answered.
+    await request(pointer(), 'jobs', { chat: 'c-jobs' })
+    expect(marked()).toEqual(['c-jobs'])
+    expect(readFileSync(path.join(athenaDir, HPC_CLUSTER_CHATS_FILE), 'utf8')).not.toContain('c-jobs')
+    // The window can ask which of its chats are cluster chats, and is told when that may have changed.
+    expect(await app.window.invoke(HPC_CLUSTER_CHATS_CHANNELS.list, { chats: ['c-jobs', 'other'] })).toEqual(['c-jobs'])
+    expect(app.window.sent.some(message => message.channel === HPC_CLUSTER_CHATS_CHANNELS.changed)).toBe(true)
+    // The chat was deleted: the plugin's forget_chat removes the mark.
+    expect((await request(pointer(), 'forget_chat', { chat: 'c-jobs' })).result).toMatchObject({
+      ok: true,
+      result: { forgotten: true }
+    })
+    expect(marked()).toEqual([])
+  })
 
   test('answers `status` to a request that read the pointer file', async () => {
     const h = saved()
@@ -464,7 +495,10 @@ describe.skipIf(!posix)('the socket in main', () => {
       ['cancel_ask', {}],
       ['jobs', { user: 'someone_else' }]
     ] as const) {
-      expect((await request(readPointer(athenaDir), op, args)).result).toMatchObject({ error: 'bad_request', ok: false })
+      expect((await request(readPointer(athenaDir), op, args)).result).toMatchObject({
+        error: 'bad_request',
+        ok: false
+      })
     }
 
     // `run` is there: a request for it without a command is one it cannot use.
