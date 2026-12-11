@@ -20,6 +20,15 @@ from agent.codex_responses_adapter import extract_developer_prompt
 
 logger = logging.getLogger(__name__)
 
+class AuxiliaryCallBlocked(RuntimeError):
+    """A ``pre_auxiliary_call`` hook refused the call: it returned ``{"action": "block", "message": ...}``. Nothing is
+    sent; the auxiliary task gets this error as it would a provider's, and handles it the same way."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
 PRE_AUXILIARY_CALL = "pre_auxiliary_call"
 POST_AUXILIARY_CALL = "post_auxiliary_call"
 
@@ -134,7 +143,7 @@ class _AuxCallHooks:
             messages = []
         body = {k: v for k, v in kwargs.items() if k not in {"timeout", "http_client"}}
         total_chars = sum(len(str(_field(m, "content") or "")) for m in messages)
-        _fire(
+        results = _fire(
             PRE_AUXILIARY_CALL, **self.base,
             request_messages=list(messages),
             system_prompt=_system_prompt(messages, kwargs),
@@ -144,6 +153,8 @@ class _AuxCallHooks:
             max_tokens=kwargs.get("max_tokens") or kwargs.get("max_completion_tokens"),
             request=_Sanitize._sanitize_hook_payload({"method": "POST", "body": body}),
         )
+        if (message := _block_message(results)) is not None:
+            raise AuxiliaryCallBlocked(message)
 
     def post(
         self, response: Any = None, error: Optional[BaseException] = None, *,
@@ -199,16 +210,27 @@ def _has_hook(name: str) -> bool:
         return False
 
 
-def _fire(name: str, **payload: Any) -> None:
-    """Dispatch one event; a failing subscriber is logged, never propagated (the aux task's
-    result must not depend on an observer)."""
+def _fire(name: str, **payload: Any) -> list[Any]:
+    """Dispatch one event and return what the subscribers answered; a failing subscriber is logged, never
+    propagated (the aux task's result must not depend on an observer)."""
     try:
         from hermes_cli.lifecycle import invoke_hook
 
-        invoke_hook(name, **payload)
+        return list(invoke_hook(name, **payload) or [])
     except Exception:
         logger.warning("%s plugin hook failed for aux_task=%s; continuing",
                        name, payload.get("aux_task"), exc_info=True)
+        return []
+
+
+def _block_message(results: list[Any]) -> Optional[str]:
+    """The message of the first ``{"action": "block", "message": ...}`` among hook answers, or None."""
+    for result in results:
+        if isinstance(result, dict) and result.get("action") == "block":
+            message = result.get("message")
+            if isinstance(message, str) and message.strip():
+                return message
+    return None
 
 
 def start_aux_call_hooks(**kw: Any) -> Optional[_AuxCallHooks]:
@@ -219,6 +241,8 @@ def start_aux_call_hooks(**kw: Any) -> Optional[_AuxCallHooks]:
     try:
         hooks = _AuxCallHooks(**kw)
         hooks.pre()
+    except AuxiliaryCallBlocked:
+        raise  # a plugin refused the call: nothing is sent
     except Exception:
         logger.warning("pre_auxiliary_call payload build failed; continuing", exc_info=True)
         return None

@@ -36,6 +36,10 @@ from agent.surface_switch import (
     identity_line_value, note_inert_pinned_tools, runtime_host_value, stage_surface_switch_note,
 )
 from agent.turn_context import PRE_LLM_BLOCK_EXIT_REASON, PreflightCompressionTimedOut, build_turn_context
+from hermes_cli.middleware import ModelRequestBlocked
+
+MODEL_REQUEST_BLOCK_EXIT_REASON = "blocked_by_plugin_llm_request"
+"""A plugin's ``llm_request`` middleware refused a model request of the turn (``ModelRequestBlocked``)."""
 from hermes_cli.observability.shared_metrics_efficiency import record_cache_break, record_prompt_rebuild
 from hermes_cli.plugins_dispatch import held_stream_transforms
 from agent.turn_retry_state import TurnRetryState
@@ -1570,6 +1574,11 @@ def _run_api_retry_loop(agent, s: _LoopState) -> Optional[dict[str, Any]]:
         except InterruptedError:
             if _run_phase(handle_api_interrupt, agent, s).action == "break":
                 return None
+        except ModelRequestBlocked as blocked:
+            # A plugin's llm_request middleware refused this request: nothing was sent. The turn ends with its
+            # message, with no retry and no fallback (a fallback re-uses the request, and would be refused too).
+            s.final_response, s._turn_exit_reason = blocked.message, MODEL_REQUEST_BLOCK_EXIT_REASON
+            return _finalize_from_state(agent, s)
         except Exception as api_error:
             _ae = _run_phase(handle_api_error, agent, s, api_error=api_error)
             if _ae.action == "return":

@@ -26,6 +26,17 @@ VALID_MIDDLEWARE: set[str] = {
 }
 
 
+class ModelRequestBlocked(Exception):
+    """An ``llm_request`` middleware refused the model request: it returned ``{"action": "block", "message": ...}``.
+    Nothing is sent; the turn ends with ``message`` as its reply, with no retry and no fallback. ``source`` names the
+    middleware when it gave one."""
+
+    def __init__(self, message: str, source: str = "") -> None:
+        super().__init__(message)
+        self.message = message
+        self.source = source
+
+
 @dataclass
 class RequestMiddlewareResult:
     """Result of applying request middleware to a mutable payload."""
@@ -70,6 +81,10 @@ def _apply_request_chain(
     for result in invoke_middleware(kind, _payload_key=payload_key, **middleware_payload(**kwargs)):
         if not isinstance(result, dict):
             continue
+        if kind == LLM_REQUEST_MIDDLEWARE and result.get("action") == "block":
+            message = result.get("message")
+            if isinstance(message, str) and message.strip():
+                raise ModelRequestBlocked(message, str(result.get("source") or ""))
         next_payload = result.get(payload_key)
         if not isinstance(next_payload, dict):
             continue
