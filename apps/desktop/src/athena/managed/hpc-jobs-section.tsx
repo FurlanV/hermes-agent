@@ -4,9 +4,10 @@
  * - **The "Jobs" section of the HPC page** (`registerHpcPageSection`, order 10): a table of the user's jobs in the
  *   queue and of those that ended in the last 7 days, running and waiting first, with Refresh and "Only from
  *   Athena". A job submitted from a chat is marked, and "Open chat" opens that chat. The table shows a page of
- *   the jobs at a time (F25, hpc-pager.tsx): the list is cut here, and everything else reads all of it. While the
- *   page is open the list is read once a minute (`watchHpcJobsPage`); not connected, the section says in one line
- *   that it needs the connection and reads nothing (the page's own notice has the Connect button).
+ *   the jobs at a time (F25, hpc-pager.tsx), 10, 15 or 25 at the user's choice, kept on this computer: the list
+ *   is cut here, and everything else reads all of it. While the page is open the list is read once a minute
+ *   (`watchHpcJobsPage`); not connected, the section says in one line that it needs the connection and reads
+ *   nothing (the page's own notice has the Connect button).
  * - **One job (slice 07)**, in the last cell of its row (`HpcJobRowActions`): "Output" opens a dialog with the end
  *   of the job's output file, as main read it, with Refresh; "Cancel", on a job that runs or waits, asks once and
  *   has main cancel that job. Each sends the job's id only. The output is shown in the dialog and kept nowhere.
@@ -40,10 +41,12 @@ import {
 import { HpcAthenaJobsRow } from './hpc-athena-jobs'
 import {
   $hpcActiveJobs,
+  $hpcJobsPageSize,
   $hpcJobsReadable,
   $hpcJobsView,
   cancelHpcViewJob,
   followHpcJobsView,
+  HPC_JOBS_PAGE_SIZES,
   hpcJobCount,
   type HpcViewJob,
   type HpcViewJobCancelResult,
@@ -60,8 +63,11 @@ import { HPC_STATUS_AREAS } from './hpc-status-item'
 /** The id of the section and of its contributions to the status item. */
 export const HPC_JOBS_ID = 'jobs'
 
-/** How many jobs a page of the table holds (F25). A job and the sentence under it are one. */
-export const HPC_JOBS_PAGE_SIZE = 10
+/**
+ * How many jobs a page of the table holds unless the user chose 15 or 25 (F25, `$hpcJobsPageSize`). A job and the
+ * sentence under it are one. With no more jobs than this there is no pager: no choice would make a second page.
+ */
+export const HPC_JOBS_PAGE_SIZE = HPC_JOBS_PAGE_SIZES[0]
 
 /** The most jobs the status item's popover lists. */
 export const HPC_STATUS_JOBS_SHOWN = 5
@@ -400,6 +406,7 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
   const [onlyAthena, setOnlyAthena] = useState(false)
   // The page asked for (F25). A list that became shorter shows its last page: the page shown is worked out below.
   const [page, setPage] = useState(1)
+  const pageSize = useStore($hpcJobsPageSize)
   // The dialogs are the section's (F25 slice 01): a job's row can leave the table while one is open.
   const [output, setOutput] = useState<HpcJobAsked | null>(null)
   // The job last asked about stays after the question closes, so the dialog closes as it always did.
@@ -419,7 +426,7 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
   }
 
   const jobs = onlyAthena ? view.jobs.filter(job => job.athena) : view.jobs
-  const shown = hpcPageOf(jobs, page, HPC_JOBS_PAGE_SIZE)
+  const shown = hpcPageOf(jobs, page, pageSize)
   const listed = view.at !== null
   const askCancel = (job: HpcJobAsked) => setCancelling({ job, open: true })
 
@@ -486,7 +493,18 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
         <p className="text-sm text-(--ui-text-tertiary)">{HPC_JOBS.loading}</p>
       ) : null}
       {jobs.length > HPC_JOBS_PAGE_SIZE ? (
-        <HpcPager onPageChange={setPage} page={shown.page} pageSize={HPC_JOBS_PAGE_SIZE} total={jobs.length} />
+        <HpcPager
+          onPageChange={setPage}
+          onPageSizeChange={size => {
+            $hpcJobsPageSize.set(size)
+            // Other pages: from the first.
+            setPage(1)
+          }}
+          page={shown.page}
+          pageSize={pageSize}
+          sizes={HPC_JOBS_PAGE_SIZES}
+          total={jobs.length}
+        />
       ) : null}
       {/* "Cancel all Athena jobs" (F19 slice 30), moved here from Settings › HPC cluster. It counts every page. */}
       <HpcAthenaJobsRow

@@ -16,6 +16,7 @@
 // - More than 10 jobs: 10 rows and a pager under the table; 10 or fewer, no pager.
 // - "Only from Athena" goes back to page 1; a read keeps the page; a list that became shorter shows its last page.
 // - The dialogs, the status item, the chat's jobs and "Cancel all Athena jobs" are about every page.
+// F25 slice 03: the pager has a choice of 10, 15 or 25 jobs a page, kept on this computer.
 // Main is a stand-in (`window.athenaDesktop.hpcCluster` and `.hpcView`). The status bar is the app's own.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -63,12 +64,16 @@ import {
 } from './hpc-jobs-section'
 import {
   $hpcActiveJobs,
+  $hpcJobsPageSize,
   $hpcJobsReadable,
   $hpcJobsView,
   HPC_JOBS_PAGE_PACE_MS,
+  HPC_JOBS_PAGE_SIZE_KEY,
+  HPC_JOBS_PAGE_SIZES,
   HPC_JOBS_STATUS_PACE_MS,
   hpcJobCount,
   hpcJobsOfChat,
+  hpcJobsPageSize,
   readHpcJobsView
 } from './hpc-jobs-view'
 import { HPC_PAGE_SECTIONS_AREA, HpcPage, installHpcPage } from './hpc-page'
@@ -329,6 +334,8 @@ afterEach(async () => {
   offs = []
   vi.useRealTimers()
   await setVisible(true)
+  $hpcJobsPageSize.set(HPC_JOBS_PAGE_SIZES[0])
+  window.localStorage.removeItem(HPC_JOBS_PAGE_SIZE_KEY)
   $clientConfig.set(null)
   $hpcCluster.set(null)
   $hpcClusterTest.set({ running: false })
@@ -968,6 +975,115 @@ describe('the table a page at a time (F25 slice 02)', () => {
 
     expect(cluster.api.jobs.mock.calls.slice(counts)).toEqual([['count']])
     expect(screen.getByTestId('athena-hpc-jobs-count').textContent).toBe('No job Athena submitted is in your queue.')
+  })
+})
+
+describe('how many jobs a page holds (F25 slice 03)', () => {
+  const running = (count: number) => Array.from({ length: count }, (_, index) => job(String(3001 + index)))
+  const down = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, index) => String(from - index))
+  const pager = () => screen.queryByTestId('athena-hpc-pager')
+  const range = () => screen.getByTestId('athena-hpc-pager-range').textContent
+  const picker = () => screen.getByRole('group', { name: HPC_PAGER.perPage })
+
+  const choose = (size: number) =>
+    act(async () => void fireEvent.click(within(picker()).getByRole('button', { name: String(size) })))
+
+  const inUse = () => within(picker()).getByRole('button', { pressed: true }).textContent
+
+  test('10, 15 or 25: 10 unless chosen; 25 shows 25 jobs on one page, 15 shows 15 and then 10', async () => {
+    await boot({ jobs: running(25) })
+    await show()
+
+    expect(HPC_JOBS_PAGE_SIZES).toEqual([10, 15, 25])
+    expect([...picker().querySelectorAll('button')].map(size => size.textContent)).toEqual(['10', '15', '25'])
+    expect(inUse()).toBe('10')
+    expect(rows()).toHaveLength(10)
+
+    await choose(25)
+    expect(rowIds()).toEqual(down(3025, 3001))
+    expect(range()).toBe('1-25 of 25')
+    // One page: the range and the picker stay, Prev, the numbers and Next go.
+    expect(inUse()).toBe('25')
+    expect(screen.queryByRole('navigation', { name: 'pagination' })).toBeNull()
+
+    await choose(15)
+    expect(rowIds()).toEqual(down(3025, 3011))
+    expect(range()).toBe('1-15 of 25')
+    await press('Go to next page')
+    expect(rowIds()).toEqual(down(3010, 3001))
+    expect(range()).toBe('16-25 of 25')
+  })
+
+  test('another size goes back to page 1', async () => {
+    await boot({ jobs: running(40) })
+    await show()
+
+    await press(HPC_PAGER.goToPage(3))
+    expect(range()).toBe('21-30 of 40')
+
+    await choose(15)
+    expect(range()).toBe('1-15 of 40')
+    expect(screen.getByRole('button', { name: HPC_PAGER.goToPage(1) }).getAttribute('aria-current')).toBe('page')
+  })
+
+  test('the choice is kept: on this computer, and when the page is opened again', async () => {
+    await boot({ jobs: running(25) })
+
+    const { closePage } = await show()
+
+    await choose(15)
+    expect(window.localStorage.getItem(HPC_JOBS_PAGE_SIZE_KEY)).toBe('15')
+
+    await closePage()
+    cleanup()
+    await show()
+    expect(inUse()).toBe('15')
+    expect(rows()).toHaveLength(15)
+  })
+
+  test('the app started again reads the choice; a kept value that is not one of the three reads as 10', async () => {
+    const started = async () => {
+      vi.resetModules()
+
+      return (await import('./hpc-jobs-view')).$hpcJobsPageSize.get()
+    }
+
+    window.localStorage.setItem(HPC_JOBS_PAGE_SIZE_KEY, '25')
+    expect(await started()).toBe(25)
+
+    for (const kept of ['12', '"25"', '0', 'null', '{}', 'not json']) {
+      window.localStorage.setItem(HPC_JOBS_PAGE_SIZE_KEY, kept)
+      expect(await started(), kept).toBe(10)
+    }
+
+    window.localStorage.removeItem(HPC_JOBS_PAGE_SIZE_KEY)
+    expect(await started()).toBe(10)
+    expect([10, 15, 25, 12, '15', null, undefined].map(hpcJobsPageSize)).toEqual([10, 15, 25, 10, 10, 10, 10])
+  })
+
+  test('10 jobs or fewer: no pager, whatever size is kept', async () => {
+    $hpcJobsPageSize.set(25)
+    await boot({ jobs: running(10) })
+    await show()
+
+    expect(rows()).toHaveLength(10)
+    expect(pager()).toBeNull()
+  })
+
+  test('from 11 jobs up to the size in use: the range and the picker, with no Prev, numbers or Next', async () => {
+    $hpcJobsPageSize.set(15)
+    await boot({ jobs: running(12) })
+    await show()
+
+    expect(rows()).toHaveLength(12)
+    expect(range()).toBe('1-12 of 12')
+    expect(inUse()).toBe('15')
+    expect(screen.queryByRole('navigation', { name: 'pagination' })).toBeNull()
+
+    // A smaller size makes a second page.
+    await choose(10)
+    expect(range()).toBe('1-10 of 12')
+    expect(screen.getByRole('navigation', { name: 'pagination' })).not.toBeNull()
   })
 })
 

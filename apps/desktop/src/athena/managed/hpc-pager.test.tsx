@@ -3,6 +3,7 @@
 // - `hpcPagerItems` shows every page number up to 7 pages; beyond, the first, the last, the current one and its
 //   neighbours, with an ellipsis for each gap.
 // - `HpcPager` says the range, and has Prev, the numbers and Next only with more than one page.
+// F25 slice 03: given sizes to choose from, the pager has a picker of how many items a page holds.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -87,6 +88,35 @@ describe('the pager', () => {
     rerender(<HpcPager onPageChange={() => {}} page={3} pageSize={10} total={25} />)
     expect(range()).toBe('21-25 of 25')
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Go to next page' }).disabled).toBe(true)
+  })
+
+  test('with sizes: a named picker that marks the size in use and tells of another one chosen', () => {
+    const onPageSizeChange = vi.fn()
+
+    render(
+      <HpcPager
+        onPageChange={() => {}}
+        onPageSizeChange={onPageSizeChange}
+        page={1}
+        pageSize={15}
+        sizes={[10, 15, 25]}
+        total={12}
+      />
+    )
+
+    const picker = screen.getByRole('group', { name: HPC_PAGER.perPage })
+    const sizes = [...picker.querySelectorAll('button')]
+
+    expect(sizes.map(size => size.textContent)).toEqual(['10', '15', '25'])
+    expect(sizes.map(size => size.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
+    // One page: the range and the picker, with no Prev, numbers or Next.
+    expect(range()).toBe('1-12 of 12')
+    expect(screen.queryByRole('navigation')).toBeNull()
+
+    fireEvent.click(sizes[2]!)
+    // The size in use is not chosen again.
+    fireEvent.click(sizes[1]!)
+    expect(onPageSizeChange.mock.calls).toEqual([[25]])
   })
 
   test('one page: the range and no buttons', () => {
