@@ -16,7 +16,7 @@ import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper
 import { HPC_JOB_CHANNELS, type HpcJobAnswerResult, type HpcJobRequest } from './hpc-job-types'
 import { type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { installAthenaHpcView } from './hpc-view'
 import { HPC_VIEW_CHANNELS, type HpcViewJobsResult } from './hpc-view-types'
 import { applyMainPolicies } from './main-policy'
@@ -250,6 +250,7 @@ export async function installFacts(h: ShellHarness, setup: FactsSetup = {}) {
   })
 
   const server = installAthenaHpcSocket({
+      modelAllowed: everyModel,
     allWindows: setup.window ? window.allWindows : () => [],
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,

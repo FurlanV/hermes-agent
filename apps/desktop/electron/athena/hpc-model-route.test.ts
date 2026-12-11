@@ -1,0 +1,180 @@
+// F26 slice 05: main checks again that the model which asked for an HPC request may use the HPC tools. The plugin
+// sends the route it admitted (where the model request went); main admits it only when it is a model the verified
+// client config allows, on the forward main holds. Anything else is answered `model_not_allowed` and recorded.
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+import { type HpcModelRoute, hpcRouteModel, readModelRoute } from './hpc-model-route'
+import { hpcRefusalRecorder } from './hpc-refusal-record'
+import { HpcSocketServer } from './hpc-socket'
+import { HPC_SOCKET_ERRORS, type HpcSocketRequest } from './hpc-socket-types'
+import { readPointer, request } from './hpc-socket.test-helper'
+
+const PORT = 49731
+const SERVED = 'DevQuasar/Qwen.Qwen3.8-27B-GGUF'
+const LOCAL: HpcModelRoute = { base_url: `http://127.0.0.1:${PORT}/v1`, model: SERVED }
+const GATEWAY: HpcModelRoute = { base_url: 'https://athena-app-01.internal.example/v1', model: 'gpt-6-luna' }
+
+const config = (hpc: Record<string, unknown> = {}) => ({
+  hpc,
+  local_models: {
+    enabled: true,
+    models: { deepseek: { name: 'deepseek-v4f-moe', server: 'hpc-llm' }, qwen: { name: SERVED } },
+    servers: { 'hpc-llm': { host: '172.20.22.0', port: 9071 } },
+    target_host: 'cn3825.ccm.sickkids.ca',
+    target_port: 9931
+  },
+  models: {
+    allowed: [
+      { id: 'gpt-6-luna', label: 'Luna' },
+      { id: 'qwen', label: 'Qwen', provider: 'bridge' },
+      { id: 'deepseek', label: 'DeepSeek', provider: 'bridge' }
+    ],
+    default: 'gpt-6-luna'
+  }
+})
+
+const bridge = { address: '127.0.0.1', connectedAt: '2026-12-11T00:00:00Z', port: PORT, servers: { default: PORT, 'hpc-llm': 49732 } }
+
+const state = (hpc: Record<string, unknown> = {}, hpcBridge: null | typeof bridge = bridge) => ({
+  snapshot: { config: config(hpc), ...(hpcBridge ? { hpcBridge } : {}) }
+})
+
+describe('hpcRouteModel', () => {
+  test('a local model on the forward main holds is allowed', () => {
+    expect(hpcRouteModel(LOCAL, state())).toBe('qwen')
+    expect(hpcRouteModel({ base_url: 'http://127.0.0.1:49732/v1', model: 'deepseek-v4f-moe' }, state())).toBe(
+      'deepseek'
+    )
+    expect(hpcRouteModel({ base_url: `http://[::1]:${PORT}/v1`, model: SERVED }, state())).toBe('qwen')
+    expect(hpcRouteModel({ base_url: `http://localhost:${PORT}/v1/`, model: SERVED }, state())).toBe('qwen')
+  })
+
+  test.each<[string, HpcModelRoute | null]>([
+    ['no route', null],
+    ['a gateway model', GATEWAY],
+    ['the forward, another model', { ...LOCAL, model: 'gpt-6-luna' }],
+    ['loopback, not the forward', { ...LOCAL, base_url: `http://127.0.0.1:${PORT + 5}/v1` }],
+    ["the other server's forward", { ...LOCAL, base_url: 'http://127.0.0.1:49732/v1' }],
+    ['not loopback', { ...LOCAL, base_url: `http://10.0.0.5:${PORT}/v1` }],
+    ['https', { ...LOCAL, base_url: `https://127.0.0.1:${PORT}/v1` }],
+    ['not an address', { ...LOCAL, base_url: 'not a url' }]
+  ])('refused: %s', (_why, route) => {
+    expect(hpcRouteModel(route, state())).toBeNull()
+  })
+
+  test('with no bridge up, no local model is allowed', () => {
+    expect(hpcRouteModel(LOCAL, state({}, null))).toBeNull()
+  })
+
+  test('the list decides: empty, or leaving the model out, refuses it', () => {
+    expect(hpcRouteModel(LOCAL, state({ allowed_models: [] }))).toBeNull()
+    expect(hpcRouteModel(LOCAL, state({ allowed_models: ['deepseek'] }))).toBeNull()
+    expect(hpcRouteModel(LOCAL, state({ allowed_models: ['qwen'] }))).toBe('qwen')
+  })
+
+  test('a listed gateway model is not admitted before slice 13', () => {
+    expect(hpcRouteModel(GATEWAY, { ...state({ allowed_models: ['gpt-6-luna'] }), gatewayUrl: GATEWAY.base_url })).toBe(
+      null
+    )
+  })
+
+  test('with no snapshot, nothing is allowed', () => {
+    expect(hpcRouteModel(LOCAL, { snapshot: null })).toBeNull()
+  })
+})
+
+describe('readModelRoute', () => {
+  test('reads the plugin route and nothing that is not one', () => {
+    expect(readModelRoute({ base_url: `${LOCAL.base_url}/`, model: SERVED })).toEqual(LOCAL)
+    expect(readModelRoute(undefined)).toBeNull()
+    expect(readModelRoute({ base_url: LOCAL.base_url })).toBeNull()
+    expect(readModelRoute({ base_url: 7, model: SERVED })).toBeNull()
+    expect(readModelRoute({ base_url: '', model: SERVED })).toBeNull()
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('the socket refuses what the check refuses', () => {
+  let athenaDir: string
+  let server: HpcSocketServer
+  let paused: boolean
+  let refused: HpcSocketRequest[]
+
+  beforeEach(async () => {
+    athenaDir = mkdtempSync(path.join(tmpdir(), 'hmr-'))
+    paused = false
+    refused = []
+    const record = hpcRefusalRecorder({ athenaDir })
+
+    server = new HpcSocketServer({
+      athenaDir,
+      enabled: () => true,
+      modelAllowed: request => hpcRouteModel(request.route, state()) !== null,
+      onModelRefused: request => {
+        refused.push(request)
+        record('hpc_status', { code: 'model_not_allowed', subject: request.op })
+      },
+      ops: { status: { deadlineMs: 5000, run: async () => ({ status: 'connected' }) } },
+      paused: () => paused,
+      timings: { handshakeMs: 500, pingMs: 20 }
+    })
+    await server.start()
+    await vi.waitFor(() => expect(server.listening).toBe(true))
+  })
+
+  afterEach(() => {
+    server.stop()
+    rmSync(athenaDir, { force: true, recursive: true })
+  })
+
+  const status = (extra: Record<string, unknown> = {}) =>
+    request(readPointer(athenaDir), 'status', {}, undefined, extra).then(answer => answer.result)
+
+  test('a request on the forward is answered; one with no route or a gateway route is refused and recorded once', async () => {
+    expect(await status({ route: LOCAL })).toMatchObject({ ok: true, result: { status: 'connected' } })
+
+    for (const extra of [{}, { route: GATEWAY }, { route: 'x' }]) {
+      expect(await status(extra)).toMatchObject({
+        error: 'model_not_allowed',
+        message: HPC_SOCKET_ERRORS.model_not_allowed,
+        ok: false
+      })
+    }
+
+    expect(refused.map(r => r.op)).toEqual(['status', 'status', 'status'])
+    const lines = readFileSync(path.join(athenaDir, 'policy-decisions.jsonl'), 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(1)
+    expect(JSON.parse(lines[0])).toMatchObject({
+      action: 'refused',
+      id: 'hpc_status',
+      surface: 'hpc',
+      target: 'model_not_allowed:status'
+    })
+    expect(lines[0]).not.toContain(SERVED)
+    expect(lines[0]).not.toContain('gpt-6-luna')
+  })
+
+  test('paused wins over model_not_allowed', async () => {
+    paused = true
+    expect(await status({ route: GATEWAY })).toMatchObject({ error: 'paused', ok: false })
+    expect(refused).toEqual([])
+  })
+
+  test('a check that throws refuses', async () => {
+    server.stop()
+    server = new HpcSocketServer({
+      athenaDir,
+      enabled: () => true,
+      modelAllowed: () => {
+        throw new Error('boom')
+      },
+      ops: { status: { deadlineMs: 5000, run: async () => ({ status: 'connected' }) } },
+      timings: { handshakeMs: 500, pingMs: 20 }
+    })
+    await server.start()
+    expect(await status({ route: LOCAL })).toMatchObject({ error: 'model_not_allowed', ok: false })
+  })
+})

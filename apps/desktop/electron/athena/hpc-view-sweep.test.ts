@@ -39,7 +39,7 @@ import { HPC_SCRUBBED } from './hpc-scrub'
 import { realHomeTouched, SHELL_USER, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HPC_SOCKET_ERRORS } from './hpc-socket-types'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import {
   HPC_VIEW_CHANNELS,
   HPC_VIEW_OUTPUT_BYTES,
@@ -199,6 +199,7 @@ async function install(rows: { f20?: 'off' | 'on' } = {}) {
   })
 
   const server = installAthenaHpcSocket({
+      modelAllowed: everyModel,
     allWindows: window.allWindows,
     app,
     athenaDir: h.athenaDir,

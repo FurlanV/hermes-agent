@@ -30,7 +30,7 @@ import { HPC_CREDENTIAL_FILE, HpcCredentialStore } from './hpc-credential'
 import { HpcSessions } from './hpc-sessions'
 import { HpcSocketServer, installAthenaHpcSocket } from './hpc-socket'
 import { HPC_SOCKET_POINTER_FILE } from './hpc-socket-types'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { hpcStatusOp, type HpcStatusResult } from './hpc-status'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
@@ -384,6 +384,7 @@ describe.skipIf(!posix)('the socket in main', () => {
     const window = fakeAthenaWindow()
 
     const server = installAthenaHpcSocket({
+      modelAllowed: everyModel,
       allWindows: window.allWindows,
       app: { on: (_event, listener) => quit.push(listener) },
       athenaDir,

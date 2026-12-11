@@ -44,7 +44,8 @@ import { hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
 import { installHpcJobNotices } from './hpc-job-notice'
 import { HpcJobWatch, type HpcJobWatchOptions } from './hpc-job-watch'
 import { type HpcJobsTimings, installAthenaHpcJobs } from './hpc-jobs'
-import { hpcRefusalRecorder } from './hpc-refusal-record'
+import { hpcRouteModel, readModelRoute } from './hpc-model-route'
+import { hpcRefusalRecorder, type HpcRefusedTool } from './hpc-refusal-record'
 import { hpcChatKey, hpcRunOp } from './hpc-run'
 import { HpcShell } from './hpc-shell'
 import {
@@ -100,6 +101,14 @@ export interface HpcSocketOptions {
   log?: (line: string) => void
   /** The operations, by the name a request gives (`op`). */
   ops: HpcSocketOps
+  /**
+   * Whether the model that asked for a request may use the HPC tools (F26, hpc-model-route.ts). Asked for every
+   * request after the pause; a refusal is answered `model_not_allowed` and handed to `onModelRefused`. Absent: every
+   * model may (tests of other rules).
+   */
+  modelAllowed?: (request: HpcSocketRequest) => boolean
+  /** Told of every request refused `model_not_allowed`: main records it and tells the window. */
+  onModelRefused?: (request: HpcSocketRequest) => void
   /** Whether the user has paused the agent's cluster access. Asked for every request (default: never). */
   paused?: () => boolean
   /** Tests (default: this computer's). */
@@ -143,7 +152,9 @@ function readRequest(message: Record<string, unknown>): HpcSocketRequest | null 
   const op = word(message.op)
   const args = message.args ?? {}
 
-  return message.type === 'request' && id && op && isRecord(args) ? { args, id, op } : null
+  return message.type === 'request' && id && op && isRecord(args)
+    ? { args, id, op, route: readModelRoute(message.route) }
+    : null
 }
 
 /** Rejects when the signal aborts, with its reason. */
@@ -350,6 +361,14 @@ export class HpcSocketServer {
     })
   }
 
+  private modelAllowed(request: HpcSocketRequest): boolean {
+    try {
+      return this.options.modelAllowed?.(request) ?? true
+    } catch {
+      return false
+    }
+  }
+
   /**
    * Every request passes here before its operation runs, whatever it asks for: the one place for what main checks
    * of all of them. Answers the operation, or throws the fixed error the request gets instead.
@@ -362,6 +381,12 @@ export class HpcSocketServer {
     // Before the operation is even looked up: paused, every request gets the same answer.
     if (this.options.paused?.()) {
       throw new HpcSocketError('paused')
+    }
+
+    // F26: only a model the client config allows may use the cluster. A check that throws refuses too.
+    if (this.options.modelAllowed && !this.modelAllowed(request)) {
+      this.options.onModelRefused?.(request)
+      throw new HpcSocketError('model_not_allowed')
     }
 
     if (!Object.hasOwn(this.options.ops, request.op)) {
@@ -448,6 +473,12 @@ export class HpcSocketServer {
 // ── Installing it in main ───────────────────────────────────────────────────
 
 export interface InstallHpcSocketOptions {
+  /**
+   * Whether the model that asked for a request may use the HPC tools (F26). Default: the route the request carries
+   * is a model the verified client config allows (hpc-model-route.ts). Tests of other rules stand it aside with
+   * `everyModel` (hpc-socket.test-helper.ts); nothing in the app passes it.
+   */
+  modelAllowed?: (request: HpcSocketRequest) => boolean
   /** The app's windows: a proposed session is shown in them, and only they can accept it (hpc-agent-session.ts). */
   allWindows: () => readonly Pick<BrowserWindow, 'isDestroyed' | 'webContents'>[]
   /** `on('will-quit')`: the socket and its pointer file go with the app. */
@@ -479,6 +510,20 @@ export interface InstallHpcSocketOptions {
   /** How long a notice's delivery may take (tests). */
   noticeTimeoutMs?: number
   timings?: Partial<HpcSocketTimings>
+}
+
+/** The agent's tool behind each operation of the socket, for the record of a refusal. */
+const HPC_OP_TOOLS: Readonly<Record<string, HpcRefusedTool>> = {
+  ask_first: 'hpc_run',
+  cancel: 'hpc_cancel',
+  cancel_ask: 'hpc_cancel',
+  files: 'hpc_files',
+  jobs: 'hpc_jobs',
+  run: 'hpc_run',
+  session: 'hpc_session',
+  status: 'hpc_status',
+  submit: 'hpc_submit',
+  transfer: 'hpc_transfer'
 }
 
 export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSocketServer {
@@ -605,10 +650,22 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // A session the user ended in the window (F20 slice 08): the chat's next request that needs one says so, once.
   const toldEnded = (op: HpcSocketOp) => hpcToldEnded(op, sessions, options.athenaDir)
 
+  // F26: only a model the signed client config allows may use the cluster. The plugin sends the route it admitted;
+  // main checks it against the verified config and the forwards it holds itself, read anew for every request.
+  const modelAllowed =
+    options.modelAllowed ??
+    ((request: HpcSocketRequest) =>
+      hpcRouteModel(request.route, { snapshot: options.clientConfig()?.snapshot() ?? null }) !== null)
+
+  const onModelRefused = (request: HpcSocketRequest) =>
+    recordRefusal(HPC_OP_TOOLS[request.op] ?? 'hpc_status', { code: 'model_not_allowed', subject: request.op })
+
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
     enabled,
     log: options.log,
+    modelAllowed,
+    onModelRefused,
     ops: {
       // Which commands ask the user first (slice 24): the plugin's hook asks before hermes runs an `hpc_run` call,
       // and shows the card. Main decides which; it never learns whether a card was shown.

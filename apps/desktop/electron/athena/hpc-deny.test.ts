@@ -18,7 +18,7 @@ import { HPC_MAX_DENIED_COMMANDS, hpcRefusalMessage } from './hpc-deny-list'
 import { hpcRefusalRecorder } from './hpc-refusal-record'
 import { realHomeTouched, SHELL_USER, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { applyMainPolicies } from './main-policy'
 import { POLICY_DECISIONS_FILE } from './policy-decisions'
 import { setMainPolicySeams } from './policy-seams'
@@ -79,6 +79,7 @@ async function install() {
   applyMainPolicies(source.snapshot())
 
   const server = installAthenaHpcSocket({
+      modelAllowed: everyModel,
     allWindows: window.allWindows,
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,

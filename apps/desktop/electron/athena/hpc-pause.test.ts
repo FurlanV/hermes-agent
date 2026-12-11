@@ -25,7 +25,7 @@ import { HPC_SETTINGS_FILE, readHpcPaused, readHpcSettingsFile } from './hpc-set
 import { alive, realHomeTouched, SHELL_USER, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { HpcSocketServer, installAthenaHpcSocket } from './hpc-socket'
 import { HPC_SOCKET_ERRORS } from './hpc-socket-types'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { applyMainPolicies } from './main-policy'
 import { installIpcPolicyGuard, setMainPolicySeams } from './policy-seams'
 import type { DesktopVariant } from './variant'
@@ -85,6 +85,7 @@ async function install() {
   applyMainPolicies(source.snapshot())
 
   const server = installAthenaHpcSocket({
+      modelAllowed: everyModel,
     allWindows: window.allWindows,
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,

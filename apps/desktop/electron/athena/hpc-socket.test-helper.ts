@@ -105,8 +105,17 @@ export interface Asked extends Dialed {
   serverProved: boolean
 }
 
-/** Dial, exchange the hellos and send one request. `token` is what the proof is made with (default: the pointer's). */
-export async function ask(pointer: Pointer, op: string, args: unknown = {}, token = pointer.token): Promise<Asked> {
+/**
+ * Dial, exchange the hellos and send one request. `token` is what the proof is made with (default: the pointer's);
+ * `extra` adds fields to the request (F26: its `route`).
+ */
+export async function ask(
+  pointer: Pointer,
+  op: string,
+  args: unknown = {},
+  token = pointer.token,
+  extra: Message = {}
+): Promise<Asked> {
   const dialed = await dial(pointer.path)
   const nonce = randomBytes(16).toString('hex')
 
@@ -115,7 +124,7 @@ export async function ask(pointer: Pointer, op: string, args: unknown = {}, toke
   const hello = await dialed.next()
   const id = randomBytes(8).toString('hex')
 
-  dialed.send({ args, id, op, proof: hmac(token, 'client', String(hello?.nonce)), type: 'request' })
+  dialed.send({ ...extra, args, id, op, proof: hmac(token, 'client', String(hello?.nonce)), type: 'request' })
 
   return { ...dialed, id, serverProved: hello?.proof === hmac(pointer.token, 'server', nonce) }
 }
@@ -125,9 +134,10 @@ export async function request(
   pointer: Pointer,
   op: string,
   args: unknown = {},
-  token = pointer.token
+  token = pointer.token,
+  extra: Message = {}
 ): Promise<{ pings: number; result: Message | null }> {
-  const asked = await ask(pointer, op, args, token)
+  const asked = await ask(pointer, op, args, token, extra)
   let pings = 0
 
   for (;;) {
@@ -142,3 +152,9 @@ export async function request(
     }
   }
 }
+
+/**
+ * F26: the model check of `installAthenaHpcSocket` stood aside, for the tests of the socket's other rules, which send
+ * requests with no route. `hpc-model-route.test.ts` tests the check itself.
+ */
+export const everyModel = (): boolean => true
