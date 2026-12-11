@@ -36,14 +36,7 @@ export interface HpcRecordedRefusal {
 
 /** The agent's tools a refusal is recorded for: a command, a session's environment setup, a file, and a transfer. */
 export type HpcRefusedTool =
-  | 'hpc_cancel'
-  | 'hpc_files'
-  | 'hpc_jobs'
-  | 'hpc_run'
-  | 'hpc_session'
-  | 'hpc_status'
-  | 'hpc_submit'
-  | 'hpc_transfer'
+  'hpc_cancel' | 'hpc_files' | 'hpc_jobs' | 'hpc_run' | 'hpc_session' | 'hpc_status' | 'hpc_submit' | 'hpc_transfer'
 
 export type HpcRefusalRecorder = (tool: HpcRefusedTool, refusal: HpcRecordedRefusal) => void
 

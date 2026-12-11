@@ -9,9 +9,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { type HpcModelRoute, hpcRouteModel, readModelRoute } from './hpc-model-route'
 import { hpcRefusalRecorder } from './hpc-refusal-record'
-import { HpcSocketServer } from './hpc-socket'
+import { hpcModelRefusedHandler, HpcSocketServer } from './hpc-socket'
 import { HPC_SOCKET_ERRORS, type HpcSocketRequest } from './hpc-socket-types'
 import { readPointer, request } from './hpc-socket.test-helper'
+import { HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 
 const PORT = 49731
 const SERVED = 'DevQuasar/Qwen.Qwen3.8-27B-GGUF'
@@ -37,7 +38,12 @@ const config = (hpc: Record<string, unknown> = {}) => ({
   }
 })
 
-const bridge = { address: '127.0.0.1', connectedAt: '2026-12-11T00:00:00Z', port: PORT, servers: { default: PORT, 'hpc-llm': 49732 } }
+const bridge = {
+  address: '127.0.0.1',
+  connectedAt: '2026-12-11T00:00:00Z',
+  port: PORT,
+  servers: { default: PORT, 'hpc-llm': 49732 }
+}
 
 const state = (hpc: Record<string, unknown> = {}, hpcBridge: null | typeof bridge = bridge) => ({
   snapshot: { config: config(hpc), ...(hpcBridge ? { hpcBridge } : {}) }
@@ -176,5 +182,63 @@ describe.skipIf(process.platform === 'win32')('the socket refuses what the check
     })
     await server.start()
     expect(await status({ route: LOCAL })).toMatchObject({ error: 'model_not_allowed', ok: false })
+  })
+})
+
+describe('hpcModelRefusedHandler', () => {
+  const windows = () => {
+    const sent: { channel: string; payload: unknown }[] = []
+
+    const win = {
+      isDestroyed: () => false,
+      webContents: { send: (channel: string, payload: unknown) => sent.push({ channel, payload }) }
+    }
+
+    return { all: () => [win] as never, sent }
+  }
+
+  const snapshot = (features: Record<string, string> = {}) => ({
+    snapshot: () => ({ config: { ...config(), features: { F19: 'on', F20: 'on', ...features } } }) as never
+  })
+
+  test('records the refused tool and tells the windows which chat it was', () => {
+    const win = windows()
+    const recorded: [string, unknown][] = []
+
+    const handle = hpcModelRefusedHandler({
+      allWindows: win.all,
+      clientConfig: () => snapshot(),
+      record: (tool, refusal) => recorded.push([tool, refusal])
+    })
+
+    handle({ args: { chat: 'chat-1', tool: 'hpc_run' }, id: '1', op: 'model_refused', route: GATEWAY })
+    handle({ args: {}, id: '2', op: 'files', route: null })
+    handle({ args: { tool: 'not_a_tool' }, id: '3', op: 'model_refused', route: null })
+
+    expect(recorded).toEqual([
+      ['hpc_run', { code: 'model_not_allowed', subject: 'call' }],
+      ['hpc_files', { code: 'model_not_allowed', subject: 'files' }],
+      ['hpc_status', { code: 'model_not_allowed', subject: 'call' }]
+    ])
+    expect(win.sent).toEqual([
+      { channel: HPC_MODEL_REFUSED_CHANNEL, payload: { chat: 'chat-1' } },
+      { channel: HPC_MODEL_REFUSED_CHANNEL, payload: { chat: null } },
+      { channel: HPC_MODEL_REFUSED_CHANNEL, payload: { chat: null } }
+    ])
+  })
+
+  test('with row F20 off the windows are told nothing; the refusal is still recorded', () => {
+    const win = windows()
+    const recorded: unknown[] = []
+
+    const handle = hpcModelRefusedHandler({
+      allWindows: win.all,
+      clientConfig: () => snapshot({ F20: 'off' }),
+      record: (...args) => recorded.push(args)
+    })
+
+    handle({ args: { chat: 'chat-1' }, id: '1', op: 'status', route: null })
+    expect(recorded).toHaveLength(1)
+    expect(win.sent).toEqual([])
   })
 })

@@ -186,7 +186,7 @@ function launch(options: Launch = {}) {
   })
 
   const socket = installAthenaHpcSocket({
-      modelAllowed: everyModel,
+    modelAllowed: everyModel,
     allWindows: windows,
     app,
     athenaDir,

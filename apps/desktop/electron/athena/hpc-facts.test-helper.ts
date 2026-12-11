@@ -250,7 +250,7 @@ export async function installFacts(h: ShellHarness, setup: FactsSetup = {}) {
   })
 
   const server = installAthenaHpcSocket({
-      modelAllowed: everyModel,
+    modelAllowed: everyModel,
     allWindows: setup.window ? window.allWindows : () => [],
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,

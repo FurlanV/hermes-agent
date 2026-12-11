@@ -12,6 +12,7 @@ import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
 import { installHpcConnectOffers } from './hpc-connect-offers'
 import { installHpcJobsView } from './hpc-jobs-section'
+import { connectHpcModelRefusals, installHpcModelLine } from './hpc-model-line'
 import { installHpcPage } from './hpc-page'
 import { installHpcSessionChip } from './hpc-session-chip'
 import { installHpcSessionsSection } from './hpc-sessions-section'
@@ -43,6 +44,9 @@ installHpcTrashSection()
 installHpcSessionChip()
 // F20 slice 02: Connect on the home page, and above the composer of a chat on a local model.
 installHpcConnectOffers()
+// F26 slice 07: why the HPC tools refuse in a chat on a model that may not use them, above its composer.
+installHpcModelLine()
+connectHpcModelRefusals()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

@@ -80,7 +80,9 @@ function allowedEntries(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): 
     if (entry.provider === 'bridge') {
       const spec = named[entry.id]
       const name = isRecord(spec) && typeof spec.name === 'string' ? spec.name.trim() : ''
-      const server = isRecord(spec) && typeof spec.server === 'string' && spec.server ? spec.server : DEFAULT_MODEL_SERVER
+
+      const server =
+        isRecord(spec) && typeof spec.server === 'string' && spec.server ? spec.server : DEFAULT_MODEL_SERVER
 
       if (name) {
         out.push({ id: entry.id, kind: 'bridge', model: name, server })

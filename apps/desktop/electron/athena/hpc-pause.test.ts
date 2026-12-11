@@ -85,7 +85,7 @@ async function install() {
   applyMainPolicies(source.snapshot())
 
   const server = installAthenaHpcSocket({
-      modelAllowed: everyModel,
+    modelAllowed: everyModel,
     allWindows: window.allWindows,
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,

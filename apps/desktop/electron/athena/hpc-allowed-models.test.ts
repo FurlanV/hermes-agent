@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { describe, expect, test } from 'vitest'
 
-import { hpcAllowedModelIds, hpcAllowedModelIdsOf } from './hpc-cluster-config'
+import { hpcAllowedModelIds, hpcAllowedModelIdsOf } from './hpc-allowed-models'
 
 interface Case {
   config: unknown
@@ -29,7 +29,10 @@ describe('hpcAllowedModelIds', () => {
   })
 
   test('reads the snapshot each time', () => {
-    const config = { hpc: { allowed_models: ['a'] }, models: { allowed: [{ id: 'a' }, { id: 'b', provider: 'bridge' }] } }
+    const config = {
+      hpc: { allowed_models: ['a'] },
+      models: { allowed: [{ id: 'a' }, { id: 'b', provider: 'bridge' }] }
+    }
 
     expect(hpcAllowedModelIds({ config })).toEqual(['a'])
     expect(hpcAllowedModelIds({ config: { ...config, hpc: {} } })).toEqual(['b'])

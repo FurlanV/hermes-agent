@@ -28,6 +28,13 @@ export const HPC_PAGE_ENTRY = `route:${HPC_PAGE_ROUTE}`
  * The channels of F20 (mirrored in preload-bridge.ts). Row F19's wildcard (`athena:hpc:*`) registers them, and each
  * handler also asks row F20 (hpc-view.ts).
  */
+/**
+ * main → every window (F26 slice 07): a chat's HPC request was refused because its model may not use the HPC tools.
+ * `{ chat }`, hermes's id of the chat; null for a request with no chat. A push only, so not in `HPC_VIEW_CHANNELS`,
+ * whose channels the window asks.
+ */
+export const HPC_MODEL_REFUSED_CHANNEL = 'athena:hpc:view:model-refused'
+
 export const HPC_VIEW_CHANNELS = Object.freeze({
   /** The signed-in user's jobs (slice 06). */
   jobs: 'athena:hpc:view:jobs',
@@ -241,6 +248,11 @@ export interface AthenaHpcViewApi {
   sessions: () => Promise<HpcViewSession[]>
   /** Follow that list: main sends it after each change. Returns the unsubscribe. */
   onChanged: (callback: (sessions: unknown) => void) => () => void
+  /**
+   * F26 slice 07: told of each chat whose HPC request main refused because its model may not use the HPC tools.
+   * Returns the unsubscribe.
+   */
+  onModelRefused: (callback: (refusal: unknown) => void) => () => void
   /**
    * Stop the command a chat is running. `chat` is hermes's id of the chat, or null for the Profile's shell. The
    * user's own act: it works while the agent's access is paused, and the agent is told the user stopped it.

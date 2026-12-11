@@ -199,7 +199,7 @@ async function install(rows: { f20?: 'off' | 'on' } = {}) {
   })
 
   const server = installAthenaHpcSocket({
-      modelAllowed: everyModel,
+    modelAllowed: everyModel,
     allWindows: window.allWindows,
     app,
     athenaDir: h.athenaDir,

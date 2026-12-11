@@ -45,7 +45,7 @@ import { installHpcJobNotices } from './hpc-job-notice'
 import { HpcJobWatch, type HpcJobWatchOptions } from './hpc-job-watch'
 import { type HpcJobsTimings, installAthenaHpcJobs } from './hpc-jobs'
 import { hpcRouteModel, readModelRoute } from './hpc-model-route'
-import { hpcRefusalRecorder, type HpcRefusedTool } from './hpc-refusal-record'
+import { type HpcRefusalRecorder, hpcRefusalRecorder, type HpcRefusedTool } from './hpc-refusal-record'
 import { hpcChatKey, hpcRunOp } from './hpc-run'
 import { HpcShell } from './hpc-shell'
 import {
@@ -69,7 +69,8 @@ import {
 import { hpcStatusOp } from './hpc-status'
 import { HpcTierReader } from './hpc-tiers'
 import { hpcTransferOp } from './hpc-transfer'
-import { installAthenaHpcView } from './hpc-view'
+import { hpcViewOn, installAthenaHpcView } from './hpc-view'
+import { HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 import { onMainPoliciesChanged } from './main-policy'
 
 export interface HpcSocketTimings {
@@ -526,6 +527,40 @@ const HPC_OP_TOOLS: Readonly<Record<string, HpcRefusedTool>> = {
   transfer: 'hpc_transfer'
 }
 
+/** The agent's eight tools, as the plugin names them. */
+const HPC_TOOLS: ReadonlySet<string> = new Set(Object.values(HPC_OP_TOOLS))
+
+/**
+ * What main does with a request refused `model_not_allowed` (F26 slices 05 and 07): record it (the agent's tool, the
+ * operation; never the model or the address), and tell the windows which chat it was, so that chat's composer says
+ * why. The plugin's own refusals reach here too: its hook sends a `model_refused` notice, naming the tool and with
+ * the refused route, which the check refuses in turn.
+ */
+export function hpcModelRefusedHandler(options: {
+  allWindows: InstallHpcSocketOptions['allWindows']
+  clientConfig: InstallHpcSocketOptions['clientConfig']
+  record: HpcRefusalRecorder
+}): (request: HpcSocketRequest) => void {
+  return request => {
+    const named = request.op === 'model_refused' ? String(request.args.tool ?? '') : ''
+    const tool = HPC_TOOLS.has(named) ? (named as HpcRefusedTool) : (HPC_OP_TOOLS[request.op] ?? 'hpc_status')
+
+    options.record(tool, { code: 'model_not_allowed', subject: request.op === 'model_refused' ? 'call' : request.op })
+
+    if (!hpcViewOn(options.clientConfig)) {
+      return
+    }
+
+    const chat = typeof request.args.chat === 'string' && request.args.chat ? request.args.chat : null
+
+    for (const win of options.allWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(HPC_MODEL_REFUSED_CHANNEL, { chat })
+      }
+    }
+  }
+}
+
 export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSocketServer {
   // The socket is row F19's: with the row off, or in a stock build, main does not listen and writes no pointer file.
   const enabled = () => {
@@ -657,8 +692,11 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     ((request: HpcSocketRequest) =>
       hpcRouteModel(request.route, { snapshot: options.clientConfig()?.snapshot() ?? null }) !== null)
 
-  const onModelRefused = (request: HpcSocketRequest) =>
-    recordRefusal(HPC_OP_TOOLS[request.op] ?? 'hpc_status', { code: 'model_not_allowed', subject: request.op })
+  const onModelRefused = hpcModelRefusedHandler({
+    allWindows: options.allWindows,
+    clientConfig: options.clientConfig,
+    record: recordRefusal
+  })
 
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
