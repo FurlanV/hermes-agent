@@ -38,6 +38,7 @@ import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } fro
 import { installFeaturePolicy } from './feature-policy'
 import { $hpcCluster, $hpcClusterTest } from './hpc-cluster'
 import { HPC_FIELD } from './hpc-field'
+import { HPC_MODEL_LINE } from './hpc-model-line'
 import {
   AthenaHpcSettings,
   HPC_SETTINGS,
@@ -1513,8 +1514,8 @@ describe('Settings › HPC cluster: how the form reads', () => {
     const note = screen.getByTestId('athena-hpc-read-warning')
 
     expect(note.getAttribute('role')).toBe('note')
-    expect(note.textContent).toBe('What the agent reads goes to the model. Ensure you are using a local model.')
-    expect(HPC_SETTINGS.readWarning).toBe(note.textContent)
+    // F26 slice 14: the models it goes to, from the config; this role has no local model and no list, so none.
+    expect(note.textContent).toBe(HPC_MODEL_LINE.noModel)
     // At the top: under the title and the sentence that says what the page is, before the strip and the fields.
     expect(section.contains(note)).toBe(true)
     expect(section.children[1]).toBe(note)

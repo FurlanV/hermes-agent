@@ -25,6 +25,7 @@ import {
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { HPC_FIELD } from './hpc-field'
+import { hpcReadSentence } from './hpc-model-line'
 import { $hpcSessionRequests } from './hpc-session'
 import {
   AthenaHpcSessionDialog,
@@ -648,8 +649,8 @@ describe('the HPC session dialog: how it reads', () => {
     const body = screen.getByTestId('athena-hpc-session-body')
 
     expect(note.getAttribute('role')).toBe('note')
-    expect(note.textContent).toBe('What the agent reads goes to the model. Ensure you are using a local model.')
-    expect(HPC_SESSION_DIALOG.readWarning).toBe(note.textContent)
+    // F26 slice 14: the models it goes to, from the config.
+    expect(note.textContent).toBe(hpcReadSentence($clientConfig.get()?.config ?? null))
     // At the top: the first thing under the title and the sentence, above every field.
     expect(body.firstElementChild).toBe(note)
     expect(note.compareDocumentPosition(field('workingDirectory')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -666,7 +667,7 @@ describe('the HPC session dialog: how it reads', () => {
 
     expect(screen.getByTestId('athena-hpc-session-same').contains(note)).toBe(true)
     expect(screen.getByTestId('athena-hpc-session-body').firstElementChild).toBe(note)
-    expect(note.textContent).toBe('What the agent reads goes to the model. Ensure you are using a local model.')
+    expect(note.textContent).toBe(hpcReadSentence($clientConfig.get()?.config ?? null))
   })
 
   test('the fields scroll inside the dialog, and the buttons are outside what scrolls', async () => {

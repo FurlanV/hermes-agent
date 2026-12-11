@@ -13,7 +13,8 @@ import {
   HPC_MODEL_LINE,
   HpcModelLine,
   hpcModelLine,
-  HpcModelNote
+  HpcModelNote,
+  hpcReadSentence
 } from './hpc-model-line'
 import { $hpcSessionsView } from './hpc-view'
 import { hpcFixtureSession, hpcFixtureSnapshot } from './hpc-view-fixture'
@@ -122,4 +123,28 @@ test('the settings note names the rule', () => {
   expect(screen.getByTestId('athena-hpc-model-note').textContent).toBe(HPC_MODEL_LINE.settings)
   cleanup()
   vi.restoreAllMocks()
+})
+
+describe('hpcReadSentence (slice 14)', () => {
+  const config = (hpc: Record<string, unknown> = {}) => ({
+    hpc,
+    models: {
+      allowed: [
+        { id: 'gpt-6-sol', label: 'GPT-6 Sol' },
+        { id: QWEN.id, label: QWEN.label, provider: 'bridge' }
+      ]
+    }
+  })
+
+  test('names the allowed models by label, a gateway model marked as not local', () => {
+    expect(hpcReadSentence(config())).toBe(HPC_MODEL_LINE.readsGoTo([QWEN.label]))
+    expect(hpcReadSentence(config({ allowed_models: ['gpt-6-sol', QWEN.id] }))).toBe(
+      HPC_MODEL_LINE.readsGoTo([`GPT-6 Sol (${HPC_MODEL_LINE.notLocal})`, QWEN.label])
+    )
+  })
+
+  test('an empty list, or no config: no model may use the cluster', () => {
+    expect(hpcReadSentence(config({ allowed_models: [] }))).toBe(HPC_MODEL_LINE.noModel)
+    expect(hpcReadSentence(null)).toBe(HPC_MODEL_LINE.noModel)
+  })
 })
