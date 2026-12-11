@@ -2,6 +2,7 @@
 // sandboxed preload can use these.
 
 import type { HpcSessionValues } from './hpc-agent-session-types'
+import type { HpcWaitKind } from './hpc-wait-reasons'
 
 /**
  * The feature row that gates everything F20 adds: the HPC item in the status bar, the HPC page, and later the
@@ -67,6 +68,13 @@ export interface HpcViewJob {
   state: string
   /** Why it waits (`Priority`); empty unless it waits. */
   reason: string
+  /**
+   * What the reason means, in a plain sentence (F23 slice 08, hpc-wait-reasons.ts). Only while row F23 is on, for a
+   * job that waits on a reason on the list; absent otherwise. `reason` stays Slurm's word.
+   */
+  reasonSentence?: string
+  /** The kind of that reason: with `dependency` the view puts Cancel beside the sentence. Absent with no sentence. */
+  reasonKind?: HpcWaitKind
   partition: string
   account: string
   /** How long it has run, or ran. */

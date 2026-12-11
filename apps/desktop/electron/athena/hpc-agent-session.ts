@@ -40,9 +40,9 @@
 // - While the user has paused the agent's cluster access (slice 36) the open dialogs are closed (`closeDialogs`),
 //   no new one opens and no answer is taken. The accepted sessions are kept: turning the switch back goes on with
 //   them.
-// - The folders (slice 22). A proposal that names no write folders is shown with the user's `/scratch` folder and
-//   the extra write folders of the settings form (hpc-cluster-types.ts). The session last accepted in the working
-//   directory comes first, as for every value. A session has no read folders (slice 48): the file tool reads
+// - The folders (slice 22). A proposal that names no write folders is shown with the extra write folders of the
+//   settings form (hpc-cluster-types.ts), and with no `/scratch` folder (F23: the cluster has none per user). The
+//   session last accepted in the working directory comes first, as for every value. A session has no read folders (slice 48): the file tool reads
 //   anywhere the user's account on the cluster may, outside the denied folders. The user changes them in the dialog, and they take effect on Accept, like
 //   everything else: until then the chat's file tool (hpc-files.ts, which asks `folders`) works with the folders
 //   of the session it has, or with none. A change of folders is a changed session, so it gets the full dialog.
@@ -88,7 +88,6 @@ import {
 } from './hpc-agent-session-types'
 import type { HpcCluster } from './hpc-cluster'
 import {
-  defaultScratchFolder,
   deniedFolderOf,
   HPC_CLUSTER_FEATURE,
   HPC_MAX_FOLDERS,
@@ -969,11 +968,7 @@ export class HpcAgentSessions implements HpcRunSessions {
       environmentSetup: proposed.environmentSetup ?? last?.environmentSetup ?? '',
       partition: proposed.partition ?? (last ? last.partition : settings.partition),
       workingDirectory,
-      writeFolders: proposed.writeFolders ??
-        lastFolders?.writeFolders ?? [
-          ...(settings.username ? [defaultScratchFolder(settings.username)] : []),
-          ...hpcFolderLines(settings.writeFolders)
-        ]
+      writeFolders: proposed.writeFolders ?? lastFolders?.writeFolders ?? hpcFolderLines(settings.writeFolders)
     })
 
     if ('problems' in checked) {

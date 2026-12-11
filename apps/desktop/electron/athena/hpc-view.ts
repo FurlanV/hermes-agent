@@ -31,6 +31,7 @@ import { type HpcAgentSessions, hpcWindowChannel } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
 import { hpcDeniedPaths } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
+import { hpcFactsOn } from './hpc-facts'
 import { athenaQueued } from './hpc-job-list'
 import { hpcEndState } from './hpc-job-watch'
 import { readHpcKeptJobs } from './hpc-jobs'
@@ -47,6 +48,7 @@ import {
   type HpcViewJobsResult,
   sortHpcViewJobs
 } from './hpc-view-types'
+import { HPC_WAIT_SENTENCES, hpcWaitKind } from './hpc-wait-reasons'
 import { policyRefusalMessage } from './policy-seams'
 
 type Window = Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
@@ -127,7 +129,8 @@ function byJob<T extends { jobId: string }>(lines: readonly T[]): Map<string, T[
 export function hpcViewJobRows(
   read: Pick<HpcJobsRead, 'accounting' | 'queue'>,
   kept: ReadonlyMap<string, null | string>,
-  clean: (text: string) => string = text => text
+  clean: (text: string) => string = text => text,
+  facts = false
 ): HpcViewJob[] {
   const ids = new Set(kept.keys())
   const queued = byJob<HpcQueuedJob>(read.queue ?? [])
@@ -137,6 +140,8 @@ export function hpcViewJobRows(
     // What the row shows is a task that runs, when one does.
     const lead = lines.find(line => line.state !== 'PENDING') ?? lines[0]!
     const waiting = lines.every(line => line.state === 'PENDING')
+    // F23 slice 08: a sentence beside Slurm's reason, with row F23 on and a reason on the list.
+    const kind = facts && waiting ? hpcWaitKind(lead.reason) : null
 
     rows.push({
       account: clean(lead.account ?? ''),
@@ -151,6 +156,7 @@ export function hpcViewJobRows(
       partition: clean(lead.partition),
       phase: waiting ? 'waiting' : 'running',
       reason: waiting ? clean(waitReason(lead.reason)) : '',
+      ...(kind ? { reasonKind: kind, reasonSentence: HPC_WAIT_SENTENCES[kind] } : {}),
       state: clean(sharedState(lines.map(line => line.state))),
       timeLimit: clean(lead.timeLimit)
     })
@@ -186,6 +192,8 @@ export function hpcViewJobRows(
 
 export interface HpcViewJobsOptions {
   athenaDir: string
+  /** Whether row F23 is on (hpc-facts.ts), asked for each answer: a waiting job's reason then gets its sentence. */
+  facts?: () => boolean
   now?: () => number
   readTimeoutMs?: number
 }
@@ -286,7 +294,7 @@ export class HpcViewJobs {
     return {
       accountingRead: read.accounting !== null,
       at,
-      jobs: hpcViewJobRows(read, kept, value => text.text(value)),
+      jobs: hpcViewJobRows(read, kept, value => text.text(value), this.options.facts?.() ?? false),
       ok: true,
       queueRead: read.queue !== null
     }
@@ -327,6 +335,7 @@ export function installAthenaHpcView(options: InstallHpcViewOptions): HpcView {
 
   const jobs = new HpcViewJobs(options.cluster, {
     athenaDir: options.athenaDir,
+    facts: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null),
     now: options.now,
     readTimeoutMs: options.readTimeoutMs
   })

@@ -80,7 +80,7 @@ export const HPC_SESSION_DIALOG = {
   introNote: 'Change what is not right. Nothing runs on the cluster until you accept.',
   more: (count: number) => (count === 1 ? '1 more chat is waiting.' : `${count} more chats are waiting.`),
   partition: 'Slurm partition',
-  partitionHint: 'The default partition for jobs.',
+  partitionHint: 'Leave empty unless the HPC team gave you one. The cluster chooses from what a job asks for.',
   readWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
   sameAsLast: 'Same as last time',
   sameIntro: 'Athena wants to work on the HPC cluster in this chat. Nothing runs on the cluster until you accept.',
@@ -94,13 +94,13 @@ export const HPC_SESSION_DIALOG = {
   writeFoldersHint: 'More folders the agent may write and delete files in. Leave empty for the working directory only.'
 } as const
 
-/** What a field shows while it is empty: a value the dialog's own rules take (`checkHpcSessionValues`). */
-export const HPC_SESSION_EXAMPLES: Readonly<
-  Record<'account' | 'environmentSetup' | 'partition' | 'workingDirectory', string>
-> = {
+/**
+ * What a field shows while it is empty: a value the dialog's own rules take (`checkHpcSessionValues`). The partition
+ * has none (F23), as in the settings form.
+ */
+export const HPC_SESSION_EXAMPLES: Readonly<Record<'account' | 'environmentSetup' | 'workingDirectory', string>> = {
   account: 'mylab',
   environmentSetup: 'module load python',
-  partition: 'gpu',
   workingDirectory: `${defaultProjectFolder('jdoe')}/my-analysis`
 }
 
@@ -472,7 +472,6 @@ function SessionForm({ jobNotices, request, waiting }: RequestProps) {
                   hint={HPC_SESSION_DIALOG.partitionHint}
                   label={HPC_SESSION_DIALOG.partition}
                   optional
-                  placeholder={HPC_SESSION_EXAMPLES.partition}
                   width="name"
                 />
               </HpcFieldRow>

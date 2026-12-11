@@ -49,8 +49,8 @@ export interface HpcClusterSettings {
   /** The HPC user name: the one the local-models sign-in remembers too. */
   username: string
   /**
-   * More folders the agent may write to (slice 22), beside the working directory and the user's `/scratch` folder:
-   * proposed in every new session.
+   * More folders the agent may write to (slice 22), beside the working directory: proposed in every new session.
+   * The cluster has no per-user scratch folder to add to them (F23): scratch is local to a job.
    */
   writeFolders: string[]
 }
@@ -130,6 +130,13 @@ export interface HpcTestResult {
   state: HpcClusterState
 }
 
+/** Where the cluster can be reached from, as the HPC team's FAQ says (F23 slice 12). */
+export const HPC_NETWORK_SENTENCE = 'The cluster is reached only from the hospital network or its VPN (GlobalProtect).'
+
+/** Why a password the user is sure of may be refused, as the HPC team's FAQ says (F23 slice 12). */
+export const HPC_PASSWORD_EXPIRY_SENTENCE =
+  'If the password is right, it may have expired (the cluster asks for a new one every year). The Research Help Desk resets it.'
+
 /** What the user reads for each outcome of a connection test. */
 export const HPC_TEST_PASSED =
   'The connection works: Athena signed in, can write to your project folder, and Slurm answers.'
@@ -152,8 +159,8 @@ export const HPC_TEST_FAILURES: Readonly<Record<HpcTestFailure, string>> = {
   ssh_unavailable: 'Athena could not open the connection on this computer.',
   unknown_account: 'Your default account is not one of your Slurm accounts on the cluster.',
   unknown_partition: 'Your default partition is not a partition on the cluster.',
-  unreachable: 'Athena could not reach the cluster. Check your network connection and try again.',
-  wrong_password: 'The cluster did not accept that username and password. Check them and try again.'
+  unreachable: `Athena could not reach the cluster. ${HPC_NETWORK_SENTENCE} Check your connection and try again.`,
+  wrong_password: `The cluster did not accept that username and password. Check them and try again. ${HPC_PASSWORD_EXPIRY_SENTENCE}`
 }
 
 export type HpcClusterSaveResult = { ok: false; problems: HpcSettingsProblems } | { ok: true; state: HpcClusterState }
@@ -306,12 +313,6 @@ export function projectFolder(value: unknown): { folder: string } | { problem: H
 
 /** The most folders one list holds: a few lab data folders, not a file system. */
 export const HPC_MAX_FOLDERS = 16
-
-/**
- * A cluster fact the plan still has open (question 3), kept here in one place until the lab confirms it: where a
- * user's `/scratch` folder is. A folder that is not on the cluster gives the agent nothing.
- */
-export const defaultScratchFolder = (username: string): string => `/scratch/${username}`
 
 /** The lines of a list of folders kept as text. */
 export const hpcFolderLines = (text: null | string | undefined): string[] =>

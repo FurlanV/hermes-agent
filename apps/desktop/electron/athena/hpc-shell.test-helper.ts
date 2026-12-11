@@ -51,6 +51,11 @@ export interface ShellHarnessOptions {
   nice?: boolean
   /** The node's password for the user (default: `SHELL_PASSWORD`). */
   password?: string
+  /**
+   * Folders of the user's home on the node, put first on the `PATH` of every command, with or without a login shell,
+   * as a cluster's system folders are (default: none).
+   */
+  pathInHome?: readonly string[]
   /** What the node's login profile is (`~/.bash_profile`). */
   profile?: string
   timings?: Partial<HpcShellTimings>
@@ -111,6 +116,7 @@ export async function startShellHarness(options: ShellHarnessOptions = {}): Prom
     home: clusterHome,
     maxSessions: options.maxSessions,
     password,
+    path: options.pathInHome?.map(folder => path.join(clusterHome, folder)),
     username: SHELL_USER
   })
 

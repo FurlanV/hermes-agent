@@ -529,7 +529,6 @@ describe.skipIf(!posix)('the trash in the settings page', () => {
     })
     expect(hpcTrashFolders(h.athenaDir, app.cluster.state().settings)).toEqual([
       h.project,
-      `/scratch/${SHELL_USER}`,
       extra,
       elsewhere,
       sideScratch

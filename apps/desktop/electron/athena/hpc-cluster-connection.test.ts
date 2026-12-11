@@ -673,6 +673,81 @@ describe('a password saved on this computer', () => {
     expect(node.passwords).toEqual([])
     expect(cipher.asked).toBe(0)
   })
+  // F23 slice 12: a saved password the cluster refuses (it expired, or was changed) is removed, and main says so
+  // until the next password, so the dialog that asks again can say why. It is sent once: not by the next test, not
+  // by the agent's tools, not after a while.
+  test('a saved password the cluster refused is said to be refused until a password is entered, and sent once', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+    const next = relaunch(h)
+    account.password = 'a new password'
+
+    expect(await next.cluster.test()).toMatchObject({
+      failure: 'wrong_password',
+      state: { passwordSaving: { canSave: true, refused: true, saved: false }, signedIn: false }
+    })
+    expect(existsSync(credential())).toBe(false)
+    expect(next.changes.at(-1)?.passwordSaving).toEqual({ canSave: true, refused: true, saved: false })
+
+    // The next sign-in asks, and still says why; the agent's tools sign in with nothing and dial nothing.
+    expect(await next.cluster.test()).toMatchObject({
+      failure: 'sign_in_needed',
+      state: { passwordSaving: { refused: true, saved: false } }
+    })
+    expect(await next.cluster.signInQuietly()).toBe('sign_in_needed')
+    await new Promise(resolve => setTimeout(resolve, 150))
+    expect(node.passwords).toEqual([PASSWORD, PASSWORD])
+
+    // A password typed now that is wrong too is the typed one's refusal, not the saved one's.
+    expect(await next.cluster.test({ password: 'not the password' })).toMatchObject({
+      failure: 'wrong_password',
+      state: { passwordSaving: { canSave: true, saved: false } }
+    })
+    expect(next.cluster.state().passwordSaving).not.toHaveProperty('refused')
+
+    // The right one, saved again: all is as before.
+    expect(await next.cluster.test({ password: 'a new password', save: true })).toMatchObject({
+      ok: true,
+      state: { passwordSaving: { canSave: true, saved: true } }
+    })
+    expect(next.cluster.state().passwordSaving).toEqual({ canSave: true, saved: true })
+    expect(node.passwords).toEqual([PASSWORD, PASSWORD, 'not the password', 'a new password'])
+  })
+
+  test('Forget after a saved password was refused: the dialog no longer says it was', async () => {
+    const h = saved({}, { cipher })
+    await h.cluster.test({ password: PASSWORD, save: true })
+    const next = relaunch(h)
+    account.password = 'a new password'
+
+    expect(await failureOf(next.cluster.test())).toBe('wrong_password')
+    expect(next.cluster.state().passwordSaving).toMatchObject({ refused: true })
+    expect(next.cluster.signOut().passwordSaving).toEqual({ canSave: true, saved: false })
+  })
+
+  test('a password typed wrong by hand, not saved, changes nothing on disk', async () => {
+    const h = saved({}, { cipher })
+
+    // What is on disk before: the settings, and no saved password.
+    const disk = () =>
+      Object.fromEntries(readdirSync(athenaDir).map(name => [name, readFileSync(path.join(athenaDir, name), 'hex')]))
+
+    const before = disk()
+
+    expect(Object.keys(before)).not.toContain(HPC_CREDENTIAL_FILE)
+
+    for (const signIn of [{ password: 'not it' }, { password: 'not it either', save: true }]) {
+      expect(await h.cluster.test(signIn)).toMatchObject({
+        failure: 'wrong_password',
+        state: { passwordSaving: { canSave: true, saved: false } }
+      })
+      expect(h.cluster.state().passwordSaving).not.toHaveProperty('refused')
+      expect(disk()).toEqual(before)
+    }
+
+    expect(cipher.asked).toBe(0)
+    expect(node.passwords).toEqual(['not it', 'not it either'])
+  })
 })
 
 describe.skipIf(!posix)('in the app: the cluster and the local models', () => {
@@ -1273,6 +1348,123 @@ describe.skipIf(!posix)('in the app: the cluster and the local models', () => {
       expect(app.bridge.status()).not.toHaveProperty('passwordSaving')
       expect(app.cluster.state()).not.toHaveProperty('passwordSaving')
       expect(existsSync(credential())).toBe(false)
+    })
+
+    // F23 slice 12: refused at launch, the saved password is gone, and both the cluster's state and the local
+    // models' status say it was refused, so the dialog that asks says why.
+    test('a saved password refused at launch: the window is told it was refused, and the next sign-in asks', async () => {
+      const cipher = testCipher()
+      const app = install(document(), cipher)
+      await app.invoke(HPC_BRIDGE_CHANNELS.connect, signIn)
+      quit(app)
+      account.password = 'a new password'
+
+      const next = install(document(), cipher)
+      await vi.waitFor(() => expect(next.bridge.status()).toMatchObject({ reason: 'auth_failed', state: 'down' }))
+
+      expect(next.bridge.status().passwordSaving).toEqual({ canSave: true, refused: true, saved: false })
+      expect(next.cluster.state().passwordSaving).toEqual({ canSave: true, refused: true, saved: false })
+      expect(existsSync(credential())).toBe(false)
+      expect(await next.test()).toMatchObject({
+        failure: 'sign_in_needed',
+        state: { passwordSaving: { refused: true } }
+      })
+      await new Promise(resolve => setTimeout(resolve, 150))
+      expect(node.passwords).toEqual([PASSWORD, PASSWORD])
+
+      // Signed in again by hand: nothing is said of the refusal any more.
+      expect(await next.test('a new password')).toMatchObject({ state: { signedIn: true } })
+      await bridgeState(next, 'connected')
+      expect(next.bridge.status().passwordSaving).toEqual({ canSave: true, saved: false })
+      expect(next.sent.findLast(([channel]) => channel === HPC_CLUSTER_CHANNELS.changed)).toEqual([
+        HPC_CLUSTER_CHANNELS.changed,
+        expect.objectContaining({ passwordSaving: { canSave: true, saved: false } })
+      ])
+    })
+
+    // F23 slice 12: the marker sweep over the refused-and-forgotten path. A saved marker password the cluster no
+    // longer takes is sent once at launch, removed, and is then in no file, log line, message, answer or state, in
+    // any of the forms the sweeps look for; nor is the new password typed after it.
+    test('a saved marker password the cluster refused is forgotten, and is in no file, log, message, answer or state', async () => {
+      const MARKER = 'M4rk3r-p@ss "w0rd" \\ é 7f3a9c'
+      const NEW = 'N3w-m4rker <pw> "x" 0b9e11'
+      account.password = MARKER
+      const cipher = testCipher()
+      const answers: unknown[] = []
+      const apps: ReturnType<typeof install>[] = []
+
+      const forms = (secret: string) => [
+        secret,
+        Buffer.from(secret).toString('base64'),
+        Buffer.from(secret).toString('hex'),
+        encodeURIComponent(secret),
+        JSON.stringify(secret).slice(1, -1)
+      ]
+
+      const filesUnder = (root: string): string[] =>
+        (existsSync(root) ? readdirSync(root) : []).flatMap(name => {
+          const file = path.join(root, name)
+
+          return statSync(file).isDirectory() ? filesUnder(file) : [file]
+        })
+
+      const sweep = (when: string, secrets: string[], savedNow: boolean) => {
+        const clean = (what: string, text: string) => {
+          for (const secret of secrets) {
+            expect(text.includes(secret), `${what} holds the password`).toBe(false)
+          }
+        }
+
+        const files = [path.join(home, 'hermes'), path.join(home, 'cluster')].flatMap(filesUnder)
+
+        expect(files.map(file => path.basename(file)).includes(HPC_CREDENTIAL_FILE)).toBe(savedNow)
+
+        for (const file of files) {
+          clean(`${when}: ${file}`, readFileSync(file).toString('utf8'))
+          clean(`${when}: ${file} (latin1)`, readFileSync(file).toString('latin1'))
+        }
+
+        clean(`${when}: an IPC answer`, JSON.stringify(answers))
+        clean(`${when}: a command on the login host`, node.commands.join('\n'))
+
+        for (const app of apps) {
+          clean(`${when}: the log`, app.log.join('\n'))
+          clean(`${when}: a message to a window`, JSON.stringify(app.sent))
+          clean(`${when}: the cluster state`, JSON.stringify(app.cluster.state()))
+          clean(`${when}: the bridge status`, JSON.stringify(app.bridge.status()))
+          clean(`${when}: the cluster, inspected`, inspect(app.cluster, { depth: 8 }))
+          clean(`${when}: the sessions, inspected`, inspect(app.sessions, { depth: 8 }))
+          clean(`${when}: the sessions, as JSON`, JSON.stringify(app.sessions.signIn))
+        }
+      }
+
+      // Saved on one launch.
+      apps.push(install(document(), cipher))
+      answers.push(await apps[0]!.invoke(HPC_CLUSTER_CHANNELS.test, { password: MARKER, save: true }))
+      expect(answers[0]).toMatchObject({ state: { passwordSaving: { saved: true }, signedIn: true } })
+      quit(apps[0]!)
+
+      // The password expired on the cluster: the next launch sends the saved one once, and it is refused.
+      account.password = NEW
+      apps.push(install(document(), cipher))
+      await vi.waitFor(() => expect(apps[1]!.bridge.status()).toMatchObject({ reason: 'auth_failed', state: 'down' }))
+      answers.push(apps[1]!.invoke(HPC_CLUSTER_CHANNELS.status))
+      expect(answers[1]).toMatchObject({ passwordSaving: { refused: true, saved: false } })
+      sweep('refused and forgotten', forms(MARKER), false)
+
+      // The dialog asks; the user types the new one, not saved.
+      answers.push(await apps[1]!.test())
+      expect(answers[2]).toMatchObject({ failure: 'sign_in_needed' })
+      sweep('asked again', forms(MARKER), false)
+      answers.push(await apps[1]!.test(NEW))
+      expect(answers[3]).toMatchObject({ state: { signedIn: true } })
+      await bridgeState(apps[1]!, 'connected')
+      sweep('signed in by hand', [...forms(MARKER), ...forms(NEW)], false)
+      quit(apps[1]!)
+      sweep('after quit', [...forms(MARKER), ...forms(NEW)], false)
+
+      // The saved marker was sent twice, once per launch, and never after it was refused.
+      expect(node.passwords).toEqual([MARKER, MARKER, NEW])
     })
 
     test('a saved marker password is in no file in any form, and in no log line, message, answer or state', async () => {

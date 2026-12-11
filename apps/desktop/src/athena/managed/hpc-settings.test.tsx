@@ -46,7 +46,13 @@ import {
   hpcTrashSize
 } from './hpc-settings'
 import { $hpcBridge, $localModelsDialog, openLocalModelsDialog, resetLocalModels } from './local-models'
-import { AthenaLocalModelsDialog, HPC_CLUSTER_DIALOG, LOCAL_MODELS_DIALOG, SAVE_PASSWORD } from './local-models-dialog'
+import {
+  AthenaLocalModelsDialog,
+  HPC_CLUSTER_DIALOG,
+  LOCAL_MODELS_DIALOG,
+  SAVE_PASSWORD,
+  SIGN_IN_ERRORS
+} from './local-models-dialog'
 import { AthenaLocalModelsSettings, LOCAL_MODELS_SETTINGS } from './local-models-settings'
 import { LUNA, managedSnapshot, QWEN } from './managed-models-fixture'
 
@@ -833,6 +839,128 @@ describe('Settings › HPC cluster: saving the password on this computer', () =>
   })
 })
 
+// F23 slice 12: the connection messages name the usual causes. Off the network: the hospital network and its VPN.
+// A refused password: the yearly expiry and the Research Help Desk. A saved password the cluster refused: main
+// removed it, and the dialog that asks again says why.
+describe('Settings › HPC cluster: why a connection failed (F23 slice 12)', () => {
+  const SAVED = { account: 'tcag', partition: 'gpu', projectFolder: FOLDER, username: USER }
+  const NETWORK = 'The cluster is reached only from the hospital network or its VPN (GlobalProtect).'
+
+  const EXPIRY =
+    'If the password is right, it may have expired (the cluster asks for a new one every year). The Research Help Desk resets it.'
+
+  const testButton = () => screen.getByText(HPC_SETTINGS.test).closest('button')!
+  const password = () => window.document.querySelector<HTMLInputElement>('input[name="athena-hpc-password"]')!
+  const dialog = () => screen.findByTestId('athena-local-models-dialog')
+  const refusedLine = () => screen.queryByTestId('athena-hpc-saved-refused')
+
+  function openWithDialog(main: FakeMain) {
+    ;(window as { athenaDesktop?: unknown }).athenaDesktop = { hpcCluster: main.api }
+    setClientConfigSnapshot(snapshot())
+    render(
+      <>
+        <AthenaHpcSettings />
+        <AthenaLocalModelsDialog />
+      </>
+    )
+  }
+
+  test('Test connection off the network names the hospital network and the VPN', async () => {
+    const main = fakeMain(SAVED)
+    main.outcomes = ['unreachable']
+    open(main)
+    await shown()
+    fireEvent.click(testButton())
+
+    const line = await screen.findByTestId('athena-hpc-test-result')
+
+    expect(line.textContent).toContain(NETWORK)
+    expect(line.textContent).toBe(HPC_TEST_FAILURES.unreachable)
+  })
+
+  test('a refused password names the yearly expiry and the Research Help Desk; no text asks for a password', async () => {
+    expect(HPC_TEST_FAILURES.wrong_password).toContain(EXPIRY)
+    expect(SIGN_IN_ERRORS.auth_failed).toContain(EXPIRY)
+    expect(SAVE_PASSWORD.refused).toContain(EXPIRY)
+
+    for (const reason of ['unreachable', 'timeout', 'connection_lost']) {
+      expect(SIGN_IN_ERRORS[reason]).toContain(NETWORK)
+    }
+
+    const main = fakeMain(SAVED)
+    main.outcomes = ['sign_in_needed', 'wrong_password']
+    openWithDialog(main)
+    await shown()
+    fireEvent.click(testButton())
+    await dialog()
+    // Nothing was refused yet: the dialog does not say a saved password was.
+    expect(refusedLine()).toBeNull()
+
+    fireEvent.change(password(), { target: { value: 'not it' } })
+    fireEvent.submit(screen.getByTestId('athena-local-models-form'))
+
+    expect((await screen.findByTestId('athena-local-models-error')).textContent).toBe(HPC_TEST_FAILURES.wrong_password)
+    expect(refusedLine()).toBeNull()
+  })
+
+  test('after a saved password was refused, the dialog that asks again says it was refused and removed', async () => {
+    const main = fakeMain(SAVED)
+    // As main says it once the cluster refused the saved password: removed, and nothing entered since.
+    main.passwordSaving = { canSave: true, refused: true, saved: false }
+    main.outcomes = ['sign_in_needed', 'wrong_password']
+    openWithDialog(main)
+    await shown()
+    fireEvent.click(testButton())
+
+    const box = await dialog()
+    const line = refusedLine()!
+
+    expect(line.textContent).toBe(SAVE_PASSWORD.refused)
+    expect(line.textContent).toContain('password saved on this computer')
+    expect(line.textContent).toContain('removed it')
+    expect(line.textContent).toContain(EXPIRY)
+    expect(line.getAttribute('role')).toBe('status')
+    expect(box.textContent).toContain(SAVE_PASSWORD.save)
+
+    // A password typed now that is refused too: main no longer says the saved one was (it is the typed one), and
+    // the dialog says only that this one was not accepted.
+    main.passwordSaving = { canSave: true, saved: false }
+    fireEvent.change(password(), { target: { value: 'not it either' } })
+    fireEvent.submit(screen.getByTestId('athena-local-models-form'))
+
+    expect((await screen.findByTestId('athena-local-models-error')).textContent).toBe(HPC_TEST_FAILURES.wrong_password)
+    expect(refusedLine()).toBeNull()
+  })
+
+  test('the local-models dialog says the same when main says the saved password was refused', async () => {
+    ;(window as { athenaDesktop?: unknown }).athenaDesktop = { hpcBridge: { connect: vi.fn() } }
+    $hpcBridge.set({
+      credential: 'none',
+      passwordSaving: { canSave: true, refused: true, saved: false },
+      reason: 'auth_failed',
+      since: '2026-12-05T00:00:00Z',
+      state: 'down',
+      username: USER
+    })
+    render(<AthenaLocalModelsDialog />)
+    act(() => openLocalModelsDialog())
+    await dialog()
+
+    expect(refusedLine()?.textContent).toBe(SAVE_PASSWORD.refused)
+
+    act(() =>
+      $hpcBridge.set({
+        credential: 'none',
+        passwordSaving: { canSave: true, saved: false },
+        since: '2026-12-05T00:00:00Z',
+        state: 'no_key',
+        username: USER
+      })
+    )
+    expect(refusedLine()).toBeNull()
+  })
+})
+
 describe('Settings › HPC cluster: more write folders, and no read folders (slice 48)', () => {
   const lines = (name: string) =>
     window.document.querySelector<HTMLTextAreaElement>(`textarea[name="athena-hpc-setting-${name}"]`)!
@@ -1278,7 +1406,8 @@ describe('Settings › HPC cluster: how the form reads', () => {
     for (const [name, label, hint] of labels) {
       // A real <label> for the field: a click on it, and a screen reader, find the field.
       expect(screen.getByLabelText(label), name).toBe(control(name))
-      expect(control(name).getAttribute('placeholder'), name).toBeTruthy()
+      // The partition has no example (F23): a made-up name would read as one to type.
+      expect(control(name).getAttribute('placeholder'), name)[name === 'partition' ? 'toBeNull' : 'toBeTruthy']()
       expect(described(name), name).toContain(hint)
       expect(control(name).getAttribute('aria-invalid'), name).toBeNull()
     }
@@ -1292,7 +1421,7 @@ describe('Settings › HPC cluster: how the form reads', () => {
 
   test('the examples are values the form itself takes', () => {
     expect(checkHpcSettings({ ...HPC_SETTINGS_EXAMPLES, writeFolders: '' })).toEqual({
-      settings: { ...HPC_SETTINGS_EXAMPLES, writeFolders: [] }
+      settings: { ...HPC_SETTINGS_EXAMPLES, partition: null, writeFolders: [] }
     })
   })
 
@@ -1435,5 +1564,38 @@ describe('Settings › HPC cluster: how the form reads', () => {
     expect(line().textContent).toBe(
       `${HPC_SETTINGS.statusPaused}${HPC_SETTINGS.statusPausedHint} ${HPC_SETTINGS.signedIn} as ${USER}.`
     )
+  })
+})
+
+describe('Settings › HPC cluster: what the form says of the cluster (F23)', () => {
+  test('it names no scratch folder of the user`s own: the cluster has none, scratch is local to a job', async () => {
+    open(fakeMain({ account: null, partition: null, projectFolder: FOLDER, username: USER }))
+
+    const section = await shown()
+
+    expect(section.textContent).toContain(HPC_SETTINGS.writeFoldersHint)
+    expect(section.textContent).not.toMatch(/scratch/i)
+  })
+
+  test('"Default partition" says when to leave it empty, shows no example, and an empty one is saved as none', async () => {
+    const main = fakeMain()
+
+    open(main)
+
+    const section = await shown()
+
+    expect(screen.getByLabelText('Default partition')).toBe(field('partition'))
+    expect(section.textContent).toContain(
+      'Leave empty unless the HPC team gave you one. The cluster chooses from what a job asks for.'
+    )
+    expect(section.textContent).not.toContain('The Slurm partition your jobs go to.')
+    expect(field('partition').getAttribute('placeholder')).toBeNull()
+    expect(section.innerHTML).not.toMatch(/\bgpu\b/i)
+
+    type('username', USER)
+    save()
+    await waitFor(() => expect(screen.getByTestId('athena-hpc-note').textContent).toBe(HPC_SETTINGS.saved))
+    expect(main.api.save).toHaveBeenCalledWith(expect.objectContaining({ partition: '' }))
+    expect(main.settings).toMatchObject({ partition: null, username: USER })
   })
 })

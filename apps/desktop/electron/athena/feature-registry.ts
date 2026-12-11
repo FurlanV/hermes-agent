@@ -673,6 +673,11 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'palette:set-backup-agent',
     'palette:sp-backup-agent'
   ]),
+  // F23: cluster facts from the HPC team's FAQ (hpc-facts.ts). The row gates the sentences on waiting jobs, and later
+  // the `scratch` field of `hpc_submit` and the wall-time tiers. It needs row F19: main asks both (`hpcFactsOn`). No
+  // entries: what it changes is inside F19's tools and F20's view. On by default; an admin can turn it off per role.
+  // It sits before F19 so that F19 and F20 stay the last two rows.
+  row('F23', 'keep', 'HPC cluster', 'Cluster facts'),
   // F19: the HPC cluster skill. The row gates the Settings page "HPC cluster" (`settings:hpc`, slice 45), the
   // settings form on it and the `athena:hpc:*` IPC channels behind it, the session dialog's among them
   // (`athena:hpc:session:*`, slice 19). On by default; an admin can turn it off per role.

@@ -11,6 +11,11 @@
  * Main decides whether saving is possible: where it is not, the box is disabled and the reason is shown. The
  * choice goes to main with the password; this window saves nothing.
  *
+ * When the login host refused the password saved on this computer, main removed it and says so (F23 slice 12:
+ * `passwordSaving.refused`, until a password is entered). The dialog then says why it asks: the saved password was
+ * refused and removed, and a password that is right may have expired. Its failures name the hospital network and
+ * its VPN for a login node it could not reach, and the yearly expiry for a refused password.
+ *
  * The password lives in this component's state only while the dialog is open. On Connect it is taken out of the
  * field and handed to main once (`signInToLocalModels`); the field is empty from that moment, whatever main
  * answers. Closing the dialog unmounts the form. Nothing here writes it to a store, to storage or to a log.
@@ -40,7 +45,11 @@ import { Input } from '@/components/ui/input'
 import { notify } from '@/store/notifications'
 
 import type { HpcSaveBlocked } from '../../../electron/athena/hpc-bridge-types'
-import { HPC_TEST_FAILURES } from '../../../electron/athena/hpc-cluster-types'
+import {
+  HPC_NETWORK_SENTENCE,
+  HPC_PASSWORD_EXPIRY_SENTENCE,
+  HPC_TEST_FAILURES
+} from '../../../electron/athena/hpc-cluster-types'
 
 import { $hpcCluster, testHpcCluster } from './hpc-cluster'
 import {
@@ -84,21 +93,26 @@ export const SAVE_PASSWORD = {
     unavailable: "This computer's secret store is not available, so Athena cannot save the password."
   } satisfies Record<HpcSaveBlocked, string>,
   kept: 'Your password is kept only in memory, while Athena is open, unless you tick "Save on this computer". A saved password is encrypted with this computer\'s secret store, and you can remove it with Forget in Settings › HPC cluster.',
+  /** The password saved on this computer was refused, and main removed it (F23 slice 12). */
+  refused: `The HPC did not accept the password saved on this computer, so Athena removed it. Sign in again. ${HPC_PASSWORD_EXPIRY_SENTENCE}`,
   save: 'Save on this computer',
   worth:
     'Saving protects the password from a copied disk and from other users of this computer, not from programs running as you.'
 } as const
 
+/** The dialog's words for a login node it could not reach (F23 slice 12: they name the network and the VPN). */
+const NOT_REACHED = `Athena could not reach the HPC login node. ${HPC_NETWORK_SENTENCE} Check your connection and try again.`
+
 /** What the dialog says when a sign-in did not go through, by main's reason. */
 export const SIGN_IN_ERRORS: Readonly<Record<string, string>> = {
-  auth_failed: 'The HPC did not accept that username and password. Check them and try again.',
+  auth_failed: `The HPC did not accept that username and password. Check them and try again. ${HPC_PASSWORD_EXPIRY_SENTENCE}`,
   auth_unsupported: 'The HPC asked for more than a password, which Athena cannot answer. Contact your administrator.',
-  connection_lost: 'Athena could not reach the HPC login node. Check your network connection and try again.',
+  connection_lost: NOT_REACHED,
   host_key_mismatch:
     'Athena could not confirm it was talking to the HPC login node, so your password was not sent. Contact your administrator.',
   host_key_unknown: 'This version of Athena cannot connect to local models. Contact your administrator.',
-  timeout: 'Athena could not reach the HPC login node. Check your network connection and try again.',
-  unreachable: 'Athena could not reach the HPC login node. Check your network connection and try again.'
+  timeout: NOT_REACHED,
+  unreachable: NOT_REACHED
 }
 
 export const SIGN_IN_FAILED = 'Athena could not connect. Try again.'
@@ -217,6 +231,12 @@ function SignInForm() {
           value={password}
         />
       </label>
+      {saving?.refused && !error ? (
+        // The saved password was refused and removed: why the dialog asks (F23 slice 12).
+        <p className="text-xs text-(--ui-text-secondary)" data-testid="athena-hpc-saved-refused" role="status">
+          {SAVE_PASSWORD.refused}
+        </p>
+      ) : null}
       {saving ? (
         <div className="grid gap-1 text-xs text-(--ui-text-tertiary)">
           <label className="flex items-center gap-2 text-(--ui-text-secondary)">

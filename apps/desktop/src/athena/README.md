@@ -1292,7 +1292,9 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
     field is `HpcField` (`src/athena/managed/hpc-field.tsx`, shared with the
     session dialog): the label above it, a problem directly under it, the hint
     below, an example as placeholder (`HPC_SETTINGS_EXAMPLES`, values the
-    form's rules take), "Optional" as a tag, a mark on a field that is needed.
+    form's rules take; the partition has none since F23, and its hint says to
+    leave it empty unless the HPC team gave the user one: the cluster chooses
+    from what a job asks for), "Optional" as a tag, a mark on a field that is needed.
     Names are about 18rem wide; paths and lists of folders take the panel's
     width, in the monospace font. The box of a field uses the app's own stroke
     and surface tokens (`--ui-stroke-secondary`,
@@ -1828,10 +1830,11 @@ init`). `hpc-deny-list.test.ts` lists what it is known to miss. It stops
     `hpc-cluster-types.ts`). The agent may write in the working directory
     and the write folders (`hpcWriteFolders`). On the socket they are
     `write_folders`; `status` reports them.
-  - A proposal that names none is shown with the user's `/scratch` folder
-    and the form's "More write folders" to write to (`defaultScratchFolder`:
-    **a cluster fact the plan still has open**, kept in one place). The
-    settings form saves the extra list in `hpc.json`; the state carries it
+  - A proposal that names none is shown with the form's "More write
+    folders" to write to. Until F23 it also proposed `/scratch/<user>`; the
+    cluster has no such folder (scratch is local to a job), so that default
+    is gone. A remembered session that names a `/scratch` folder keeps it.
+    The settings form saves the extra list in `hpc.json`; the state carries it
     as text, one folder per line. The session dialog has a field for it.
   - Folders take effect on Accept, like every value: a proposal that waits
     in the dialog changes nothing (`HpcAgentSessions.folders`). A change of
@@ -1915,7 +1918,7 @@ init`). `hpc-deny-list.test.ts` lists what it is known to miss. It stops
     `athena:hpc:trash` (`{ action: 'size' | 'empty' }`, row `F19`), preload
     `hpcCluster.trash(action)`. (With row `F20` on the channel also lists the
     items and restores one: "The trash on the page (slice 11)", below.) It covers the trash of the project folder,
-    the `/scratch` folder, the form's extra write folders and the working
+    the form's extra write folders and the working
     directory and write folders of each remembered session. It is the
     user's own act: it works while cluster access is paused.
   - Tests: `electron/athena/hpc-trash.test.ts`,
@@ -2686,3 +2689,68 @@ each handler also asks row F20's flag.
     job's output and cancel, Edit, End and the trash's list and restore
     work while every operation of the socket answers `paused`. Stop then
     answers `no_command`: the pause already hung up the command.
+
+## Cluster facts (F23)
+
+Plan: okf `backlog/2026-12-09-hpc-faq-cluster-facts`. Feature row `F23`,
+"Cluster facts", keep (on by default), just before `F19` in
+`electron/athena/feature-registry.ts` (so `F19` and `F20` stay the last two
+rows) and in athena's copy of `features.json`. It has no entries.
+`electron/athena/hpc-facts.ts` names the row (`HPC_FACTS_FEATURE`) and
+answers whether it is on (`hpcFactsOn(snapshot)`): the Athena build with
+rows `F19` and `F23` on, so the row cannot be on while `F19` is off. Main
+asks it for each answer. The row gates the sentences on waiting jobs, and
+later the `scratch` field of `hpc_submit` and the wall-time tiers;
+corrected texts and the companion skill are not behind it. With the row
+off, what it gates is as before (`electron/athena/hpc-facts.test.ts`).
+
+- **Sentences on waiting jobs (slice 08).** `electron/athena/hpc-wait-reasons.ts`
+  holds the one list of Slurm reasons with a sentence, matched by name (a
+  limit per user or per account such as `QOSMaxJobsPerUserLimit` or
+  `AssocMaxJobsLimit`; `DependencyNeverSatisfied`; `Resources` and
+  `Priority`), and the three sentences, with no number in them. With row
+  `F23` on, main adds the sentence to a job that waits on a listed reason:
+  `reasonSentence` and `reasonKind` beside `reason` in the HPC page's list
+  (`hpc-view.ts`), and `reason_sentence` beside `reason` in the `jobs`
+  answer that `hpc_jobs` passes on (`hpc-job-list.ts`; athena's plugin
+  passes the field on from `athena_hpc` 0.14.2). Slurm's word stays. The
+  Jobs section shows the sentence on a line under the job's row, with the
+  row's Cancel (`HpcJobCancel`, which asks first) beside it for a
+  dependency that failed. With the row off, neither field is sent, and
+  both are as before.
+- **Wall-time tiers (slice 06).** On the cluster a job that names no
+  partition gets a QoS from its wall time. `electron/athena/hpc-tier-types.ts`
+  names the tiers once (`HPC_WALL_TIME_TIERS`: `short`, `medium`, `long`,
+  `extralong`, the QoSes the cluster check of 2026-12-10 saw it choose) and
+  reads them from `sacctmgr -nP show qos format=name,maxwall,maxjobspu,maxsubmitpu`:
+  every other QoS is left out, and so is a tier with no longest time. Every
+  number is the cluster's; `electron/athena/hpc-faq-figures.test.ts` searches
+  the HPC sources for the FAQ's limits. `electron/athena/hpc-tiers.ts`
+  (`HpcTierReader`) reads them, with `sinfo -h -o %P` for the default
+  partition, in one plain `sh -c` exec (no login shell: one costs seconds on
+  the cluster), with a 5 s limit, once per connection (per ssh2 `Client`):
+  the first tool that asks on a connection starts it, and a read that failed
+  is not sent again on that connection. It is started by a tool, not by the
+  sign-in, so connecting and Test connection are as before. `hpc_status`
+  (`hpc-status.ts`) runs it beside `hostname`, waits for it at most 1 s, and
+  adds `tiers` (`name`, `max_time`, `max_running_per_user`,
+  `max_submitted_per_user`) while connected and known; athena's plugin
+  passes them on from `athena_hpc` 0.14.8 with a sentence on what they mean.
+  With row `F23` off nothing is read and the answer is as before. The
+  stand-in node takes folders for the `PATH` of every command
+  (`pathInHome`), so the facts helper's `sacctmgr` and `sinfo` are found
+  without a login shell, as on the cluster.
+- **The tier in the job dialog (slice 07).** For a job script, `hpc-jobs.ts`
+  asks the same reader for the connection's tiers as soon as the chat's
+  shell is ready, so the read runs beside the path check and the dry run,
+  and waits at most 1 s for it from there; the request carries them as
+  `tiers` (`{ defaultPartition, tiers }`) only while row `F23` is on and
+  they are known. A workflow run gets none. Under the wall time the dialog
+  (`hpc-job-dialog.tsx`, through `HpcField`'s `callout`, so it is part of
+  the field's `aria-describedby`) says "Tier <name> (up to <time>): up to
+  <n> of your jobs run at once.", following the time as it is typed
+  (`hpcTierFor`: the shortest tier whose longest time covers it); a time
+  longer than every tier says so, and an array with more tasks than the
+  tier's submitted-jobs limit says the cluster will refuse it. Only for a
+  job in the default partition: the partition field empty, or naming the
+  one `sinfo` marked (`hpcTiersHold`). Without tiers there is no line.

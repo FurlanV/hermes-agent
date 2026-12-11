@@ -21,6 +21,15 @@
  *   the agent declared the run will submit at most: those numbers are not fields, because they live in the
  *   workflow's own files. It says that Athena does not check each job of the run, and has Submit and Decline only.
  * - The layout is the session dialog's (hpc-field.tsx).
+ * - Local scratch (F23 slice 04): a field under the wall time, only when main offers it (`offersScratch`, row F23 on).
+ *   Empty asks for none, which gets the cluster's small default. Without the offer the dialog is as before F23.
+ * - The wall-time tier (F23 slice 07): with the cluster's tiers from main (`tiers`, row F23 on, read on this
+ *   connection), one line under the wall time names the tier the time falls in, its longest time and how many of the
+ *   user's jobs it runs at once, and follows the time as the user edits it. A time longer than every tier says so; an
+ *   array with more tasks than the tier takes submitted from one user says the cluster will refuse it. Only for a job
+ *   in the cluster's default partition (the partition field empty, or naming it): the tiers were seen only there. The
+ *   line is part of the wall-time field's description, so a screen reader reads it with the field. Without tiers (row
+ *   F23 off, the read failed or is not done, a workflow run) there is no line, as before F23.
  */
 
 import { useStore } from '@nanostores/react'
@@ -39,15 +48,18 @@ import {
 
 import {
   checkHpcJobValues,
+  hpcJobArray,
   type HpcJobField,
   hpcJobMemoryText,
   type HpcJobProblem,
   type HpcJobProblems,
   hpcJobTexts,
+  hpcJobTime,
   hpcJobTimeText,
   hpcJobTotalsText,
   hpcWorkflowTotalsText
 } from '../../../electron/athena/hpc-job-types'
+import { hpcClusterTiersOf, hpcTierFor, hpcTiersHold, hpcTierTimeText } from '../../../electron/athena/hpc-tier-types'
 
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
 import { $hpcJobRequests, answerHpcJob, connectHpcJobs, type HpcJobRequest } from './hpc-job'
@@ -76,10 +88,20 @@ export const HPC_JOB_DIALOG = {
   partition: 'Slurm partition',
   partitionHint: 'Leave empty for the session’s.',
   reason: 'Why these numbers',
+  scratch: 'Local scratch per node',
+  scratchHint:
+    'Such as 20G or 500M: the job’s own space on the node, exactly this size, gone when the job ends. Leave empty for the cluster’s small default. A large amount can mean a longer wait.',
   script: 'Job script',
   startsIn: 'Runs from',
   submit: 'Submit',
   tasks: 'Tasks',
+  tier: (name: string, longest: string, running: null | number) =>
+    running === null
+      ? `Tier ${name} (up to ${longest}): no limit on how many of your jobs run at once.`
+      : `Tier ${name} (up to ${longest}): up to ${running} of your jobs run at once.`,
+  tierBeyond: (name: string, longest: string) => `Longer than the cluster’s longest tier, ${name} (up to ${longest}).`,
+  tierRefused: (submitted: number) =>
+    `The cluster will refuse this array: this tier takes at most ${submitted} submitted jobs from you, and each task counts.`,
   time: 'Wall time',
   timeHint: 'Such as 2:00:00 or 1-12:00:00 (days-hours:minutes:seconds).',
   title: 'Submit a job on the HPC cluster',
@@ -105,6 +127,17 @@ export const HPC_JOB_PROBLEMS: Readonly<Record<HpcJobProblem, string>> = {
 }
 
 type Values = Record<HpcJobField, string>
+
+/** The fields as main is sent them: without the scratch line when main did not offer it (F23 slice 04). */
+function answered(values: Values, request: HpcJobRequest): Partial<Values> {
+  if (request.offersScratch) {
+    return values
+  }
+
+  const { scratch: _scratch, ...rest } = values
+
+  return rest
+}
 
 function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number }) {
   const [values, setValues] = useState<Values>(() => hpcJobTexts(request.values))
@@ -134,6 +167,52 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
     return 'values' in checked ? hpcJobTotalsText(checked.values) : null
   }, [values])
 
+  // The wall-time tier (F23 slice 07): which one the time falls in, as the fields stand.
+  const tier = useMemo(() => {
+    const known = hpcClusterTiersOf(request.tiers)
+    const seconds = hpcJobTime(values.time)
+
+    if (!known || !hpcTiersHold(values.partition, known.defaultPartition) || typeof seconds !== 'number') {
+      return null
+    }
+
+    const found = hpcTierFor(known.tiers, seconds)
+
+    if (!found) {
+      const longest = known.tiers.reduce((a, b) => (b.maxSeconds > a.maxSeconds ? b : a))
+
+      return { beyond: true, text: HPC_JOB_DIALOG.tierBeyond(longest.name, hpcTierTimeText(longest.maxSeconds)) }
+    }
+
+    const array = hpcJobArray(values.array)
+    const tasks = array !== null && typeof array === 'object' ? array.tasks : 0
+
+    return {
+      beyond: false,
+      refused:
+        found.maxSubmitted !== null && tasks > found.maxSubmitted
+          ? HPC_JOB_DIALOG.tierRefused(found.maxSubmitted)
+          : null,
+      text: HPC_JOB_DIALOG.tier(found.name, hpcTierTimeText(found.maxSeconds), found.maxRunning)
+    }
+  }, [request.tiers, values.array, values.partition, values.time])
+
+  const tierLine = tier ? (
+    tier.beyond ? (
+      <HpcCallout data-testid="athena-hpc-job-tier">{tier.text}</HpcCallout>
+    ) : (
+      <div className="grid gap-1.5">
+        <p
+          className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-foreground"
+          data-testid="athena-hpc-job-tier"
+        >
+          {tier.text}
+        </p>
+        {tier.refused ? <HpcCallout data-testid="athena-hpc-job-tier-refused">{tier.refused}</HpcCallout> : null}
+      </div>
+    )
+  ) : null
+
   const refuse = (found: HpcJobProblems) => {
     setProblems(found)
     setRefused(count => count + 1)
@@ -152,7 +231,7 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
       return
     }
 
-    const checked = checkHpcJobValues(values)
+    const checked = checkHpcJobValues(answered(values, request))
 
     if ('problems' in checked) {
       refuse(checked.problems)
@@ -164,7 +243,12 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
     setFailed(false)
 
     // The values as typed: main is the one that checks them and submits the job with them.
-    const result = await answerHpcJob({ action: 'submit', dontAskAgain, id: request.id, values })
+    const result = await answerHpcJob({
+      action: 'submit',
+      dontAskAgain,
+      id: request.id,
+      values: answered(values, request)
+    })
 
     setBusy(false)
 
@@ -235,7 +319,23 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
             <HpcField {...field('memory')} hint={HPC_JOB_DIALOG.memoryHint} label={HPC_JOB_DIALOG.memory} width="name" />
             <HpcField {...field('gpus')} label={HPC_JOB_DIALOG.gpus} width="name" />
           </HpcFieldRow>
-          <HpcField {...field('time')} hint={HPC_JOB_DIALOG.timeHint} label={HPC_JOB_DIALOG.time} mono width="name" />
+          <HpcField
+            {...field('time')}
+            callout={tierLine}
+            hint={HPC_JOB_DIALOG.timeHint}
+            label={HPC_JOB_DIALOG.time}
+            mono
+            width="name"
+          />
+          {request.offersScratch ? (
+            <HpcField
+              {...field('scratch')}
+              hint={HPC_JOB_DIALOG.scratchHint}
+              label={HPC_JOB_DIALOG.scratch}
+              optional
+              width="name"
+            />
+          ) : null}
         </HpcFieldGroup>
         <HpcFieldGroup title={HPC_JOB_DIALOG.groupArray}>
           <HpcFieldRow>

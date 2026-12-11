@@ -1130,6 +1130,14 @@
       "config_keys": []
     },
     {
+      "id": "F23",
+      "mark": "keep",
+      "default": "on",
+      "area": "HPC cluster",
+      "title": "Cluster facts",
+      "config_keys": []
+    },
+    {
       "id": "F19",
       "mark": "keep",
       "default": "on",

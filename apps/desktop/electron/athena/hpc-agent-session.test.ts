@@ -171,9 +171,9 @@ async function accept(
   return asked
 }
 
-// What a proposal that names no folders is shown with (slice 22): the user's `/scratch` folder to write to. It is not
-// on the test's node. A session has no read folders (slice 48).
-const FOLDERS = { writeFolders: [`/scratch/${SHELL_USER}`] }
+// What a proposal that names no folders is shown with (slice 22): the extra write folders of the settings, none here.
+// No `/scratch` folder is added (F23: the cluster has none per user). A session has no read folders (slice 48).
+const FOLDERS = { writeFolders: [] as string[] }
 const WIRE_FOLDERS = { write_folders: FOLDERS.writeFolders }
 
 /** A session as it is read back from the saved file: accepted with the folders the dialog showed. */
@@ -1014,8 +1014,8 @@ describe.skipIf(!posix)('the session of a working directory, remembered', () => 
       { partition: 'long' },
       { environment_setup: 'export V=2' },
       { environment_setup: '' },
-      // A change of folders is a changed session (slice 22).
-      { write_folders: [] },
+      // A change of folders is a changed session (slice 22). The session was accepted with none (F23: no `/scratch`).
+      { write_folders: ['/hpf/projects/lab/figures'] },
       { write_folders: [...FOLDERS.writeFolders, '/hpf/projects/lab/results'] }
     ]) {
       const asked = app.propose({ chat: `chat-${(chat += 1)}`, ...differing })
@@ -1487,8 +1487,8 @@ describe.skipIf(!posix)('`session` on the socket in main, and the window`s answe
         environment: 'applied',
         message:
           `The user accepted the session in the Athena window. Working directory: ${h.project}. Slurm account: ` +
-          'lab_z. Slurm partition: short. Environment setup: applied. hpc_files may write in the working directory ' +
-          `and in /scratch/${SHELL_USER}, and read anywhere the user's account may. The user changed account in the ` +
+          'lab_z. Slurm partition: short. Environment setup: applied. hpc_files may write in the working directory, ' +
+          "and read anywhere the user's account may. The user changed account in the " +
           'dialog: the values above are the ones in effect, not the ones proposed. Tell the user these settings once, ' +
           'in one short sentence, then go on with hpc_run.',
         session,

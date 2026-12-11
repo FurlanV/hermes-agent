@@ -38,6 +38,7 @@ import type { HpcCluster } from './hpc-cluster'
 import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
+import { hpcFactsOn } from './hpc-facts'
 import { hpcFilesOp } from './hpc-files'
 import { hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
 import { installHpcJobNotices } from './hpc-job-notice'
@@ -65,6 +66,7 @@ import {
   type HpcSocketRequest
 } from './hpc-socket-types'
 import { hpcStatusOp } from './hpc-status'
+import { HpcTierReader } from './hpc-tiers'
 import { hpcTransferOp } from './hpc-transfer'
 import { installAthenaHpcView } from './hpc-view'
 import { onMainPoliciesChanged } from './main-policy'
@@ -500,6 +502,10 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   const username = () => options.cluster.state().settings.username
   const recordRefusal = hpcRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
+  // The cluster's wall-time tiers (F23 slices 06 and 07): read once per connection, the first time `hpc_status` or a
+  // job proposal asks, while row F23 is on.
+  const tiers = new HpcTierReader({ on: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null) })
+
   // The sessions the user accepts for the agent (slice 19): proposed over the socket, accepted only in a window.
   const sessions = installAthenaHpcAgentSessions({
     allWindows: options.allWindows,
@@ -552,6 +558,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       writeFolders: chat => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
     }),
     shell,
+    // With row F23 on, the dialog says which wall-time tier the job falls in (F23 slice 07).
+    tiers,
     timings: options.jobTimings
   })
 
@@ -641,7 +649,12 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       // A job with the resources the user approved (slice 27).
       submit: toldEnded(jobs.op()),
       // The user's jobs (slice 29): listed, and cancelled by id, never another user's.
-      jobs: hpcJobsOp(options.cluster, { athenaDir: options.athenaDir, watch }),
+      // With row F23 on, a waiting job's reason gets a plain sentence beside it (F23 slice 08).
+      jobs: hpcJobsOp(options.cluster, {
+        athenaDir: options.athenaDir,
+        facts: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null),
+        watch
+      }),
       cancel: hpcCancelOp(options.cluster, {
         athenaDir: options.athenaDir,
         log: options.log,
@@ -649,7 +662,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       }),
       // Whether a job is one Athena submitted: the plugin's hook asks, to cancel it with no card (slice 29).
       cancel_ask: hpcCancelAskOp({ athenaDir: options.athenaDir }),
-      status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat) }),
+      // With row F23 on, the cluster's wall-time tiers too (F23 slice 06).
+      status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat), tiers }),
       // One file between this computer and the cluster (slice 38): the cluster side inside the session's folders,
       // the side on this computer inside the chat's working folder and never in a protected place.
       transfer: toldEnded(

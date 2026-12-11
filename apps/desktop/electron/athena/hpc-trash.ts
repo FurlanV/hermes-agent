@@ -6,9 +6,8 @@
 // `athena:hpc:trash` (hpc-cluster.ts).
 //
 // - Which trash. The settings page belongs to no chat, so it covers every folder the agent may have deleted in
-//   that this computer knows of: the project folder, the user's `/scratch` folder and the extra write folders of
-//   the settings, and the working directory and write folders of each remembered session
-//   (hpc-saved-sessions.ts). A session in a working directory that is no longer remembered is not covered: its
+//   that this computer knows of: the project folder and the extra write folders of the settings, and the working
+//   directory and write folders of each remembered session (hpc-saved-sessions.ts). A session in a working directory that is no longer remembered is not covered: its
 //   trash is emptied from a chat there, or by hand.
 // - It is the user's own act, in the Athena window: it works while the agent's cluster access is paused, and it
 //   shows no card. Main signs in with what it holds and never asks from here; not signed in, the page says so.
@@ -29,7 +28,6 @@
 
 import type { HpcCluster } from './hpc-cluster'
 import {
-  defaultScratchFolder,
   type HpcClusterState,
   hpcFolderLines,
   type HpcTrashListResult,
@@ -48,7 +46,6 @@ const STEP_TIMEOUT_MS = 60_000
 export function hpcTrashFolders(athenaDir: string, settings: HpcClusterState['settings']): string[] {
   const folders = [
     ...(settings.projectFolder ? [settings.projectFolder] : []),
-    ...(settings.username ? [defaultScratchFolder(settings.username)] : []),
     ...hpcFolderLines(settings.writeFolders),
     ...readHpcSavedSessions(athenaDir).flatMap(({ values }) => [values.workingDirectory, ...values.writeFolders])
   ]

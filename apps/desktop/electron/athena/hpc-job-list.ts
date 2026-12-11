@@ -3,7 +3,8 @@
 // For the agent, over the local socket:
 // - `jobs` (`hpc_jobs`): the signed-in user's jobs in the queue and in the accounting of the last days (or one job
 //   by its id), each marked when Athena submitted it, and the ends of Athena's jobs never told to a chat (slice 31,
-//   hpc-job-watch.ts). It takes no user: it cannot list another user's jobs (hpc-queue.ts).
+//   hpc-job-watch.ts). It takes no user: it cannot list another user's jobs (hpc-queue.ts). With row F23 on, a waiting
+//   job whose reason is on hpc-wait-reasons.ts's list carries a plain sentence too (`reason_sentence`, F23 slice 08).
 // - `cancel` (`hpc_cancel`): one job by its id. Main checks on the cluster that the job is the user's, and refuses
 //   another user's job (recorded as a policy decision, as the deny list's refusals are). Any job of the user's is
 //   cancelled: whether the user was asked first is the plugin's hook's to decide, with `cancel_ask`.
@@ -35,6 +36,7 @@ import {
 import type { HpcRefusalRecorder } from './hpc-refusal-record'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { type HpcStatusWord, statusOf } from './hpc-status'
+import { hpcWaitSentence } from './hpc-wait-reasons'
 
 /** The days of accounting `hpc_jobs` reads when not told. */
 export const HPC_JOBS_DEFAULT_DAYS = 2
@@ -76,6 +78,11 @@ export interface HpcJobListOptions {
   /** The ends not told yet (slice 31); none when there is no watch. */
   watch?: Pick<HpcJobWatch, 'settle' | 'takeUntold'>
   readTimeoutMs?: number
+  /**
+   * Whether row F23 is on (hpc-facts.ts), asked for each request. A waiting job whose reason is on the list then
+   * carries `reason_sentence` (hpc-wait-reasons.ts) beside Slurm's `reason`. With it off the answer is as before.
+   */
+  facts?: () => boolean
 }
 
 /** The `jobs` operation: `{ chat?, days?, job_id? }`. */
@@ -121,22 +128,29 @@ export function hpcJobsOp(cluster: Cluster, options: HpcJobListOptions): HpcSock
       const text = cluster.scrubber()
       const clean = (value: string) => text.text(value)
       const only = (id: string) => jobId === null || id === jobId || id.split('_')[0] === jobId
+      const facts = options.facts?.() ?? false
+      const sentence = (job: HpcQueuedJob) => (facts && job.state === 'PENDING' ? hpcWaitSentence(job.reason) : null)
 
       const queue = (read.queue ?? [])
         .filter(job => only(job.id) || only(job.jobId))
-        .map(job => ({
-          athena: athenaQueued(job, kept),
-          cpus: job.cpus,
-          elapsed: job.elapsed,
-          id: job.id,
-          job_id: job.jobId,
-          memory: job.memory,
-          name: clean(job.name),
-          partition: job.partition,
-          reason: clean(job.reason),
-          state: job.state,
-          time_limit: job.timeLimit
-        }))
+        .map(job => {
+          const said = sentence(job)
+
+          return {
+            athena: athenaQueued(job, kept),
+            cpus: job.cpus,
+            elapsed: job.elapsed,
+            id: job.id,
+            job_id: job.jobId,
+            memory: job.memory,
+            name: clean(job.name),
+            partition: job.partition,
+            reason: clean(job.reason),
+            ...(said ? { reason_sentence: said } : {}),
+            state: job.state,
+            time_limit: job.timeLimit
+          }
+        })
 
       // The accounting also lists what is still queued: those are in the queue's list.
       const queued = new Set((read.queue ?? []).map(job => job.jobId))
