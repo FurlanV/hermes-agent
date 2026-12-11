@@ -1,0 +1,375 @@
+{
+ "comment": "F26 slice 02: the cases athena_schemas.client_config.hpc_allowed_model_ids and the fork's hpcAllowedModelIds (apps/desktop/electron/athena/hpc-cluster-config.ts) both pass. The fork keeps a byte-equal copy at apps/desktop/electron/athena/fixtures/hpc-allowed-models.json.",
+ "cases": [
+  {
+   "name": "left out: every bridge model, and no other",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    }
+   },
+   "expect": [
+    "qwen",
+    "deepseek"
+   ]
+  },
+  {
+   "name": "a section without the key: the bridge models",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    },
+    "hpc": {
+     "login_host": "slogin.ccm.sickkids.ca"
+    }
+   },
+   "expect": [
+    "qwen",
+    "deepseek"
+   ]
+  },
+  {
+   "name": "a list: exactly its models",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    },
+    "hpc": {
+     "allowed_models": [
+      "gpt-6-luna",
+      "deepseek"
+     ]
+    }
+   },
+   "expect": [
+    "gpt-6-luna",
+    "deepseek"
+   ]
+  },
+  {
+   "name": "a list that leaves a bridge model out",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    },
+    "hpc": {
+     "allowed_models": [
+      "qwen"
+     ]
+    }
+   },
+   "expect": [
+    "qwen"
+   ]
+  },
+  {
+   "name": "an empty list: no model",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    },
+    "hpc": {
+     "allowed_models": []
+    }
+   },
+   "expect": []
+  },
+  {
+   "name": "not a list: the bridge models",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    },
+    "hpc": {
+     "allowed_models": "gpt-6-luna"
+    }
+   },
+   "expect": [
+    "qwen",
+    "deepseek"
+   ]
+  },
+  {
+   "name": "an id the config does not allow is dropped",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    },
+    "hpc": {
+     "allowed_models": [
+      "gpt-6-luna",
+      "retired"
+     ]
+    }
+   },
+   "expect": [
+    "gpt-6-luna"
+   ]
+  },
+  {
+   "name": "a value that is not a string is dropped",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    },
+    "hpc": {
+     "allowed_models": [
+      "gpt-chat",
+      7,
+      null
+     ]
+    }
+   },
+   "expect": [
+    "gpt-chat"
+   ]
+  },
+  {
+   "name": "in models.allowed order",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    },
+    "hpc": {
+     "allowed_models": [
+      "deepseek",
+      "gpt-6-luna"
+     ]
+    }
+   },
+   "expect": [
+    "gpt-6-luna",
+    "deepseek"
+   ]
+  },
+  {
+   "name": "no models: none",
+   "config": {
+    "hpc": {
+     "allowed_models": [
+      "qwen"
+     ]
+    }
+   },
+   "expect": []
+  },
+  {
+   "name": "no models and no list: none",
+   "config": {},
+   "expect": []
+  },
+  {
+   "name": "an hpc section that is not an object: the bridge models",
+   "config": {
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ]
+    },
+    "hpc": "x"
+   },
+   "expect": [
+    "qwen",
+    "deepseek"
+   ]
+  }
+ ]
+}
