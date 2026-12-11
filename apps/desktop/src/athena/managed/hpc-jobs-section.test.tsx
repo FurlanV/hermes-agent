@@ -12,6 +12,10 @@
 // - "Cancel", on a job that runs or waits, asks once, then has main cancel that job only and reads the list again;
 //   a refusal is said in words.
 // - "Cancel all Athena jobs" is under the table and works as it did in Settings.
+// F25 slice 02: the table shows a page of the jobs at a time.
+// - More than 10 jobs: 10 rows and a pager under the table; 10 or fewer, no pager.
+// - "Only from Athena" goes back to page 1; a read keeps the page; a list that became shorter shows its last page.
+// - The dialogs, the status item, the chat's jobs and "Cancel all Athena jobs" are about every page.
 // Main is a stand-in (`window.athenaDesktop.hpcCluster` and `.hpcView`). The status bar is the app's own.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -51,6 +55,7 @@ import {
   HPC_JOBS,
   HPC_JOBS_FAILURES,
   HPC_JOBS_ID,
+  HPC_JOBS_PAGE_SIZE,
   hpcJobCancelFailure,
   hpcJobProgress,
   HpcJobRowActions,
@@ -67,6 +72,7 @@ import {
   readHpcJobsView
 } from './hpc-jobs-view'
 import { HPC_PAGE_SECTIONS_AREA, HpcPage, installHpcPage } from './hpc-page'
+import { HPC_PAGER } from './hpc-pager'
 import { HPC_STATUS, HPC_STATUS_AREAS, installHpcStatusItem } from './hpc-status-item'
 import { $localModelsDialog, resetLocalModels } from './local-models'
 import { LUNA, managedSnapshot, SOL } from './managed-models-fixture'
@@ -764,6 +770,204 @@ describe('a dialog whose job leaves the table (F25 slice 01)', () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
     expect(screen.getByRole('dialog').textContent).toContain('Cancel job 1002?')
     expect(view.api.jobCancel).not.toHaveBeenCalled()
+  })
+})
+
+describe('the table a page at a time (F25 slice 02)', () => {
+  /** `count` running jobs, 3001 up: the table lists the newest first. */
+  const running = (count: number, patch: (index: number) => Partial<HpcViewJob> = () => ({})) =>
+    Array.from({ length: count }, (_, index) => job(String(3001 + index), patch(index)))
+
+  /** The ids `from` down to `to`, as the table lists them. */
+  const down = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, index) => String(from - index))
+
+  const pager = () => screen.queryByTestId('athena-hpc-pager')
+  const range = () => screen.getByTestId('athena-hpc-pager-range').textContent
+  const next = () => press('Go to next page')
+  const goTo = (page: number) => press(HPC_PAGER.goToPage(page))
+  const refresh = () => act(async () => void fireEvent.click(screen.getByTestId('athena-hpc-jobs-refresh')))
+  const onlyAthena = () => act(async () => void fireEvent.click(screen.getByTestId('athena-hpc-jobs-only-athena')))
+
+  test('25 jobs: 10 rows and the pager under the table; Next shows the next 10, and the last page 5', async () => {
+    await boot({ jobs: running(25) })
+    await show()
+
+    expect(HPC_JOBS_PAGE_SIZE).toBe(10)
+    expect(rowIds()).toEqual(down(3025, 3016))
+    expect(range()).toBe('1-10 of 25')
+    // Under the table, above "Cancel all Athena jobs".
+    expect(
+      screen.getByTestId('athena-hpc-jobs-table').compareDocumentPosition(pager()!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      pager()!.compareDocumentPosition(screen.getByTestId('athena-hpc-jobs-cancel')) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: HPC_PAGER.goToPage(1) }).getAttribute('aria-current')).toBe('page')
+
+    await next()
+    expect(rowIds()).toEqual(down(3015, 3006))
+    expect(range()).toBe('11-20 of 25')
+
+    await next()
+    expect(rowIds()).toEqual(down(3005, 3001))
+    expect(range()).toBe('21-25 of 25')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Go to next page' }).disabled).toBe(true)
+
+    // Main was asked for nothing more: the list is cut in the window.
+    expect(view.api.jobs.mock.calls.every(([options]) => options === undefined)).toBe(true)
+  })
+
+  test('10 jobs or fewer: no pager', async () => {
+    await boot({ jobs: running(10) })
+    await show()
+
+    expect(rowIds()).toEqual(down(3010, 3001))
+    expect(pager()).toBeNull()
+
+    view.main.jobs = []
+    await refresh()
+    expect(screen.getByTestId('athena-hpc-jobs-empty').textContent).toBe(HPC_JOBS.empty)
+    expect(pager()).toBeNull()
+  })
+
+  test('a waiting job and the sentence under it are one job of the page', async () => {
+    await boot({
+      jobs: running(11, () => ({
+        phase: 'waiting',
+        reason: 'Resources',
+        reasonKind: 'busy',
+        reasonSentence: 'The cluster is busy.',
+        state: 'PENDING'
+      }))
+    })
+    await show()
+
+    expect(rowIds()).toEqual(down(3011, 3002))
+    expect(screen.getAllByTestId(/^athena-hpc-job-wait-\d+$/)).toHaveLength(10)
+  })
+
+  test('"Only from Athena" goes back to page 1, and the range counts the jobs it leaves', async () => {
+    // Athena submitted the 12 oldest.
+    await boot({ jobs: running(25, index => ({ athena: index < 12 })) })
+    await show()
+
+    await goTo(3)
+    expect(range()).toBe('21-25 of 25')
+
+    await onlyAthena()
+    expect(range()).toBe('1-10 of 12')
+    expect(rowIds()).toEqual(down(3012, 3003))
+
+    await next()
+    expect(rowIds()).toEqual(['3002', '3001'])
+
+    await onlyAthena()
+    expect(range()).toBe('1-10 of 25')
+    expect(rowIds()).toEqual(down(3025, 3016))
+  })
+
+  test('a read keeps the page: the one-minute read, Refresh, and a read that failed', async () => {
+    vi.useFakeTimers()
+    await boot({ jobs: running(25) })
+    await show()
+    await next()
+
+    const reads = view.api.jobs.mock.calls.length
+
+    await later(HPC_JOBS_PAGE_PACE_MS)
+    expect(view.api.jobs.mock.calls.length).toBe(reads + 1)
+    expect(range()).toBe('11-20 of 25')
+
+    await refresh()
+    await flush()
+    expect(range()).toBe('11-20 of 25')
+
+    view.main.answer = { failure: 'slurm_unavailable', ok: false }
+    await refresh()
+    await flush()
+    expect(screen.getByTestId('athena-hpc-jobs-failure')).not.toBeNull()
+    expect(range()).toBe('11-20 of 25')
+    expect(rowIds()).toEqual(down(3015, 3006))
+  })
+
+  test('a list that became shorter shows its last page', async () => {
+    await boot({ jobs: running(25) })
+    await show()
+    await goTo(3)
+
+    // 12 left: page 3 is gone, page 2 is the last.
+    view.main.jobs = running(12)
+    await refresh()
+    expect(range()).toBe('11-12 of 12')
+    expect(rowIds()).toEqual(['3002', '3001'])
+
+    // 8 left: one page, and no pager.
+    view.main.jobs = running(8)
+    await refresh()
+    expect(rowIds()).toEqual(down(3008, 3001))
+    expect(pager()).toBeNull()
+  })
+
+  test('cancelling a job that then moves to another page still ends with "Cancelled"', async () => {
+    // 11 run: the cancelled one becomes the 11th of the list, on page 2.
+    await boot({ jobs: running(11) })
+    await show()
+
+    await act(async () => void fireEvent.click(within(row('3011')).getByRole('button', { name: HPC_JOBS.cancel })))
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: HPC_JOBS.cancelConfirm })))
+    await flush()
+
+    expect(view.api.jobCancel.mock.calls).toEqual([['3011']])
+    expect(screen.queryByTestId('athena-hpc-job-3011')).toBeNull()
+    expect(rowIds()).toEqual(down(3010, 3001))
+    expect(screen.getByRole('dialog').textContent).toContain('Cancel job 3011?')
+    expect(screen.getByRole('dialog').textContent).toContain(HPC_JOBS.cancelDone)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await next()
+    expect(row('3011').getAttribute('data-athena-hpc-job-phase')).toBe('ended')
+  })
+
+  test('an open Output dialog stays when its job changes page', async () => {
+    await boot({ jobs: running(11) })
+    await show()
+    view.main.output = { at: Date.now(), ok: true, size: 5, text: 'done\n', truncated: false }
+
+    await act(async () => void fireEvent.click(within(row('3011')).getByRole('button', { name: HPC_JOBS.output })))
+
+    // The job ended since: the next read lists it last.
+    view.main.jobs = view.main.jobs.map(queued =>
+      queued.id === '3011' ? { ...queued, ended: '2026-12-08T12:00:00', phase: 'ended', state: 'COMPLETED' } : queued
+    )
+    await refresh()
+    await flush()
+
+    expect(screen.queryByTestId('athena-hpc-job-3011')).toBeNull()
+    expect(screen.getByTestId('athena-hpc-job-output').textContent).toContain(HPC_JOBS.outputTitle('3011'))
+    expect(screen.getByTestId('athena-hpc-job-output-text').textContent).toBe('done\n')
+  })
+
+  test('the status item, a chat`s jobs and "Cancel all Athena jobs" are about every page', async () => {
+    // Athena submitted the oldest job, from a chat: it is on page 3.
+    await boot({ jobs: running(25, index => (index === 0 ? { athena: true, chat: 'chat-9' } : {})) })
+    cluster.main.athenaJobs = 1
+    await show()
+
+    expect(screen.queryByTestId('athena-hpc-job-3001')).toBeNull()
+    expect(label()).toBe(`HPC · ${USER}· 25 jobs`)
+    expect(hpcJobsOfChat($hpcJobsView.get().jobs, 'chat-9').map(mine => mine.id)).toEqual(['3001'])
+    expect(screen.getByTestId('athena-hpc-jobs-count').textContent).toBe('1 job Athena submitted is in your queue.')
+
+    // That job left the queue, on a page that is not shown: the count is asked again.
+    const counts = cluster.api.jobs.mock.calls.length
+
+    cluster.main.athenaJobs = 0
+    view.main.jobs = view.main.jobs.filter(queued => queued.id !== '3001')
+    await refresh()
+    await flush()
+
+    expect(cluster.api.jobs.mock.calls.slice(counts)).toEqual([['count']])
+    expect(screen.getByTestId('athena-hpc-jobs-count').textContent).toBe('No job Athena submitted is in your queue.')
   })
 })
 
