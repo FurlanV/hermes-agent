@@ -42,13 +42,16 @@ def test_model_commit_republishes_session_info(monkeypatch):
             publish=lambda sid, payload, *, event_type: published.append((sid, payload, event_type))))},
         runner=SimpleNamespace(_set_session_reasoning_override=lambda *_args: None),
         _schedule=lambda _ref: None,
+        persistence=SimpleNamespace(sessions=SimpleNamespace(get=lambda _sid: SimpleNamespace(runtime_generation=3))),
     )
     monkeypatch.setattr(session_local, "publish_local_policy", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(session_local, "local_session_info", lambda *_args: {"model": "switched"})
 
     _project_committed(authority, SessionRef("profile", "session"), "model", {})
 
-    assert published == [("session", {"model": "switched"}, "session.info")]
+    # With the session's generation: no turn stamps this frame, and a viewer that watched one
+    # accepts it only by the generation its payload names.
+    assert published == [("session", {"model": "switched", "execution_generation": 3}, "session.info")]
 
 
 @pytest.mark.platforms("linux")

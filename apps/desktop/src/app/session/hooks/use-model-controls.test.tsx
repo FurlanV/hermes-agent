@@ -326,6 +326,70 @@ describe('useModelControls', () => {
     expect($currentModel.get()).toBe('old')
   })
 
+  // An open chat's pill reads its own session slice (session-view.tsx primaryField), not the draft
+  // atoms. The pick used to paint only the atoms and wait for the owner's session.info to move the
+  // slice; when that frame was dropped the pill kept the old model until the chat was reopened.
+  it("paints the open chat's own slice on a primary pick, before the gateway answers", async () => {
+    $activeSessionId.set('session-1')
+    SessionStates.$sessionStates.set({
+      'session-1': { busy: false, model: 'old-model', provider: 'old-provider', reasoningEffortWire: 'max' }
+    } as never)
+    const reply = deferred<never>()
+    const requestGateway = vi.fn(() => reply.promise)
+    const { result } = renderHook(() => useModelControls({ queryClient: new QueryClient(), requestGateway }))
+
+    const picked = result.current.selectModel({ model: 'new-model', provider: 'new-provider' })
+
+    expect(SessionStates.$sessionStates.get()['session-1']).toMatchObject({
+      model: 'new-model',
+      provider: 'new-provider',
+      reasoningEffortWire: ''
+    })
+
+    reply.resolve({ key: 'model', value: 'new-model' } as never)
+    await expect(picked).resolves.toBe(true)
+    expect(SessionStates.$sessionStates.get()['session-1']).toMatchObject({ model: 'new-model' })
+  })
+
+  it("puts the open chat's slice back when the primary pick fails", async () => {
+    $activeSessionId.set('session-1')
+    setCurrentModel('old-model')
+    setCurrentProvider('old-provider')
+    setCurrentReasoningEffortWire('max')
+    SessionStates.$sessionStates.set({
+      'session-1': { busy: false, model: 'old-model', provider: 'old-provider', reasoningEffortWire: 'max' }
+    } as never)
+
+    const requestGateway = vi.fn(async () => {
+      throw new Error('no such model')
+    })
+
+    const { result } = renderHook(() => useModelControls({ queryClient: new QueryClient(), requestGateway }))
+
+    await expect(result.current.selectModel({ model: 'bogus', provider: 'xai' })).resolves.toBe(false)
+
+    expect(SessionStates.$sessionStates.get()['session-1']).toMatchObject({
+      model: 'old-model',
+      provider: 'old-provider',
+      reasoningEffortWire: 'max'
+    })
+    expect(notifyError).toHaveBeenCalled()
+  })
+
+  it('leaves the slice of a chat with a running turn alone: the owner defers that pick', async () => {
+    $activeSessionId.set('session-1')
+    SessionStates.$sessionStates.set({
+      'session-1': { busy: true, model: 'running-model', provider: 'old-provider' }
+    } as never)
+    const requestGateway = vi.fn(async () => ({ deferred: true, key: 'model', value: 'next-model' }) as never)
+    const { result } = renderHook(() => useModelControls({ queryClient: new QueryClient(), requestGateway }))
+
+    await expect(result.current.selectModel({ model: 'next-model', provider: 'xai' })).resolves.toBe(true)
+
+    expect(SessionStates.$sessionStates.get()['session-1']).toMatchObject({ model: 'running-model' })
+    expect($currentModel.get()).toBe('next-model')
+  })
+
   it('still refetches after a switch that applied immediately', async () => {
     $activeSessionId.set('session-1')
     const requestGateway = vi.fn(async () => ({ key: 'model', scope: 'session', value: 'grok-4.5' }) as never)

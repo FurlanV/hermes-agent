@@ -115,6 +115,33 @@ describe('execution authority fence over real owner frames', () => {
     expect(verdicts.filter(([type]) => type === 'message.complete')).toEqual([['message.complete', true]])
   })
 
+  // The owner's repaint after an idle model pick (`publish_idle_info` in gateway/session_local.py):
+  // no execution stamps it, so only the generation in its payload lets a viewer that watched a turn
+  // accept it. Its shape is pinned on the owner's side by
+  // tests/gateway/test_session_mutation_model_busy.py. Without the generation the frame is dropped,
+  // and the model pill kept the model the pick replaced until the chat was reopened.
+  it('admits an idle model repaint that names the session generation after a watched turn', () => {
+    const { socket, received } = connectedClient()
+    const authorities = new Map()
+
+    for (const frame of owner2.frames) { deliver(socket, frame) }
+
+    for (const event of received) { fence(authorities, event) }
+
+    const watched = authorities.get('session') as { generation: number; terminal: boolean }
+    expect(watched.terminal).toBe(true)
+
+    const repaint = (payload: Record<string, unknown>) =>
+      acceptExecutionEvent(authorities as never, 'session', 'session.info', { payload })
+
+    expect(repaint({ model: 'picked', execution_generation: watched.generation + 1 })).toBe(true)
+    expect(repaint({ model: 'picked', execution_generation: watched.generation })).toBe(true)
+    // A frame that names no generation cannot be told from a retired owner's: it stays fenced.
+    expect(repaint({ model: 'picked' })).toBe(false)
+    // An accepted repaint claims no execution: the fence still holds the watched turn's.
+    expect(authorities.get('session')).toBe(watched)
+  })
+
   it('keeps idle queue snapshots after a stamped turn; a queued cancellation is not a turn completion', () => {
     const { socket, received } = connectedClient()
     const authorities = new Map()

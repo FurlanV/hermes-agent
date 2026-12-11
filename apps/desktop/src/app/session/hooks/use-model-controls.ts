@@ -35,7 +35,7 @@ import {
   setCurrentProviderTransient,
   setCurrentReasoningEffortWire
 } from '@/store/session'
-import { $sessionStates, sessionTileDelegate } from '@/store/session-states'
+import { $sessionStates, sessionTileDelegate, writeSessionState } from '@/store/session-states'
 
 import { beginModelPick, isPickSuperseded, type ModelPickSnapshot, settleModelPick } from './model-pick-ledger'
 
@@ -288,11 +288,33 @@ export function useModelControls({
       const composerScope = getComposerSelectionScope()
       const liveGatewayProfile = cacheProfile || $activeGatewayProfile.get()
 
+      // An open chat's pill reads its own session slice, never the draft atoms (session-view.tsx
+      // primaryField), so a primary pick paints that slice too: the pill moves on the click, not on
+      // the owner's session.info a round trip later (or never, when that frame is lost). A slice with
+      // a turn running is left alone: the owner defers the pick to the next turn, and the running
+      // turn's own session.info keeps naming the model it runs.
+      const paintPrimarySlice = (model: string, provider: string, reasoningEffortWire: string) => {
+        if (!liveSessionId) {
+          return
+        }
+
+        writeSessionState(liveSessionId, state =>
+          state.busy ||
+          (state.model === model &&
+            state.provider === provider &&
+            (state.reasoningEffortWire ?? '') === reasoningEffortWire)
+            ? state
+            : { ...state, model, provider, reasoningEffortWire }
+        )
+      }
+
       const paintSelection = () => {
         if (touchesPrimary) {
           setCurrentModel(selection.model)
           setCurrentProvider(selection.provider)
           markComposerSelectionManual()
+          // The wire stamp belongs to the old route, as for a tile below.
+          paintPrimarySlice(selection.model, selection.provider, '')
         } else if (liveSessionId) {
           // Optimistic tile paint — session.info will confirm; rollback on error. The wire stamp
           // belongs to the old route, so it is withdrawn until session.info re-stamps it.
@@ -318,6 +340,7 @@ export function useModelControls({
           setCurrentModelTransient(snapshot.model)
           setCurrentProviderTransient(snapshot.provider)
           setCurrentReasoningEffortWire(snapshot.reasoningEffortWire)
+          paintPrimarySlice(snapshot.model, snapshot.provider, snapshot.reasoningEffortWire)
         } else if (liveSessionId) {
           sessionTileDelegate()?.updateSession(liveSessionId, state => ({
             ...state,

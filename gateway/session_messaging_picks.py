@@ -101,8 +101,13 @@ async def apply_chat_pick(authority, ref, owner, live, params, *, principal_id):
               'execution_generation': row.generation, **fields}
     result = await asyncio.to_thread(runtime.commit_chat_pick, authority.epoch, **fenced, result=result)
     from gateway.session_local import local_session_info
-    # Every viewer repaints its model and reasoning pill, as after a LOCAL pick.
-    live.event_stream.publish(owner.session_id, local_session_info(authority, owner), event_type='session.info')
+    # Every viewer repaints its model and reasoning pill, as after a LOCAL pick. The generation rides
+    # the payload: no turn stamps this frame, and a viewer that has seen one drops it otherwise
+    # (``publish_idle_info``).
+    live.event_stream.publish(
+        owner.session_id,
+        {**local_session_info(authority, owner), 'execution_generation': result['execution_generation']},
+        event_type='session.info')
     return result
 
 

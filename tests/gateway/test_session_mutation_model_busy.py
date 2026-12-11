@@ -498,3 +498,32 @@ async def test_a_reasoning_command_raced_by_another_mutation_is_not_refused(tmp_
     finally:
         await owner.close()
         store.close_all_db_handles()
+
+
+@pytest.mark.asyncio
+async def test_an_idle_pick_after_a_turn_announces_the_model_with_the_session_generation(tmp_path, monkeypatch):
+    """Between turns no execution stamps the stream. A viewer that saw the turn accepts an unstamped
+    ``session.info`` only by the generation its payload names (Desktop's execution fence), so the
+    pick's repaint must name it: without it the model pill kept the model the pick replaced."""
+    async def handle(event):
+        return 'ok'
+    store, db, authority, owner, ref = _owner(tmp_path, monkeypatch, handle)
+    frames = []
+    try:
+        authority.sessions[ref.session_id].event_stream.observers.add(lambda frame: frames.append(frame['params']))
+        await _run_turn(authority, owner, db, ref, 'first')
+        await async_wait_until(
+            lambda: any(f['type'] == 'session.info' and f['payload'].get('running') is False
+                        and 'execution_generation' in f for f in frames),
+            timeout=10, what="the turn's idle snapshot published")
+        turn_generation = max(f['execution_generation'] for f in frames if 'execution_generation' in f)
+        del frames[:]
+        reply = await _mutate(owner, db, ref, 'pick', 'picked')
+        assert reply['result']['model'] == 'picked'
+        (info,) = [f for f in frames if f['type'] == 'session.info' and f['payload'].get('model') == 'picked']
+        assert 'execution_generation' not in info  # idle: nothing stamps the frame itself
+        assert info['payload']['execution_generation'] == session_row(db, ref.session_id)['runtime_generation']
+        assert info['payload']['execution_generation'] >= turn_generation
+    finally:
+        await owner.close()
+        store.close_all_db_handles()

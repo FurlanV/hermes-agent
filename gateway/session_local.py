@@ -560,6 +560,20 @@ def local_session_info(authority, ref):
     return info
 
 
+def publish_idle_info(authority, session_id, payload):
+    """Publish a ``session.info`` repaint that no turn's execution stamps (a committed pick, a
+    refreshed policy, a tier change), with the session's current generation in the payload.
+
+    Between turns the stream carries no execution stamp. A viewer that has seen a turn accepts an
+    unstamped ``session.info`` only by the generation its payload names (Desktop's
+    ``acceptUnstampedLifecycle``; a retired owner's snapshot is older). Without it the frame is
+    dropped, and the model pill keeps the model the pick replaced until the chat is opened again."""
+    row = authority_persistence(authority).sessions.get(session_id)
+    if row is not None:
+        payload = {**payload, 'execution_generation': row.runtime_generation}
+    return authority.sessions[session_id].event_stream.publish(session_id, payload, event_type='session.info')
+
+
 def _classic_cli_fields(authority, ref, live, agent, policy):
     """What main's HermesCLI read off itself for /status, the status bar and the exit summary: the
     stored title, archived flag, and times, the session's yolo, api_mode, the loaded tool count and a
