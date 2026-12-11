@@ -25,6 +25,7 @@ import type { AthenaHpcViewApi } from '../../../electron/athena/hpc-view-types'
 import type { ManagedModels } from '../../../electron/athena/model-policy'
 
 import { $clientConfig } from './client-config'
+import { clusterChatAllows, setClusterNarrowing } from './model-policy'
 
 /** The chats (hermes's stored ids) main says used the cluster. */
 export const $clusterChats = atom<ReadonlySet<string>>(new Set())
@@ -46,16 +47,7 @@ export const $activeClusterKey = computed(
 /** The allowed config ids of a cluster-chat key; null for '' (not a cluster chat). */
 export const clusterAllowed = (key: string): null | readonly string[] => (key ? key.split('\n').filter(Boolean) : null)
 
-/** Whether `model` (hermes's id) may be used in a cluster chat whose allowed ids are `allowed`. Pure. */
-export function clusterChatAllows(models: ManagedModels | null, allowed: readonly string[], model: string): boolean {
-  const id = model.trim()
-
-  const entry = models
-    ? [...models.entries, ...models.localModels.configured].find(candidate => candidate.id === id)
-    : undefined
-
-  return Boolean(entry && allowed.includes(entry.configId))
-}
+export { clusterChatAllows }
 
 /** The active chat is a cluster chat on a model that may not be used there: sending is refused. */
 export function clusterChatBlocked(models: ManagedModels | null, model: string): boolean {
@@ -115,7 +107,11 @@ export function connectHpcClusterChats(): () => void {
       )
   }
 
+  // The pickers narrow in a cluster chat, and widen again when the user leaves it.
+  setClusterNarrowing(() => clusterAllowed($activeClusterKey.get()))
+
   const offs = [
+    $activeClusterKey.listen(key => setClusterNarrowing(() => clusterAllowed(key))),
     api.onClusterChats?.(() => ask(true)) ?? (() => {}),
     $sessionStates.listen(() => ask()),
     $activeSessionId.listen(() => ask())

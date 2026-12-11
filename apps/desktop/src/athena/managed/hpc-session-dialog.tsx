@@ -56,7 +56,7 @@ import {
 import { defaultProjectFolder } from '../../../electron/athena/hpc-cluster-types'
 
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
-import { HpcReadSentence } from './hpc-model-line'
+import { HpcReadSentence } from './hpc-model-note'
 import { $hpcSessionRequests, answerHpcSession, connectHpcSessions, type HpcSessionRequest } from './hpc-session'
 
 export const HPC_SESSION_DIALOG = {

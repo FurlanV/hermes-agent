@@ -80,7 +80,7 @@ import {
 } from './hpc-cluster'
 import { $hpcConnection, $hpcViewOn, connectToHpc, disconnectFromHpc, forgetHpcUser } from './hpc-connection'
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
-import { HpcModelNote, HpcReadSentence } from './hpc-model-line'
+import { HpcModelNote, HpcReadSentence } from './hpc-model-note'
 import { hpcStatusSentence } from './hpc-status-item'
 import { HPC_TRASH, HpcEmptyTrash } from './hpc-trash'
 import { $hpcBridge } from './local-models'
