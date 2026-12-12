@@ -2783,3 +2783,10 @@ when the user asks, and restarts to install it when the user says so. Before F27
   check the user asked for that failed says why. On Linux it adds "run `athena --update` in a terminal". The
   renderer's copy of main's state is `$appUpdate` (`src/athena/update/update-store.ts`, followed from
   `managed/boot.ts`), and the words are `UPDATE_TEXT` there.
+- **The status bar item (slice 06).** `src/athena/update/update-status-item.tsx`, a contribution to
+  `statusBar.right` (id `athena-update`, order 95, installed from `managed/boot.ts`), so the bar's filter asks
+  `statusbar:athena-update` of row F27; the item also asks the row. It shows only while a newer build is offered:
+  "Update available", or "Update required" in the warning colour. It takes no focus and opens nothing by itself; a
+  click opens a popover with the version, the notes and, for a required build, that this version will not open
+  again without it. On Linux the popover points to `athena --update`.
+
