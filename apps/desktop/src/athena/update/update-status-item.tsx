@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 
 import { APP_UPDATE_STATUS_ITEM_ID } from '../../../electron/athena/app-update-types'
 
+import { AppUpdateActions } from './update-actions'
 import { $appUpdate, $appUpdateOn, type AppUpdateState, UPDATE_TEXT, type UpdateView, updateView } from './update-store'
 
 const ITEM_CLASS =
@@ -27,6 +28,14 @@ const ITEM_CLASS =
 
 /** The few words in the bar. */
 export function updateItemLabel(view: UpdateView): string {
+  if (view.phase === 'downloading') {
+    return UPDATE_TEXT.itemDownloading(view.percent)
+  }
+
+  if (view.phase === 'ready') {
+    return UPDATE_TEXT.itemReady
+  }
+
   return view.required ? UPDATE_TEXT.itemRequired : UPDATE_TEXT.itemAvailable
 }
 
@@ -52,7 +61,9 @@ export function AppUpdatePopover({ state, view }: { state: AppUpdateState; view:
         <p className="text-(--ui-text-tertiary)" data-testid="athena-update-popover-terminal">
           {UPDATE_TEXT.linuxHint}
         </p>
-      ) : null}
+      ) : (
+        <AppUpdateActions state={state} view={view} />
+      )}
       {state.installed ? <p className="text-(--ui-text-quaternary)">{UPDATE_TEXT.running(state.installed)}</p> : null}
     </div>
   )
@@ -82,7 +93,7 @@ export function AppUpdateStatusItem() {
             ITEM_CLASS,
             view.required ? 'font-medium text-destructive' : 'text-primary hover:text-primary'
           )}
-          data-athena-update-state={view.required ? 'required' : 'available'}
+          data-athena-update-state={view.phase === 'idle' ? (view.required ? 'required' : 'available') : view.phase}
           data-testid="athena-update-status"
           type="button"
         >

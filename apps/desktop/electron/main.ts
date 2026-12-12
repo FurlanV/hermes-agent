@@ -15060,13 +15060,17 @@ installAthenaHpcSocket({
   }
 })
 
-// Athena (F27 slice 04): a running Athena asks the athena CLI every hour whether a newer build is served, and tells
-// the windows. Only while feature row F27 is on; its channels (`athena:update:*`) are the row's.
+// Athena (F27 slices 04 and 07): a running Athena asks the athena CLI every hour whether a newer build is served,
+// tells the windows, and downloads it when the user asks (a download ends when the app quits). Only while feature row
+// F27 is on; its channels (`athena:update:*`) are the row's.
 installAthenaAppUpdate({
   allWindows: () => BrowserWindow.getAllWindows(),
   clientConfig: athenaClientConfig,
   ipcMain,
   log: rememberLog,
+  onQuit: listener => {
+    app.on('will-quit', listener)
+  },
   onResume: listener => {
     void app.whenReady().then(() => powerMonitor.on('resume', listener))
   }

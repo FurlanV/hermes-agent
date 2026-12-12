@@ -19,11 +19,24 @@ import path from 'node:path'
 import type { BrowserWindow, IpcMain } from 'electron'
 
 import {
+  cachedPayload,
+  type DownloadDone,
+  type DownloadFailure,
+  type DownloadHandle,
+  makeVersionDir,
+  pruneCache,
+  removePartials,
+  type StartDownload,
+  startDownload,
+  updateCacheDir
+} from './app-update-download'
+import {
   APP_UPDATE_CHANNELS,
   APP_UPDATE_FEATURE,
   type AppUpdateCheckStatus,
   type AppUpdatePlatform,
-  type AppUpdateState
+  type AppUpdateState,
+  offeredVersion
 } from './app-update-types'
 import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
@@ -99,6 +112,8 @@ export interface AppUpdateOptions {
   run?: RunUpdateCli
   readText?: (file: string) => null | string
   isExecutable?: (file: string) => boolean
+  /** Runs the CLI's payload download (default: a child process). */
+  startDownload?: StartDownload
   now?: () => number
   timers?: Timers
 }
@@ -150,12 +165,15 @@ export class AthenaAppUpdate {
   private inFlight: null | Promise<AppUpdateState> = null
   private timer: unknown = null
   private started = false
+  private readonly cache: null | string
+  private running: DownloadHandle | null = null
 
   constructor(private readonly options: AppUpdateOptions) {
     this.run = options.run ?? runCli
     this.timers = options.timers ?? realTimers
     this.now = options.now ?? Date.now
     this.root = text(options.env.ATHENA_INSTALL_ROOT)
+    this.cache = this.root ? updateCacheDir(this.root) : null
     this.cli = this.root
       ? resolveAthenaCli(options.env, options.launchPath ?? options.env.PATH, options.isExecutable)
       : null
@@ -172,7 +190,8 @@ export class AthenaAppUpdate {
       notes: '',
       checkedAt: null,
       checking: false,
-      checkError: null
+      checkError: null,
+      download: { phase: 'idle' }
     }
   }
 
@@ -187,11 +206,19 @@ export class AthenaAppUpdate {
     }
 
     this.started = true
+
+    // A download the app did not see to the end (a quit, a crash) left a partial file: never resumed.
+    if (this.cache) {
+      removePartials(this.cache)
+    }
+
     this.schedule(FIRST_CHECK_MS)
   }
 
+  /** Ends the schedule, and a download that runs (the app is quitting). */
   stop(): void {
     this.started = false
+    this.endDownload()
 
     if (this.timer !== null) {
       this.timers.clearTimeout(this.timer)
@@ -253,12 +280,148 @@ export class AthenaAppUpdate {
         status,
         version: text(doc?.version)
       })
+      this.reconcileDownload()
     } else {
       this.options.log(`[athena] update check: ${status ?? 'no answer'} (${message}); keeping the last answer`)
       this.update({ checking: false, checkError: asked ? message : this.current.checkError })
     }
 
     return this.state()
+  }
+
+  /** "Download update": the offered build's payload, into `<cache>/<version>/`. Answers at once; progress follows. */
+  download(): AppUpdateState {
+    const version = offeredVersion(this.current)
+    const { phase } = this.current.download
+
+    if (
+      !this.current.supported ||
+      !this.cache ||
+      !version ||
+      this.current.platform === 'linux' ||
+      (phase !== 'idle' && phase !== 'failed')
+    ) {
+      return this.state()
+    }
+
+    let dir: string
+
+    try {
+      pruneCache(this.cache, version)
+      dir = makeVersionDir(this.cache, version)
+    } catch (error) {
+      this.update({ download: { message: `cannot write the update folder (${String(error)})`, phase: 'failed', version } })
+
+      return this.state()
+    }
+
+    this.options.log(`[athena] update download: ${version} into ${dir}`)
+    this.update({ download: { bytes: 0, phase: 'downloading', total: null, version } })
+
+    const handle = (this.options.startDownload ?? startDownload)(
+      this.cli as string,
+      ['update', 'fetch', '--payload', '--to', dir, '--json', '--progress'],
+      this.options.env,
+      progress => {
+        if (this.running === handle) {
+          this.update({ download: { ...progress, phase: 'downloading', version } })
+        }
+      }
+    )
+
+    this.running = handle
+    void handle.done.then(result => {
+      if (this.running !== handle) {
+        return
+      }
+
+      this.running = null
+
+      if (result.ok === true) {
+        const done = result as DownloadDone
+
+        this.options.log(`[athena] update download: ${done.version ?? version} is ready (${done.path})`)
+        this.update({ download: { payload: done.path, phase: 'ready', version: done.version ?? version } })
+
+        return
+      }
+
+      const failure = result as DownloadFailure
+
+      if (failure.error === 'no_payload') {
+        // Nothing to download first: the installer builds the install with the app closed, as before F27.
+        this.options.log(`[athena] update download: release ${version} has no payload for this system`)
+        this.update({ download: { payload: null, phase: 'ready', version } })
+      } else {
+        this.options.log(`[athena] update download: ${failure.error} (${failure.message})`)
+        this.removePartials()
+        this.update({ download: { message: failure.message, phase: 'failed', version } })
+      }
+    })
+
+    return this.state()
+  }
+
+  /** Ends a download that runs and removes its partial file. */
+  cancel(): AppUpdateState {
+    if (this.current.download.phase === 'downloading') {
+      this.options.log('[athena] update download: cancelled')
+      this.endDownload()
+      this.update({ download: { phase: 'idle' } })
+    }
+
+    return this.state()
+  }
+
+  private endDownload(): void {
+    const handle = this.running
+
+    this.running = null
+    handle?.cancel()
+    // The partial file is removed once the CLI has ended (it may still write it until then).
+    void handle?.done.then(() => this.removePartials())
+  }
+
+  private removePartials(): void {
+    if (this.cache) {
+      try {
+        removePartials(this.cache)
+      } catch {
+        // Removed at the next start.
+      }
+    }
+  }
+
+  /**
+   * After a check that reached the server: a download for another build than the one offered is dropped (a newer
+   * build appeared, or none is offered any more), and only the offered build's folder stays. A payload a finished
+   * download left for the offered build is ready at once.
+   */
+  private reconcileDownload(): void {
+    if (!this.cache) {
+      return
+    }
+
+    const version = offeredVersion(this.current)
+    const download = this.current.download
+
+    if (download.phase !== 'idle' && download.version !== version) {
+      this.options.log(`[athena] update download: ${download.version} is no longer the offered build; dropped`)
+      this.endDownload()
+      this.update({ download: { phase: 'idle' } })
+    }
+
+    try {
+      pruneCache(this.cache, version)
+    } catch {
+      // Tried again after the next check.
+    }
+
+    const payload = version && this.current.download.phase === 'idle' ? cachedPayload(this.cache, version) : null
+
+    if (version && payload) {
+      this.update({ download: { payload, phase: 'ready', version } })
+    }
   }
 
   private schedule(ms: number): void {
@@ -307,6 +470,8 @@ export interface InstallAppUpdateOptions {
   platform?: NodeJS.Platform
   /** Calls the listener after each wake (Electron's `powerMonitor` 'resume', once the app is ready). */
   onResume?: (listener: () => void) => void
+  /** Calls the listener when the app quits: a download that runs ends with it. */
+  onQuit?: (listener: () => void) => void
 }
 
 /** Whether row F27 is on in the Athena build (never in a stock build, nor before the client config is read). */
@@ -364,8 +529,17 @@ export function installAthenaAppUpdate(options: InstallAppUpdateOptions): Athena
     APP_UPDATE_CHANNELS.check,
     guarded(APP_UPDATE_CHANNELS.check, () => updates.check({ asked: true }))
   )
+  options.ipcMain.handle(
+    APP_UPDATE_CHANNELS.download,
+    guarded(APP_UPDATE_CHANNELS.download, () => updates.download())
+  )
+  options.ipcMain.handle(
+    APP_UPDATE_CHANNELS.cancel,
+    guarded(APP_UPDATE_CHANNELS.cancel, () => updates.cancel())
+  )
 
   options.onResume?.(() => updates.resumed())
+  options.onQuit?.(() => updates.stop())
   updates.start()
 
   return updates

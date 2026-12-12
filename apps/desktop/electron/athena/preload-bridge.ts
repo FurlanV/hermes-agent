@@ -65,6 +65,8 @@ const HPC_VIEW_EDIT = 'athena:hpc:view:edit'
 // Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
 const UPDATE_STATUS = 'athena:update:status'
 const UPDATE_CHECK = 'athena:update:check'
+const UPDATE_DOWNLOAD = 'athena:update:download'
+const UPDATE_CANCEL = 'athena:update:cancel'
 const UPDATE_CHANGED = 'athena:update:changed'
 
 export function exposeAthenaBridge(): void {
@@ -235,6 +237,9 @@ export function exposeAthenaBridge(): void {
     update: {
       status: () => ipcRenderer.invoke(UPDATE_STATUS),
       check: () => ipcRenderer.invoke(UPDATE_CHECK),
+      // Slice 07: "Download update", and its Cancel.
+      download: () => ipcRenderer.invoke(UPDATE_DOWNLOAD),
+      cancel: () => ipcRenderer.invoke(UPDATE_CANCEL),
       onChanged: (callback: (state: unknown) => void) => {
         const listener = (_event: unknown, next: unknown) => callback(next)
         ipcRenderer.on(UPDATE_CHANGED, listener)

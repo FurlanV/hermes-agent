@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { APP_UPDATE_CARD_ENTRY } from '../../../electron/athena/app-update-types'
 import { useFeatureEntry } from '../managed/features'
 
+import { AppUpdateActions } from './update-actions'
 import {
   $appUpdate,
   $appUpdateOn,
@@ -100,6 +101,12 @@ export function AthenaUpdateCard({ state }: { state: AppUpdateState | null }) {
           >
             {view.notes}
           </p>
+        </div>
+      ) : null}
+
+      {view.offered && !view.terminalOnly && state.supported ? (
+        <div className="mt-3">
+          <AppUpdateActions state={state} view={view} />
         </div>
       ) : null}
 

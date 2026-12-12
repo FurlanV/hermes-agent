@@ -10,10 +10,13 @@
 import { useStore } from '@nanostores/react'
 import { atom, computed } from 'nanostores'
 
+import { notify } from '@/store/notifications'
+
 import {
   APP_UPDATE_FEATURE,
   type AppUpdateState,
   type AthenaAppUpdateApi,
+  downloadPercent,
   offeredVersion
 } from '../../../electron/athena/app-update-types'
 import { featureStates } from '../../../electron/athena/feature-registry'
@@ -32,7 +35,17 @@ export const UPDATE_TEXT = {
   available: (version: string) => `Athena ${version} is available.`,
   checkFailed: (reason: string) => `Could not check for updates: ${reason}.`,
   checkNow: 'Check for updates',
+  cancel: 'Cancel',
   checking: 'Checking…',
+  download: 'Download update',
+  downloadFailed: (reason: string) => `The download stopped: ${reason}.`,
+  downloading: (percent: null | number) => (percent === null ? 'Downloading…' : `Downloading ${percent}%`),
+  itemDownloading: (percent: null | number) => (percent === null ? 'Downloading update' : `Downloading ${percent}%`),
+  itemReady: 'Update ready',
+  ready: (version: string) => `Athena ${version} is downloaded and ready to install.`,
+  readyToast: (version: string) => `Athena ${version} is downloaded. Restart Athena to update when you are ready.`,
+  readyToastTitle: 'Update ready',
+  tryAgain: 'Try again',
   itemAvailable: 'Update available',
   itemRequired: 'Update required',
   lastChecked: (when: string) => `Last checked ${when}.`,
@@ -55,9 +68,26 @@ const api = (): AthenaAppUpdateApi | undefined =>
 const isState = (value: unknown): value is AppUpdateState =>
   Boolean(value) && typeof value === 'object' && typeof (value as AppUpdateState).supported === 'boolean'
 
+export const UPDATE_READY_TOAST_ID = 'athena-update-ready'
+
 function setState(value: unknown): void {
-  if (isState(value)) {
-    $appUpdate.set(value)
+  if (!isState(value)) {
+    return
+  }
+
+  const before = $appUpdate.get()?.download
+
+  $appUpdate.set(value)
+
+  // One quiet toast when a download completes: bottom right, no button, gone by itself.
+  if (before?.phase === 'downloading' && value.download.phase === 'ready') {
+    notify({
+      id: UPDATE_READY_TOAST_ID,
+      kind: 'success',
+      message: UPDATE_TEXT.readyToast(value.download.version),
+      placement: 'bottom-right',
+      title: UPDATE_TEXT.readyToastTitle
+    })
   }
 }
 
@@ -95,6 +125,24 @@ export async function checkForAthenaUpdate(bridge: AthenaAppUpdateApi | undefine
   }
 }
 
+/** "Download update". Main answers at once; the progress comes as changes. */
+export async function downloadAthenaUpdate(bridge: AthenaAppUpdateApi | undefined = api()): Promise<void> {
+  try {
+    setState(await bridge?.download())
+  } catch {
+    // Refused (the row went off) or main did not answer.
+  }
+}
+
+/** Cancel the download; the partial file is removed. */
+export async function cancelAthenaUpdateDownload(bridge: AthenaAppUpdateApi | undefined = api()): Promise<void> {
+  try {
+    setState(await bridge?.cancel())
+  } catch {
+    // Refused (the row went off) or main did not answer.
+  }
+}
+
 /** What the update surfaces say about the state. */
 export interface UpdateView {
   /** Whether there is a build to install: the status bar item shows only then. */
@@ -108,6 +156,9 @@ export interface UpdateView {
   notes: string
   /** Linux: the Desktop only says so; the terminal installs it. */
   terminalOnly: boolean
+  /** The download's phase, and its percent while it runs (null while the size is not known). */
+  phase: AppUpdateState['download']['phase']
+  percent: null | number
 }
 
 export function updateView(state: AppUpdateState): UpdateView {
@@ -120,6 +171,8 @@ export function updateView(state: AppUpdateState): UpdateView {
       hint: null,
       notes: '',
       offered: false,
+      percent: null,
+      phase: 'idle',
       required: false,
       terminalOnly: state.platform === 'linux'
     }
@@ -130,6 +183,8 @@ export function updateView(state: AppUpdateState): UpdateView {
     hint: required ? UPDATE_TEXT.requiredHint(state.installed ?? 'this version') : null,
     notes: state.notes.trim(),
     offered: true,
+    percent: downloadPercent(state.download),
+    phase: state.download.phase,
     required,
     terminalOnly: state.platform === 'linux'
   }

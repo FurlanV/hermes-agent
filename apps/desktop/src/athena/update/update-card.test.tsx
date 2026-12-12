@@ -58,6 +58,7 @@ const state = (patch: Partial<AppUpdateState> = {}): AppUpdateState => ({
   checkError: null,
   checkedAt: NOW - 5 * 60_000,
   checking: false,
+  download: { phase: 'idle' },
   installed: '0.2.0-alpha.12',
   minVersion: '0.2.0-alpha.1',
   notes: '',
@@ -74,7 +75,9 @@ function stand(initial: AppUpdateState, next: AppUpdateState = initial) {
   let listener: ((value: AppUpdateState) => void) | null = null
 
   const bridge: AthenaAppUpdateApi = {
+    cancel: vi.fn(async () => initial),
     check: vi.fn(async () => next),
+    download: vi.fn(async () => initial),
     onChanged: callback => {
       listener = callback
 
@@ -246,3 +249,26 @@ describe('the update words', () => {
     expect(checkedAgo(NOW - 3 * 86_400_000, NOW)).toBe('3 days ago')
   })
 })
+
+describe('downloading from About (slice 07)', () => {
+  test('the card offers "Download update" for the offered build, and shows the progress while it runs', () => {
+    const { rerender } = render(<AthenaUpdateCard state={AVAILABLE} />)
+
+    expect(screen.getByTestId('athena-update-download').textContent).toBe(UPDATE_TEXT.download)
+
+    rerender(
+      <AthenaUpdateCard
+        state={{ ...AVAILABLE, download: { bytes: 50, phase: 'downloading', total: 100, version: '0.2.0-alpha.13' } }}
+      />
+    )
+    expect(screen.getByTestId('athena-update-percent').textContent).toBe('Downloading 50%')
+    expect(screen.getByTestId('athena-update-cancel')).toBeTruthy()
+  })
+
+  test('up to date there is nothing to download', () => {
+    render(<AthenaUpdateCard state={state()} />)
+
+    expect(screen.queryByTestId('athena-update-download')).toBeNull()
+  })
+})
+

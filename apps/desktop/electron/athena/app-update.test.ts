@@ -1,6 +1,10 @@
 // F27 slice 04: a running Athena asks the athena CLI every hour whether a newer build is served, keeps the answer,
 // and sends it to every window. A check that does not reach the server keeps the last answer.
-import { describe, expect, test, vi } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import {
   appUpdateAllowed,
@@ -12,7 +16,8 @@ import {
   installAthenaAppUpdate,
   parseCheck
 } from './app-update'
-import { APP_UPDATE_CHANNELS, type AppUpdateState, offeredVersion } from './app-update-types'
+import type { DownloadResult, StartDownload } from './app-update-download'
+import { APP_UPDATE_CHANNELS, type AppUpdateState, downloadPercent, offeredVersion } from './app-update-types'
 
 const ROOT = '/Users/me/Library/Application Support/Athena'
 const CLI = `${ROOT}/tools/bin/athena`
@@ -323,10 +328,15 @@ describe('installing the update check in main', () => {
     return { event, handlers, sent, updates }
   }
 
-  test('registers the status and check channels, and sends each change to the windows', async () => {
+  test('registers the status, check, download and cancel channels, and sends each change to the windows', async () => {
     const { event, handlers, sent } = install({})
 
-    expect([...handlers.keys()]).toEqual([APP_UPDATE_CHANNELS.status, APP_UPDATE_CHANNELS.check])
+    expect([...handlers.keys()]).toEqual([
+      APP_UPDATE_CHANNELS.status,
+      APP_UPDATE_CHANNELS.check,
+      APP_UPDATE_CHANNELS.download,
+      APP_UPDATE_CHANNELS.cancel
+    ])
     expect(handlers.get(APP_UPDATE_CHANNELS.status)?.(event)).toMatchObject({ installed: null, supported: false })
     expect(sent).toEqual([])
   })
@@ -353,5 +363,272 @@ describe('installing the update check in main', () => {
       appUpdateAllowed(() => ({ snapshot: () => ({ config: { features: { F27: 'off' } }, variant: 'athena' }) as never }))
     ).toBe(false)
     expect(appUpdateAllowed(() => null)).toBe(false)
+  })
+})
+
+// ── F27 slice 07: the download ──────────────────────────────────────────────
+
+describe('the payload download in main', () => {
+  const roots: string[] = []
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) {
+      rmSync(root, { force: true, recursive: true })
+    }
+  })
+
+  function realRoot(): string {
+    const root = mkdtempSync(path.join(tmpdir(), 'athena-f27-'))
+
+    roots.push(root)
+    writeFileSync(path.join(root, 'VERSION'), '0.2.0-alpha.12\n')
+
+    return root
+  }
+
+  /** A stand-in for the CLI's download the test drives by hand. */
+  function fakeDownloads() {
+    const started: {
+      args: string[]
+      cancel: ReturnType<typeof vi.fn>
+      finish: (result: DownloadResult) => void
+      progress: (bytes: number, total: null | number) => void
+    }[] = []
+
+    const start: StartDownload = (_file, args, _env, onProgress) => {
+      let finish: (result: DownloadResult) => void = () => undefined
+
+      const done = new Promise<DownloadResult>(resolve => {
+        finish = resolve
+      })
+
+      const cancel = vi.fn(() => finish({ error: 'cancelled', message: 'cancelled', ok: false }))
+
+      started.push({ args, cancel, finish, progress: (bytes, total) => onProgress({ bytes, total }) })
+
+      return { cancel, done }
+    }
+
+    return { start, started }
+  }
+
+  function downloader(root: string, answers: CliResult[] = [answer(available)], platform: NodeJS.Platform = 'darwin') {
+    const downloads = fakeDownloads()
+    const states: AppUpdateState[] = []
+
+    const updates = new AthenaAppUpdate({
+      env: { ATHENA_CLI: CLI, ATHENA_INSTALL_ROOT: root, PATH: '/usr/bin' },
+      isExecutable: file => file === CLI,
+      log: () => undefined,
+      onChange: state => states.push(state),
+      platform,
+      run: async () => (answers.length > 1 ? (answers.shift() as CliResult) : (answers[0] as CliResult)),
+      startDownload: downloads.start
+    })
+
+    return { downloads, states, updates }
+  }
+
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const cacheOf = (root: string) => path.join(root, 'desktop', 'update-cache')
+
+  test('downloads the offered build into <root>/desktop/update-cache/<version> with the CLI, showing progress', async () => {
+    const root = realRoot()
+    const { downloads, updates } = downloader(root)
+
+    await updates.check()
+    expect(updates.download().download).toEqual({ bytes: 0, phase: 'downloading', total: null, version: '0.2.0-alpha.13' })
+
+    const dir = path.join(cacheOf(root), '0.2.0-alpha.13')
+
+    expect(downloads.started[0]?.args).toEqual(['update', 'fetch', '--payload', '--to', dir, '--json', '--progress'])
+    expect(existsSync(dir)).toBe(true)
+
+    downloads.started[0]?.progress(42, 100)
+    expect(updates.state().download).toEqual({ bytes: 42, phase: 'downloading', total: 100, version: '0.2.0-alpha.13' })
+    expect(downloadPercent(updates.state().download)).toBe(42)
+
+    downloads.started[0]?.finish({ ok: true, path: path.join(dir, 'payload.tar.gz'), version: '0.2.0-alpha.13' })
+    await settle()
+    expect(updates.state().download).toEqual({
+      payload: path.join(dir, 'payload.tar.gz'),
+      phase: 'ready',
+      version: '0.2.0-alpha.13'
+    })
+  })
+
+  test('a second "Download update" while one runs starts nothing', async () => {
+    const root = realRoot()
+    const { downloads, updates } = downloader(root)
+
+    await updates.check()
+    updates.download()
+    updates.download()
+
+    expect(downloads.started).toHaveLength(1)
+  })
+
+  test('cancel ends the download and removes the partial file', async () => {
+    const root = realRoot()
+    const { downloads, updates } = downloader(root)
+
+    await updates.check()
+    updates.download()
+
+    const part = path.join(cacheOf(root), '0.2.0-alpha.13', '.payload.tar.gz.part')
+
+    writeFileSync(part, 'half')
+    expect(updates.cancel().download).toEqual({ phase: 'idle' })
+    expect(downloads.started[0]?.cancel).toHaveBeenCalled()
+    await settle()
+    expect(existsSync(part)).toBe(false)
+  })
+
+  test('a failed download says why, removes the partial file, and can be tried again', async () => {
+    const root = realRoot()
+    const { downloads, updates } = downloader(root)
+
+    await updates.check()
+    updates.download()
+
+    const part = path.join(cacheOf(root), '0.2.0-alpha.13', '.payload.tar.gz.part')
+
+    writeFileSync(part, 'half')
+    downloads.started[0]?.finish({ error: 'mismatch', message: 'the downloaded file does not match', ok: false })
+    await settle()
+
+    expect(updates.state().download).toEqual({
+      message: 'the downloaded file does not match',
+      phase: 'failed',
+      version: '0.2.0-alpha.13'
+    })
+    expect(existsSync(part)).toBe(false)
+
+    updates.download()
+    expect(downloads.started).toHaveLength(2)
+    expect(updates.state().download.phase).toBe('downloading')
+  })
+
+  test('a release with no payload for this system is ready at once, with nothing to point to', async () => {
+    const root = realRoot()
+    const { downloads, updates } = downloader(root)
+
+    await updates.check()
+    updates.download()
+    downloads.started[0]?.finish({ error: 'no_payload', message: 'no payload', ok: false })
+    await settle()
+
+    expect(updates.state().download).toEqual({ payload: null, phase: 'ready', version: '0.2.0-alpha.13' })
+  })
+
+  test('a newer build found by a later check drops the older download and its folder: "available" again', async () => {
+    const root = realRoot()
+    const newer = answer({ ...available, notes: 'Newer.', version: '0.2.0-alpha.14' })
+    const { downloads, updates } = downloader(root, [answer(available), newer])
+
+    await updates.check()
+    updates.download()
+
+    const dir = path.join(cacheOf(root), '0.2.0-alpha.13')
+
+    writeFileSync(path.join(dir, 'payload.tar.gz'), 'x')
+    downloads.started[0]?.finish({ ok: true, path: path.join(dir, 'payload.tar.gz'), version: '0.2.0-alpha.13' })
+    await settle()
+    expect(updates.state().download.phase).toBe('ready')
+
+    const state = await updates.check()
+
+    expect(state).toMatchObject({ download: { phase: 'idle' }, version: '0.2.0-alpha.14' })
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  test('a newer build found while downloading ends that download', async () => {
+    const root = realRoot()
+    const newer = answer({ ...available, version: '0.2.0-alpha.14' })
+    const { downloads, updates } = downloader(root, [answer(available), newer])
+
+    await updates.check()
+    updates.download()
+    await updates.check()
+
+    expect(downloads.started[0]?.cancel).toHaveBeenCalled()
+    expect(updates.state().download).toEqual({ phase: 'idle' })
+  })
+
+  test('up to date after an update: the cache is emptied', async () => {
+    const root = realRoot()
+    const old = path.join(cacheOf(root), '0.2.0-alpha.12')
+
+    mkdirSync(old, { recursive: true })
+    writeFileSync(path.join(old, 'payload.tar.gz'), 'x')
+
+    const { updates } = downloader(root, [answer({ ...available, status: 'up_to_date', version: '0.2.0-alpha.12' })])
+
+    await updates.check()
+    expect(existsSync(old)).toBe(false)
+  })
+
+  test('a payload a finished download left for the offered build is ready at the first check', async () => {
+    const root = realRoot()
+    const dir = path.join(cacheOf(root), '0.2.0-alpha.13')
+
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, 'payload.tar.gz'), 'x')
+
+    const { updates } = downloader(root)
+
+    expect((await updates.check()).download).toEqual({
+      payload: path.join(dir, 'payload.tar.gz'),
+      phase: 'ready',
+      version: '0.2.0-alpha.13'
+    })
+  })
+
+  test('at start, partial files are removed, whatever version they were for', () => {
+    const root = realRoot()
+    const dir = path.join(cacheOf(root), '0.2.0-alpha.13')
+
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, '.payload.tar.gz.part'), 'half')
+
+    const time = clock()
+
+    const updates = new AthenaAppUpdate({
+      env: { ATHENA_CLI: CLI, ATHENA_INSTALL_ROOT: root, PATH: '/usr/bin' },
+      isExecutable: file => file === CLI,
+      log: () => undefined,
+      platform: 'darwin',
+      timers: time.timers
+    })
+
+    updates.start()
+    expect(existsSync(path.join(dir, '.payload.tar.gz.part'))).toBe(false)
+    updates.stop()
+  })
+
+  test('stop (the app quits) ends a download that runs', async () => {
+    const root = realRoot()
+    const { downloads, updates } = downloader(root)
+
+    await updates.check()
+    updates.download()
+    updates.stop()
+
+    expect(downloads.started[0]?.cancel).toHaveBeenCalled()
+  })
+
+  test('nothing is downloaded on Linux, with nothing offered, or when not supported', async () => {
+    const root = realRoot()
+    const linux = downloader(root, [answer(available)], 'linux')
+
+    await linux.updates.check()
+    expect(linux.updates.download().download).toEqual({ phase: 'idle' })
+    expect(linux.downloads.started).toHaveLength(0)
+
+    const upToDate = downloader(root, [answer({ ...available, status: 'up_to_date' })])
+
+    await upToDate.updates.check()
+    expect(upToDate.updates.download().download).toEqual({ phase: 'idle' })
+    expect(upToDate.downloads.started).toHaveLength(0)
   })
 })

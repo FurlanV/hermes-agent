@@ -20,6 +20,8 @@ export const APP_UPDATE_CARD_ENTRY = 'settings-control:athena-update-card'
 export const APP_UPDATE_CHANNELS = Object.freeze({
   status: 'athena:update:status',
   check: 'athena:update:check',
+  download: 'athena:update:download',
+  cancel: 'athena:update:cancel',
   changed: 'athena:update:changed'
 })
 
@@ -32,6 +34,19 @@ export type AppUpdateCheckStatus =
   | 'required'
   | 'unreachable'
   | 'up_to_date'
+
+/**
+ * The payload download behind "Download update" (slice 07):
+ * - `downloading`: `bytes` so far of `total` (null until the CLI knows it);
+ * - `ready`: the payload is in the update cache (`payload`), or the release has none (`payload` null: the installer
+ *   builds the install with the app closed);
+ * - `failed`: why, in the CLI's words.
+ */
+export type AppUpdateDownload =
+  | { bytes: number; phase: 'downloading'; total: null | number; version: string }
+  | { message: string; phase: 'failed'; version: string }
+  | { payload: null | string; phase: 'ready'; version: string }
+  | { phase: 'idle' }
 
 /** The names `release.json` gives the systems. */
 export type AppUpdatePlatform = 'linux' | 'macos' | 'windows'
@@ -54,6 +69,7 @@ export interface AppUpdateState {
   checking: boolean
   /** Why the last check the user asked for did not reach the server; null after any check that did. */
   checkError: string | null
+  download: AppUpdateDownload
 }
 
 /** The build the server offers, when there is one to install. */
@@ -66,5 +82,18 @@ export interface AthenaAppUpdateApi {
   status: () => Promise<AppUpdateState>
   /** The user's "Check for updates". */
   check: () => Promise<AppUpdateState>
+  /** "Download update": the offered build's payload, into the update cache. */
+  download: () => Promise<AppUpdateState>
+  /** Ends a download; the partial file is removed. */
+  cancel: () => Promise<AppUpdateState>
   onChanged: (callback: (state: AppUpdateState) => void) => () => void
+}
+
+/** The download's progress as a whole percent, or null while the size is not known. */
+export function downloadPercent(download: AppUpdateDownload): null | number {
+  if (download.phase !== 'downloading' || !download.total) {
+    return null
+  }
+
+  return Math.min(100, Math.floor((download.bytes / download.total) * 100))
 }

@@ -1058,7 +1058,7 @@ override with `ATHENA_F02_BASE`).
 | `src/app/chat/composer/composer-top-slot.tsx`                | `ComposerTopSlot` takes an optional `area` (default `composer.top`), so another composer slot is told its session the same way (F20 slice 10)                                                                                                                                                                                                                                                                                                       |
 | `src/app/chat/composer/index.tsx`                            | The `composer.actions` slot is rendered through `ComposerTopSlot` with that area, so the HPC session chip reads its chat from `useComposerSession()`. With nothing contributed it renders nothing, as before (F20 slice 10)                                                                                                                                                                                                                         |
 | `package.json`                                               | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it                                                                                                                                                                                                                                                            |
-| `electron/main.ts`                                           | Installs the update check (`installAthenaAppUpdate`, F27 slice 04) after the HPC socket; its wake listener waits for the app to be ready |
+| `electron/main.ts`                                           | Installs the update check (`installAthenaAppUpdate`, F27 slices 04, 07) after the HPC socket; its wake listener waits for the app to be ready, and `will-quit` ends a download that runs |
 | `src/app/settings/about-settings.tsx`                        | Wraps the client `UpdateStatusCard` in `AthenaUpdateCardOr`: the Athena update card while row F27 is on (F27 slice 05) |
 
 ## Opened without the launcher (R01 slice 26)
@@ -2789,4 +2789,16 @@ when the user asks, and restarts to install it when the user says so. Before F27
   "Update available", or "Update required" in the warning colour. It takes no focus and opens nothing by itself; a
   click opens a popover with the version, the notes and, for a required build, that this version will not open
   again without it. On Linux the popover points to `athena --update`.
+- **The download (slice 07).** "Download update" (popover and card, `src/athena/update/update-actions.tsx`) asks
+  main (`athena:update:download`), which runs `athena update fetch --payload --to <dir> --json --progress`
+  (`electron/athena/app-update-download.ts`) into `<root>/desktop/update-cache/<version>/` and forwards its JSON
+  progress lines as `download: { phase: 'downloading', bytes, total }`. The item reads "Downloading 42%" and the
+  popover and card show a bar and Cancel (`athena:update:cancel`: the CLI is ended and the partial `.…` file
+  removed). Done, the phase is `ready` with the payload's path, the item reads "Update ready", and one toast
+  (bottom right, no button, `success`) says so. A release with no payload for the system is `ready` with
+  `payload: null`. A failure is `failed` with the CLI's message, and "Try again".
+  - After each check that reaches the server, a download for another build than the one offered is dropped (a
+    newer build, or none) and only the offered build's folder stays; a payload already there is `ready` at once.
+    At start, partial files are removed. When the app quits a running download ends with it.
+  - No download on Linux.
 
