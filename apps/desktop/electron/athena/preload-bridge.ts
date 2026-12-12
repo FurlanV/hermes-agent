@@ -62,6 +62,10 @@ const HPC_CLUSTER_CHATS_CHANGED = 'athena:hpc:view:cluster-chats-changed'
 const HPC_VIEW_INTERRUPT = 'athena:hpc:view:interrupt'
 const HPC_VIEW_END = 'athena:hpc:view:end'
 const HPC_VIEW_EDIT = 'athena:hpc:view:edit'
+// Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
+const UPDATE_STATUS = 'athena:update:status'
+const UPDATE_CHECK = 'athena:update:check'
+const UPDATE_CHANGED = 'athena:update:changed'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -225,6 +229,20 @@ export function exposeAthenaBridge(): void {
       interrupt: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_INTERRUPT, { chat }),
       end: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_END, { chat }),
       edit: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_EDIT, { chat })
+    },
+    // F27: update Athena while it runs. `check` is the user's "Check for updates". The calls reject while feature
+    // row F27 is off.
+    update: {
+      status: () => ipcRenderer.invoke(UPDATE_STATUS),
+      check: () => ipcRenderer.invoke(UPDATE_CHECK),
+      onChanged: (callback: (state: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(UPDATE_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(UPDATE_CHANGED, listener)
+        }
+      }
     },
     // A policy decision the renderer made (slices 17 and 19); main stamps and appends it.
     policy: {

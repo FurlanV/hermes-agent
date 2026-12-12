@@ -673,6 +673,15 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'palette:set-backup-agent',
     'palette:sp-backup-agent'
   ]),
+  // F27: update Athena while it runs (app-update.ts). The row gates the hourly check, the update item in the status
+  // bar, the Athena card in Settings › About (which then takes the place of S105's read-only card) and the
+  // `athena:update:*` channels. On by default; an admin can turn it off per role, and the Desktop is then as it was:
+  // the launcher still offers an update at start. It sits before F23 so that F23, F19 and F20 stay the last rows.
+  row('F27', 'keep', 'About', 'Update Athena while it runs', [
+    'statusbar:athena-update',
+    'settings-control:athena-update-card',
+    ...ipc('athena:update:*')
+  ]),
   // F23: cluster facts from the HPC team's FAQ (hpc-facts.ts). The row gates the sentences on waiting jobs, and later
   // the `scratch` field of `hpc_submit` and the wall-time tiers. It needs row F19: main asks both (`hpcFactsOn`). No
   // entries: what it changes is inside F19's tools and F20's view. On by default; an admin can turn it off per role.

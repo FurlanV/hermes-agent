@@ -1058,6 +1058,7 @@ override with `ATHENA_F02_BASE`).
 | `src/app/chat/composer/composer-top-slot.tsx`                | `ComposerTopSlot` takes an optional `area` (default `composer.top`), so another composer slot is told its session the same way (F20 slice 10)                                                                                                                                                                                                                                                                                                       |
 | `src/app/chat/composer/index.tsx`                            | The `composer.actions` slot is rendered through `ComposerTopSlot` with that area, so the HPC session chip reads its chat from `useComposerSession()`. With nothing contributed it renders nothing, as before (F20 slice 10)                                                                                                                                                                                                                         |
 | `package.json`                                               | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it                                                                                                                                                                                                                                                            |
+| `electron/main.ts`                                           | Installs the update check (`installAthenaAppUpdate`, F27 slice 04) after the HPC socket; its wake listener waits for the app to be ready |
 
 ## Opened without the launcher (R01 slice 26)
 
@@ -2755,3 +2756,21 @@ off, what it gates is as before (`electron/athena/hpc-facts.test.ts`).
   tier's submitted-jobs limit says the cluster will refuse it. Only for a
   job in the default partition: the partition field empty, or naming the
   one `sinfo` marked (`hpcTiersHold`). Without tiers there is no line.
+
+## Update while running (F27)
+
+A running Athena looks for a newer build every hour, says so in the status bar and in Settings › About, downloads it
+when the user asks, and restarts to install it when the user says so. Before F27 only the launchers looked, at start.
+
+- **The check (slice 04).** `electron/athena/app-update.ts` runs `athena update check --json` (the CLI the launcher
+  names in `ATHENA_CLI`, from the install root in `ATHENA_INSTALL_ROOT`) a minute after start, then every hour, and
+  after a wake that follows an hour without a check. It keeps one state (`AppUpdateState`, `app-update-types.ts`)
+  and sends it to every window on `athena:update:changed`; `athena:update:status` and `athena:update:check` answer
+  the windows (preload `window.athenaDesktop.update`). The installed version is read from `<root>/VERSION`.
+  - A check that does not reach the server (unreachable, invalid, no releases URL) keeps the last answer and writes
+    one log line. Only a check the user asked for says why (`checkError`).
+  - In a dev checkout (no install root) the state says `not_installed`, and no check runs.
+- **Feature row `F27`** (`keep`, area "About", before F23): entries `statusbar:athena-update`,
+  `settings-control:athena-update-card` and `ipc:athena:update:*`. Each handler asks the row again and takes calls
+  from the main frame of an app window only. A scheduled check asks the row too. Off, the Desktop is as before F27,
+  and the launcher still offers an update at start.

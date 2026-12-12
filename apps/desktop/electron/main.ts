@@ -72,6 +72,7 @@ import {
 } from './app-version'
 import { runAppInstallerChecker } from './appinstaller-checker'
 import { installApplicationMenuAfterFirstWindow } from './application-menu-startup'
+import { installAthenaAppUpdate } from './athena/app-update'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
@@ -15056,6 +15057,18 @@ installAthenaHpcSocket({
     if (Notification.isSupported()) {
       new Notification({ body: `Job ${jobId} ${state ? `ended: ${state}` : 'ended'}.`, title: 'HPC cluster' }).show()
     }
+  }
+})
+
+// Athena (F27 slice 04): a running Athena asks the athena CLI every hour whether a newer build is served, and tells
+// the windows. Only while feature row F27 is on; its channels (`athena:update:*`) are the row's.
+installAthenaAppUpdate({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  clientConfig: athenaClientConfig,
+  ipcMain,
+  log: rememberLog,
+  onResume: listener => {
+    void app.whenReady().then(() => powerMonitor.on('resume', listener))
   }
 })
 

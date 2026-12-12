@@ -1130,6 +1130,14 @@
       "config_keys": []
     },
     {
+      "id": "F27",
+      "mark": "keep",
+      "default": "on",
+      "area": "About",
+      "title": "Update Athena while it runs",
+      "config_keys": []
+    },
+    {
       "id": "F23",
       "mark": "keep",
       "default": "on",
