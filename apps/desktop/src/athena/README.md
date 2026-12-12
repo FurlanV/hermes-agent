@@ -1058,6 +1058,8 @@ override with `ATHENA_F02_BASE`).
 | `src/app/chat/composer/composer-top-slot.tsx`                | `ComposerTopSlot` takes an optional `area` (default `composer.top`), so another composer slot is told its session the same way (F20 slice 10)                                                                                                                                                                                                                                                                                                       |
 | `src/app/chat/composer/index.tsx`                            | The `composer.actions` slot is rendered through `ComposerTopSlot` with that area, so the HPC session chip reads its chat from `useComposerSession()`. With nothing contributed it renders nothing, as before (F20 slice 10)                                                                                                                                                                                                                         |
 | `package.json`                                               | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it                                                                                                                                                                                                                                                            |
+| `electron/main.ts`                                           | Installs the update check (`installAthenaAppUpdate`, F27 slices 04, 07, 08) after the HPC socket; its wake listener waits for the app to be ready, `will-quit` ends a download that runs, and `quitForUpdate` sets `isQuittingForHandoff` and quits (slice 08) |
+| `src/app/settings/about-settings.tsx`                        | Wraps the client `UpdateStatusCard` in `AthenaUpdateCardOr`: the Athena update card while row F27 is on (F27 slice 05) |
 
 ## Opened without the launcher (R01 slice 26)
 
@@ -2755,3 +2757,62 @@ off, what it gates is as before (`electron/athena/hpc-facts.test.ts`).
   tier's submitted-jobs limit says the cluster will refuse it. Only for a
   job in the default partition: the partition field empty, or naming the
   one `sinfo` marked (`hpcTiersHold`). Without tiers there is no line.
+
+## Update while running (F27)
+
+A running Athena looks for a newer build every hour, says so in the status bar and in Settings › About, downloads it
+when the user asks, and restarts to install it when the user says so. Before F27 only the launchers looked, at start.
+
+- **The check (slice 04).** `electron/athena/app-update.ts` runs `athena update check --json` (the CLI the launcher
+  names in `ATHENA_CLI`, from the install root in `ATHENA_INSTALL_ROOT`) a minute after start, then every hour, and
+  after a wake that follows an hour without a check. It keeps one state (`AppUpdateState`, `app-update-types.ts`)
+  and sends it to every window on `athena:update:changed`; `athena:update:status` and `athena:update:check` answer
+  the windows (preload `window.athenaDesktop.update`). The installed version is read from `<root>/VERSION`.
+  - A check that does not reach the server (unreachable, invalid, no releases URL) keeps the last answer and writes
+    one log line. Only a check the user asked for says why (`checkError`).
+  - In a dev checkout (no install root) the state says `not_installed`, and no check runs.
+- **Feature row `F27`** (`keep`, area "About", before F23): entries `statusbar:athena-update`,
+  `settings-control:athena-update-card` and `ipc:athena:update:*`. Each handler asks the row again and takes calls
+  from the main frame of an app window only. A scheduled check asks the row too. Off, the Desktop is as before F27,
+  and the launcher still offers an update at start.
+- **The About card (slice 05).** `src/athena/update/update-card.tsx`. While row F27 is on in the Athena build
+  (`$appUpdateOn`, and the entry `settings-control:athena-update-card`), `AthenaUpdateCardOr` in
+  `about-settings.tsx` shows it in place of upstream's client Updates card; otherwise upstream's card, as before. It
+  shows the Athena build (`Athena 0.2.0-alpha.12`, from `VERSION`; the hero above still shows the hermes engine's
+  version), "Check for updates" with "Last checked …", and the offered build's number and notes as plain text. A
+  check the user asked for that failed says why. On Linux it adds "run `athena --update` in a terminal". The
+  renderer's copy of main's state is `$appUpdate` (`src/athena/update/update-store.ts`, followed from
+  `managed/boot.ts`), and the words are `UPDATE_TEXT` there.
+- **The status bar item (slice 06).** `src/athena/update/update-status-item.tsx`, a contribution to
+  `statusBar.right` (id `athena-update`, order 95, installed from `managed/boot.ts`), so the bar's filter asks
+  `statusbar:athena-update` of row F27; the item also asks the row. It shows only while a newer build is offered:
+  "Update available", or "Update required" in the warning colour. It takes no focus and opens nothing by itself; a
+  click opens a popover with the version, the notes and, for a required build, that this version will not open
+  again without it. On Linux the popover points to `athena --update`.
+- **The download (slice 07).** "Download update" (popover and card, `src/athena/update/update-actions.tsx`) asks
+  main (`athena:update:download`), which runs `athena update fetch --payload --to <dir> --json --progress`
+  (`electron/athena/app-update-download.ts`) into `<root>/desktop/update-cache/<version>/` and forwards its JSON
+  progress lines as `download: { phase: 'downloading', bytes, total }`. The item reads "Downloading 42%" and the
+  popover and card show a bar and Cancel (`athena:update:cancel`: the CLI is ended and the partial `.…` file
+  removed). Done, the phase is `ready` with the payload's path, the item reads "Update ready", and one toast
+  (bottom right, no button, `success`) says so. A release with no payload for the system is `ready` with
+  `payload: null`. A failure is `failed` with the CLI's message, and "Try again".
+  - After each check that reaches the server, a download for another build than the one offered is dropped (a
+    newer build, or none) and only the offered build's folder stays; a payload already there is `ready` at once.
+    At start, partial files are removed. When the app quits a running download ends with it.
+  - No download on Linux.
+- **Restart to update (slice 08).** With the download `ready`, the popover and the card show "Restart to update"
+  (`athena:update:apply`). With chats running a turn (`$workingSessionIds`, as the quit dialog counts them) the
+  button reads "Stop N chats and update", in the destructive colour, and lists up to four of them: the only
+  confirmation. Main (`AthenaAppUpdate.restart`) checks once more: a newer build puts the state back to "available"
+  for it, and a server that does not answer stops the restart and says so (`restartError`). Then it starts the
+  launcher's update mode detached (`app-update-restart.ts`; `updateLauncherCommand` in `launcher-handoff.ts`:
+  `/bin/bash <root>/share/athena-desktop.sh --update [--payload FILE]`, the hand-off's environment, output to
+  `logs/desktop.log`) and quits through `quitForUpdate` (`isQuittingForHandoff`, so the "still working" dialog is
+  skipped and the process ends on macOS). A launcher that does not start leaves the app as it was, with the reason.
+  The launcher fetches and runs the installer with the payload and opens the new build.
+- **On Windows (slice 09).** The same button starts `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle
+  Hidden -File <root>\share\athena-desktop.ps1 -Update [-Payload FILE]`, the Start Menu shortcut's command, with
+  the app's environment (`updateLauncherCommand`, win32). It is detached and hidden, so it outlives the app, and the
+  launcher logs by itself. Not run on a Windows PC yet (F27 slice 11).
+

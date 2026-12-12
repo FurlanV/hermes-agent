@@ -72,6 +72,7 @@ import {
 } from './app-version'
 import { runAppInstallerChecker } from './appinstaller-checker'
 import { installApplicationMenuAfterFirstWindow } from './application-menu-startup'
+import { installAthenaAppUpdate } from './athena/app-update'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
@@ -15056,6 +15057,29 @@ installAthenaHpcSocket({
     if (Notification.isSupported()) {
       new Notification({ body: `Job ${jobId} ${state ? `ended: ${state}` : 'ended'}.`, title: 'HPC cluster' }).show()
     }
+  }
+})
+
+// Athena (F27 slices 04, 07 and 08): a running Athena asks the athena CLI every hour whether a newer build is served,
+// tells the windows, downloads it when the user asks (a download ends when the app quits), and on "Restart to
+// update" starts the launcher's update mode and quits. Only while feature row
+// F27 is on; its channels (`athena:update:*`) are the row's.
+installAthenaAppUpdate({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  clientConfig: athenaClientConfig,
+  ipcMain,
+  log: rememberLog,
+  onQuit: listener => {
+    app.on('will-quit', listener)
+  },
+  onResume: listener => {
+    void app.whenReady().then(() => powerMonitor.on('resume', listener))
+  },
+  // Slice 08: "Restart to update" started the launcher's update mode; quit the way upstream's update hand-off does,
+  // so no "still working" dialog stops it (the user confirmed in the popover) and the process really ends on macOS.
+  quitForUpdate: () => {
+    isQuittingForHandoff = true
+    app.quit()
   }
 })
 

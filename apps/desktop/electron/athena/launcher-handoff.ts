@@ -162,6 +162,48 @@ export function handoffPlan(inputs: HandoffInputs): HandoffPlan {
   return { kind: 'handoff', launcher, root, run }
 }
 
+/**
+ * F27 slice 08: the command that starts the launcher's update mode, as "Restart to update" does: the same launcher,
+ * environment and logs as a hand-off, plus `--update` and, when a payload was downloaded, `--payload FILE`. The
+ * launcher fetches and runs the installer and starts the new version (athena `client/installer/macos/dev/
+ * athena-desktop.sh`; on Windows `athena-desktop.ps1 -Update [-Payload FILE]`, slice 09). Null where the launcher
+ * has no update mode the app can start (Linux), or no launcher exists.
+ */
+export function updateLauncherCommand(
+  root: string,
+  platform: HandoffPlatform,
+  env: HandoffInputs['env'],
+  payload: null | string,
+  isFile: (path: string) => boolean
+): HandoffCommand | null {
+  if (platform === 'win32') {
+    // F27 slice 09: the Start Menu shortcut's own command, with the PowerShell switches of the update mode.
+    const launcher = `${root}\\share\\athena-desktop.ps1`
+
+    if (!isFile(launcher)) {
+      return null
+    }
+
+    const run = win32Command(root, launcher, env)
+
+    return { ...run, args: [...run.args, '-Update', ...(payload ? ['-Payload', payload] : [])] }
+  }
+
+  if (platform !== 'darwin') {
+    return null
+  }
+
+  const launcher = `${root}/share/athena-desktop.sh`
+
+  if (!isFile(launcher)) {
+    return null
+  }
+
+  const run = darwinCommand(root, launcher, env)
+
+  return { ...run, args: [...run.args, '--update', ...(payload ? ['--payload', payload] : [])] }
+}
+
 /** The dialog of an install whose launcher is gone. */
 export const LAUNCHER_MISSING_TITLE = 'Athena is not installed completely'
 export const LAUNCHER_MISSING_BODY =

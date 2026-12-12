@@ -4,6 +4,7 @@ import { type ReactElement, useEffect } from 'react'
 import { AthenaAboutCredit } from '@/athena/about-credit'
 import { FeatureGate } from '@/athena/managed/feature-gate'
 import { AthenaManagedLine } from '@/athena/managed/managed-line'
+import { AthenaUpdateCardOr } from '@/athena/update/update-card'
 import { UpdateStatusCard, VersionHero } from '@/components/update-status'
 import { VersionDetails } from '@/components/version-details'
 import { useI18n } from '@/i18n'
@@ -68,7 +69,10 @@ function AppUpdatesSettings({ includeUninstall }: AppUpdatesSettingsProps): Reac
           <>
             <SectionHeading icon={RefreshCw} title={t.settings.about.updates} />
             <div className="grid gap-3" id={settingElementId(SETTING_IDS.about.updates)}>
-              <UpdateStatusCard target="client" version={version} />
+              {/* Athena (F27 slice 05): the Athena build, "Check for updates" and the next build's notes. */}
+              <AthenaUpdateCardOr>
+                <UpdateStatusCard target="client" version={version} />
+              </AthenaUpdateCardOr>
               <FeatureGate entry="settings-control:update-channel">
                 <UpdateChannelRow />
               </FeatureGate>
