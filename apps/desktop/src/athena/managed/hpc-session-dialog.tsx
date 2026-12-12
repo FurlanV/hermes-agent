@@ -56,6 +56,7 @@ import {
 import { defaultProjectFolder } from '../../../electron/athena/hpc-cluster-types'
 
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
+import { HpcReadSentence } from './hpc-model-note'
 import { $hpcSessionRequests, answerHpcSession, connectHpcSessions, type HpcSessionRequest } from './hpc-session'
 
 export const HPC_SESSION_DIALOG = {
@@ -81,7 +82,6 @@ export const HPC_SESSION_DIALOG = {
   more: (count: number) => (count === 1 ? '1 more chat is waiting.' : `${count} more chats are waiting.`),
   partition: 'Slurm partition',
   partitionHint: 'Leave empty unless the HPC team gave you one. The cluster chooses from what a job asks for.',
-  readWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
   sameAsLast: 'Same as last time',
   sameIntro: 'Athena wants to work on the HPC cluster in this chat. Nothing runs on the cluster until you accept.',
   summaryNone: 'None',
@@ -212,7 +212,10 @@ function SessionFrame({
         className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 pb-4"
         data-testid="athena-hpc-session-body"
       >
-        <HpcCallout data-testid="athena-hpc-session-read-warning">{HPC_SESSION_DIALOG.readWarning}</HpcCallout>
+        {/* F26 slice 14: the models what the agent reads may go to, from the config. */}
+        <HpcCallout data-testid="athena-hpc-session-read-warning">
+          <HpcReadSentence />
+        </HpcCallout>
         {body}
       </div>
       <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">

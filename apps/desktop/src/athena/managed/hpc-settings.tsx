@@ -80,6 +80,7 @@ import {
 } from './hpc-cluster'
 import { $hpcConnection, $hpcViewOn, connectToHpc, disconnectFromHpc, forgetHpcUser } from './hpc-connection'
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
+import { HpcModelNote, HpcReadSentence } from './hpc-model-note'
 import { hpcStatusSentence } from './hpc-status-item'
 import { HPC_TRASH, HpcEmptyTrash } from './hpc-trash'
 import { $hpcBridge } from './local-models'
@@ -131,7 +132,6 @@ export const HPC_SETTINGS = {
   passwordSaved: 'Password saved on this computer',
   projectFolder: 'Project folder',
   projectFolderHint: 'Where Athena works on the cluster: the full path of a folder of your own.',
-  readWarning: 'What the agent reads goes to the model. Ensure you are using a local model.',
   rememberedUser: 'Remembered HPC username',
   save: 'Save',
   saved: 'Saved.',
@@ -705,8 +705,13 @@ export function AthenaHpcSettings() {
       <div>
         <SectionHeading icon={Terminal} page title={HPC_SETTINGS.title} />
         <p className="max-w-prose text-xs text-muted-foreground">{HPC_SETTINGS.intro}</p>
+        {/* F26 slice 07: only the models the administrator allows may use the HPC tools. */}
+        <HpcModelNote />
       </div>
-      <HpcCallout data-testid="athena-hpc-read-warning">{HPC_SETTINGS.readWarning}</HpcCallout>
+      {/* F26 slice 14: the models what the agent reads may go to, from the config, in place of "use a local model". */}
+      <HpcCallout data-testid="athena-hpc-read-warning">
+        <HpcReadSentence />
+      </HpcCallout>
       {/* What main holds changed under the form (a save, a delete, a sign-in elsewhere): start from it again. */}
       <HpcSettingsForm
         key={JSON.stringify([state.saved, state.settings])}

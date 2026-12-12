@@ -34,7 +34,7 @@ import { installAthenaHpcSessions } from './hpc-sessions'
 import { writeHpcPaused, writeHpcSettingsFile } from './hpc-settings'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HPC_SOCKET_ERRORS } from './hpc-socket-types'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { HPC_VIEW_CHANNELS } from './hpc-view-types'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
@@ -186,6 +186,7 @@ function launch(options: Launch = {}) {
   })
 
   const socket = installAthenaHpcSocket({
+    modelAllowed: everyModel,
     allWindows: windows,
     app,
     athenaDir,

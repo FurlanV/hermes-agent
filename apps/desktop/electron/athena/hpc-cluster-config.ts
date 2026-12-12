@@ -93,3 +93,6 @@ export function hpcAskFirstCommands(snapshot: null | Pick<ClientConfigSnapshot, 
 
   return [...new Set(names)].slice(0, HPC_MAX_DENIED_COMMANDS)
 }
+
+// F26: which models may call the HPC tools. In a module of its own, with no imports, so the renderer can use it.
+export { hpcAllowedModelIds, hpcAllowedModelIdsOf } from './hpc-allowed-models'

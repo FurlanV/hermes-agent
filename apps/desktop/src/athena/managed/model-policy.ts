@@ -86,8 +86,35 @@ export function useManagedModels(): ManagedModels | null {
   return useStore($managedModels)
 }
 
-/** The selector policy for a managed list: restrictive under `enforce`, allow-all otherwise. */
-export function modelPolicyFor(models: ManagedModels | null): ModelPolicy {
+/** Whether `model` (hermes's id) is one of the config ids `allowed` (F26 slice 20: the models of a cluster chat). */
+export function clusterChatAllows(models: ManagedModels | null, allowed: readonly string[], model: string): boolean {
+  const id = model.trim()
+
+  const entry = models
+    ? [...models.entries, ...models.localModels.configured].find(candidate => candidate.id === id)
+    : undefined
+
+  return Boolean(entry && allowed.includes(entry.configId))
+}
+
+/** F26 slice 20: the allowed config ids of the active chat when it used the HPC cluster (hpc-cluster-chat.ts). */
+let clusterAllowedNow: () => null | readonly string[] = () => null
+
+/** Install the reader of the active chat's cluster narrowing, and apply it now (hpc-cluster-chat.ts, at boot). */
+export function setClusterNarrowing(read: () => null | readonly string[]): void {
+  clusterAllowedNow = read
+  setModelPolicy(modelPolicyFor($managedModels.get(), read()))
+}
+
+/**
+ * The selector policy for a managed list: restrictive under `enforce`, allow-all otherwise. `clusterAllowed` (F26
+ * slice 20): in a chat that used the HPC cluster, the config ids of the models allowed for it, and only those are
+ * listed and may be picked; null in any other chat.
+ */
+export function modelPolicyFor(
+  models: ManagedModels | null,
+  clusterAllowed: null | readonly string[] = null
+): ModelPolicy {
   const enforced = enforcedModels(models)
 
   if (!enforced) {
@@ -95,7 +122,12 @@ export function modelPolicyFor(models: ManagedModels | null): ModelPolicy {
   }
 
   // What the pickers list: the models that can be called, and the local models that are not connected (F05 slice 07).
-  const listed = pickerModels(enforced)
+  const picked = pickerModels(enforced)
+
+  const listed = clusterAllowed
+    ? { ...picked, visible: picked.visible.filter(entry => clusterAllowed.includes(entry.configId)) }
+    : picked
+
   // One cached result per catalog reference, so memoized pickers keep their rows.
   let lastCatalog: null | readonly ModelOptionProvider[] = null
   let lastRows: readonly ModelOptionProvider[] = []
@@ -110,7 +142,10 @@ export function modelPolicyFor(models: ManagedModels | null): ModelPolicy {
 
       return lastRows
     },
-    selectable: choice => isModelSubcommand(choice.model) || isAllowedModel(enforced, choice)
+    selectable: choice =>
+      isModelSubcommand(choice.model) ||
+      (isAllowedModel(enforced, choice) &&
+        (!clusterAllowed || clusterChatAllows(enforced, clusterAllowed, choice.model)))
   }
 }
 
@@ -187,7 +222,7 @@ export function installModelPolicy(): () => void {
   const offBridge = connectHpcBridge()
 
   const offModels = $managedModels.subscribe(models => {
-    setModelPolicy(modelPolicyFor(models))
+    setModelPolicy(modelPolicyFor(models, clusterAllowedNow()))
     setManagedModelLabels(labelsFor(models))
     settlePendingPick(enforcedModels(models))
     removeNotes = registerBadges()

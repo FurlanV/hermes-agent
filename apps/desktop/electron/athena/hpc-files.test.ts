@@ -39,7 +39,7 @@ import {
   startShellHarness
 } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { hpcTrashFolders } from './hpc-trash'
 import { applyMainPolicies } from './main-policy'
 import { POLICY_DECISIONS_FILE } from './policy-decisions'
@@ -576,6 +576,7 @@ async function install() {
   applyMainPolicies(source.snapshot())
 
   const server = installAthenaHpcSocket({
+    modelAllowed: everyModel,
     allWindows: window.allWindows,
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,

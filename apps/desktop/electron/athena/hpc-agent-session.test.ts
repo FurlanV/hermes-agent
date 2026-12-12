@@ -45,7 +45,7 @@ import {
 } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HPC_SOCKET_MAX_DEADLINE_MS, HpcSocketError } from './hpc-socket-types'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { hpcStatusOp, type HpcStatusResult } from './hpc-status'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
@@ -1161,6 +1161,7 @@ describe.skipIf(!posix)('`session` on the socket in main, and the window`s answe
     applyMainPolicies(source.snapshot())
 
     const server = installAthenaHpcSocket({
+      modelAllowed: everyModel,
       allWindows: window.allWindows,
       app: { on: (_event, listener) => quit.push(listener) },
       athenaDir: h.athenaDir,

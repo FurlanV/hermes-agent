@@ -32,7 +32,7 @@ import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper
 import { realHomeTouched, SHELL_USER, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HpcSocketError } from './hpc-socket-types'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import {
   HPC_TRANSFER_MAX_BYTES,
   HPC_TRANSFER_REFUSALS,
@@ -605,6 +605,7 @@ async function install() {
   applyMainPolicies(source.snapshot())
 
   const server = installAthenaHpcSocket({
+    modelAllowed: everyModel,
     allWindows: window.allWindows,
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,

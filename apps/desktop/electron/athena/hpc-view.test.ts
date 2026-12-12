@@ -24,6 +24,7 @@ import { HPC_JOBS_FILE, hpcJobTag, type HpcKeptJob, keepHpcJob } from './hpc-job
 import { HPC_SCRUBBED } from './hpc-scrub'
 import { realHomeTouched, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
+import { everyModel } from './hpc-socket.test-helper'
 import { hpcViewJobRows, installAthenaHpcView } from './hpc-view'
 import {
   HPC_VIEW_CHANNELS,
@@ -483,6 +484,7 @@ describe.skipIf(!posix)('the user`s jobs for the HPC page (`athena:hpc:view:jobs
 
     applyMainPolicies(source.snapshot())
     installAthenaHpcSocket({
+      modelAllowed: everyModel,
       allWindows: window.allWindows,
       app: { on: (_event, listener) => quit.push(listener) },
       athenaDir: h.athenaDir,

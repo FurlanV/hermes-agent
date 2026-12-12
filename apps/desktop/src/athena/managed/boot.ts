@@ -10,8 +10,10 @@ import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
 import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
+import { connectHpcClusterChats } from './hpc-cluster-chat'
 import { installHpcConnectOffers } from './hpc-connect-offers'
 import { installHpcJobsView } from './hpc-jobs-section'
+import { connectHpcModelRefusals } from './hpc-model-dialog'
 import { installHpcPage } from './hpc-page'
 import { installHpcSessionChip } from './hpc-session-chip'
 import { installHpcSessionsSection } from './hpc-sessions-section'
@@ -43,6 +45,10 @@ installHpcTrashSection()
 installHpcSessionChip()
 // F20 slice 02: Connect on the home page, and above the composer of a chat on a local model.
 installHpcConnectOffers()
+// F26 slices 07 and 23: the chats main refused an HPC call of for their model; their dialog says why.
+connectHpcModelRefusals()
+// F26 slice 20: which open chats used the HPC cluster (they continue only on models allowed for it).
+connectHpcClusterChats()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

@@ -35,7 +35,7 @@ import { hpcChatKey, type HpcCommandCheck } from './hpc-run'
 import { realHomeTouched, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HpcSocketError } from './hpc-socket-types'
-import { readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
 
@@ -810,6 +810,7 @@ describe.skipIf(!posix)('`submit` on the socket in main, and the window`s answer
     applyMainPolicies(source.snapshot())
 
     const server = installAthenaHpcSocket({
+      modelAllowed: everyModel,
       allWindows: window.allWindows,
       app: { on: (_event, listener) => quit.push(listener) },
       athenaDir: h.athenaDir,

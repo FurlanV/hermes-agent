@@ -6,7 +6,7 @@
 //
 //   plugin → main   { "v": 1, "type": "hello", "nonce": "<hex>" }
 //   main → plugin   { "v": 1, "type": "hello", "nonce": "<hex>", "proof": hmac("server", plugin's nonce) }
-//   plugin → main   { "type": "request", "id": "<id>", "op": "<name>", "args": { … }, "proof": hmac("client", main's nonce) }
+//   plugin → main   { "type": "request", "id": "<id>", "op": "<name>", "args": { … }, "route": { … }?, "proof": hmac("client", main's nonce) }
 //   main → plugin   { "type": "ping" }                                   every `pingMs` while the request is worked on
 //   main → plugin   { "type": "result", "id": "<id>", "ok": true, "result": { … } }
 //                or { "type": "result", "id": "<id>", "ok": false, "error": "<code>", "message": "<fixed text>" }
@@ -17,6 +17,11 @@
 // result. The plugin closing first means that nobody waits for the result: the operation's signal aborts.
 //
 // Nothing on this socket is a credential of the cluster, in either direction: no operation takes or answers one.
+//
+// `route` (F26) is where the model request that asked for this one went: `{ "base_url", "model" }`. Main admits a
+// request only when that is a model the signed client config allows to use the HPC tools (hpc-model-route.ts).
+
+import type { HpcModelRoute } from './hpc-model-route'
 
 export const HPC_SOCKET_VERSION = 1
 
@@ -54,18 +59,31 @@ export interface HpcSocketPointer {
  * - `unavailable`: feature row F19 is off;
  * - `paused`: the user paused the agent's cluster access in the settings (slice 36). Every operation gets it, also
  *   one that was being worked on when the switch was turned;
+ * - `model_not_allowed`: the request's route is not a model the client config allows to use the HPC tools, or it
+ *   names none (F26, hpc-model-route.ts);
  * - `unknown_op`: this build has no such operation (a newer plugin);
  * - `timeout`: the operation's deadline passed;
  * - `too_large`: the result does not fit a line;
  * - `failed`: the operation threw.
  */
 export type HpcSocketErrorCode =
-  'bad_request' | 'failed' | 'paused' | 'timeout' | 'too_large' | 'unauthorized' | 'unavailable' | 'unknown_op'
+  | 'bad_request'
+  | 'failed'
+  | 'model_not_allowed'
+  | 'paused'
+  | 'timeout'
+  | 'too_large'
+  | 'unauthorized'
+  | 'unavailable'
+  | 'unknown_op'
 
 /** What the plugin is told with each word. Fixed texts: nothing of the request or of an exception is in them. */
 export const HPC_SOCKET_ERRORS: Readonly<Record<HpcSocketErrorCode, string>> = {
   bad_request: 'Athena could not read this HPC request.',
   failed: 'Athena could not carry out this HPC request.',
+  // The same text as the plugin's own refusal (athena `constants.MODEL_NOT_ALLOWED_TEXT`): it names no model.
+  model_not_allowed:
+    'The HPC cluster tools do not work with the model this chat is on: the administrator allows them only for certain models. Nothing was sent to the cluster. Stop working on the cluster. Tell the user to switch this chat to a model that may use the HPC cluster, and do not try to reach the cluster another way.',
   paused:
     "The user has paused Athena's access to the HPC cluster, so nothing was done. Stop working on the cluster and do not try again: tell the user that cluster access is paused. They turn it back on in Settings › HPC cluster.",
   timeout: 'Athena did not finish this HPC request in time. It may not have finished: check before repeating it.',
@@ -87,6 +105,8 @@ export interface HpcSocketRequest {
   args: Record<string, unknown>
   id: string
   op: string
+  /** Where the model request that asked for this one went (F26); null when the request carries none it can read. */
+  route: HpcModelRoute | null
 }
 
 /** What an operation is given beside its arguments. */

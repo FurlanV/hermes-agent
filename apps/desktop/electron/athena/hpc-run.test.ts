@@ -17,7 +17,7 @@ import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper
 import { HPC_SCRUBBED } from './hpc-scrub'
 import { alive, realHomeTouched, SHELL_USER, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { HpcSocketServer, installAthenaHpcSocket } from './hpc-socket'
-import { ask, readPointer, request } from './hpc-socket.test-helper'
+import { ask, everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { hpcStatusOp } from './hpc-status'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
@@ -72,6 +72,7 @@ function install(h: ShellHarness, feature: 'off' | 'on' = 'on') {
   applyMainPolicies(source.snapshot())
 
   const server = installAthenaHpcSocket({
+    modelAllowed: everyModel,
     allWindows: window.allWindows,
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir: h.athenaDir,
