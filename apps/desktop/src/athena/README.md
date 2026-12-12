@@ -1059,6 +1059,7 @@ override with `ATHENA_F02_BASE`).
 | `src/app/chat/composer/index.tsx`                            | The `composer.actions` slot is rendered through `ComposerTopSlot` with that area, so the HPC session chip reads its chat from `useComposerSession()`. With nothing contributed it renders nothing, as before (F20 slice 10)                                                                                                                                                                                                                         |
 | `package.json`                                               | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it                                                                                                                                                                                                                                                            |
 | `electron/main.ts`                                           | Installs the update check (`installAthenaAppUpdate`, F27 slice 04) after the HPC socket; its wake listener waits for the app to be ready |
+| `src/app/settings/about-settings.tsx`                        | Wraps the client `UpdateStatusCard` in `AthenaUpdateCardOr`: the Athena update card while row F27 is on (F27 slice 05) |
 
 ## Opened without the launcher (R01 slice 26)
 
@@ -2774,3 +2775,11 @@ when the user asks, and restarts to install it when the user says so. Before F27
   `settings-control:athena-update-card` and `ipc:athena:update:*`. Each handler asks the row again and takes calls
   from the main frame of an app window only. A scheduled check asks the row too. Off, the Desktop is as before F27,
   and the launcher still offers an update at start.
+- **The About card (slice 05).** `src/athena/update/update-card.tsx`. While row F27 is on in the Athena build
+  (`$appUpdateOn`, and the entry `settings-control:athena-update-card`), `AthenaUpdateCardOr` in
+  `about-settings.tsx` shows it in place of upstream's client Updates card; otherwise upstream's card, as before. It
+  shows the Athena build (`Athena 0.2.0-alpha.12`, from `VERSION`; the hero above still shows the hermes engine's
+  version), "Check for updates" with "Last checked …", and the offered build's number and notes as plain text. A
+  check the user asked for that failed says why. On Linux it adds "run `athena --update` in a terminal". The
+  renderer's copy of main's state is `$appUpdate` (`src/athena/update/update-store.ts`, followed from
+  `managed/boot.ts`), and the words are `UPDATE_TEXT` there.

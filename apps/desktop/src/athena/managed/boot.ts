@@ -5,6 +5,8 @@
  * role's model list it implies, so every surface reads one live copy.
  */
 
+import { connectAppUpdate } from '../update/update-store'
+
 import { connectClientConfig } from './client-config'
 import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
@@ -49,6 +51,8 @@ installHpcConnectOffers()
 connectHpcModelRefusals()
 // F26 slice 20: which open chats used the HPC cluster (they continue only on models allowed for it).
 connectHpcClusterChats()
+// F27 slices 05 and 06: main's update state, for the update item in the status bar and the card in About.
+connectAppUpdate()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

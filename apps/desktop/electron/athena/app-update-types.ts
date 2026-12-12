@@ -60,3 +60,11 @@ export interface AppUpdateState {
 export function offeredVersion(state: Pick<AppUpdateState, 'status' | 'version'>): null | string {
   return (state.status === 'available' || state.status === 'required') && state.version ? state.version : null
 }
+
+/** `window.athenaDesktop.update` (preload-bridge.ts). The calls reject while row F27 is off. */
+export interface AthenaAppUpdateApi {
+  status: () => Promise<AppUpdateState>
+  /** The user's "Check for updates". */
+  check: () => Promise<AppUpdateState>
+  onChanged: (callback: (state: AppUpdateState) => void) => () => void
+}
