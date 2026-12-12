@@ -1058,7 +1058,7 @@ override with `ATHENA_F02_BASE`).
 | `src/app/chat/composer/composer-top-slot.tsx`                | `ComposerTopSlot` takes an optional `area` (default `composer.top`), so another composer slot is told its session the same way (F20 slice 10)                                                                                                                                                                                                                                                                                                       |
 | `src/app/chat/composer/index.tsx`                            | The `composer.actions` slot is rendered through `ComposerTopSlot` with that area, so the HPC session chip reads its chat from `useComposerSession()`. With nothing contributed it renders nothing, as before (F20 slice 10)                                                                                                                                                                                                                         |
 | `package.json`                                               | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it                                                                                                                                                                                                                                                            |
-| `electron/main.ts`                                           | Installs the update check (`installAthenaAppUpdate`, F27 slices 04, 07) after the HPC socket; its wake listener waits for the app to be ready, and `will-quit` ends a download that runs |
+| `electron/main.ts`                                           | Installs the update check (`installAthenaAppUpdate`, F27 slices 04, 07, 08) after the HPC socket; its wake listener waits for the app to be ready, `will-quit` ends a download that runs, and `quitForUpdate` sets `isQuittingForHandoff` and quits (slice 08) |
 | `src/app/settings/about-settings.tsx`                        | Wraps the client `UpdateStatusCard` in `AthenaUpdateCardOr`: the Athena update card while row F27 is on (F27 slice 05) |
 
 ## Opened without the launcher (R01 slice 26)
@@ -2801,4 +2801,14 @@ when the user asks, and restarts to install it when the user says so. Before F27
     newer build, or none) and only the offered build's folder stays; a payload already there is `ready` at once.
     At start, partial files are removed. When the app quits a running download ends with it.
   - No download on Linux.
+- **Restart to update (slice 08).** With the download `ready`, the popover and the card show "Restart to update"
+  (`athena:update:apply`). With chats running a turn (`$workingSessionIds`, as the quit dialog counts them) the
+  button reads "Stop N chats and update", in the destructive colour, and lists up to four of them: the only
+  confirmation. Main (`AthenaAppUpdate.restart`) checks once more: a newer build puts the state back to "available"
+  for it, and a server that does not answer stops the restart and says so (`restartError`). Then it starts the
+  launcher's update mode detached (`app-update-restart.ts`; `updateLauncherCommand` in `launcher-handoff.ts`:
+  `/bin/bash <root>/share/athena-desktop.sh --update [--payload FILE]`, the hand-off's environment, output to
+  `logs/desktop.log`) and quits through `quitForUpdate` (`isQuittingForHandoff`, so the "still working" dialog is
+  skipped and the process ends on macOS). A launcher that does not start leaves the app as it was, with the reason.
+  The launcher fetches and runs the installer with the payload and opens the new build.
 

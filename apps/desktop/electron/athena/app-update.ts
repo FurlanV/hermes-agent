@@ -13,7 +13,7 @@
 //   and each call asks the row again) and every scheduled check.
 
 import { execFile } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import type { BrowserWindow, IpcMain } from 'electron'
@@ -30,6 +30,7 @@ import {
   startDownload,
   updateCacheDir
 } from './app-update-download'
+import { type StartLauncher, startLauncher } from './app-update-restart'
 import {
   APP_UPDATE_CHANNELS,
   APP_UPDATE_FEATURE,
@@ -40,6 +41,7 @@ import {
 } from './app-update-types'
 import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
+import { type HandoffCommand, updateLauncherCommand } from './launcher-handoff'
 import { policyRefusalMessage } from './policy-seams'
 import { resolveAthenaCli } from './tool-prefs'
 
@@ -114,6 +116,12 @@ export interface AppUpdateOptions {
   isExecutable?: (file: string) => boolean
   /** Runs the CLI's payload download (default: a child process). */
   startDownload?: StartDownload
+  /** Starts the launcher's update mode, detached (default: a child process). */
+  startLauncher?: StartLauncher
+  /** The launcher's update-mode command (default: `updateLauncherCommand`, launcher-handoff.ts). */
+  launcherCommand?: (root: string, payload: null | string) => HandoffCommand | null
+  /** Quits the app for the launcher to take over (main: the hand-off quit, with no "still working" dialog). */
+  quitForUpdate?: () => void
   now?: () => number
   timers?: Timers
 }
@@ -191,7 +199,9 @@ export class AthenaAppUpdate {
       checkedAt: null,
       checking: false,
       checkError: null,
-      download: { phase: 'idle' }
+      download: { phase: 'idle' },
+      restarting: false,
+      restartError: null
     }
   }
 
@@ -362,6 +372,65 @@ export class AthenaAppUpdate {
     return this.state()
   }
 
+  /**
+   * "Restart to update". With a download ready: a check first (a newer build, or a server that does not answer,
+   * stops here and says so), then the launcher's update mode is started detached, then the app quits. Anything that
+   * goes wrong before the quit leaves the app as it was, with `restartError` saying why.
+   */
+  async restart(): Promise<AppUpdateState> {
+    const ready = this.current.download
+
+    if (!this.root || ready.phase !== 'ready' || this.current.restarting) {
+      return this.state()
+    }
+
+    this.update({ restartError: null })
+
+    const checked = await this.check({ asked: true })
+
+    if (checked.checkError) {
+      return this.refuseRestart(`Athena could not reach the update server (${checked.checkError}). Try again.`)
+    }
+
+    if (offeredVersion(checked) !== ready.version || checked.download.phase !== 'ready') {
+      // A newer build, or none: the state is already "available" for what is offered now.
+      this.options.log(`[athena] restart to update: ${ready.version} is no longer the offered build; not restarted`)
+
+      return this.state()
+    }
+
+    const run = (this.options.launcherCommand ?? this.defaultLauncherCommand())(this.root, checked.download.payload)
+
+    if (!run) {
+      return this.refuseRestart('This system cannot update Athena from the app. Open Athena again to update.')
+    }
+
+    try {
+      await (this.options.startLauncher ?? startLauncher)(run)
+    } catch (error) {
+      return this.refuseRestart(`The Athena launcher did not start (${error instanceof Error ? error.message : String(error)}).`)
+    }
+
+    this.options.log(`[athena] restart to update: launcher started for ${ready.version}; quitting`)
+    this.update({ restarting: true })
+    this.endDownload()
+    this.options.quitForUpdate?.()
+
+    return this.state()
+  }
+
+  private defaultLauncherCommand() {
+    return (root: string, payload: null | string) =>
+      updateLauncherCommand(root, this.options.platform, this.options.env, payload, existsSync)
+  }
+
+  private refuseRestart(message: string): AppUpdateState {
+    this.options.log(`[athena] restart to update: ${message}`)
+    this.update({ restartError: message })
+
+    return this.state()
+  }
+
   /** Ends a download that runs and removes its partial file. */
   cancel(): AppUpdateState {
     if (this.current.download.phase === 'downloading') {
@@ -472,6 +541,8 @@ export interface InstallAppUpdateOptions {
   onResume?: (listener: () => void) => void
   /** Calls the listener when the app quits: a download that runs ends with it. */
   onQuit?: (listener: () => void) => void
+  /** Quits the app for the launcher's update mode (main sets its hand-off flag, then quits). */
+  quitForUpdate?: () => void
 }
 
 /** Whether row F27 is on in the Athena build (never in a stock build, nor before the client config is read). */
@@ -516,7 +587,8 @@ export function installAthenaAppUpdate(options: InstallAppUpdateOptions): Athena
         }
       }
     },
-    platform: options.platform ?? process.platform
+    platform: options.platform ?? process.platform,
+    quitForUpdate: options.quitForUpdate
   })
 
   const guarded = guardedChannel(options)
@@ -536,6 +608,10 @@ export function installAthenaAppUpdate(options: InstallAppUpdateOptions): Athena
   options.ipcMain.handle(
     APP_UPDATE_CHANNELS.cancel,
     guarded(APP_UPDATE_CHANNELS.cancel, () => updates.cancel())
+  )
+  options.ipcMain.handle(
+    APP_UPDATE_CHANNELS.apply,
+    guarded(APP_UPDATE_CHANNELS.apply, () => updates.restart())
   )
 
   options.onResume?.(() => updates.resumed())

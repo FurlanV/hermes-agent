@@ -1,22 +1,87 @@
 /**
- * F27 slice 07: what the update popover and the About card offer for the build on offer, by the download's phase:
- * "Download update"; the progress with "Cancel"; "ready to install"; or why it stopped with "Try again".
+ * F27 slices 07 and 08: what the update popover and the About card offer for the build on offer, by the download's
+ * phase: "Download update"; the progress with "Cancel"; "Restart to update"; or why it stopped with "Try again".
  * The user keeps working while it downloads: nothing here opens a dialog or takes focus.
  */
+
+import { useStore } from '@nanostores/react'
 
 import { Button } from '@/components/ui/button'
 import { Loader2 } from '@/lib/icons'
 
 import {
+  $runningChats,
   type AppUpdateState,
   cancelAthenaUpdateDownload,
   downloadAthenaUpdate,
+  restartAthenaToUpdate,
+  type RunningChats,
   UPDATE_TEXT,
   type UpdateView
 } from './update-store'
 
+const LISTED_CHATS = 4
+
+/**
+ * Slice 08: the download is ready. "Restart to update" quits, installs and opens the new build. With chats running a
+ * turn, the button names how many it stops and the chats are listed above it: that is the only confirmation.
+ */
+function RestartToUpdate({ running, state }: { running: RunningChats; state: AppUpdateState }) {
+  const { download } = state
+
+  if (download.phase !== 'ready') {
+    return null
+  }
+
+  const listed = running.titles.slice(0, LISTED_CHATS)
+  const more = running.count - listed.length
+
+  return (
+    <div className="grid gap-1.5" data-testid="athena-update-ready">
+      <p className="text-xs text-foreground" data-testid="athena-update-ready-text">
+        {UPDATE_TEXT.ready(download.version)}
+      </p>
+      {running.count > 0 ? (
+        <div className="grid gap-0.5 text-xs" data-testid="athena-update-running-chats">
+          <p className="text-destructive">{UPDATE_TEXT.stopsChats(running.count)}</p>
+          <ul className="list-disc pl-4 text-foreground">
+            {listed.map((title, index) => (
+              <li className="truncate" key={`${index}-${title}`}>
+                {title}
+              </li>
+            ))}
+            {more > 0 ? <li className="text-muted-foreground">{UPDATE_TEXT.moreChats(more)}</li> : null}
+          </ul>
+        </div>
+      ) : null}
+      {state.restartError ? (
+        <p className="text-xs text-destructive" data-testid="athena-update-restart-error" role="alert">
+          {state.restartError}
+        </p>
+      ) : null}
+      <div className="flex justify-end">
+        <Button
+          data-testid="athena-update-restart"
+          disabled={state.restarting}
+          onClick={() => void restartAthenaToUpdate()}
+          size="sm"
+          variant={running.count > 0 ? 'destructive' : 'default'}
+        >
+          {state.restarting ? <Loader2 className="size-3 animate-spin" /> : null}
+          {state.restarting
+            ? UPDATE_TEXT.restarting
+            : running.count > 0
+              ? UPDATE_TEXT.stopAndRestart(running.count)
+              : UPDATE_TEXT.restart}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function AppUpdateActions({ state, view }: { state: AppUpdateState; view: UpdateView }) {
   const { download } = state
+  const running = useStore($runningChats)
 
   if (!view.offered || view.terminalOnly) {
     return null
@@ -57,11 +122,7 @@ export function AppUpdateActions({ state, view }: { state: AppUpdateState; view:
   }
 
   if (download.phase === 'ready') {
-    return (
-      <p className="text-xs text-foreground" data-testid="athena-update-ready">
-        {UPDATE_TEXT.ready(download.version)}
-      </p>
-    )
+    return <RestartToUpdate running={running} state={state} />
   }
 
   return (

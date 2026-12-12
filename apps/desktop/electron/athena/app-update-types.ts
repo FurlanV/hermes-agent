@@ -22,6 +22,7 @@ export const APP_UPDATE_CHANNELS = Object.freeze({
   check: 'athena:update:check',
   download: 'athena:update:download',
   cancel: 'athena:update:cancel',
+  apply: 'athena:update:apply',
   changed: 'athena:update:changed'
 })
 
@@ -70,6 +71,10 @@ export interface AppUpdateState {
   /** Why the last check the user asked for did not reach the server; null after any check that did. */
   checkError: string | null
   download: AppUpdateDownload
+  /** "Restart to update" was pressed and the launcher started: the app is quitting (slice 08). */
+  restarting: boolean
+  /** Why the last "Restart to update" did not restart; null otherwise. */
+  restartError: string | null
 }
 
 /** The build the server offers, when there is one to install. */
@@ -86,6 +91,8 @@ export interface AthenaAppUpdateApi {
   download: () => Promise<AppUpdateState>
   /** Ends a download; the partial file is removed. */
   cancel: () => Promise<AppUpdateState>
+  /** "Restart to update": the app quits, the launcher installs the downloaded build and opens it. */
+  apply: () => Promise<AppUpdateState>
   onChanged: (callback: (state: AppUpdateState) => void) => () => void
 }
 

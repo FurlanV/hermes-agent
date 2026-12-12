@@ -67,6 +67,7 @@ const UPDATE_STATUS = 'athena:update:status'
 const UPDATE_CHECK = 'athena:update:check'
 const UPDATE_DOWNLOAD = 'athena:update:download'
 const UPDATE_CANCEL = 'athena:update:cancel'
+const UPDATE_APPLY = 'athena:update:apply'
 const UPDATE_CHANGED = 'athena:update:changed'
 
 export function exposeAthenaBridge(): void {
@@ -240,6 +241,8 @@ export function exposeAthenaBridge(): void {
       // Slice 07: "Download update", and its Cancel.
       download: () => ipcRenderer.invoke(UPDATE_DOWNLOAD),
       cancel: () => ipcRenderer.invoke(UPDATE_CANCEL),
+      // Slice 08: "Restart to update".
+      apply: () => ipcRenderer.invoke(UPDATE_APPLY),
       onChanged: (callback: (state: unknown) => void) => {
         const listener = (_event: unknown, next: unknown) => callback(next)
         ipcRenderer.on(UPDATE_CHANGED, listener)

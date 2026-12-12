@@ -11,6 +11,8 @@ import { useStore } from '@nanostores/react'
 import { atom, computed } from 'nanostores'
 
 import { notify } from '@/store/notifications'
+import { $sessions } from '@/store/session'
+import { $workingSessionIds } from '@/store/session-states'
 
 import {
   APP_UPDATE_FEATURE,
@@ -45,6 +47,15 @@ export const UPDATE_TEXT = {
   ready: (version: string) => `Athena ${version} is downloaded and ready to install.`,
   readyToast: (version: string) => `Athena ${version} is downloaded. Restart Athena to update when you are ready.`,
   readyToastTitle: 'Update ready',
+  restart: 'Restart to update',
+  restarting: 'Restarting…',
+  stopAndRestart: (count: number) => (count === 1 ? 'Stop 1 chat and update' : `Stop ${count} chats and update`),
+  stopsChats: (count: number) =>
+    count === 1
+      ? 'This chat is still working. Updating stops it; what it has not finished is lost:'
+      : `These ${count} chats are still working. Updating stops them; what they have not finished is lost:`,
+  moreChats: (count: number) => (count === 1 ? 'and 1 more' : `and ${count} more`),
+  untitledChat: 'Untitled chat',
   tryAgain: 'Try again',
   itemAvailable: 'Update available',
   itemRequired: 'Update required',
@@ -142,6 +153,27 @@ export async function cancelAthenaUpdateDownload(bridge: AthenaAppUpdateApi | un
     // Refused (the row went off) or main did not answer.
   }
 }
+
+/** "Restart to update": main checks once more, starts the launcher's update mode, and quits. */
+export async function restartAthenaToUpdate(bridge: AthenaAppUpdateApi | undefined = api()): Promise<void> {
+  try {
+    setState(await bridge?.apply())
+  } catch {
+    // Refused (the row went off) or main did not answer: the app stays as it was.
+  }
+}
+
+/** The chats that are running a turn (what the quit dialog would list): an update stops them. */
+export interface RunningChats {
+  count: number
+  titles: string[]
+}
+
+export const $runningChats = computed([$workingSessionIds, $sessions], (ids, sessions): RunningChats => {
+  const titleById = new Map(sessions.map(session => [session.id, session.title?.trim() ?? '']))
+
+  return { count: ids.length, titles: ids.map(id => titleById.get(id) || UPDATE_TEXT.untitledChat) }
+})
 
 /** What the update surfaces say about the state. */
 export interface UpdateView {

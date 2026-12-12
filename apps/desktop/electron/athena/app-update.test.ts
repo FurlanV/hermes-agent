@@ -335,7 +335,8 @@ describe('installing the update check in main', () => {
       APP_UPDATE_CHANNELS.status,
       APP_UPDATE_CHANNELS.check,
       APP_UPDATE_CHANNELS.download,
-      APP_UPDATE_CHANNELS.cancel
+      APP_UPDATE_CHANNELS.cancel,
+      APP_UPDATE_CHANNELS.apply
     ])
     expect(handlers.get(APP_UPDATE_CHANNELS.status)?.(event)).toMatchObject({ installed: null, supported: false })
     expect(sent).toEqual([])

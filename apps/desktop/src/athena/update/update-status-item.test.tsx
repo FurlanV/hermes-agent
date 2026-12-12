@@ -41,6 +41,8 @@ const state = (patch: Partial<AppUpdateState> = {}): AppUpdateState => ({
   minVersion: '0.2.0-alpha.1',
   notes: '',
   platform: 'macos',
+  restartError: null,
+  restarting: false,
   status: 'up_to_date',
   supported: true,
   version: '0.2.0-alpha.12',
@@ -62,6 +64,7 @@ const flush = () => act(async () => await new Promise(resolve => setTimeout(reso
 
 async function start(initial: AppUpdateState | null, config: Partial<ClientConfigSnapshot> = {}) {
   const bridge: AthenaAppUpdateApi = {
+    apply: vi.fn(async () => initial as AppUpdateState),
     cancel: vi.fn(async () => ({ ...(initial as AppUpdateState), download: { phase: 'idle' as const } })),
     check: vi.fn(async () => initial as AppUpdateState),
     download: vi.fn(async () => ({
@@ -231,7 +234,7 @@ describe('downloading from the status bar (slice 07)', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
 
     await open()
-    expect(screen.getByTestId('athena-update-ready').textContent).toBe(UPDATE_TEXT.ready('0.2.0-alpha.13'))
+    expect(screen.getByTestId('athena-update-ready-text').textContent).toBe(UPDATE_TEXT.ready('0.2.0-alpha.13'))
   })
 
   test('a payload already downloaded at start is ready with no toast', async () => {

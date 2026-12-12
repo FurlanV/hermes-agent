@@ -15060,8 +15060,9 @@ installAthenaHpcSocket({
   }
 })
 
-// Athena (F27 slices 04 and 07): a running Athena asks the athena CLI every hour whether a newer build is served,
-// tells the windows, and downloads it when the user asks (a download ends when the app quits). Only while feature row
+// Athena (F27 slices 04, 07 and 08): a running Athena asks the athena CLI every hour whether a newer build is served,
+// tells the windows, downloads it when the user asks (a download ends when the app quits), and on "Restart to
+// update" starts the launcher's update mode and quits. Only while feature row
 // F27 is on; its channels (`athena:update:*`) are the row's.
 installAthenaAppUpdate({
   allWindows: () => BrowserWindow.getAllWindows(),
@@ -15073,6 +15074,12 @@ installAthenaAppUpdate({
   },
   onResume: listener => {
     void app.whenReady().then(() => powerMonitor.on('resume', listener))
+  },
+  // Slice 08: "Restart to update" started the launcher's update mode; quit the way upstream's update hand-off does,
+  // so no "still working" dialog stops it (the user confirmed in the popover) and the process really ends on macOS.
+  quitForUpdate: () => {
+    isQuittingForHandoff = true
+    app.quit()
   }
 })
 

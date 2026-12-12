@@ -63,6 +63,8 @@ const state = (patch: Partial<AppUpdateState> = {}): AppUpdateState => ({
   minVersion: '0.2.0-alpha.1',
   notes: '',
   platform: 'macos',
+  restartError: null,
+  restarting: false,
   status: 'up_to_date',
   supported: true,
   version: '0.2.0-alpha.12',
@@ -75,6 +77,7 @@ function stand(initial: AppUpdateState, next: AppUpdateState = initial) {
   let listener: ((value: AppUpdateState) => void) | null = null
 
   const bridge: AthenaAppUpdateApi = {
+    apply: vi.fn(async () => initial),
     cancel: vi.fn(async () => initial),
     check: vi.fn(async () => next),
     download: vi.fn(async () => initial),
