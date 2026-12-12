@@ -197,6 +197,34 @@ describe('the update-mode launcher command', () => {
     ])
   })
 
+  test('Windows: the Start Menu shortcut\'s command with -Update and the payload, the app\'s environment, no log file', () => {
+    const WIN = 'C:\\Users\\me\\AppData\\Local\\Athena'
+    const payload = `${WIN}\\desktop\\update-cache\\v\\athena-payload-v-windows-x64.zip`
+    const run = updateLauncherCommand(WIN, 'win32', { SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\me' }, payload, () => true)
+
+    expect(run).toEqual({
+      args: [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        `${WIN}\\share\\athena-desktop.ps1`,
+        '-Update',
+        '-Payload',
+        payload
+      ],
+      command: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      env: { ATHENA_INSTALL_ROOT: WIN, SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\me' },
+      logFile: null,
+      noteFile: null,
+      pidFile: null
+    })
+    expect(updateLauncherCommand(WIN, 'win32', {}, null, () => true)?.args.slice(-1)).toEqual(['-Update'])
+    expect(updateLauncherCommand(WIN, 'win32', {}, null, () => false)).toBeNull()
+  })
+
   test('no launcher in the install, or Linux: none', () => {
     expect(updateLauncherCommand(ROOT, 'darwin', env, null, () => false)).toBeNull()
     expect(updateLauncherCommand('/home/me/.local/share/athena', 'linux', env, null, () => true)).toBeNull()

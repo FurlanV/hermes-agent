@@ -2811,4 +2811,8 @@ when the user asks, and restarts to install it when the user says so. Before F27
   `logs/desktop.log`) and quits through `quitForUpdate` (`isQuittingForHandoff`, so the "still working" dialog is
   skipped and the process ends on macOS). A launcher that does not start leaves the app as it was, with the reason.
   The launcher fetches and runs the installer with the payload and opens the new build.
+- **On Windows (slice 09).** The same button starts `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle
+  Hidden -File <root>\share\athena-desktop.ps1 -Update [-Payload FILE]`, the Start Menu shortcut's command, with
+  the app's environment (`updateLauncherCommand`, win32). It is detached and hidden, so it outlives the app, and the
+  launcher logs by itself. Not run on a Windows PC yet (F27 slice 11).
 
