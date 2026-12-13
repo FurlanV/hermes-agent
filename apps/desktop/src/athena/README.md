@@ -3219,6 +3219,24 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Closed list: `listJobs`, `getJob`, `listJobRuns`, `getJobRun`, `listWorkloadExecutions`.
   - Tests: `electron/athena/expedition-jobs.test.ts` (the fields, no value of an environment variable, the mark, each
     failure, the output hook, the real plugin), `electron/athena/expedition-http.test.ts` (the pinned list).
+- **The overview (slice 29).** `jobs` with no `project_id` (and so no `job_id` or `run_id`) answers the overview
+  across the user's projects: `electron/athena/expedition-overview.ts`, class `ExpeditionOverview` (`read()`,
+  `forget()`), which main holds (`installAthenaExpeditionOverview`, in `main.ts`) and passes to the socket
+  (`InstallExpeditionSocketOptions.overview`); the Expedition page (slice 35) reads the same instance, so the agent and
+  the window share one read.
+  - One call for the jobs: `GET /api/v2/jobs` (closed list `listAllJobs`), one page of `EXPEDITION_OVERVIEW_PAGE` (200);
+    no walk of the projects. Of those, at most `EXPEDITION_OVERVIEW_MAX_JOBS` (50) are shown, taken in turn from each
+    project (the project changed last first), and the latest `EXPEDITION_OVERVIEW_RUNS` (3) runs of the first
+    `EXPEDITION_OVERVIEW_WITH_RUNS` (20) are read, then the failure reasons as `jobs` reads them (shared reader
+    `expeditionJobReader` in `expedition-jobs.ts`). At most 1 + 20 + 2 calls.
+  - Answer `overview` (`ExpeditionOverviewResult`): `jobs` (`ExpeditionWireJob` with `project_id`, `project_name`),
+    `projects`, `left_out` (projects of the page none of whose jobs is shown), `runs_not_read`, `more_jobs` (the
+    workbench has more jobs than the page), `truncated`, `summary` (`running`, `failed`, `succeeded`, `scheduled`),
+    `read_at`, `age_seconds`.
+  - Kept `EXPEDITION_OVERVIEW_KEEP_MS` (60 s): a read within it sends nothing; reads at the same time share one. A
+    failure is not kept; removing the key forgets it. Athena's jobs are marked from the kept ids at each read.
+  - Tests: `electron/athena/expedition-overview.test.ts` (one call, runs from two projects, the kept answer and its age,
+    the cap and what was left out, more than a page, the real plugin).
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it
@@ -3241,5 +3259,5 @@ table as well as the F02 and F14 ones.
 | `src/app/settings/index.tsx`        | The view `expedition` (`?tab=expedition`), Settings › Expedition: it is in `SETTINGS_VIEWS`, its page (`AthenaExpeditionSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`expeditionSettingsNavGroup`) follows "HPC cluster" (or "Model") while `useExpeditionSettingsListed` says Expedition is on, and `useExpeditionSettingsStockFallback` sends a stock build's `?tab=expedition` to the Settings home (F28 slice 10) |
 | `src/app/settings/types.ts`         | `SettingsView` gains `'expedition'` (F28 slice 10)                                                                                                                                                                                                         |
 | `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `expeditionPaletteEntries()`, the row that opens Settings › Expedition (`set-expedition`, `sp-expedition`) (F28 slice 10)                                                               |
-| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14); installs `installAthenaExpeditionSessions` (`electron/athena/expedition-agent-session.ts`), the session the agent proposes and only the window accepts, `athena:expedition:session:*`, row F28's, and passes it to the socket (F28 slice 21); installs `installAthenaExpeditionTrash` (`electron/athena/expedition-trash.ts`), the Trash row's channels, `athena:expedition:trash:*`, row F28's, over the same sessions (F28 slice 26) |
+| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14); installs `installAthenaExpeditionSessions` (`electron/athena/expedition-agent-session.ts`), the session the agent proposes and only the window accepts, `athena:expedition:session:*`, row F28's, and passes it to the socket (F28 slice 21); installs `installAthenaExpeditionTrash` (`electron/athena/expedition-trash.ts`), the Trash row's channels, `athena:expedition:trash:*`, row F28's, over the same sessions (F28 slice 26); installs `installAthenaExpeditionOverview` (`electron/athena/expedition-overview.ts`), the overview across projects kept a minute, and passes it to the socket (F28 slice 29) |
 | `src/app/contrib/wiring.tsx`        | Mounts `AthenaExpeditionSessionDialog` (`src/athena/managed/expedition-session-dialog.tsx`) beside the HPC dialogs: the session the agent proposes on the workbench, which only this dialog accepts (F28 slice 21) |

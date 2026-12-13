@@ -182,6 +182,16 @@ export const EXPEDITION_CALLS = Object.freeze({
     path: '/api/v2/projects/{project_id}/jobs',
     query: Object.freeze(['page_size', 'page_token', 'search_filter', 'sort'])
   }),
+  /**
+   * Every job the user can see, across their projects (slice 29, the overview of `expedition_jobs` with no project):
+   * `{jobs: [Job], next_page_token}`, each job with its `project` (`ShortProject`). The one call of the overview;
+   * main passes on what `listJobs` does, with the project's id and name. The specification gives it no sort.
+   */
+  listAllJobs: Object.freeze({
+    method: 'GET',
+    path: '/api/v2/jobs',
+    query: Object.freeze(['page_size', 'page_token', 'search_filter'])
+  }),
   /** One job of a project (slice 28): a `Job`, of which main passes on what `listJobs` does. */
   getJob: Object.freeze({ method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}' }),
   /**

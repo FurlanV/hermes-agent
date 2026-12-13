@@ -64,6 +64,7 @@ describe('the closed list', () => {
       getJob: { method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}' },
       getJobRun: { method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs/{run_id}' },
       getProject: { method: 'GET', path: '/api/v2/projects/{project_id}' },
+      listAllJobs: { method: 'GET', path: '/api/v2/jobs', query: ['page_size', 'page_token', 'search_filter'] },
       listCpuProfiles: { method: 'GET', path: '/api/v2/cpuprofiles', query: ['page_size', 'page_token'] },
       listGpuProfiles: { method: 'GET', path: '/api/v2/nodelabels', query: ['page_size', 'page_token'] },
       listJobRuns: {

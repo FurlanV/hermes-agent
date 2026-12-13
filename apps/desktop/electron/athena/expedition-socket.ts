@@ -26,7 +26,8 @@
 //   `expedition_files`), and the transfer's (slice 27, expedition-transfer.ts: `transfer`, level `full`, one file
 //   between the chat's working folder and the session's project, and `transfer_ask`, the hook's question before it;
 //   refusals recorded under `expedition_transfer`), and `jobs` (slice 28, expedition-jobs.ts, level `read`, no
-//   session: a project's jobs and runs, Athena's marked, a failed run's reason, environment variables by name). An
+//   session: a project's jobs and runs, Athena's marked, a failed run's reason, environment variables by name; with
+//   no project, slice 29's overview across the user's projects, expedition-overview.ts). An
 //   operation that works in a project declares `session` (what the user's permission there must allow): it answers
 //   `session_required` until the chat has an accepted session, and `session_read_only` where the permission does not
 //   allow it, before any call.
@@ -66,6 +67,7 @@ import {
   expeditionLevelOf,
   expeditionRefusalRecorder
 } from './expedition-level'
+import { ExpeditionOverview } from './expedition-overview'
 import { expeditionProjectsOp } from './expedition-projects'
 import type { ExpeditionSessionNeed } from './expedition-session-types'
 import { expeditionStatusOp } from './expedition-status-op'
@@ -133,6 +135,11 @@ export interface ExpeditionSocketOpsOptions {
    * and no `jobs` operation.
    */
   athenaDir?: string
+  /**
+   * Slice 29: the overview `jobs` answers with no project (expedition-overview.ts), the one main holds so the window's
+   * page shares it. Without it (tests of other rules) the operations make their own.
+   */
+  overview?: ExpeditionOverview
   /** Slice 46: the end of a run's output for `jobs` (expedition-jobs.ts `ExpeditionJobsOptions.output`). */
   runOutput?: ExpeditionJobsOptions['output']
   onRefused?: (tool: ExpeditionSocketOp['tool'], refusal: { code: string; subject: string }) => void
@@ -189,11 +196,16 @@ export function expeditionSocketOps(
         }
       : {}),
     // Slice 28: a project's jobs and runs, one job, or one run with its failure reason; Athena's jobs marked. Level
-    // `read`, no session, as `hpc_jobs`.
+    // `read`, no session, as `hpc_jobs`. Slice 29: with no project, the overview across the user's projects, kept a
+    // minute and shared with the window.
     ...(options.athenaDir
       ? {
           jobs: {
-            ...expeditionJobsOp(expedition, { athenaDir: options.athenaDir, output: options.runOutput }),
+            ...expeditionJobsOp(expedition, {
+              athenaDir: options.athenaDir,
+              output: options.runOutput,
+              overview: options.overview ?? new ExpeditionOverview(expedition, { athenaDir: options.athenaDir })
+            }),
             level: 'read',
             tool: 'expedition_jobs'
           }
@@ -236,6 +248,8 @@ export interface InstallExpeditionSocketOptions {
    * declares `session`, before a later slice adds a real one). Main never passes it.
    */
   ops?: ExpeditionSocketOps
+  /** Slice 29: the overview main holds (`installAthenaExpeditionOverview`), shared with the Expedition page. */
+  overview?: ExpeditionOverview
   /**
    * The agents' sessions (slice 21, `installAthenaExpeditionSessions`): the `session` operation, and the gate of every
    * operation that declares `session`. Without it (tests of other rules) such an operation answers `session_required`.
@@ -263,6 +277,7 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
     ...expeditionSocketOps(options.expedition, options.sessions ?? null, {
       athenaDir: options.athenaDir,
       onRefused: recordRefusal,
+      overview: options.overview,
       transfer: options.transfer
     }),
     ...options.ops

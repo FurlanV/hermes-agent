@@ -389,8 +389,8 @@ describe.skipIf(!posix)('`jobs` over the socket, against the stand-in', () => {
       status: 'not_found'
     })
 
+    // No project at all is the overview (slice 29, expedition-overview.test.ts), not a refusal.
     for (const args of [
-      {},
       { project_id: '' },
       { project_id: '../x' },
       { project_id: projectId, run_id: 'abc' },

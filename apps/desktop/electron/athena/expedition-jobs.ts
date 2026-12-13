@@ -4,8 +4,8 @@
 // (hpc-job-list.ts), over the workbench's job calls instead of Slurm.
 //
 // - **Level `read`, no session**, as `hpc_jobs` needs none: it reads, in a project the user can see (the workbench
-//   refuses the others: `not_permitted`, `not_found`). The request names the project (`project_id`); slice 29 adds the
-//   overview with no project, which this operation's arguments leave room for.
+//   refuses the others: `not_permitted`, `not_found`). The request names the project (`project_id`); with none it is
+//   the overview across the user's projects (slice 29, expedition-overview.ts), which names no job or run.
 // - **Only the fields it names.** Of a job: its id, its name, its script, its schedule (the cron text and its time
 //   zone), the job it runs after, and its environment variables **by name only**: the workbench's `environment` field
 //   is a JSON object as a string, which main parses and of which it passes on the keys, never a value (they often hold
@@ -33,6 +33,7 @@ import type { ExpeditionSocketCall } from './expedition-agent-session'
 import { type ExpeditionCallFailure, expeditionOpCall, isRecord } from './expedition-call'
 import { EXPEDITION_PARAMETERS } from './expedition-http'
 import { expeditionJobIsAthenas, type ExpeditionKeptJob, readExpeditionKeptJobs } from './expedition-kept-jobs'
+import type { ExpeditionOverview } from './expedition-overview'
 import type { HpcScrubber } from './hpc-scrub'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 
@@ -229,11 +230,18 @@ export interface ExpeditionJobsOptions {
    * none. Until slice 46 there is no reader, and such a run answers `no_output`.
    */
   output?: (request: ExpeditionRunOutputRequest) => Promise<ExpeditionRunOutput | null>
+  /**
+   * Slice 29: the overview across the user's projects, which a request with no project answers
+   * (expedition-overview.ts). The window's page shares it, so both read the workbench once. Without it a request
+   * with no project is a `bad_request`.
+   */
+  overview?: Pick<ExpeditionOverview, 'read'>
 }
 
 interface Request {
   jobId: null | string
-  projectId: string
+  /** Null: no project, the overview (slice 29). */
+  projectId: null | string
   runId: null | string
 }
 
@@ -250,7 +258,8 @@ function readArgs(args: Record<string, unknown>): Request {
   const usable =
     Object.keys(args).every(name => ARGUMENTS.includes(name)) &&
     (absent(chat) || (typeof chat === 'string' && chat.length <= MAX_CHAT_LENGTH)) &&
-    ID(projectId) &&
+    // Slice 29: no project is the overview, which names no job or run.
+    (absent(projectId) ? absent(jobId) && absent(runId) : ID(projectId)) &&
     (absent(jobId) || ID(jobId)) &&
     (absent(runId) || (ID(runId) && !absent(jobId)))
 
@@ -260,7 +269,7 @@ function readArgs(args: Record<string, unknown>): Request {
 
   return {
     jobId: absent(jobId) ? null : (jobId as string),
-    projectId: projectId as string,
+    projectId: absent(projectId) ? null : (projectId as string),
     runId: absent(runId) ? null : (runId as string)
   }
 }
@@ -290,7 +299,7 @@ export function expeditionEnvironmentNames(environment: unknown): string[] {
 }
 
 /** Run `work` over `items`, `AT_ONCE` at a time, in their order. */
-async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+export async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = []
 
   for (let at = 0; at < items.length; at += AT_ONCE) {
@@ -300,15 +309,30 @@ async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R
   return results
 }
 
-type JobsExpedition = Pick<Expedition, 'call' | 'scrubber'>
+export type JobsExpedition = Pick<Expedition, 'call' | 'scrubber'>
 
-/** The `jobs` operation over `expedition`. */
-export function expeditionJobsOp(
-  expedition: JobsExpedition,
-  options: ExpeditionJobsOptions
-): HpcSocketOp & {
-  run: (args: Record<string, unknown>, call: ExpeditionSocketCall) => Promise<Record<string, unknown>>
-} {
+/** What reads jobs and runs for an answer: shared by `jobs` and the overview (slice 29, expedition-overview.ts). */
+export interface ExpeditionJobReader {
+  /** Give each failed or timed-out run its reason (the executions, at most two pages). */
+  explain: (runs: readonly ExpeditionWireRun[]) => Promise<void>
+  /** The runs of a job, newest first, at most `size`; or why not. */
+  runsOf: (
+    projectId: string,
+    jobId: string,
+    size: number
+  ) => Promise<{ failure: ExpeditionCallFailure } | { more: boolean; runs: ExpeditionWireRun[] }>
+  /** A job as the agent is told it; null when the workbench's is not one. */
+  wireJob: (
+    body: Record<string, unknown>,
+    projectId: string,
+    kept: readonly ExpeditionKeptJob[]
+  ) => ExpeditionWireJob | null
+  /** A run as the agent is told it; null when the workbench's is not one. */
+  wireRun: (body: unknown) => ExpeditionWireRun | null
+}
+
+/** The reader of jobs and runs over `expedition`: only the fields named, every text scrubbed. */
+export function expeditionJobReader(expedition: JobsExpedition): ExpeditionJobReader {
   const scrub = (value: string): string => expedition.scrubber().text(value)
 
   const wireJob = (body: Record<string, unknown>, projectId: string, kept: readonly ExpeditionKeptJob[]) => {
@@ -425,6 +449,18 @@ export function expeditionJobsOp(
       }
     }
   }
+
+  return { explain, runsOf, wireJob, wireRun }
+}
+
+/** The `jobs` operation over `expedition`. */
+export function expeditionJobsOp(
+  expedition: JobsExpedition,
+  options: ExpeditionJobsOptions
+): HpcSocketOp & {
+  run: (args: Record<string, unknown>, call: ExpeditionSocketCall) => Promise<Record<string, unknown>>
+} {
+  const { explain, runsOf, wireJob, wireRun } = expeditionJobReader(expedition)
 
   const list = async (projectId: string, kept: readonly ExpeditionKeptJob[]): Promise<ExpeditionJobsResult> => {
     const answer = await expeditionOpCall(expedition, 'listJobs', {
@@ -557,6 +593,16 @@ export function expeditionJobsOp(
     deadlineMs: DEADLINE_MS,
     run: async args => {
       const request = readArgs(args)
+
+      // Slice 29: no project, the overview across the user's projects, which the window shares.
+      if (request.projectId === null) {
+        if (!options.overview) {
+          throw new HpcSocketError('bad_request')
+        }
+
+        return (await options.overview.read()) as Record<string, unknown>
+      }
+
       const kept = readExpeditionKeptJobs(options.athenaDir)
 
       const result =

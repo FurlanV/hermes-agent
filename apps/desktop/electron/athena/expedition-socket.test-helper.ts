@@ -14,6 +14,7 @@ import {
   type ExpeditionAgentSessionTimings,
   installAthenaExpeditionSessions
 } from './expedition-agent-session'
+import type { ExpeditionOverview } from './expedition-overview'
 import {
   EXPEDITION_SOCKET_FILES,
   type ExpeditionSocketOps,
@@ -48,6 +49,8 @@ export interface ExpeditionSocketTestOptions extends Omit<ExpeditionTestOptions,
   hasWindow?: boolean
   /** Slice 27: the transfer's limits (a smaller largest file). */
   transfer?: ExpeditionSocketOpsOptions['transfer']
+  /** Slice 29: makes the overview the socket shares (one with a test clock); default: the socket's own. */
+  overview?: (expedition: ExpeditionTestApp['expedition']) => ExpeditionOverview
 }
 
 export interface ExpeditionSocketTestApp extends ExpeditionTestApp {
@@ -77,7 +80,7 @@ export async function installExpeditionSocketForTest(
 ): Promise<ExpeditionSocketTestApp> {
   const features = options.features ?? { F28: 'on' }
 
-  const { checkModels, hasWindow, sessionTimings, socketOps, transfer, ...rest } = options
+  const { checkModels, hasWindow, overview, sessionTimings, socketOps, transfer, ...rest } = options
 
   const app = installExpeditionForTest({
     ...rest,
@@ -110,6 +113,7 @@ export async function installExpeditionSocketForTest(
     log: line => app.log.push(line),
     modelAllowed: checkModels ? undefined : everyModel,
     ops: socketOps,
+    overview: overview?.(app.expedition),
     sessions,
     timings: EXPEDITION_SOCKET_FAST,
     transfer

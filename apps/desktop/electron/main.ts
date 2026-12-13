@@ -76,6 +76,7 @@ import { installAthenaAppUpdate } from './athena/app-update'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
 import { installAthenaExpedition } from './athena/expedition'
 import { installAthenaExpeditionSessions } from './athena/expedition-agent-session'
+import { installAthenaExpeditionOverview } from './athena/expedition-overview'
 import { installAthenaExpeditionSocket } from './athena/expedition-socket'
 import { installAthenaExpeditionTrash } from './athena/expedition-trash'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
@@ -15089,6 +15090,13 @@ const athenaExpeditionSessions = installAthenaExpeditionSessions({
   log: rememberLog
 })
 
+// Athena (F28 slice 29): the overview across the user's projects, kept a minute, shared by the agent's
+// `expedition_jobs` with no project and the Expedition page.
+const athenaExpeditionOverview = installAthenaExpeditionOverview({
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  expedition: athenaExpedition
+})
+
 // Athena (F28 slice 14): the second local socket, the one the `athena_expedition` hermes plugin reaches the workbench
 // through. Main listens only while feature row F28 is on, and names it in `$HERMES_HOME/athena/expedition-socket.json`.
 installAthenaExpeditionSocket({
@@ -15097,6 +15105,7 @@ installAthenaExpeditionSocket({
   clientConfig: athenaClientConfig,
   expedition: athenaExpedition,
   log: rememberLog,
+  overview: athenaExpeditionOverview,
   sessions: athenaExpeditionSessions
 })
 
