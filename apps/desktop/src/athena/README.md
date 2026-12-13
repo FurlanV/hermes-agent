@@ -3128,6 +3128,32 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-files.test.ts` (a new file read back, the question and the overwrite, the
     refusals with nothing sent, level `read` and a read-only project, and the real plugin: no card for a new file, a
     refused card writes nothing, an accepted one replaces), `electron/athena/expedition-http.test.ts` (the upload).
+- **The files: delete to the trash and restore (slice 25, decision 8).** `files_delete` and `files_restore` (level
+  `full`, session `write`, tool `expedition_files`), as `hpc_files` has them.
+  - **Delete** moves the item to `<project>/.athena/trash/<time>-<random>/<name>` (`EXPEDITION_TRASH_FOLDER`; the
+    delete's folder is named by the HPC's `hpcTrashStamp`, now exported from `hpc-files.ts` with `HPC_TRASH_STAMP` and
+    `hpcTrashStampTime`). The trash record is the HPC's: `.athena-origin` (`EXPEDITION_TRASH_ORIGIN_FILE`) in the
+    delete's folder, the path the item was at in the project and a line's end (`expeditionTrashRecord`). Main looks
+    at the folder (`not_found` for nothing there), uploads the record (which makes the folder), then moves the item
+    with `renameFile` (`PATCH /api/v2/projects/{project_id}/files/{path}`, `{path: <new place>}`), now on the closed
+    list with `body: {path: 'path'}`: its body is exactly that field, checked against the `path` pattern, or the
+    request is refused `bad_body`. **The agent's delete never sends `DELETE`.** The user is asked first on a hermes
+    approval card each time: athena's hook asks `files_ask` with `action: 'delete'`, which answers `{status: 'ask',
+    kind, project_name}` for what is there, `go` for nothing; as for a write, the card is not a boundary. A move that
+    fails after the record was written leaves a folder with only its record.
+  - **Restore** takes `trash_path`, which must be an item of the trash (`expeditionTrashItemOf`: `.athena/trash/<a
+    delete's folder>/<name>`, not the record), and puts it back where its record says (`expeditionTrashOrigin`: read
+    with `downloadFile`, checked as any path the agent gives: in the project, not in `.athena`), never where the
+    request says. Main looks first and answers `exists` when something is at the place again: nothing is moved, the
+    item stays in the trash. `not_in_trash` for anything else. The record stays (Athena sends no delete), so the
+    folder then holds only its record.
+  - **Nothing empties the trash from the agent's side**: no socket operation does, the plugin has no such action,
+    and the closed list has no `DELETE` yet. Slice 26 adds the one `DELETE` (`…/files/{trash_path}`) for the user's
+    "Empty trash" in the window.
+  - Tests: `electron/athena/expedition-files.test.ts` (a file and a folder to the trash and back, the record, the
+    requests: a look, the record, a rename and never a delete; restore onto a path taken again; a record that leaves
+    the project; no operation empties the trash; level `read`; the real plugin: a refused card deletes nothing),
+    `electron/athena/expedition-http.test.ts` (the rename and its body).
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

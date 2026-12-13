@@ -36,7 +36,9 @@
 //
 // An upload (`upload`, F28 slice 24) sends one file as `multipart/form-data`, the part's name being the place in the
 // project: that name is a value like a path's, checked against its parameter's pattern before anything is sent, and
-// a call that is not an upload takes no file (`bad_body`). Its answer may be empty (`answer: 'empty'`).
+// a call that is not an upload takes no file (`bad_body`). Its answer may be empty (`answer: 'empty'`). A call whose
+// body names a place (`body`, F28 slice 25: a rename's new path) takes exactly those fields, each checked the same
+// way.
 
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
@@ -57,6 +59,11 @@ export interface ExpeditionCallSpec {
    * nothing at all (`body: null`): the specification gives an upload's answer no body.
    */
   readonly answer?: 'bytes' | 'empty'
+  /**
+   * F28 slice 25: the JSON body names a place: an object with exactly these fields, each a value of this parameter,
+   * checked against its pattern as a value in the path is (a rename's new `path`). Anything else is `bad_body`.
+   */
+  readonly body?: Readonly<Record<string, ExpeditionParameter>>
   /**
    * F28 slice 24: the body is one file, sent as `multipart/form-data`, whose part's name is a value of this
    * parameter (the place in the project), checked against its pattern as a value in the path is. Such a call takes
@@ -148,6 +155,17 @@ export const EXPEDITION_CALLS = Object.freeze({
     method: 'POST',
     path: '/api/v2/projects/{project_id}/files',
     upload: 'path'
+  }),
+  /**
+   * Move a file or a folder inside a project (slice 25): "update file metadata, such as renaming", with a `FileInfo`
+   * whose `path` is the new place, a value checked like a path's. The agent's delete is this move into
+   * `.athena/trash/`, and a restore the move back; neither ever sends a `DELETE`. Whether it moves into another folder
+   * is the spike's to try (slice 41); the stand-in does.
+   */
+  renameFile: Object.freeze({
+    body: Object.freeze({ path: 'path' }),
+    method: 'PATCH',
+    path: '/api/v2/projects/{project_id}/files/{path}'
   })
 } as const satisfies Record<string, ExpeditionCallSpec>)
 
@@ -567,8 +585,9 @@ function send<C extends ExpeditionCall>(
 /**
  * What a request sends, checked before anything is: a file as `multipart/form-data` for an upload (its place passes
  * the call's `upload` parameter's pattern, and holds no `"`, which the part's header cannot carry), the JSON body
- * otherwise, or nothing. Refused (`bad_body`) for an upload without its file or with a JSON body, and for a file given
- * to a call that is not an upload.
+ * otherwise (for a call that declares `body`, exactly its fields, each passing its parameter's pattern), or nothing.
+ * Refused (`bad_body`) for an upload without its file or with a JSON body, for a file given to a call that is not an
+ * upload, and for a body its call's `body` does not describe.
  */
 function requestBody(
   spec: ExpeditionCallSpec,
@@ -579,6 +598,24 @@ function requestBody(
   if (spec.upload === undefined) {
     if (file !== undefined) {
       throw new ExpeditionCallRefused('bad_body')
+    }
+
+    if (spec.body !== undefined) {
+      const fields = spec.body
+      const body = options.body as Record<string, unknown> | undefined
+      const names = body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : null
+
+      if (
+        names === null ||
+        names.length !== Object.keys(fields).length ||
+        names.some(name => {
+          const value = Object.hasOwn(fields, name) ? body![name] : undefined
+
+          return typeof value !== 'string' || !EXPEDITION_PARAMETERS[fields[name]!](value)
+        })
+      ) {
+        throw new ExpeditionCallRefused('bad_body')
+      }
     }
 
     return options.body === undefined

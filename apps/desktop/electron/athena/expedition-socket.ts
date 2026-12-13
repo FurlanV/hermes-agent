@@ -21,7 +21,9 @@
 //   proposes, only the user's answer in the Athena window accepts) and the file tool's, one per action (slice 23 on,
 //   expedition-files.ts: `files_list` and `files_read`, level `read`, in the session's project; `files_write`, level
 //   `full`, where the session allows writing, and `files_ask`, the plugin's hook's question before a write, which says
-//   whether the user is asked first on a card; a refusal of their rules is recorded under `expedition_files`). An
+//   whether the user is asked first on a card; `files_delete` and `files_restore`, level `full`, which move to the
+//   project's trash and back (no operation empties it); a refusal of their rules is recorded under
+//   `expedition_files`). An
 //   operation that works in a project declares `session` (what the user's permission there must allow): it answers
 //   `session_required` until the chat has an accepted session, and `session_read_only` where the permission does not
 //   allow it, before any call.
@@ -149,7 +151,11 @@ export function expeditionSocketOps(
     // Slice 24: write a file into the project, where the session allows writing. Over a file that exists the
     // plugin's hook shows a card first, when `files_ask` says so; the card is not a boundary.
     files_write: { ...files.write, level: 'full', session: 'write', tool: 'expedition_files' },
-    files_ask: { ...files.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_files' }
+    files_ask: { ...files.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_files' },
+    // Slice 25: delete moves an item to the project's trash (a card first, the hook's), restore moves it back where
+    // the trash recorded. No operation empties the trash: only the user does, from the window.
+    files_delete: { ...files.delete, level: 'full', session: 'write', tool: 'expedition_files' },
+    files_restore: { ...files.restore, level: 'full', session: 'write', tool: 'expedition_files' }
   }
 }
 

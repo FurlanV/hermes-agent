@@ -4,8 +4,9 @@
 // shell on the login node.
 //
 // - **One operation per action**, each with its own level and session need (expedition-socket.ts): `files_list` and
-//   `files_read` need level `read` and a session the user may read; `files_write` (slice 24) needs level `full` and a
-//   session the user may write. The tool is one, `expedition_files`, as `hpc_files` is.
+//   `files_read` need level `read` and a session the user may read; `files_write` (slice 24), `files_delete` and
+//   `files_restore` (slice 25) need level `full` and a session the user may write. The tool is one, `expedition_files`,
+//   as `hpc_files` is.
 // - **Only inside the session's project.** The agent never names the project: main builds every request from the
 //   project the user accepted for the chat (`call.session`, expedition-agent-session.ts) and the path the agent gave,
 //   relative to the project's own folder (`/home/cdsw` on the workbench). A path that leaves the project is refused
@@ -36,6 +37,21 @@
 //   is hermes's: main never hears of it and cannot tell a write the user accepted from one that never had a card (a
 //   request written straight to the socket, hermes set to skip cards). It guards against the model's mistakes; it is
 //   not a boundary. The level, the session's permission, the project and `.athena` are, and main checks those.
+// - **Delete moves to the trash** (slice 25, decision 8), as `hpc_files` does: `<project>/.athena/trash/<time>-<random>/
+//   <name>`, a delete's own folder named as the HPC's (`hpcTrashStamp`), which also holds `.athena-origin`, the path
+//   the item was deleted from in the project, one line. The record is uploaded first (which makes the folder), then
+//   the item is moved there with `renameFile` (`PATCH .../files/{path}` with the new `path`). The agent's delete never
+//   sends `DELETE`: nothing is removed by the agent. The user is asked first on a hermes approval card, each time
+//   (`files_ask` says what is at the path); as for a write, the card is not a boundary. A move that fails after the
+//   record was written leaves a delete's folder with only its record, which the trash (slice 26) shows as nothing and
+//   "Empty trash" removes.
+// - **Restore** (`files_restore`, `trash_path`) puts an item of the trash back where its record says, never where the
+//   request says: `trash_path` must be `.athena/trash/<a delete's folder>/<name>`, the record is read and checked
+//   like any path the agent gave (inside the project, not in `.athena`), and nothing is moved over something that is
+//   there again (`exists`): main looks first, and the stand-in's rename refuses a place that is taken. The record
+//   stays (Athena sends no delete but "Empty trash"'s): the folder then shows as nothing.
+// - **No tool call and no socket message empties the trash.** The one `DELETE` on the closed list (a path under
+//   `.athena/trash/`) is the user's "Empty trash" in the window (slice 26), and no operation here sends it.
 // - A refusal is answered `refused` with the rule's word and one sentence, and told to `onRefused`, which records it
 //   as a policy decision with surface `expedition` (expedition-level.ts): the rule and the action, never the path.
 // - A call that got no answer the tool can use is one word of expedition-call.ts (`not_configured`, `no_key`,
@@ -51,9 +67,11 @@ import {
   HPC_FILES_MAX_WRITE_BYTES,
   HPC_FILES_MIN_READ_BYTES,
   HPC_FILES_READ_BYTES,
+  HPC_TRASH_STAMP,
+  hpcTrashStamp,
   wholeText
 } from './hpc-files'
-import { HPC_ATHENA_FOLDER } from './hpc-files-node'
+import { HPC_ATHENA_FOLDER, HPC_TRASH_FOLDER, HPC_TRASH_ORIGIN_FILE } from './hpc-files-node'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 
 /** The folder of a project where Athena keeps its own things: closed to the file tool. */
@@ -63,6 +81,15 @@ export const EXPEDITION_ATHENA_FOLDER = HPC_ATHENA_FOLDER
 export const EXPEDITION_FILES_MAX_READ_BYTES = HPC_FILES_MAX_READ_BYTES
 export const EXPEDITION_FILES_READ_BYTES = HPC_FILES_READ_BYTES
 export const EXPEDITION_FILES_MIN_READ_BYTES = HPC_FILES_MIN_READ_BYTES
+
+/** The project's trash (slice 25): one folder per delete, named as the HPC's, the only place a delete moves to. */
+export const EXPEDITION_TRASH_FOLDER = `${HPC_ATHENA_FOLDER}/${HPC_TRASH_FOLDER}`
+
+/** In a delete's folder of the trash: where the item was in the project, one line (the HPC's name). */
+export const EXPEDITION_TRASH_ORIGIN_FILE = HPC_TRASH_ORIGIN_FILE
+
+/** The most bytes of a trash record that are read: a path and its line's end. */
+const ORIGIN_MAX_BYTES = 4097
 
 /** The largest content one write takes, in bytes (the HPC's). */
 export const EXPEDITION_FILES_MAX_WRITE_BYTES = HPC_FILES_MAX_WRITE_BYTES
@@ -79,6 +106,9 @@ const ONE_CALL_DEADLINE_MS = 60_000
 /** How long a write may take: the folder's listing, then the upload. */
 const TWO_CALLS_DEADLINE_MS = 90_000
 
+/** How long a delete or a restore may take: three or four calls (30 s at most each), with room. */
+const MOVE_DEADLINE_MS = 150_000
+
 /**
  * The question of the plugin's hook (`files_ask`) answers well within the hook's own wait for the Desktop (5 s
  * without a word, athena `ASK_TIMEOUTS`): its one listing gets `ASK_CALL_MS`.
@@ -88,10 +118,10 @@ const ASK_CALL_MS = 4000
 
 const MAX_CHAT_LENGTH = 256
 
-export type ExpeditionFilesAction = 'list' | 'read' | 'write'
+export type ExpeditionFilesAction = 'delete' | 'list' | 'read' | 'restore' | 'write'
 
 /** The actions the plugin's hook asks about before it lets a call run (`files_ask`). */
-export type ExpeditionFilesAsked = 'write'
+export type ExpeditionFilesAsked = 'delete' | 'write'
 
 /**
  * The rule a request was refused under:
@@ -127,9 +157,13 @@ export interface ExpeditionFileItem {
  *   workbench's paths cannot carry, too long; for a write also `"`, which an upload's part cannot name);
  * - `is_folder`: a write named a folder;
  * - `too_large`: the content of a write is over the limit;
+ * - `exists` (slice 25): a restore found something at the place the item came from: nothing was moved;
+ * - `not_in_trash`: a restore named a path that is not an item of the trash, or whose record does not say where it
+ *   came from (or says a place the file tool does not take);
  * - `session_required`: no session was given (the socket's gate answers it first; this is the operation's own).
  */
-export type ExpeditionFilesProblem = 'bad_path' | 'is_folder' | 'session_required' | 'too_large'
+export type ExpeditionFilesProblem =
+  'bad_path' | 'exists' | 'is_folder' | 'not_in_trash' | 'session_required' | 'too_large'
 
 /** The `result` of a file request. */
 export type ExpeditionFilesResult =
@@ -144,17 +178,19 @@ export type ExpeditionFilesResult =
     }
   | { code: ExpeditionFilesRefusalCode; message: string; status: 'refused' }
   | { bytes: number; created: boolean; path: string; status: 'written' }
+  | { path: string; status: 'deleted' | 'restored'; trash_path: string }
   | { items: ExpeditionFileItem[]; path: string; status: 'listed'; truncated: boolean }
   | { path?: string; status: ExpeditionCallFailure | ExpeditionFilesProblem }
 
 /**
  * The `result` of a `files_ask` request, the question of the plugin's hook before a call runs:
- * - `ask`: the user is asked first on a card (a write over a file that exists), naming the project;
+ * - `ask`: the user is asked first on a card (a write over a file that exists; a delete of what is there, with its
+ *   `kind`), naming the project;
  * - `go`: nothing to ask (a new file; or the call will be refused or fail by itself, and nothing will be done);
  * - `unchecked`: main could not find out (the workbench did not answer in time): the hook asks, to be safe.
  */
 export type ExpeditionFilesAskResult =
-  { project_name: string; status: 'ask' } | { status: 'go' } | { status: 'unchecked' }
+  { kind?: 'file' | 'folder'; project_name: string; status: 'ask' } | { status: 'go' } | { status: 'unchecked' }
 
 // eslint-disable-next-line no-control-regex -- the point: a control character is refused.
 const CONTROL = /[\u0000-\u001f\u007f]/
@@ -255,15 +291,43 @@ export function expeditionFileItems(body: unknown, folder: string): ExpeditionFi
   return items.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }
 
+/** An item of the trash, as the agent names it: its delete's folder and where the record is; null when not one. */
+export function expeditionTrashItemOf(path: string): null | { folder: string; record: string; stamp: string } {
+  const [stamp, name, ...more] = path.startsWith(`${EXPEDITION_TRASH_FOLDER}/`)
+    ? path.slice(EXPEDITION_TRASH_FOLDER.length + 1).split('/')
+    : []
+
+  if (!stamp || !HPC_TRASH_STAMP.test(stamp) || !name || name === EXPEDITION_TRASH_ORIGIN_FILE || more.length > 0) {
+    return null
+  }
+
+  const folder = `${EXPEDITION_TRASH_FOLDER}/${stamp}`
+
+  return { folder, record: `${folder}/${EXPEDITION_TRASH_ORIGIN_FILE}`, stamp }
+}
+
+/** What a delete writes in its folder of the trash: the path the item was at, one line. */
+export const expeditionTrashRecord = (origin: string): Buffer => Buffer.from(`${origin}\n`, 'utf8')
+
+/** The place a trash record names, read as any path the agent gives; null when it names none the tool takes. */
+export function expeditionTrashOrigin(record: Buffer): null | string {
+  const text = record.includes(0) ? null : wholeText(record, false, false)?.text.replace(/\n$/, '')
+  const checked = text ? expeditionFilePath(text) : null
+
+  return checked && 'path' in checked && checked.path !== '' && !insideAthenaFolder(checked.path) ? checked.path : null
+}
+
 /** What every file request may carry, and what each action adds. */
 const ARGUMENTS: Readonly<Record<'ask' | ExpeditionFilesAction, readonly string[]>> = {
   ask: ['action', 'chat', 'path', 'project_id'],
+  delete: ['chat', 'path', 'project_id'],
   list: ['chat', 'path', 'project_id'],
   read: ['chat', 'max_bytes', 'path', 'project_id'],
+  restore: ['chat', 'project_id', 'trash_path'],
   write: ['chat', 'content', 'path', 'project_id']
 }
 
-const ASKED: readonly string[] = ['write']
+const ASKED: readonly string[] = ['delete', 'write']
 
 interface Request {
   /** For `files_ask`: the action the hook asks about. */
@@ -275,11 +339,13 @@ interface Request {
   path: string
   /** The project the request names, to make sure; null when it names none. */
   projectId: null | string
+  /** For a restore: the item of the trash, as the agent gave it. */
+  trashPath: string
 }
 
 /** What a request asks for, or the refusal of arguments that do not say. */
 function readArgs(action: 'ask' | ExpeditionFilesAction, args: Record<string, unknown>): Request {
-  const { action: asked, chat, content, path, project_id: projectId } = args
+  const { action: asked, chat, content, path, project_id: projectId, trash_path: trashPath } = args
   const maxBytes = args.max_bytes ?? EXPEDITION_FILES_READ_BYTES
 
   const usable =
@@ -287,6 +353,7 @@ function readArgs(action: 'ask' | ExpeditionFilesAction, args: Record<string, un
     (chat === undefined || chat === null || (typeof chat === 'string' && chat.length <= MAX_CHAT_LENGTH)) &&
     (path === undefined || path === null || typeof path === 'string') &&
     (projectId === undefined || projectId === null || typeof projectId === 'string') &&
+    (action === 'restore' ? typeof trashPath === 'string' : true) &&
     Number.isSafeInteger(maxBytes) &&
     (maxBytes as number) >= EXPEDITION_FILES_MIN_READ_BYTES &&
     (maxBytes as number) <= EXPEDITION_FILES_MAX_READ_BYTES &&
@@ -303,11 +370,14 @@ function readArgs(action: 'ask' | ExpeditionFilesAction, args: Record<string, un
     content: typeof content === 'string' ? Buffer.from(content, 'utf8') : null,
     maxBytes: maxBytes as number,
     path: typeof path === 'string' ? path : '',
-    projectId: typeof projectId === 'string' && projectId !== '' ? projectId : null
+    projectId: typeof projectId === 'string' && projectId !== '' ? projectId : null,
+    trashPath: typeof trashPath === 'string' ? trashPath : ''
   }
 }
 
 export interface ExpeditionFilesOptions {
+  /** The time, for the name of a delete's folder in the trash (tests). */
+  now?: () => Date
   /** Told of each refusal: where it is recorded as a policy decision. Never given the path. */
   onRefused?: (refusal: { code: ExpeditionFilesRefusalCode; subject: ExpeditionFilesAction }) => void
 }
@@ -475,7 +545,128 @@ export function expeditionFilesOps(
         : { status: 'unchecked' }
     }
 
+    // A delete asks for whatever is there; a write only over a file.
+    if (request.asked === 'delete') {
+      return there.kind ? { kind: there.kind, project_name: session.projectName, status: 'ask' } : { status: 'go' }
+    }
+
     return there.kind === 'file' ? { project_name: session.projectName, status: 'ask' } : { status: 'go' }
+  }
+
+  const now = options.now ?? (() => new Date())
+
+  /** Move an item of the project to another place in it: the closed list's rename. */
+  const move = (from: string, to: string, projectId: string) =>
+    expeditionOpCall(expedition, 'renameFile', { body: { path: to }, params: { path: from, project_id: projectId } })
+
+  const remove = async (path: string, projectId: string): Promise<ExpeditionFilesResult> => {
+    const there = await what(path, projectId)
+
+    if ('failure' in there) {
+      return { path, status: there.failure }
+    }
+
+    if (!there.kind) {
+      return { path, status: 'not_found' }
+    }
+
+    const folder = `${EXPEDITION_TRASH_FOLDER}/${hpcTrashStamp(now())}`
+    const trashPath = `${folder}/${path.slice(path.lastIndexOf('/') + 1)}`
+
+    // The record first: it makes the delete's folder, and the item is never in the trash without it.
+    const recorded = await expeditionOpCall(expedition, 'uploadFile', {
+      file: { content: expeditionTrashRecord(path), path: `${folder}/${EXPEDITION_TRASH_ORIGIN_FILE}` },
+      params: { project_id: projectId }
+    })
+
+    if ('failure' in recorded) {
+      return { path, status: recorded.failure }
+    }
+
+    const moved = await move(path, trashPath, projectId)
+
+    if ('failure' in moved) {
+      return { path, status: moved.failure }
+    }
+
+    return { path, status: 'deleted', trash_path: trashPath }
+  }
+
+  const restore = async (
+    request: Request,
+    session: ExpeditionAcceptedSession | undefined
+  ): Promise<ExpeditionFilesResult> => {
+    if (!session) {
+      return { status: 'session_required' }
+    }
+
+    const projectId = session.values.projectId
+
+    if (request.projectId !== null && request.projectId !== projectId) {
+      return refused('other_project', 'restore')
+    }
+
+    const checked = expeditionFilePath(request.trashPath)
+
+    if ('refused' in checked) {
+      return refused(checked.refused, 'restore')
+    }
+
+    if ('problem' in checked || checked.path === '') {
+      return { status: 'bad_path' }
+    }
+
+    // Only an item of the trash, named as a delete names it; the place is the record's, never the request's.
+    const item = expeditionTrashItemOf(checked.path)
+    const trashPath = checked.path
+
+    if (!item) {
+      return { path: trashPath, status: 'not_in_trash' }
+    }
+
+    const record = await expeditionOpDownload(expedition, 'downloadFile', {
+      limits: { maxBytes: ORIGIN_MAX_BYTES },
+      params: { path: item.record, project_id: projectId }
+    })
+
+    if ('failure' in record) {
+      return { path: trashPath, status: record.failure === 'not_found' ? 'not_in_trash' : record.failure }
+    }
+
+    const origin = record.truncated ? null : expeditionTrashOrigin(record.bytes)
+
+    if (!origin) {
+      return { path: trashPath, status: 'not_in_trash' }
+    }
+
+    const inTrash = await what(trashPath, projectId)
+
+    if ('failure' in inTrash) {
+      return { path: trashPath, status: inTrash.failure }
+    }
+
+    if (!inTrash.kind) {
+      return { path: trashPath, status: 'not_in_trash' }
+    }
+
+    // Never over something: what is at the place again stays, and the item stays in the trash.
+    const there = await what(origin, projectId)
+
+    if ('failure' in there) {
+      return { path: origin, status: there.failure }
+    }
+
+    if (there.kind) {
+      return { path: origin, status: 'exists' }
+    }
+
+    const moved = await move(trashPath, origin, projectId)
+
+    if ('failure' in moved) {
+      return { path: origin, status: moved.failure }
+    }
+
+    return { path: origin, status: 'restored', trash_path: trashPath }
   }
 
   const read = async (path: string, projectId: string, maxBytes: number): Promise<ExpeditionFilesResult> => {
@@ -543,6 +734,17 @@ export function expeditionFilesOps(
       },
       TWO_CALLS_DEADLINE_MS
     ),
+    // Slice 25: a delete moves to the trash, a restore moves back where the record says. Neither sends a delete.
+    delete: op(
+      'delete',
+      async (request, call) => {
+        const where = place('delete', request, call.session, { root: false })
+
+        return 'result' in where ? where.result : remove(where.path, where.projectId)
+      },
+      MOVE_DEADLINE_MS
+    ),
+    restore: op('restore', async (request, call) => restore(request, call.session), MOVE_DEADLINE_MS),
     ask: op('ask', async (request, call) => ask(request, call.session), ASK_DEADLINE_MS)
   }
 }

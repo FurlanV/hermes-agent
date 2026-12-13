@@ -66,6 +66,7 @@ describe('the closed list', () => {
       listProjects: { method: 'GET', path: '/api/v2/projects', query: ['page_size', 'page_token', 'search_filter'] },
       listRuntimes: { method: 'GET', path: '/api/v2/runtimes', query: ['page_size', 'page_token'] },
       listUsersQuota: { method: 'GET', path: '/api/v2/usersquota', query: ['page_size', 'page_token'] },
+      renameFile: { body: { path: 'path' }, method: 'PATCH', path: '/api/v2/projects/{project_id}/files/{path}' },
       uploadFile: { answer: 'empty', method: 'POST', path: '/api/v2/projects/{project_id}/files', upload: 'path' },
       validateKey: { method: 'POST', path: '/api/v2/auth/validate_key' }
     })
@@ -488,6 +489,57 @@ describe('an upload (slice 24): one file as multipart, the part named by its pla
     expect(refusal(() => expeditionRequest(target, 'validateKey', KEY, { file: { content, path: 'a' } }))).toBe(
       'bad_body'
     )
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(workbench.requests).toEqual([])
+  })
+})
+
+describe('a rename (slice 25): a move inside a project, its new place checked like a path', () => {
+  test('moves a file into another folder of the project, which the stand-in makes', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const [pipelines] = workbench.projectList()
+
+    expect(
+      await expeditionRequest(target, 'renameFile', KEY, {
+        body: { path: '.athena/trash/20261213T040000Z-abcdef/hello.py' },
+        params: { path: 'scripts/hello.py', project_id: pipelines!.id }
+      })
+    ).toMatchObject({ body: { path: '.athena/trash/20261213T040000Z-abcdef/hello.py' }, status: 200 })
+    expect(workbench.readFile(pipelines!.id, 'scripts/hello.py')).toBeUndefined()
+    expect(workbench.readFile(pipelines!.id, '.athena/trash/20261213T040000Z-abcdef/hello.py')).toBeDefined()
+    expect(workbench.requests.at(-1)).toMatchObject({
+      body: JSON.stringify({ path: '.athena/trash/20261213T040000Z-abcdef/hello.py' }),
+      method: 'PATCH'
+    })
+  })
+
+  test('a new place that is not a path, a body with more or other fields, or none is refused; nothing is sent', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const params = { path: 'scripts/hello.py', project_id: 'p1' }
+
+    for (const body of [
+      undefined,
+      null,
+      'x',
+      [],
+      {},
+      { path: '' },
+      { path: '/etc/passwd' },
+      { path: '../other' },
+      { path: 'a:b' },
+      { path: 7 },
+      { path: 'ok.py', is_dir: true },
+      { name: 'ok.py' },
+      { __proto__: { path: 'ok.py' } }
+    ]) {
+      expect(
+        refusal(() => expeditionRequest(target, 'renameFile', KEY, { body, params })),
+        JSON.stringify(body)
+      ).toBe('bad_body')
+    }
 
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(workbench.requests).toEqual([])

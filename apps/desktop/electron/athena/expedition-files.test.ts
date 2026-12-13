@@ -19,11 +19,17 @@ import {
   EXPEDITION_FILES_MAX_WRITE_BYTES,
   EXPEDITION_FILES_READ_BYTES,
   EXPEDITION_FILES_REFUSALS,
+  EXPEDITION_TRASH_FOLDER,
+  EXPEDITION_TRASH_ORIGIN_FILE,
   expeditionFileItems,
-  expeditionFilePath
+  expeditionFilePath,
+  expeditionTrashItemOf,
+  expeditionTrashOrigin,
+  expeditionTrashRecord
 } from './expedition-files'
 import { EXPEDITION_LEVEL_REFUSED_TEXT } from './expedition-level'
 import { EXPEDITION_SESSION_CHANNELS, type ExpeditionSessionRequest } from './expedition-session-types'
+import { expeditionSocketOps } from './expedition-socket'
 import { installExpeditionSocketForTest } from './expedition-socket.test-helper'
 import {
   type ExpeditionStandin,
@@ -731,6 +737,352 @@ describe.skipIf(!posix)('writing over the socket (slice 24), against the stand-i
   })
 })
 
+describe('the trash (slice 25): where a delete goes and what it records', () => {
+  test('an item of the trash is `.athena/trash/<a delete`s folder>/<name>`, and nothing else is', () => {
+    expect(expeditionTrashItemOf('.athena/trash/20261213T040000Z-abc123/hello.py')).toEqual({
+      folder: '.athena/trash/20261213T040000Z-abc123',
+      record: '.athena/trash/20261213T040000Z-abc123/.athena-origin',
+      stamp: '20261213T040000Z-abc123'
+    })
+
+    for (const path of [
+      'scripts/hello.py',
+      '.athena/trash',
+      '.athena/trash/20261213T040000Z-abc123',
+      '.athena/trash/20261213T040000Z-abc123/.athena-origin',
+      '.athena/trash/20261213T040000Z-abc123/a/b',
+      '.athena/trash/yesterday/hello.py',
+      '.athena/runs/20261213T040000Z-abc123/x.log',
+      'x/.athena/trash/20261213T040000Z-abc123/hello.py'
+    ]) {
+      expect(expeditionTrashItemOf(path), path).toBeNull()
+    }
+
+    expect(EXPEDITION_TRASH_FOLDER).toBe('.athena/trash')
+    expect(EXPEDITION_TRASH_ORIGIN_FILE).toBe('.athena-origin')
+  })
+
+  test('the record is the path in the project, one line; one that leaves the project or names `.athena` names nothing', () => {
+    expect(expeditionTrashRecord('scripts/my run.py').toString()).toBe('scripts/my run.py\n')
+    expect(expeditionTrashOrigin(expeditionTrashRecord('scripts/my run.py'))).toBe('scripts/my run.py')
+    expect(expeditionTrashOrigin(Buffer.from('data/x.csv'))).toBe('data/x.csv')
+
+    for (const text of ['', '\n', '../x\n', '/etc/passwd\n', '.athena/runs/x\n', 'a\nb\n', 'a?b\n', '\u0000']) {
+      expect(expeditionTrashOrigin(Buffer.from(text)), JSON.stringify(text)).toBeNull()
+    }
+  })
+
+  test('no operation empties the trash or sends a delete: the socket has none', () => {
+    const ops = expeditionSocketOps({
+      call: async () => ({ failure: 'no_key' }),
+      download: async () => ({ failure: 'no_key' }),
+      onPause: () => () => {},
+      paused: false,
+      readConnection: async () => {},
+      scrubber: () => {
+        throw new Error('not used')
+      },
+      state: () => ({ baseUrl: null, key: { canSave: true, saved: false } })
+    })
+
+    expect(Object.keys(ops).filter(name => /empty|purge|remove|trash/.test(name))).toEqual([])
+  })
+})
+
+describe.skipIf(!posix)('delete to the trash and restore over the socket (slice 25), against the stand-in', () => {
+  const TRASHED = /^\.athena\/trash\/\d{8}T\d{6}Z-[0-9a-f]{6}\/hello\.py$/
+
+  test('a delete moves the file to the trash with its record, and it is nowhere else; no delete is sent', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+    const id = pipelines!.id
+
+    await accepted(app, id)
+
+    expect(
+      (await app.ask('files_ask', { action: 'delete', chat: 'chat-1', path: 'scripts/hello.py' }))?.result
+    ).toEqual({
+      kind: 'file',
+      project_name: 'Pipelines',
+      status: 'ask'
+    })
+
+    const before = fileCalls(standin).length
+
+    const deleted = (await app.ask('files_delete', { chat: 'chat-1', path: 'scripts/hello.py' }))?.result as {
+      trash_path: string
+    }
+
+    expect(deleted).toEqual({ path: 'scripts/hello.py', status: 'deleted', trash_path: expect.stringMatching(TRASHED) })
+
+    const folder = deleted.trash_path.slice(0, deleted.trash_path.lastIndexOf('/'))
+
+    expect(standin.paths(id)).toEqual(
+      [
+        '.athena/',
+        '.athena/trash/',
+        `${folder}/`,
+        `${folder}/.athena-origin`,
+        `${folder}/hello.py`,
+        'README.md',
+        'scripts/'
+      ].sort()
+    )
+    expect(standin.readFile(id, `${folder}/.athena-origin`)?.toString()).toBe('scripts/hello.py\n')
+    expect(standin.readFile(id, `${folder}/hello.py`)?.toString()).toBe('print("hello from the stand-in")\n')
+    // A look, the record, the move: a rename, never a delete.
+    expect(fileCalls(standin).slice(before)).toEqual([
+      `GET /api/v2/projects/${id}/files/scripts`,
+      `POST /api/v2/projects/${id}/files`,
+      `PATCH /api/v2/projects/${id}/files/scripts/hello.py`
+    ])
+    expect(standin.requests.find(r => r.method === 'PATCH')?.body).toBe(JSON.stringify({ path: deleted.trash_path }))
+    expect(standin.requests.some(r => r.method === 'DELETE')).toBe(false)
+  })
+
+  test('a folder goes to the trash with everything in it, and comes back whole', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+    const id = pipelines!.id
+
+    await accepted(app, id)
+
+    expect((await app.ask('files_ask', { action: 'delete', chat: 'chat-1', path: 'scripts' }))?.result).toEqual({
+      kind: 'folder',
+      project_name: 'Pipelines',
+      status: 'ask'
+    })
+
+    const deleted = (await app.ask('files_delete', { chat: 'chat-1', path: 'scripts' }))?.result as {
+      trash_path: string
+    }
+
+    expect(deleted.trash_path).toMatch(/^\.athena\/trash\/[^/]+\/scripts$/)
+    expect(standin.readFile(id, `${deleted.trash_path}/hello.py`)).toBeDefined()
+    expect(standin.paths(id).filter(file => file.startsWith('scripts'))).toEqual([])
+
+    expect((await app.ask('files_restore', { chat: 'chat-1', trash_path: deleted.trash_path }))?.result).toEqual({
+      path: 'scripts',
+      status: 'restored',
+      trash_path: deleted.trash_path
+    })
+    expect(standin.readFile(id, 'scripts/hello.py')?.toString()).toBe('print("hello from the stand-in")\n')
+  })
+
+  test('restore puts the item back where the record says; once back it is no longer in the trash', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+    const id = pipelines!.id
+
+    await accepted(app, id)
+
+    const { trash_path: trashPath } = (await app.ask('files_delete', { chat: 'chat-1', path: 'scripts/hello.py' }))
+      ?.result as { trash_path: string }
+
+    const before = fileCalls(standin).length
+
+    expect((await app.ask('files_restore', { chat: 'chat-1', trash_path: trashPath }))?.result).toEqual({
+      path: 'scripts/hello.py',
+      status: 'restored',
+      trash_path: trashPath
+    })
+    expect(standin.readFile(id, 'scripts/hello.py')?.toString()).toBe('print("hello from the stand-in")\n')
+    expect(standin.readFile(id, trashPath)).toBeUndefined()
+    // The record, a look in the trash, a look at the place, the move back.
+    expect(fileCalls(standin).slice(before)).toEqual([
+      `POST /api/v2/projects/${id}/files/${trashPath.slice(0, trashPath.lastIndexOf('/'))}/.athena-origin:download`,
+      `GET /api/v2/projects/${id}/files/${trashPath.slice(0, trashPath.lastIndexOf('/'))}`,
+      `GET /api/v2/projects/${id}/files/scripts`,
+      `PATCH /api/v2/projects/${id}/files/${trashPath}`
+    ])
+    expect((await app.ask('files_restore', { chat: 'chat-1', trash_path: trashPath }))?.result).toEqual({
+      path: trashPath,
+      status: 'not_in_trash'
+    })
+    expect(standin.requests.some(r => r.method === 'DELETE')).toBe(false)
+  })
+
+  test('restore onto a path that exists again is refused, and the item stays in the trash', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+    const id = pipelines!.id
+
+    await accepted(app, id)
+
+    const { trash_path: trashPath } = (await app.ask('files_delete', { chat: 'chat-1', path: 'scripts/hello.py' }))
+      ?.result as { trash_path: string }
+
+    expect(
+      (await app.ask('files_write', { chat: 'chat-1', content: 'new\n', path: 'scripts/hello.py' }))?.result
+    ).toMatchObject({ created: true, status: 'written' })
+
+    const patches = standin.requests.filter(r => r.method === 'PATCH').length
+
+    expect((await app.ask('files_restore', { chat: 'chat-1', trash_path: trashPath }))?.result).toEqual({
+      path: 'scripts/hello.py',
+      status: 'exists'
+    })
+    expect(standin.readFile(id, 'scripts/hello.py')?.toString()).toBe('new\n')
+    expect(standin.readFile(id, trashPath)?.toString()).toBe('print("hello from the stand-in")\n')
+    expect(standin.requests.filter(r => r.method === 'PATCH')).toHaveLength(patches)
+  })
+
+  test('restore follows the record, never the request; a record that leaves the project restores nothing', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+    const id = pipelines!.id
+    const folder = '.athena/trash/20261201T120000Z-abcdef'
+
+    standin.writeFile(id, `${folder}/moved.txt`, 'kept')
+    standin.writeFile(id, `${folder}/.athena-origin`, 'notes/moved.txt\n')
+    standin.writeFile(id, '.athena/trash/20261201T120000Z-bad000/x.txt', 'x')
+    standin.writeFile(id, '.athena/trash/20261201T120000Z-bad000/.athena-origin', '../../escape.txt\n')
+    standin.writeFile(id, '.athena/trash/20261201T120000Z-bad111/x.txt', 'x')
+    standin.writeFile(id, '.athena/trash/20261201T120000Z-bad111/.athena-origin', '.athena/runs/x.txt\n')
+    standin.writeFile(id, '.athena/trash/20261201T120000Z-bad222/x.txt', 'x')
+
+    await accepted(app, id)
+
+    expect((await app.ask('files_restore', { chat: 'chat-1', trash_path: `${folder}/moved.txt` }))?.result).toEqual({
+      path: 'notes/moved.txt',
+      status: 'restored',
+      trash_path: `${folder}/moved.txt`
+    })
+    expect(standin.readFile(id, 'notes/moved.txt')?.toString()).toBe('kept')
+
+    for (const stamp of ['bad000', 'bad111', 'bad222']) {
+      const trashPath = `.athena/trash/20261201T120000Z-${stamp}/x.txt`
+
+      expect((await app.ask('files_restore', { chat: 'chat-1', trash_path: trashPath }))?.result, stamp).toEqual({
+        path: trashPath,
+        status: 'not_in_trash'
+      })
+    }
+
+    expect(standin.paths(id).some(file => file.includes('escape'))).toBe(false)
+  })
+
+  test('a path that is no item of the trash is not_in_trash; one outside the project, or another project, is refused', async () => {
+    const standin = await standinWith()
+    const [pipelines, shared] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+    const before = fileCalls(standin).length
+
+    for (const trashPath of [
+      'scripts/hello.py',
+      '.athena/trash',
+      '.athena/trash/20261201T120000Z-abcdef/.athena-origin',
+      '.athena/trash/not-a-stamp/hello.py'
+    ]) {
+      expect((await app.ask('files_restore', { chat: 'chat-1', trash_path: trashPath }))?.result, trashPath).toEqual({
+        path: trashPath,
+        status: 'not_in_trash'
+      })
+    }
+
+    expect((await app.ask('files_restore', { chat: 'chat-1', trash_path: '../x' }))?.result).toMatchObject({
+      code: 'outside_project',
+      status: 'refused'
+    })
+    expect(
+      (await app.ask('files_restore', { chat: 'chat-1', project_id: shared!.id, trash_path: '.athena/trash/x/y' }))
+        ?.result
+    ).toMatchObject({ code: 'other_project', status: 'refused' })
+    expect(await app.ask('files_restore', { chat: 'chat-1', path: 'scripts/hello.py' })).toMatchObject({
+      error: 'bad_request'
+    })
+    expect(fileCalls(standin).slice(before)).toEqual([])
+  })
+
+  test('a delete of `.athena`, of the project`s folder, outside the project or of nothing does nothing', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const id = pipelines!.id
+
+    standin.writeFile(id, '.athena/trash/20261201T120000Z-abcdef/x.txt', 'x')
+
+    const app = await startFilesApp(standin)
+
+    await accepted(app, id)
+    const before = fileCalls(standin).length
+
+    for (const [path, result] of [
+      ['.athena', { code: 'athena_folder', status: 'refused' }],
+      ['.athena/trash', { code: 'athena_folder', status: 'refused' }],
+      ['.athena/trash/20261201T120000Z-abcdef/x.txt', { code: 'athena_folder', status: 'refused' }],
+      ['../other', { code: 'outside_project', status: 'refused' }],
+      ['', { status: 'bad_path' }],
+      ['.', { status: 'bad_path' }]
+    ] as const) {
+      expect((await app.ask('files_delete', { chat: 'chat-1', path }))?.result, path).toMatchObject(result)
+    }
+
+    expect(fileCalls(standin).slice(before)).toEqual([])
+    expect((await app.ask('files_delete', { chat: 'chat-1', path: 'missing.txt' }))?.result).toEqual({
+      path: 'missing.txt',
+      status: 'not_found'
+    })
+    expect(standin.requests.some(r => r.method === 'POST' && r.path.endsWith('/files'))).toBe(false)
+    expect(standin.readFile(id, '.athena/trash/20261201T120000Z-abcdef/x.txt')).toBeDefined()
+  })
+
+  test('no socket message empties the trash: there is no such operation, and nothing is deleted', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const id = pipelines!.id
+    const item = '.athena/trash/20261201T120000Z-abcdef/x.txt'
+
+    standin.writeFile(id, item, 'x')
+
+    const app = await startFilesApp(standin)
+
+    await accepted(app, id)
+
+    for (const op of ['empty_trash', 'files_empty_trash', 'trash_empty', 'files_empty', 'files_purge']) {
+      expect(await app.ask(op, { chat: 'chat-1' }), op).toMatchObject({ error: 'unknown_op', ok: false })
+    }
+
+    for (const args of [{ action: 'empty_trash' }, { empty: true }, { path: item, permanent: true }]) {
+      expect(await app.ask('files_delete', { chat: 'chat-1', ...args }), JSON.stringify(args)).toMatchObject({
+        error: 'bad_request'
+      })
+    }
+
+    expect(standin.readFile(id, item)?.toString()).toBe('x')
+    expect(standin.requests.some(r => r.method === 'DELETE')).toBe(false)
+  })
+
+  test('under level `read` a delete and a restore are refused in main, and nothing is sent', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin, { level: 'read' })
+
+    await accepted(app, pipelines!.id)
+    const before = fileCalls(standin).length
+
+    for (const [op, args] of [
+      ['files_ask', { action: 'delete', path: 'scripts/hello.py' }],
+      ['files_delete', { path: 'scripts/hello.py' }],
+      ['files_restore', { trash_path: '.athena/trash/20261201T120000Z-abcdef/x.txt' }]
+    ] as const) {
+      expect(await app.ask(op, { chat: 'chat-1', ...args }), op).toMatchObject({ error: 'level_not_allowed' })
+    }
+
+    expect(fileCalls(standin).slice(before)).toEqual([])
+    expect(decisions().map(entry => entry.target)).toEqual([
+      'level_not_allowed:files_delete',
+      'level_not_allowed:files_restore'
+    ])
+  })
+})
+
 // The real other half, when an athena checkout with its venv is present: the plugin's own `expedition_files`, called
 // as hermes calls it (the route, the model rule's hook, then the tool), against the socket of this build.
 const athenaRepo = process.env.ATHENA_REPO ?? path.join(homedir(), 'Documents/Projects/sickkids/athena')
@@ -914,5 +1266,58 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin',
     expect(write).toMatchObject({ card: null, ran: true })
     expect(write.answer).toMatchObject({ status: 'level_not_allowed' })
     expect(standin.readFile(pipelines!.id, 'scripts/hello.py')?.toString()).toBe('print("hello from the stand-in")\n')
+  })
+
+  test('`expedition_files` deletes only after the card, to the trash, and restores with no card, never over a file', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const id = pipelines!.id
+    const app = await startFilesApp(standin, { checkModels: true, config: allowed })
+
+    await accepted(app, id, 'chat-1', async () => (await tool('expedition_session', { project_id: id })).answer)
+
+    const refused = await tool('expedition_files', { action: 'delete', path: 'scripts/hello.py' }, 'reject')
+
+    expect(refused).toMatchObject({ card: { action: 'approve' }, ran: false })
+    expect(refused.card!.message).toMatch(/scripts\/hello\.py/)
+    expect(refused.card!.message).toMatch(/Pipelines/)
+    expect(refused.card!.message).toMatch(/trash/)
+    expect(standin.readFile(id, 'scripts/hello.py')).toBeDefined()
+    expect(standin.requests.some(r => r.method === 'PATCH' || r.method === 'DELETE')).toBe(false)
+
+    const deleted = await tool('expedition_files', { action: 'delete', path: 'scripts/hello.py' })
+
+    expect(deleted).toMatchObject({ card: { action: 'approve' }, ran: true })
+    expect(deleted.answer).toMatchObject({ path: 'scripts/hello.py', status: 'deleted' })
+    expect(deleted.card!.rule_key).not.toBe(refused.card!.rule_key)
+
+    const trashPath = deleted.answer!.trash_path as string
+
+    expect(standin.readFile(id, 'scripts/hello.py')).toBeUndefined()
+    expect(standin.readFile(id, trashPath)).toBeDefined()
+
+    // Something is at the place again: the restore is refused and the item stays in the trash.
+    await tool('expedition_files', { action: 'write', content: 'again\n', path: 'scripts/hello.py' })
+
+    const blocked = await tool('expedition_files', { action: 'restore', path: trashPath })
+
+    expect(blocked).toMatchObject({ card: null, ran: true })
+    expect(blocked.answer).toMatchObject({ status: 'exists' })
+    expect(standin.readFile(id, trashPath)).toBeDefined()
+
+    // Gone again (a card, accepted), the item goes back where it was.
+    await tool('expedition_files', { action: 'delete', path: 'scripts/hello.py' })
+
+    const restored = await tool('expedition_files', { action: 'restore', path: trashPath })
+
+    expect(restored).toMatchObject({ card: null, ran: true })
+    expect(restored.answer).toMatchObject({ path: 'scripts/hello.py', status: 'restored', trash_path: trashPath })
+    expect(standin.readFile(id, 'scripts/hello.py')?.toString()).toBe('print("hello from the stand-in")\n')
+
+    // The plugin has no way to empty the trash, and nothing was ever deleted.
+    expect((await tool('expedition_files', { action: 'empty_trash' })).answer).toMatchObject({
+      status: 'bad_arguments'
+    })
+    expect(standin.requests.some(r => r.method === 'DELETE')).toBe(false)
   })
 })
