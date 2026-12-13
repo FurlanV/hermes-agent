@@ -11,7 +11,12 @@
 //   again for every request: with it off every request is refused (`unavailable`).
 // - What a refused request is told (`EXPEDITION_SOCKET_ERRORS`) is fixed text about Expedition, with nothing of the
 //   request in it. The log names the listen path and a refused proof, never the pointer's secret or an argument.
-// - The operations (`EXPEDITION_SOCKET_OPS`, one per tool of the plugin): `status` (expedition-status-op.ts). The
+// - "Pause Expedition access" (slice 16, `Expedition.paused` and `onPause`): while the user has the switch on, every
+//   request is answered `paused`, whatever it asks for (`status` too), before the operation is looked up. When the
+//   switch is turned on, the requests being worked on are answered `paused` at once (`HpcSocketServer.pause`), and
+//   the agent's Expedition dialogs close: a later slice's dialog subscribes with `Expedition.onPause`. Runs on the
+//   workbench go on, and the window's own calls (Test connection, the status bar's read) are not behind the socket.
+// - The operations (one per tool of the plugin): `status` (expedition-status-op.ts). The
 //   model rule (slice 17) is not here yet: every model's request is admitted.
 
 import type { AthenaClientConfig } from './client-config'
@@ -52,8 +57,8 @@ export interface InstallExpeditionSocketOptions {
   athenaDir: string
   /** The running client-config source: its snapshot says whether row F28 is on. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
-  /** Expedition in main (`installAthenaExpedition`): the key, the workbench and the connection. */
-  expedition: Pick<Expedition, 'readConnection' | 'state'>
+  /** Expedition in main (`installAthenaExpedition`): the key, the workbench, the connection and the pause. */
+  expedition: Pick<Expedition, 'onPause' | 'paused' | 'readConnection' | 'state'>
   log: (line: string) => void
   platform?: NodeJS.Platform
   runtimeDir?: string
@@ -79,9 +84,19 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
       // Where Expedition stands: not configured, no key, key refused, unreachable or connected (as whom).
       status: expeditionStatusOp(options.expedition)
     },
+    paused: () => options.expedition.paused,
     platform: options.platform,
     runtimeDir: options.runtimeDir,
     timings: options.timings
+  })
+
+  // "Pause Expedition access" (slice 16). From here on `admit` refuses every request; the ones under way are answered
+  // now. The agent's dialogs (a later slice's session and job dialogs) close on the same news, by their own
+  // `Expedition.onPause`. Runs on the workbench, the key and the connection are not touched.
+  const unpause = options.expedition.onPause(now => {
+    if (now) {
+      server.pause()
+    }
   })
 
   const reconcile = () => {
@@ -97,6 +112,7 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
   // A config that arrives while the app is quitting must not open the socket again.
   const quit = () => {
     unsubscribe()
+    unpause()
     server.stop()
   }
 

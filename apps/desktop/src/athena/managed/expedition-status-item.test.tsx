@@ -63,6 +63,7 @@ function fakeMain(initial: ExpeditionState) {
 
       return () => listeners.delete(callback)
     },
+    pause: vi.fn(async () => main.current),
     remove: vi.fn(async () => main.current),
     save: vi.fn(async () => ({ ok: true as const, state: main.current })),
     status: vi.fn(async () => main.current),

@@ -22,9 +22,15 @@
 // - Before a key expires (slice 47, expedition-key-expiry.ts): once a day while connected, main reads the user's key
 //   list and tells the window, as `expiring`, the comment and expiry date of each key that expires within 14 days.
 //   Nothing else of the list leaves main, and it is for the window only: never for the agent.
+// - "Pause Expedition access" (slice 16, `setPaused`): one switch that stops the agent's Expedition tools at once.
+//   Main keeps whether it is on (`paused`, in `expedition.json`, so it is still on after a restart) and tells whoever
+//   asked to be told (`onPause`): the Expedition socket (expedition-socket.ts) then refuses every request of the
+//   agent's tools and answers the ones under way, and the agent's Expedition dialogs close (later slices subscribe).
+//   Runs on the workbench go on. Test connection, the status read and the window's own calls are the user's, so
+//   they still work. Removing the key keeps the pause: only the switch ends it.
 // - The workbench is trusted as the system trusts it. Tests reach the stand-in (expedition-standin.ts) through
 //   `workbench` (its address, which has a port the config refuses, and its authority); main never sets it.
-// - Over guarded IPC (`athena:expedition:status|save|remove|test`, pushed on `athena:expedition:changed`). The
+// - Over guarded IPC (`athena:expedition:status|save|remove|test|pause`, pushed on `athena:expedition:changed`). The
 //   channels are feature row F28's: they are not registered while the row is off, and each call asks the row again.
 //   Only the main frame of
 //   one of the app's own windows may call them, and never in a stock build (`expeditionWindowChannel`, the twin of
@@ -39,6 +45,7 @@ import { validateExpeditionKey } from './expedition-connection'
 import { ExpeditionCredential } from './expedition-credential'
 import type { ExpeditionHttpLimits, ExpeditionTarget } from './expedition-http'
 import { ExpeditionKeyExpiry, type ExpeditionKeyExpiryTimings, readExpeditionKeyList } from './expedition-key-expiry'
+import { readExpeditionPaused, writeExpeditionPaused } from './expedition-settings'
 import { EXPEDITION_REFUSING, ExpeditionStatus, type ExpeditionStatusTimings } from './expedition-status'
 import {
   checkExpeditionKey,
@@ -82,6 +89,10 @@ export interface ExpeditionOptions {
 export class Expedition {
   /** Who is told when the key is removed (`onRemoved`). */
   private readonly removedListeners = new Set<() => void>()
+  /** Who is told when the pause switch is turned (`onPause`). */
+  private readonly pauseListeners = new Set<(paused: boolean) => void>()
+  /** Whether the user has paused Athena's access to Expedition. Read from the file once: main is its only writer. */
+  private pausedNow: boolean
   private readonly log: (line: string) => void
   /** The connection test that is running (a second request gets its answer). */
   private testing: null | Promise<ExpeditionTestResult> = null
@@ -92,6 +103,7 @@ export class Expedition {
 
   constructor(private readonly options: ExpeditionOptions) {
     this.log = options.log ?? (() => {})
+    this.pausedNow = readExpeditionPaused(options.athenaDir)
     this.expiry = new ExpeditionKeyExpiry({
       key: () => options.credential.usableKey(),
       list: (target, key, username) => readExpeditionKeyList(target, key, username, options.httpLimits),
@@ -123,6 +135,54 @@ export class Expedition {
     return this.options.credential
   }
 
+  /** Whether the user has paused Athena's access to Expedition: asked for every request of the agent's tools. */
+  get paused(): boolean {
+    return this.pausedNow
+  }
+
+  /**
+   * Be told each time the pause switch is turned, with what it now says (slice 16). The Expedition socket answers the
+   * requests under way; a dialog of the agent's (a session, a job) closes when it is told `true`. Returns the
+   * unsubscribe.
+   */
+  onPause(listener: (paused: boolean) => void): () => void {
+    this.pauseListeners.add(listener)
+
+    return () => {
+      this.pauseListeners.delete(listener)
+    }
+  }
+
+  /**
+   * Turn the pause switch (`{ paused: true | false }`; anything else changes nothing). Paused takes effect at once and
+   * whatever the disk says: a file that cannot be written only means the pause is not kept over a restart.
+   */
+  setPaused(input: unknown): ExpeditionState {
+    const paused = (input as { paused?: unknown } | null | undefined)?.paused
+
+    if (typeof paused !== 'boolean' || paused === this.pausedNow) {
+      return this.state()
+    }
+
+    this.pausedNow = paused
+
+    try {
+      writeExpeditionPaused(this.options.athenaDir, paused)
+    } catch (error) {
+      this.log(
+        `[athena] expedition: the pause was not saved: ${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+
+    this.log(`[athena] expedition: the agent's Expedition access is ${paused ? 'paused' : 'on again'}`)
+
+    for (const listener of this.pauseListeners) {
+      listener(paused)
+    }
+
+    return this.changed()
+  }
+
   /** The workbench's address under the current config; null when Expedition is not configured. */
   baseUrl(): null | string {
     return expeditionConfig(this.options.snapshot())?.baseUrl ?? null
@@ -137,7 +197,8 @@ export class Expedition {
       baseUrl: this.baseUrl(),
       ...(connection ? { connection } : {}),
       ...(expiring.length > 0 ? { expiring: expiring.map(item => ({ ...item })) } : {}),
-      key
+      key,
+      ...(this.pausedNow ? { paused: true as const } : {})
     }
   }
 
@@ -397,6 +458,11 @@ export function installAthenaExpedition(options: InstallExpeditionOptions): Expe
   options.ipcMain.handle(
     EXPEDITION_CHANNELS.remove,
     guarded(EXPEDITION_CHANNELS.remove, () => expedition.remove())
+  )
+  options.ipcMain.handle(
+    EXPEDITION_CHANNELS.pause,
+    // The user's own switch: it stops the agent's tools, never the window's calls.
+    guarded(EXPEDITION_CHANNELS.pause, payload => expedition.setPaused(payload))
   )
   options.ipcMain.handle(
     EXPEDITION_CHANNELS.test,

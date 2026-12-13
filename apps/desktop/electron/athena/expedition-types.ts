@@ -23,6 +23,11 @@ export const EXPEDITION_STATUS_ITEM_ENTRY = `statusbar:${EXPEDITION_STATUS_ITEM_
 export const EXPEDITION_CHANNELS = Object.freeze({
   /** main → every window: the state after each change. */
   changed: 'athena:expedition:changed',
+  /**
+   * renderer → main: `{ paused }`, the "Pause Expedition access" switch (slice 16). Paused, main refuses every request
+   * of the agent's Expedition tools; the window's own calls go on.
+   */
+  pause: 'athena:expedition:pause',
   /** renderer → main: remove the saved key (slice 11). */
   remove: 'athena:expedition:remove',
   /** renderer → main: `{ key }`, save the key the user entered (slice 11). Never answered back. */
@@ -122,6 +127,11 @@ export interface ExpeditionState {
   baseUrl: null | string
   /** The key: whether one is saved, and how. */
   key: ExpeditionKeyState
+  /**
+   * Present, and true, while the user has paused Athena's access to Expedition (slice 16): main answers every request
+   * of the agent's Expedition tools with `paused`. Absent while access is not paused.
+   */
+  paused?: true
 }
 
 /**
@@ -182,6 +192,11 @@ export type ExpeditionSaveResult = { ok: false; problem: ExpeditionKeyProblem } 
 /** `window.athenaDesktop.expedition`. The calls reject while row F28 is off, in a stock build and outside Electron. */
 export interface AthenaExpeditionApi {
   onChanged: (callback: (state: ExpeditionState) => void) => () => void
+  /**
+   * Pause Athena's access to Expedition, or turn it back on (slice 16). Paused, main refuses every request of the
+   * agent's Expedition tools; Test connection and the window's own calls still work. Answers the state.
+   */
+  pause: (paused: boolean) => Promise<ExpeditionState>
   /** Remove the saved key: the file, and the key in memory. */
   remove: () => Promise<ExpeditionState>
   /** Save the key the user entered. It is handed to main once and never answered back. */

@@ -1,0 +1,95 @@
+// The Expedition socket in main for the tests (F28 slices 14 to 16): `installExpeditionForTest` (expedition.test-helper.ts)
+// with `installAthenaExpeditionSocket` over the same `Expedition` and client config, reaching the stand-in workbench
+// (expedition-standin.ts) at the address and with the authority a test gives. The plugin's half of the protocol is
+// hpc-socket.test-helper.ts.
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import path from 'node:path'
+
+import { expect, vi } from 'vitest'
+
+import { EXPEDITION_SOCKET_FILES, installAthenaExpeditionSocket } from './expedition-socket'
+import { type ExpeditionTestApp, type ExpeditionTestOptions, installExpeditionForTest } from './expedition.test-helper'
+import type { HpcSocketServer } from './hpc-socket'
+import { type Pointer, request } from './hpc-socket.test-helper'
+import { applyMainPolicies } from './main-policy'
+
+/** Short socket timings, so a test does not wait for the app's. */
+export const EXPEDITION_SOCKET_FAST = { handshakeMs: 500, pingMs: 50, probeMs: 200 }
+
+export interface ExpeditionSocketTestOptions extends Omit<ExpeditionTestOptions, 'features'> {
+  /** The stand-in's address (`standin.url`), or one where nothing listens. */
+  baseUrl: string
+  /** The stand-in's authority. */
+  ca: string
+  /** Default: row F28 on. */
+  features?: Record<string, string>
+}
+
+export interface ExpeditionSocketTestApp extends ExpeditionTestApp {
+  /** Tell main the policies changed, as a config sync does (the socket starts or stops with row F28). */
+  policiesChanged: () => void
+  /** The pointer file the plugin reads. */
+  pointer: () => Pointer
+  /** The app quits: the socket stops and its pointer file goes. */
+  quit: () => void
+  server: HpcSocketServer
+  /** One request over the socket, as the plugin sends it: the result line (null when there was none). */
+  ask: (op: string, args?: Record<string, unknown>) => Promise<null | Record<string, unknown>>
+}
+
+/** Main with Expedition and its socket, as in the app. Resolves once the socket listens (with row F28 on). */
+export async function installExpeditionSocketForTest(
+  options: ExpeditionSocketTestOptions
+): Promise<ExpeditionSocketTestApp> {
+  const features = options.features ?? { F28: 'on' }
+
+  const app = installExpeditionForTest({
+    ...options,
+    features,
+    install: {
+      httpLimits: { timeoutMs: 1500 },
+      statusTimings: { backoffMs: [60_000] },
+      workbench: { baseUrl: options.baseUrl, ca: options.ca },
+      ...options.install
+    }
+  })
+
+  const quits: (() => void)[] = []
+
+  const server = installAthenaExpeditionSocket({
+    app: { on: (_event, listener) => quits.push(listener) },
+    athenaDir: options.athenaDir,
+    clientConfig: () => app.clientConfig,
+    expedition: app.expedition,
+    log: line => app.log.push(line),
+    timings: EXPEDITION_SOCKET_FAST
+  })
+
+  // The first start runs in the background, as in the app.
+  if (features.F28 === 'on' && options.variant !== 'stock') {
+    await vi.waitFor(() => expect(server.listening).toBe(true))
+  }
+
+  const pointer = (): Pointer =>
+    JSON.parse(readFileSync(path.join(options.athenaDir, EXPEDITION_SOCKET_FILES.pointer), 'utf8')) as Pointer
+
+  return {
+    ...app,
+    ask: async (op, args = {}) => (await request(pointer(), op, args)).result,
+    policiesChanged: () => applyMainPolicies(app.clientConfig.snapshot()),
+    pointer,
+    quit: () => quits.splice(0).forEach(quit => quit()),
+    server
+  }
+}
+
+/** A port on 127.0.0.1 that nothing listens on (until a test starts the stand-in there): the workbench off the VPN. */
+export async function freePort(): Promise<number> {
+  const server = createServer()
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as { port: number }
+  await new Promise<void>(resolve => server.close(() => resolve()))
+
+  return port
+}

@@ -8,19 +8,14 @@
 // (expedition-standin.ts). The protocol's other half is the Node helper (hpc-socket.test-helper.ts) and, when an
 // athena checkout is present, the real plugin.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import {
-  EXPEDITION_SOCKET_ERRORS,
-  EXPEDITION_SOCKET_FILES,
-  installAthenaExpeditionSocket,
-  type InstallExpeditionSocketOptions
-} from './expedition-socket'
+import { EXPEDITION_SOCKET_ERRORS, EXPEDITION_SOCKET_FILES } from './expedition-socket'
+import { freePort, installExpeditionSocketForTest } from './expedition-socket.test-helper'
 import {
   type ExpeditionStandin,
   type ExpeditionStandinOptions,
@@ -30,14 +25,11 @@ import {
 } from './expedition-standin'
 import { EXPEDITION_STATUS_WORDS, expeditionStatusOf } from './expedition-status-op'
 import { EXPEDITION_CHANNELS, type ExpeditionState } from './expedition-types'
-import { installExpeditionForTest } from './expedition.test-helper'
 import { type TestCipher, testCipher } from './hpc-cluster.test-helper'
 import { HPC_SOCKET_ERRORS, HPC_SOCKET_FILES } from './hpc-socket-types'
-import { type Pointer, request } from './hpc-socket.test-helper'
-import { applyMainPolicies } from './main-policy'
+import { request } from './hpc-socket.test-helper'
 
 const posix = process.platform !== 'win32'
-const FAST = { handshakeMs: 500, pingMs: 50, probeMs: 200 }
 const KEY = 'fake-expedition-key-for-tests-0000-not-real-14bb'
 const OTHER_KEY = 'fake-expedition-key-for-tests-1111-not-real-14cc'
 
@@ -74,16 +66,6 @@ async function standinWith(options: ExpeditionStandinOptions = {}): Promise<Expe
   return standin
 }
 
-/** A port on 127.0.0.1 that nothing listens on: the workbench off the VPN. */
-async function freePort(): Promise<number> {
-  const server = createServer()
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address() as { port: number }
-  await new Promise<void>(resolve => server.close(() => resolve()))
-
-  return port
-}
-
 interface Start {
   config?: Record<string, unknown>
   features?: Record<string, string>
@@ -94,67 +76,29 @@ interface Start {
  * socket without telling it (its `admit` must ask), `policiesChanged()` tells it as a config sync does.
  */
 async function start(baseUrl: string, options: Start = {}) {
-  const app = installExpeditionForTest({
+  const app = await installExpeditionSocketForTest({
     athenaDir,
+    baseUrl,
+    ca: certificates.ca,
     cipher,
     config: options.config,
-    features: options.features ?? { F28: 'on' },
-    install: {
-      httpLimits: { timeoutMs: 1500 },
-      statusTimings: { backoffMs: [60_000] },
-      workbench: { baseUrl, ca: certificates.ca }
-    }
+    features: options.features
   })
 
-  let off = false
-  const quits: (() => void)[] = []
+  closers.push(app.quit)
+  started = app
 
-  const clientConfig: InstallExpeditionSocketOptions['clientConfig'] = () => ({
-    snapshot: () => {
-      const snapshot = app.clientConfig.snapshot()
-
-      return off
-        ? {
-            ...snapshot,
-            config: { ...snapshot.config, features: { ...(snapshot.config.features as object), F28: 'off' } }
-          }
-        : snapshot
-    }
-  })
-
-  const server = installAthenaExpeditionSocket({
-    app: { on: (_event, listener) => quits.push(listener) },
-    athenaDir,
-    clientConfig,
-    expedition: app.expedition,
-    log: line => app.log.push(line),
-    timings: FAST
-  })
-
-  closers.push(() => quits.forEach(quit => quit()))
-
-  // The first start runs in the background, as in the app.
-  if ((options.features ?? { F28: 'on' }).F28 === 'on') {
-    await vi.waitFor(() => expect(server.listening).toBe(true))
-  }
-
-  return {
-    ...app,
-    policiesChanged: () => applyMainPolicies(clientConfig()!.snapshot()),
-    rowOff: () => {
-      off = true
-    },
-    server
-  }
+  return { ...app, rowOff: () => app.configure({ features: { F28: 'off' } }) }
 }
+
+/** The app the test started last. */
+let started: Awaited<ReturnType<typeof installExpeditionSocketForTest>> | null = null
 
 const pointerFile = () => path.join(athenaDir, EXPEDITION_SOCKET_FILES.pointer)
-const readPointer = (): Pointer => JSON.parse(readFileSync(pointerFile(), 'utf8')) as Pointer
+const readPointer = () => started!.pointer()
 
 /** One `status` request over the socket, as the plugin sends it: the result line. */
-async function status(args: Record<string, unknown> = { chat: 'chat-1' }) {
-  return (await request(readPointer(), 'status', args)).result
-}
+const status = (args: Record<string, unknown> = { chat: 'chat-1' }) => started!.ask('status', args)
 
 const statusReads = (standin: ExpeditionStandin) =>
   standin.requests.filter(request => request.path === '/api/v2/auth/validate_key')

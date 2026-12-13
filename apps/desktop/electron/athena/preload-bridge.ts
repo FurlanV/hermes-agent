@@ -74,6 +74,7 @@ const EXPEDITION_STATUS = 'athena:expedition:status'
 const EXPEDITION_SAVE = 'athena:expedition:save'
 const EXPEDITION_REMOVE = 'athena:expedition:remove'
 const EXPEDITION_TEST = 'athena:expedition:test'
+const EXPEDITION_PAUSE = 'athena:expedition:pause'
 const EXPEDITION_CHANGED = 'athena:expedition:changed'
 
 export function exposeAthenaBridge(): void {
@@ -250,6 +251,8 @@ export function exposeAthenaBridge(): void {
         typeof key === 'string' && key !== ''
           ? ipcRenderer.invoke(EXPEDITION_TEST, { key })
           : ipcRenderer.invoke(EXPEDITION_TEST),
+      // Slice 16: the "Pause Expedition access" switch.
+      pause: (paused: boolean) => ipcRenderer.invoke(EXPEDITION_PAUSE, { paused: paused === true }),
       onChanged: (callback: (state: unknown) => void) => {
         const listener = (_event: unknown, next: unknown) => callback(next)
         ipcRenderer.on(EXPEDITION_CHANGED, listener)

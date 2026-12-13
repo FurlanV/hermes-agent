@@ -4,6 +4,7 @@
 import { isPolicyIpcChannel } from './backend-policy'
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
+import type { ClientConfigSnapshot } from './client-config-types'
 import { type Expedition, installAthenaExpedition, type InstallExpeditionOptions } from './expedition'
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { testCipher } from './hpc-cluster.test-helper'
@@ -20,8 +21,13 @@ export const EXPEDITION_CALLED = Object.values(EXPEDITION_CHANNELS).filter(
 )
 
 export interface ExpeditionTestApp {
-  /** The client-config source main reads (slice 14: the socket is installed over it too). */
-  clientConfig: AthenaClientConfig
+  /** The client config main reads, with what `configure` laid over it (slice 14: the socket reads it too). */
+  clientConfig: Pick<AthenaClientConfig, 'snapshot'>
+  /**
+   * Lay `patch` over the verified config from now on, as a config sync would (its `features` merged with the
+   * config's). Tells nobody: call `applyMainPolicies` to tell what follows the policies.
+   */
+  configure: (patch: Record<string, unknown>) => void
   expedition: Expedition
   handlers: Map<string, (...args: unknown[]) => unknown>
   /** Call a channel from the window's main frame. */
@@ -72,6 +78,24 @@ export function installExpeditionForTest(options: ExpeditionTestOptions): Expedi
 
   applyMainPolicies(source.snapshot())
 
+  let patch: Record<string, unknown> = {}
+
+  const clientConfig = {
+    snapshot: (): ClientConfigSnapshot => {
+      const snapshot = source.snapshot()
+      const config = snapshot.config as Record<string, unknown>
+
+      return {
+        ...snapshot,
+        config: {
+          ...config,
+          ...patch,
+          features: { ...(config.features as object), ...(patch.features as object | undefined) }
+        } as ClientConfigSnapshot['config']
+      }
+    }
+  }
+
   // One window of the app: the channels answer its main frame only.
   const mainFrame = { name: 'main frame' }
   const webContents = { isDestroyed: () => false, mainFrame, send: (...args: unknown[]) => sent.push(args) }
@@ -80,7 +104,7 @@ export function installExpeditionForTest(options: ExpeditionTestOptions): Expedi
   const expedition = installAthenaExpedition({
     allWindows: () => [{ isDestroyed: () => false, webContents } as never],
     athenaDir: options.athenaDir,
-    clientConfig: () => source,
+    clientConfig: () => clientConfig,
     credentialCipher: options.cipher ?? testCipher(),
     ipcMain: ipc as never,
     log: line => log.push(line),
@@ -97,5 +121,9 @@ export function installExpeditionForTest(options: ExpeditionTestOptions): Expedi
     return payload === undefined ? handler(event) : handler(event, payload)
   }
 
-  return { clientConfig: source, expedition, handlers, invoke, log, sent, webContents }
+  const configure = (next: Record<string, unknown>) => {
+    patch = { ...next }
+  }
+
+  return { clientConfig, configure, expedition, handlers, invoke, log, sent, webContents }
 }

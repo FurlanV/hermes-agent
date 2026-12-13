@@ -6,6 +6,7 @@
 // Slice 12: "Test connection" asks main, with the saved key or the one in the field (saved by main only when the
 // workbench takes it, and the field is then cleared), and says in words how it ended, or the user the workbench named.
 // Slice 47: a key of the user's that expires within 14 days is named with its date, and how to make a new one.
+// Slice 16: "Pause Expedition access" asks main to turn the switch; the page says what main says.
 // Main is a stand-in (`window.athenaDesktop.expedition`); electron/athena/expedition-credential.test.ts and
 // expedition-connection.test.ts cover main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -40,6 +41,8 @@ interface FakeMain {
   openExternal: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>
   /** What main's next connection tests answer, in order (then: passed). */
   outcomes: (ExpeditionTestFailure | 'passed')[]
+  /** Whether main says the agent's Expedition access is paused. */
+  paused: boolean
   state: () => ExpeditionState
   /** Every typed key a test carried (`null`: the saved key). */
   tested: (null | string)[]
@@ -55,6 +58,11 @@ function fakeMain(
   const fake: FakeMain = {
     api: {
       onChanged: vi.fn(() => () => {}),
+      pause: vi.fn(async (paused: boolean) => {
+        fake.paused = paused
+
+        return fake.state()
+      }),
       remove: vi.fn(async () => {
         fake.key = { canSave: fake.key.canSave, ...(fake.key.reason ? { reason: fake.key.reason } : {}), saved: false }
 
@@ -99,7 +107,8 @@ function fakeMain(
     keys: [],
     openExternal: vi.fn(async () => {}),
     outcomes: [],
-    state: () => ({ baseUrl: fake.baseUrl, key: fake.key }),
+    paused: false,
+    state: () => ({ baseUrl: fake.baseUrl, key: fake.key, ...(fake.paused ? { paused: true as const } : {}) }),
     tested: []
   }
 
@@ -414,6 +423,69 @@ describe('before a key expires (slice 47)', () => {
     await renderPage(fakeMain({ canSave: true, saved: true }))
 
     expect(screen.queryByTestId('athena-expedition-expiry')).toBeNull()
+  })
+})
+
+describe('Pause Expedition access (slice 16)', () => {
+  const toggle = () => screen.getByTestId('athena-expedition-pause')
+  const hint = () => screen.getByTestId('athena-expedition-pause-hint')
+
+  test('the switch asks main to pause, and the page and the strip say what main says', async () => {
+    await renderPage(fakeMain({ canSave: true, saved: true }))
+
+    expect(screen.getByTestId('athena-expedition-group-access').textContent).toContain(EXPEDITION_SETTINGS.pause)
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(hint().textContent).toBe(EXPEDITION_SETTINGS.pauseHint)
+
+    fireEvent.click(toggle())
+
+    await waitFor(() => expect(toggle().getAttribute('aria-checked')).toBe('true'))
+    expect(main.api.pause).toHaveBeenCalledWith(true)
+    expect(hint().getAttribute('data-athena-expedition-paused')).toBe('yes')
+    expect(hint().textContent).toBe(EXPEDITION_SETTINGS.pausedHint)
+    expect(hint().textContent).toContain('Test connection still works')
+    expect(statusLine().getAttribute('data-athena-expedition-status')).toBe('paused')
+    expect(statusLine().textContent).toContain(EXPEDITION_SETTINGS.statusPaused)
+    // Test connection is still there to press.
+    expect((screen.getByTestId('athena-expedition-test') as HTMLButtonElement).disabled).toBe(false)
+
+    fireEvent.click(toggle())
+    await waitFor(() => expect(toggle().getAttribute('aria-checked')).toBe('false'))
+    expect(main.api.pause).toHaveBeenLastCalledWith(false)
+    expect(statusLine().getAttribute('data-athena-expedition-status')).toBe('saved')
+  })
+
+  test('a pause main holds from before shows as on', async () => {
+    const fake = fakeMain()
+    fake.paused = true
+    await renderPage(fake)
+
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+    expect(statusLine().getAttribute('data-athena-expedition-status')).toBe('paused')
+  })
+
+  test('when main does not answer, the page says so and the switch stays as it was', async () => {
+    const fake = fakeMain()
+    fake.api.pause.mockRejectedValue(new Error('no answer'))
+    await renderPage(fake)
+
+    fireEvent.click(toggle())
+
+    await waitFor(() =>
+      expect(screen.getByTestId('athena-expedition-pause-failed').textContent).toBe(EXPEDITION_SETTINGS.pauseFailed)
+    )
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+  })
+
+  test('the words say Athena and never Hermes', () => {
+    for (const text of [
+      EXPEDITION_SETTINGS.pause,
+      EXPEDITION_SETTINGS.pauseHint,
+      EXPEDITION_SETTINGS.pausedHint,
+      EXPEDITION_SETTINGS.statusPausedHint
+    ]) {
+      expect(text).not.toMatch(/hermes/i)
+    }
   })
 })
 

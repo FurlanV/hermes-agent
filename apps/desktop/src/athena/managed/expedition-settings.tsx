@@ -1,5 +1,5 @@
 /**
- * Settings › Expedition (F28 slices 10, 11, 12 and 47): where a user connects Athena to the hospital's Cloudera AI Workbench
+ * Settings › Expedition (F28 slices 10, 11, 12, 16 and 47): where a user connects Athena to the hospital's Cloudera AI Workbench
  * with their own key. It is a Settings page of its own (expedition-settings-page.tsx).
  *
  * - At the top, under the title, what Expedition is. Then a strip with the state of the key and the workbench's
@@ -18,6 +18,9 @@
  * - Before a key expires (slice 47): when one of the user's keys expires within 14 days (`state.expiring`, read by
  *   main once a day while connected), a warning under the strip names each with its comment and date and says how to
  *   make a new one. The workbench does not say which key Athena holds, so every key of the user's is named.
+ * - "Pause Expedition access" (slice 16), in "Access": one switch that stops the agent's Expedition tools at once.
+ *   Main does the stopping and keeps the switch over a restart; the row says what the pause leaves alone, and the
+ *   strip says "Paused" while it is on.
  * - Only what main's state says (`$expedition`).
  *
  * Nothing shows while feature row F28 is off, or in a stock build.
@@ -26,9 +29,10 @@
 import { useStore } from '@nanostores/react'
 import { type FormEvent, useEffect, useId, useState } from 'react'
 
-import { Pill, SectionHeading } from '@/app/settings/primitives'
+import { ListRow, Pill, SectionHeading } from '@/app/settings/primitives'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { openExternalLink } from '@/lib/external-link'
 import { Cloud } from '@/lib/icons'
 
@@ -47,6 +51,7 @@ import {
   connectExpedition,
   type ExpeditionState,
   type ExpeditionTest,
+  pauseExpedition,
   removeExpeditionKey,
   saveExpeditionKey,
   testExpedition
@@ -58,6 +63,7 @@ import { HpcFieldGroup } from './hpc-field'
 export const EXPEDITION_SETTINGS = {
   address: (url: string) => `Athena connects to ${url}.`,
   addressHint: 'Your administrator sets this address. It cannot be changed here.',
+  groupAccess: 'Access',
   groupKey: 'Key',
   groupSteps: 'Make a key for Athena',
   intro:
@@ -73,6 +79,12 @@ export const EXPEDITION_SETTINGS = {
   notConfiguredHint:
     'Your administrator has not named a workbench Athena can use. Ask them to check the Expedition settings.',
   openWorkbench: 'Open the workbench',
+  pause: 'Pause Expedition access',
+  pauseFailed: 'Athena could not change this. Try again.',
+  pauseHint:
+    'Stops the agent from using the workbench at once. Runs already on the workbench keep running, and your key stays saved.',
+  pausedHint:
+    'Expedition access is paused: the agent cannot use the workbench until you turn this off. Runs already on the workbench keep running, and your key stays saved. Test connection still works.',
   remove: 'Remove key',
   removeFailed: 'Athena could not remove the key. Try again.',
   removeHint:
@@ -83,6 +95,8 @@ export const EXPEDITION_SETTINGS = {
   statusMemory: 'Saved until Athena quits',
   statusNoKey: 'No key',
   statusNoKeyHint: 'No key is saved on this computer.',
+  statusPaused: 'Paused',
+  statusPausedHint: 'The agent cannot use the workbench until you turn the pause off.',
   statusRefused: 'Refused',
   statusRefusedHint:
     'The workbench refused the saved key. Athena does not send it again until you test it or save another.',
@@ -107,11 +121,15 @@ export const EXPEDITION_KEY_PROBLEMS: Readonly<Record<ExpeditionKeyProblem, stri
   required: 'Paste your key first.'
 }
 
-type StripStatus = 'memory' | 'no-key' | 'not-configured' | 'refused' | 'saved'
+type StripStatus = 'memory' | 'no-key' | 'not-configured' | 'paused' | 'refused' | 'saved'
 
 function stripStatus(state: ExpeditionState): StripStatus {
   if (state.baseUrl === null) {
     return 'not-configured'
+  }
+
+  if (state.paused) {
+    return 'paused'
   }
 
   if (!state.key.saved) {
@@ -125,6 +143,7 @@ const STRIP: Readonly<Record<StripStatus, readonly ['muted' | 'success' | 'warn'
   memory: ['warn', EXPEDITION_SETTINGS.statusMemory, EXPEDITION_SETTINGS.memoryOnly],
   'no-key': ['muted', EXPEDITION_SETTINGS.statusNoKey, EXPEDITION_SETTINGS.statusNoKeyHint],
   'not-configured': ['warn', EXPEDITION_SETTINGS.notConfigured, EXPEDITION_SETTINGS.notConfiguredHint],
+  paused: ['warn', EXPEDITION_SETTINGS.statusPaused, EXPEDITION_SETTINGS.statusPausedHint],
   refused: ['warn', EXPEDITION_SETTINGS.statusRefused, EXPEDITION_SETTINGS.statusRefusedHint],
   saved: ['success', EXPEDITION_SETTINGS.statusSaved, EXPEDITION_SETTINGS.statusSavedHint]
 }
@@ -397,6 +416,42 @@ function ExpeditionExpiryWarning({ state }: { state: ExpeditionState }) {
   )
 }
 
+/** "Pause Expedition access": one switch, what it leaves alone, and a line when main did not answer. */
+function ExpeditionPauseRow({ paused }: { paused: boolean }) {
+  const [failed, setFailed] = useState(false)
+
+  const pause = async (next: boolean) => {
+    setFailed(false)
+    setFailed(!(await pauseExpedition(next)))
+  }
+
+  return (
+    <ListRow
+      action={
+        <Switch
+          aria-label={EXPEDITION_SETTINGS.pause}
+          checked={paused}
+          data-testid="athena-expedition-pause"
+          onCheckedChange={next => void pause(next)}
+        />
+      }
+      below={
+        failed ? (
+          <p className="mt-1 text-xs text-destructive" data-testid="athena-expedition-pause-failed" role="alert">
+            {EXPEDITION_SETTINGS.pauseFailed}
+          </p>
+        ) : null
+      }
+      description={
+        <span data-athena-expedition-paused={paused ? 'yes' : 'no'} data-testid="athena-expedition-pause-hint">
+          {paused ? EXPEDITION_SETTINGS.pausedHint : EXPEDITION_SETTINGS.pauseHint}
+        </span>
+      }
+      title={EXPEDITION_SETTINGS.pause}
+    />
+  )
+}
+
 /** How to make a key on the workbench, in three steps, and the way there. */
 function ExpeditionKeySteps({ baseUrl }: { baseUrl: null | string }) {
   return (
@@ -480,6 +535,13 @@ export function AthenaExpeditionSettings() {
       <ExpeditionExpiryWarning state={state} />
       <HpcFieldGroup data-testid="athena-expedition-group-key" title={EXPEDITION_SETTINGS.groupKey}>
         <ExpeditionKeyForm onProblem={setProblem} onValue={setValue} problem={problem} state={state} value={value} />
+      </HpcFieldGroup>
+      <HpcFieldGroup
+        className="gap-0 py-1"
+        data-testid="athena-expedition-group-access"
+        title={EXPEDITION_SETTINGS.groupAccess}
+      >
+        <ExpeditionPauseRow paused={state.paused === true} />
       </HpcFieldGroup>
       <HpcFieldGroup data-testid="athena-expedition-group-steps" title={EXPEDITION_SETTINGS.groupSteps}>
         <ExpeditionKeySteps baseUrl={state.baseUrl} />

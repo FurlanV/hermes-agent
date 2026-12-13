@@ -1,5 +1,5 @@
 /**
- * Expedition in the renderer (F28 slices 10, 11 and 12).
+ * Expedition in the renderer (F28 slices 10, 11, 12 and 16).
  *
  * - `$expedition` is the renderer's copy of what main holds (`window.athenaDesktop.expedition`,
  *   electron/athena/expedition-types.ts): the workbench's address from the signed client config, and whether a key
@@ -10,6 +10,8 @@
  * - "Test connection" (slice 12) asks main to make one call to the workbench (`testExpedition`), with the saved key or
  *   one the user typed, which main saves only when the workbench takes it. `$expeditionTest` says how the last test
  *   ended: a stable word and, when it passed, the user name the workbench answered. Never the key.
+ * - "Pause Expedition access" (slice 16) is main's too: `pauseExpedition` asks main to turn the switch, and the
+ *   state's `paused` is what main says. Nothing here stops the agent.
  */
 
 import { atom, computed } from 'nanostores'
@@ -86,6 +88,21 @@ export async function saveExpeditionKey(key: string): Promise<ExpeditionSaveResu
     return result ?? null
   } catch {
     return null
+  }
+}
+
+/**
+ * Turn the "Pause Expedition access" switch. Main stops the agent's Expedition tools, or lets them go on, and answers
+ * the state. Answers whether main did.
+ */
+export async function pauseExpedition(paused: boolean): Promise<boolean> {
+  try {
+    const state = await expeditionApi()?.pause(paused)
+    setState(state)
+
+    return isState(state)
+  } catch {
+    return false
   }
 }
 

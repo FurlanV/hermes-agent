@@ -2976,6 +2976,23 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-socket.test.ts` (row off, each word against the stand-in through the real
     `Expedition`, no answer holds the key or the key list, and the real `athena_expedition` plugin's
     `expedition_status` when an athena checkout is present), `electron/athena/backend-approval-env.test.ts`.
+- **Pause Expedition access (slice 16).** A switch in Settings › Expedition's "Access" group
+  (`athena-expedition-pause`, words in `EXPEDITION_SETTINGS`), over `athena:expedition:pause` (`{ paused }`, preload
+  `expedition.pause(paused)`, renderer `pauseExpedition`). Main: `Expedition.setPaused`, `Expedition.paused` and
+  `Expedition.onPause(listener)` (`electron/athena/expedition.ts`), kept as `paused` in `$HERMES_HOME/athena/
+  expedition.json` (`readExpeditionPaused` / `writeExpeditionPaused`, `expedition-settings.ts`), so it holds after a
+  restart; removing the key or a refused mark keeps it, only the switch ends it. The window is told
+  `ExpeditionState.paused: true`, and the strip says "Paused".
+  - The Expedition socket's `admit` answers every request `paused` (`EXPEDITION_SOCKET_ERRORS.paused`), whatever its
+    operation, before it is looked up; turning the switch on answers the requests under way at once
+    (`HpcSocketServer.pause`, from the socket's own `onPause`). The agent's dialogs close on the same news: a later
+    slice's session or job dialog subscribes with `Expedition.onPause(now => now && closeDialogs())`.
+  - Runs on the workbench go on. Test connection, the status bar's read and every window channel are the user's,
+    so they still work while paused.
+  - Tests: `electron/athena/expedition-pause.test.ts` (every request refused with nothing sent, a request under way,
+    the listeners, the file and a restart, Test connection while paused, the channel off with the row and in a stock
+    build, the real plugin's words), `src/athena/managed/expedition-settings.test.tsx`;
+    `electron/athena/expedition-socket.test-helper.ts` installs main with the socket for the tests.
 
 ### Upstream files touched (F28)
 
