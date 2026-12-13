@@ -949,10 +949,11 @@
       "owner": "athena-team",
       "permissions": {
         "data": [
-          "text the agent writes, to a file in the project of the chat's Expedition session on the workbench, as the user"
+          "text the agent writes, to a file in the project of the chat's Expedition session on the workbench, as the user",
+          "files in the chat's working folder on this computer, to the project of the chat's Expedition session on the workbench, as the user, when the agent uploads one"
         ],
         "executes_code": false,
-        "filesystem": "none",
+        "filesystem": "write",
         "network": [
           "the Cloudera AI Workbench of the client config (expedition.base_url), through the Athena Desktop"
         ]
@@ -962,7 +963,8 @@
           "expedition_status",
           "expedition_projects",
           "expedition_session",
-          "expedition_files"
+          "expedition_files",
+          "expedition_transfer"
         ],
         "toolsets": [
           "expedition"
@@ -972,7 +974,7 @@
       "review": {
         "at": "2026-12-13",
         "by": "claude-code/implement-plan",
-        "notes": "F28 slice 14: one tool, expedition_status, with no arguments, which asks the Athena Desktop over its local Expedition socket whether the workbench is set up, whether the user's key is saved and accepted, and as which user, and answers not configured, no key, key refused, unreachable or connected (the user). It never opens a dialog. The key stays in the Desktop; the plugin holds none, no tool takes one and no answer carries one. With no Desktop running it says so. Experimental and off by default for every role, so it is on for none until an admin lists it for a role (tools.available and tools.experimental). F28 slice 20 adds expedition_projects, level read, no session: the projects the user can see on the workbench, cut at 50, each with its id, name, owner, last change and what the user may do in it, and nothing else of a project. F28 slice 21 adds expedition_session, level read: it proposes the chat's session (the project and the largest job: CPU, memory, GPU, and the runtime), which the Desktop shows in a dialog with the workbench's own profiles, runtimes and the user's quota; only the user's answer in the Athena window accepts it, and the tools that work in a project refuse until then. In a project the user may only read, the session is read-only. F28 slice 23 adds expedition_files, level read, actions list and read, in the session's project only: the Desktop builds every path from the accepted project and refuses one that leaves it, or another project's, before anything is sent; the project's .athena folder is closed to it; a read is cut at 256 KiB at most while it arrives, says so, and has the user's key taken out. F28 slice 24 adds the action write (level full, a project the user may write): at most 1 MiB of text, the multipart upload; the Desktop lists the folder first, and over a file that exists the plugin's hook shows an approval card first, which is a guard against mistakes and not a boundary; .athena is closed to it. F28 slice 25 adds the actions delete and restore (level full): a delete asks the user first on an approval card, then moves the item to the project's trash (.athena/trash/<time>-<random>/, with a record of where it was) by the rename call, never the delete call; a restore puts an item back where the trash recorded and never over something that is there again. No tool and no socket message empties the trash. Awaiting human review."
+        "notes": "F28 slice 14: one tool, expedition_status, with no arguments, which asks the Athena Desktop over its local Expedition socket whether the workbench is set up, whether the user's key is saved and accepted, and as which user, and answers not configured, no key, key refused, unreachable or connected (the user). It never opens a dialog. The key stays in the Desktop; the plugin holds none, no tool takes one and no answer carries one. With no Desktop running it says so. Experimental and off by default for every role, so it is on for none until an admin lists it for a role (tools.available and tools.experimental). F28 slice 20 adds expedition_projects, level read, no session: the projects the user can see on the workbench, cut at 50, each with its id, name, owner, last change and what the user may do in it, and nothing else of a project. F28 slice 21 adds expedition_session, level read: it proposes the chat's session (the project and the largest job: CPU, memory, GPU, and the runtime), which the Desktop shows in a dialog with the workbench's own profiles, runtimes and the user's quota; only the user's answer in the Athena window accepts it, and the tools that work in a project refuse until then. In a project the user may only read, the session is read-only. F28 slice 23 adds expedition_files, level read, actions list and read, in the session's project only: the Desktop builds every path from the accepted project and refuses one that leaves it, or another project's, before anything is sent; the project's .athena folder is closed to it; a read is cut at 256 KiB at most while it arrives, says so, and has the user's key taken out. F28 slice 24 adds the action write (level full, a project the user may write): at most 1 MiB of text, the multipart upload; the Desktop lists the folder first, and over a file that exists the plugin's hook shows an approval card first, which is a guard against mistakes and not a boundary; .athena is closed to it. F28 slice 25 adds the actions delete and restore (level full): a delete asks the user first on an approval card, then moves the item to the project's trash (.athena/trash/<time>-<random>/, with a record of where it was) by the rename call, never the delete call; a restore puts an item back where the trash recorded and never over something that is there again. No tool and no socket message empties the trash. F28 slice 27 adds expedition_transfer (level full, a project the user may write): one file, at most 100 MB, between the chat's working folder on this computer (which the plugin reads from hermes, never from the model; the Desktop applies hpc_transfer's rules there: nothing outside the folder, nothing below a dot name, not the home folder itself) and the session's project (nothing outside it, not .athena), streamed both ways; over a file that is already at the destination the plugin's hook shows an approval card first. Awaiting human review."
       },
       "roles": [
         "researcher",
@@ -980,7 +982,7 @@
         "trainee",
         "admin"
       ],
-      "sha256": "5b04e1f34b1daa131b58745681095508339bde9d2908a9ae7996f0f0faa96d61",
+      "sha256": "5f4eb0d58a9957a8dc13db3d1a74e41f8e674536b23493a9b44efc0b51026b13",
       "skill": {
         "path": "skills/expedition",
         "sha256": "0ece8b659d6957968a0e656b79c65e2be7eeac1d74481973dafaa47ecdae3e65"
