@@ -1,11 +1,9 @@
-// Athena Expedition: the one place that sends the user's key to the workbench (F28 slice 12, design D).
+// Athena Expedition: the one place that sends the user's key to the workbench (F28 slices 12 and 45, design D).
 //
 // - It adds `authorization: Bearer <key>` and nothing else does. Main holds the key (expedition-credential.ts) and
 //   hands it here for one request at a time; it is never logged, never put in an answer, and never in an error.
 // - It sends only to the workbench's address (`baseUrl`: the signed client config's `expedition.base_url`), over
-//   https, on a path from `EXPEDITION_CALLS`: the method and path of each call Athena makes, fixed here. A caller names
-//   a call; it never gives an address, a path or a header. (Slice 45 makes this the closed list, with a test that
-//   pins it and the patterns an id or a path must pass; each later slice adds its own call.)
+//   https, and only a call on the closed list (slice 45).
 // - It follows no redirect at all, so the key can never be sent to another host: a 3xx answers `redirected`.
 // - Each request has a limit of 30 s in all (`EXPEDITION_HTTP_LIMITS.timeoutMs`), and an answer is read up to a size
 //   cap (`maxBytes`, 1 MiB): a longer one is cut off and answers `too_large`.
@@ -13,6 +11,19 @@
 //   (`installSystemCaTrust`, electron/system-ca.ts). The hospital's authority signs the workbench's certificate (open
 //   question 8). Only a test gives another authority (`ca`: the stand-in's, expedition-standin.ts); main never does.
 // - No proxy (F28 decision 10): the workbench is reached directly, on the hospital network or its VPN.
+//
+// The closed list (slice 45). The same key could delete a project, make and delete keys, add collaborators or change
+// quotas. `EXPEDITION_CALLS` is every call Athena makes: its method, its path with a `{name}` for each value, and the
+// query names it may carry. A caller names a call and gives the values; it never gives an address, a path, a method
+// or a header. Anything else is refused here before a connection is opened (`ExpeditionCallRefused`): a call that is
+// not on the list, a value that does not pass its parameter's pattern (`EXPEDITION_PARAMETERS`), a value the path
+// does not name, a missing one, or a query name the call does not take. A value is put into the path only after its
+// pattern passed, each path segment percent-encoded, so an id or a path the agent supplied cannot reach another call:
+// no `/..`, `?`, `#` or `%`, and no `:` (a colon is only ever the call's own verb, `:download` or `:stop`, which is in
+// the fixed path, never in a value). expedition-http.test.ts pins the whole list, so a call is added only with that
+// test, and it checks the list never holds a call that makes or deletes a key, a delete outside a project's
+// `.athena/trash/`, or any path of collaborators, teams, quotas, site settings, runtimes (but reading them),
+// credentials, applications, models or experiments. Each later slice adds its own call here, in its own commit.
 //
 // What comes back is the status and the JSON body, or one word for why there is none: `unreachable` (a name that
 // does not resolve, a refused or cut connection), `certificate` (the certificate is not trusted, or not the host's),
@@ -22,13 +33,135 @@
 import type { IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 
-/** The calls Athena makes to the workbench: method and path, fixed. */
+export type ExpeditionMethod = 'DELETE' | 'GET' | 'PATCH' | 'POST'
+
+/** One call on the closed list. */
+export interface ExpeditionCallSpec {
+  readonly method: ExpeditionMethod
+  /** The path, with `{name}` for each value: a parameter of `EXPEDITION_PARAMETERS`. */
+  readonly path: string
+  /** The query names the call may carry. None when left out. */
+  readonly query?: readonly string[]
+}
+
+/**
+ * The closed list: every call Athena makes to the workbench (the workbench's specification, 26.08.19). Nothing else is
+ * ever sent. Pinned by expedition-http.test.ts: a call is added here with that test, by the slice that makes it.
+ */
 export const EXPEDITION_CALLS = Object.freeze({
   /** Test connection (slice 12): is the key good for the API, and whose is it. Answers `{valid, username, message}`. */
   validateKey: Object.freeze({ method: 'POST', path: '/api/v2/auth/validate_key' })
-} as const)
+} as const satisfies Record<string, ExpeditionCallSpec>)
 
 export type ExpeditionCall = keyof typeof EXPEDITION_CALLS
+
+/** An id the workbench made: a project's (`abcd-efgh-ijkl-mnop`), a job's or a run's. One path segment. */
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+
+/** A path segment of a project file: no separator, no `?`, `#`, `%` or `:`, no control character. */
+// eslint-disable-next-line no-control-regex -- the point: a control character is refused.
+const SEGMENT = /^[^/\\?#%:\u0000-\u001f\u007f]+$/
+
+const MAX_PATH_LENGTH = 4096
+
+/** A file path in a project: relative, one or more segments, none of them empty, `.` or `..`. */
+const isProjectPath = (value: string): boolean =>
+  value.length <= MAX_PATH_LENGTH &&
+  value.split('/').every(segment => segment !== '.' && segment !== '..' && SEGMENT.test(segment))
+
+/** Where a project's trash is: the only place a delete may reach (F28 decision 8). */
+export const EXPEDITION_TRASH_PREFIX = '.athena/trash/'
+
+/**
+ * The values a path may hold, each with the pattern it must pass before it is put into a path. `path` and
+ * `trash_path` are several segments, each percent-encoded; the others are one segment.
+ */
+export const EXPEDITION_PARAMETERS = Object.freeze({
+  job_id: (value: string) => ID.test(value),
+  /** A file or folder in the project. */
+  path: isProjectPath,
+  project_id: (value: string) => ID.test(value),
+  run_id: (value: string) => ID.test(value),
+  /** An item in the project's trash, under `.athena/trash/`: what the one delete Athena sends may name. */
+  trash_path: (value: string) =>
+    value.startsWith(EXPEDITION_TRASH_PREFIX) && value.length > EXPEDITION_TRASH_PREFIX.length && isProjectPath(value),
+  /** A workbench user name, as `validate_key` answers it. */
+  username: (value: string) => /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/.test(value)
+} as const satisfies Record<string, (value: string) => boolean>)
+
+export type ExpeditionParameter = keyof typeof EXPEDITION_PARAMETERS
+
+/** The names of the values a path holds: `'project_id' | 'job_id'` for `/projects/{project_id}/jobs/{job_id}`. */
+export type ExpeditionParamNames<P extends string> = P extends `${string}{${infer Name}}${infer Rest}`
+  ? ExpeditionParamNames<Rest> | Name
+  : never
+
+/** The values a call's path holds, by name. */
+export type ExpeditionParams<C extends ExpeditionCall> = Readonly<
+  Record<ExpeditionParamNames<(typeof EXPEDITION_CALLS)[C]['path']>, string>
+>
+
+/** A query value: put into the address encoded, after it passed its checks. */
+export type ExpeditionQueryValue = boolean | number | string
+
+/** Why a request was refused before anything was sent. */
+export type ExpeditionRefusal = 'bad_parameter' | 'bad_query' | 'unknown_call'
+
+/**
+ * A request Athena refused to build, so nothing was sent: a call that is not on the closed list, a value that does not
+ * pass its pattern, or a query the call does not take. Its message names no value.
+ */
+export class ExpeditionCallRefused extends Error {
+  constructor(readonly reason: ExpeditionRefusal) {
+    super(`expedition: the request was refused before it was sent (${reason})`)
+    this.name = 'ExpeditionCallRefused'
+  }
+}
+
+/** The call of that name on the closed list; refused when there is none (also for `__proto__` and the like). */
+export function expeditionCallSpec(call: string): ExpeditionCallSpec {
+  if (!Object.hasOwn(EXPEDITION_CALLS, call)) {
+    throw new ExpeditionCallRefused('unknown_call')
+  }
+
+  return EXPEDITION_CALLS[call as ExpeditionCall]
+}
+
+/**
+ * A path with each `{name}` replaced by its value, percent-encoded, after the value passed its parameter's pattern.
+ * Refused for a name that is no parameter, a value that does not pass, a missing value, or a value the path does not
+ * name.
+ */
+export function expeditionPath(template: string, params: Readonly<Record<string, unknown>> = {}): string {
+  const used = new Set<string>()
+
+  const path = template.replace(/\{([^{}]*)\}/g, (_whole, name: string) => {
+    const value = Object.hasOwn(params, name) ? params[name] : undefined
+
+    if (
+      !Object.hasOwn(EXPEDITION_PARAMETERS, name) ||
+      typeof value !== 'string' ||
+      !EXPEDITION_PARAMETERS[name as ExpeditionParameter](value)
+    ) {
+      throw new ExpeditionCallRefused('bad_parameter')
+    }
+
+    used.add(name)
+
+    return value.split('/').map(encodeURIComponent).join('/')
+  })
+
+  if (Object.keys(params).some(name => !used.has(name))) {
+    throw new ExpeditionCallRefused('bad_parameter')
+  }
+
+  return path
+}
+
+const MAX_QUERY_LENGTH = 1024
+
+// eslint-disable-next-line no-control-regex -- the point: a control character is refused.
+const CONTROL = /[\u0000-\u001f\u007f]/
 
 export interface ExpeditionHttpLimits {
   /** The most bytes of an answer that are read. */
@@ -83,34 +216,76 @@ export function expeditionNetworkFailure(error: unknown): 'certificate' | 'unrea
   return 'unreachable'
 }
 
-/** The address a call goes to: the workbench's origin and the call's own path. Anything but https is refused. */
-export function expeditionUrl(baseUrl: string, call: ExpeditionCall): URL {
+/**
+ * The address a call goes to: the workbench's origin, the call's own path with its values, and its query. Anything
+ * but https is refused, and so is anything off the closed list (`ExpeditionCallRefused`).
+ */
+export function expeditionUrl(
+  baseUrl: string,
+  call: ExpeditionCall,
+  params: Readonly<Record<string, unknown>> = {},
+  query: Readonly<Record<string, unknown>> = {}
+): URL {
+  const spec = expeditionCallSpec(call)
+  const path = expeditionPath(spec.path, params)
   const base = new URL(baseUrl)
 
   if (base.protocol !== 'https:' || base.username !== '' || base.password !== '') {
     throw new Error('expedition: the workbench address must be https:// and a host')
   }
 
-  const url = new URL(EXPEDITION_CALLS[call].path, base.origin)
+  const url = new URL(path, base.origin)
 
-  if (url.origin !== base.origin) {
+  // The parser would take a `..` out, or a `?` or `#` in: the path must reach it as it was built.
+  if (url.origin !== base.origin || url.pathname !== path) {
     throw new Error('expedition: a call may not leave the workbench')
+  }
+
+  for (const [name, value] of Object.entries(query)) {
+    if (value === undefined) {
+      continue
+    }
+
+    const text =
+      typeof value === 'string'
+        ? value
+        : (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'boolean'
+          ? String(value)
+          : null
+
+    if (text === null || !spec.query?.includes(name) || text.length > MAX_QUERY_LENGTH || CONTROL.test(text)) {
+      throw new ExpeditionCallRefused('bad_query')
+    }
+
+    url.searchParams.set(name, text)
   }
 
   return url
 }
 
+export interface ExpeditionRequestOptions<C extends ExpeditionCall> {
+  /** Sent as JSON. */
+  body?: unknown
+  limits?: Partial<ExpeditionHttpLimits>
+  /** The values the call's path holds, each checked against its parameter's pattern. */
+  params?: ExpeditionParams<C>
+  /** Query values, by a name the call takes. One left undefined is not sent. */
+  query?: Readonly<Record<string, ExpeditionQueryValue | undefined>>
+}
+
 /**
- * Make one call to the workbench with the key. Answers the status and the JSON body, or why there is none. Never
- * throws for what the network or the workbench does; throws only for an address that is not https.
+ * Make one call of the closed list to the workbench with the key. Answers the status and the JSON body, or why there
+ * is none. Never throws for what the network or the workbench does. Throws, before anything is sent, for an address
+ * that is not https and for a request off the closed list (`ExpeditionCallRefused`).
  */
-export function expeditionRequest(
+export function expeditionRequest<C extends ExpeditionCall>(
   target: ExpeditionTarget,
-  call: ExpeditionCall,
+  call: C,
   key: string,
-  options: { body?: unknown; limits?: Partial<ExpeditionHttpLimits> } = {}
+  options: ExpeditionRequestOptions<C> = {}
 ): Promise<ExpeditionHttpAnswer> {
-  const url = expeditionUrl(target.baseUrl, call)
+  const spec = expeditionCallSpec(call)
+  const url = expeditionUrl(target.baseUrl, call, options.params, options.query)
   const limits = { ...EXPEDITION_HTTP_LIMITS, ...options.limits }
   const payload = options.body === undefined ? null : Buffer.from(JSON.stringify(options.body), 'utf8')
 
@@ -145,7 +320,7 @@ export function expeditionRequest(
           ...(payload ? { 'content-length': String(payload.length), 'content-type': 'application/json' } : {}),
           'user-agent': 'Athena'
         },
-        method: EXPEDITION_CALLS[call].method
+        method: spec.method
       },
       (res: IncomingMessage) => {
         const status = res.statusCode ?? 0

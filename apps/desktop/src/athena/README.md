@@ -2875,8 +2875,8 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   the workbench named. It tests the saved key, or the key in the field, which main saves only when the workbench
   takes it (the field is then cleared); a failed test saves nothing.
   - **`electron/athena/expedition-http.ts`** is the one place that adds `authorization: Bearer <key>`
-    (`expeditionRequest(target, call, key, { body, limits })`). A caller names a call of `EXPEDITION_CALLS` (method
-    and fixed path; only `validateKey` so far, slice 45 makes it the closed list); the address is the workbench's
+    (`expeditionRequest(target, call, key, { body, limits, params, query })`). A caller names a call of the closed
+    list, `EXPEDITION_CALLS` (slice 45, below); the address is the workbench's
     origin over https (`expeditionUrl`). No redirect is followed (`redirected`), a request has 30 s in all and an
     answer a 1 MiB cap (`EXPEDITION_HTTP_LIMITS`), no proxy, a new connection each time. Failures are words only:
     `unreachable`, `certificate`, `no_answer`, `redirected`, `not_json`, `too_large`.
@@ -2897,6 +2897,25 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - The renderer's copy of the last test is `$expeditionTest` (`testExpedition`, `src/athena/managed/expedition.ts`).
   - Tests: `electron/athena/expedition-connection.test.ts` (against the stand-in: every kind, the redirect to
     another stand-in, a typed key, a 401 and a restart), `src/athena/managed/expedition-settings.test.tsx`.
+- **The closed list (slice 45).** `EXPEDITION_CALLS` in `electron/athena/expedition-http.ts` is every call Athena
+  makes to the workbench: a method, a path with a `{name}` for each value, and the query names the call takes. A
+  caller names a call and gives the values (`params`, `query`); `expeditionRequest` refuses anything else before a
+  connection is opened, with `ExpeditionCallRefused` (`unknown_call`, `bad_parameter`, `bad_query`; the message names
+  no value). Each value passes its parameter's pattern (`EXPEDITION_PARAMETERS`: `project_id`, `job_id`, `run_id`,
+  `username`, `path`, `trash_path`) before it is put into the path, each segment percent-encoded: no `/..`, `?`, `#`,
+  `%` or `:` (a colon is only the call's own verb, `:download` or `:stop`, in the fixed path). `trash_path` is a path
+  under `.athena/trash/`, the only place a delete may name.
+  - A later slice adds its call to `EXPEDITION_CALLS` and to the pinned list in `electron/athena/expedition-http.test.ts`
+    in the same commit, e.g. `listJobs: Object.freeze({ method: 'GET', path:
+    '/api/v2/projects/{project_id}/jobs', query: ['page_size', 'page_token'] })`, and calls
+    `expeditionRequest(target, 'listJobs', key, { params: { project_id }, query: { page_size: 50 } })`. The params
+    are typed from the path.
+  - The test also refuses, for any later list, a call that makes, rotates or deletes a key, a delete other than
+    `DELETE /api/v2/projects/{project_id}/files/{trash_path}`, a write outside a project's files and jobs, and every
+    path of collaborators, teams, quotas (but the user's own, `GET /api/v2/usersquota`), site settings, runtimes (but
+    reading them), credentials, applications, models and experiments.
+  - Tests: `electron/athena/expedition-http.test.ts` (the pinned list, the rules, refusals with nothing sent to the
+    stand-in, every pattern).
 
 ### Upstream files touched (F28)
 
