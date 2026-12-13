@@ -12,7 +12,7 @@
 //   kept out of the proposal for now (expedition-submit.ts `EXPEDITION_SUBMIT_LATER`): a proposal that names one is
 //   told so, not run.
 
-import type { ExpeditionSessionOptions } from './expedition-session-types'
+import type { ExpeditionRuntime, ExpeditionSessionOptions } from './expedition-session-types'
 
 export const EXPEDITION_SUBMIT_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can create a job. */
@@ -250,6 +250,48 @@ export function expeditionJobWithin(values: ExpeditionJobValues, allowed: Expedi
     values.runtime === allowed.runtime
   )
 }
+
+// ── A run's output (slice 46) ───────────────────────────────────────────────
+
+/**
+ * The scripts Athena's run wrapper starts, by their ending: a Python script with the runtime's own Python, a shell
+ * script with `bash`. The wrapper is itself a Python script (expedition-runs.ts), so it serves only a runtime whose
+ * kernel is Python.
+ */
+export const EXPEDITION_WRAPPED_SCRIPTS = Object.freeze({ '.py': 'python', '.sh': 'shell' } as const)
+
+export type ExpeditionWrappedKind = (typeof EXPEDITION_WRAPPED_SCRIPTS)[keyof typeof EXPEDITION_WRAPPED_SCRIPTS]
+
+/**
+ * How Athena's wrapper would start `script` on `runtime`, or null when it cannot: the runtime's kernel is not Python
+ * (an R or Scala runtime, or a workbench that names none), or the script is neither `.py` nor `.sh`. A job the wrapper
+ * cannot serve runs the script directly, and its output cannot be read from Athena.
+ */
+export function expeditionWrapperKind(
+  runtime: Pick<ExpeditionRuntime, 'kernel'> | undefined,
+  script: string
+): ExpeditionWrappedKind | null {
+  if (!runtime?.kernel || !/^\s*python/i.test(runtime.kernel)) {
+    return null
+  }
+
+  const ending = script.slice(script.lastIndexOf('.')).toLowerCase()
+
+  return Object.hasOwn(EXPEDITION_WRAPPED_SCRIPTS, ending)
+    ? EXPEDITION_WRAPPED_SCRIPTS[ending as keyof typeof EXPEDITION_WRAPPED_SCRIPTS]
+    : null
+}
+
+/** Whether a job of `script` with the runtime `runtimeId`, of those offered, keeps its output for Athena to read. */
+export const expeditionOutputKept = (
+  runtimes: readonly ExpeditionRuntime[],
+  runtimeId: null | string,
+  script: string
+): boolean =>
+  expeditionWrapperKind(
+    runtimes.find(runtime => runtime.id === runtimeId),
+    script
+  ) !== null
 
 /** The size of a job in one line: `2 vCPU · 8 GiB memory · no GPU`. */
 export function expeditionJobSizeText(values: Pick<ExpeditionJobValues, 'cpu' | 'gpu' | 'memory'>): string {

@@ -29,6 +29,10 @@
 //    (`createJobRun`, with an empty body). The socket has no operation and no argument that approves a job.
 // 6. Main keeps the job's id in `expedition-jobs.json` (`keepExpeditionJob`, mode 0600): a job has no tag, so that is
 //    how Athena's jobs are known (`expedition_jobs` marks them, slice 34 stops their runs with no card).
+// 6b. Slice 46: on a runtime the run wrapper serves (expedition-runs.ts: a Python kernel, a `.py` or `.sh` script),
+//    main first writes the wrapper into `.athena/runs/<stamp>/athena-run.py` and makes it the job's script, so each
+//    run's output is kept in `<run id>.log` beside it; the dialog names the user's script and says Athena starts it
+//    through a wrapper. On any other runtime the job runs the script directly, and its output cannot be read.
 // 7. "Do not ask again in this chat for jobs of this size or smaller" (the dialog's box, not ticked): later jobs of
 //    the chat in the same project, with the same runtime and no larger, are created with no dialog, until the app
 //    quits (in memory only), the key is removed or row F28 goes off. Slice 31 leaves out of it a job with a schedule
@@ -51,7 +55,9 @@ import { expeditionFilePath, expeditionWhatIsAt, insideAthenaFolder } from './ex
 import { EXPEDITION_PARAMETERS } from './expedition-http'
 import { keepExpeditionJob } from './expedition-kept-jobs'
 import { expeditionRefusalRecorder, type ExpeditionRefusedId } from './expedition-level'
+import { expeditionRunsFolder, expeditionRunWrapper, expeditionWrapperPath } from './expedition-runs'
 import { readExpeditionSessionOptions } from './expedition-session-options'
+import type { ExpeditionRuntime } from './expedition-session-types'
 import {
   checkExpeditionJobValues,
   EXPEDITION_JOB_FIELDS,
@@ -62,10 +68,12 @@ import {
   type ExpeditionSubmitAnswerResult,
   type ExpeditionSubmitOptions,
   type ExpeditionSubmitRequest,
+  expeditionWrapperKind,
   sameExpeditionJobField
 } from './expedition-submit-types'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
+import { hpcTrashStamp } from './hpc-files'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
 
@@ -150,9 +158,15 @@ const wire = (values: ExpeditionJobValues): ExpeditionWireJobValues => ({ ...val
 /** Why a script is not run: it leaves the project, it is in `.athena`, or there is no file there. */
 export type ExpeditionScriptProblem = 'athena_folder' | 'not_a_file' | 'outside_project'
 
+/**
+ * Slice 46: whether the job's runs keep their output for Athena to read (`kept`: it runs Athena's wrapper, under
+ * `wrapper`), or not (`not_kept`: its runtime is not one the wrapper serves, so it runs the script directly).
+ */
+export type ExpeditionSubmitOutput = { output: 'kept'; wrapper: string } | { output: 'not_kept' }
+
 /** The `result` of a `submit` request. */
 export type ExpeditionSubmitResult =
-  | {
+  | ({
       /** Whether the user was asked: false when "Do not ask again" covered the job. */
       asked: boolean
       /** The values the user changed in the dialog. */
@@ -160,12 +174,13 @@ export type ExpeditionSubmitResult =
       job_id: string
       project_id: string
       run_id: string
+      /** The user's script, which the job runs (through the wrapper when `output` is `kept`). */
       script: string
       status: 'submitted'
       values: ExpeditionWireJobValues
-    }
+    } & ExpeditionSubmitOutput)
   /** The job was created (and kept), but its run did not start. */
-  | {
+  | ({
       asked: boolean
       failure: ExpeditionCallFailure
       job_id: string
@@ -173,7 +188,7 @@ export type ExpeditionSubmitResult =
       script: string
       status: 'run_not_started'
       values: ExpeditionWireJobValues
-    }
+    } & ExpeditionSubmitOutput)
   | { fields: string[]; status: 'fields_refused' | 'not_offered' }
   | { problem: ExpeditionScriptProblem; script: string; status: 'script_refused' }
   | { problems: Record<string, string>; status: 'invalid' }
@@ -551,7 +566,7 @@ export class ExpeditionSubmits {
     }
 
     const key = proposal.chat ?? PROFILE
-    const job = { projectId, proposed: values.values, script: script.path }
+    const job = { projectId, proposed: values.values, runtimes: options.runtimes, script: script.path }
 
     // "Do not ask again": a job at or under what the user allowed in this chat and project goes without a dialog.
     const allowed = this.allowed.get(key)
@@ -620,12 +635,40 @@ export class ExpeditionSubmits {
    * covered it.
    */
   private async create(
-    job: { projectId: string; proposed: ExpeditionJobValues; script: string },
+    job: { projectId: string; proposed: ExpeditionJobValues; runtimes: readonly ExpeditionRuntime[]; script: string },
     values: ExpeditionJobValues,
     asked: boolean
   ): Promise<ExpeditionSubmitResult> {
+    // Slice 46: on a runtime the wrapper serves, main writes it into `.athena/runs/` and makes it the job's script,
+    // so the run's output is kept in a file beside it (expedition-runs.ts). Main's own write: the agent's file tool
+    // has no way into `.athena`. A wrapper that cannot be written creates no job.
+    const kind = expeditionWrapperKind(
+      job.runtimes.find(runtime => runtime.id === values.runtime),
+      job.script
+    )
+
+    let output: ExpeditionSubmitOutput = { output: 'not_kept' }
+
+    if (kind) {
+      const folder = expeditionRunsFolder(hpcTrashStamp(new Date()))
+      const wrapper = expeditionWrapperPath(folder)
+
+      const written = await expeditionOpCall(this.options.expedition, 'uploadFile', {
+        file: { content: Buffer.from(expeditionRunWrapper(job.script, kind, folder), 'utf8'), path: wrapper },
+        params: { project_id: job.projectId }
+      })
+
+      if ('failure' in written) {
+        this.log(`[athena] expedition job: the run wrapper was not written (${written.failure}); nothing created`)
+
+        return { status: written.failure }
+      }
+
+      output = { output: 'kept', wrapper }
+    }
+
     const created = await expeditionOpCall(this.options.expedition, 'createJob', {
-      body: expeditionJobRequestBody(job.script, values),
+      body: expeditionJobRequestBody(output.output === 'kept' ? output.wrapper : job.script, values),
       params: { project_id: job.projectId }
     })
 
@@ -642,13 +685,18 @@ export class ExpeditionSubmits {
     }
 
     try {
-      keepExpeditionJob(this.options.athenaDir, { id, keptAt: new Date().toISOString(), projectId: job.projectId })
+      keepExpeditionJob(this.options.athenaDir, {
+        id,
+        keptAt: new Date().toISOString(),
+        output: output.output === 'kept' ? 'wrapper' : 'none',
+        projectId: job.projectId
+      })
     } catch (error) {
       this.log(`[athena] expedition job: ${id} not kept: ${error instanceof Error ? error.message : String(error)}`)
     }
 
     const changed = EXPEDITION_JOB_FIELDS.filter(field => !sameExpeditionJobField(values, job.proposed, field))
-    const common = { asked, job_id: id, project_id: job.projectId, script: job.script, values: wire(values) }
+    const common = { asked, job_id: id, project_id: job.projectId, script: job.script, values: wire(values), ...output }
 
     const run = await expeditionOpCall(this.options.expedition, 'createJobRun', {
       body: {},

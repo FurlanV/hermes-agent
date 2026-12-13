@@ -13,6 +13,9 @@
  *   nothing is created. A click outside the dialog does nothing, so a job is not turned down by accident.
  * - "Do not ask again in this chat for jobs of this size or smaller", not ticked: with it ticked, main creates later
  *   jobs of the same chat in this project, with the same runtime and no larger, with no dialog, until the app quits.
+ * - Slice 46: it names the user's script as what runs, and says that Athena starts it through a small wrapper that
+ *   keeps its output in `.athena/runs`, or, for a runtime the wrapper does not serve (it serves Python runtimes, for a
+ *   `.py` or `.sh` script), that the job's output cannot be read from Athena. It follows the runtime chosen.
  * - It shows one request at a time, the oldest first, and says how many more are waiting.
  * - The dialog checks with main's own rules (`checkExpeditionJobValues`) only to say sooner what main would refuse.
  *   Nothing here is a credential, and the dialog has no key field. It looks like the HPC's job dialog (hpc-field.tsx).
@@ -38,7 +41,8 @@ import {
   type ExpeditionJobField,
   type ExpeditionJobProblem,
   type ExpeditionJobProblems,
-  expeditionJobSizeText
+  expeditionJobSizeText,
+  expeditionOutputKept
 } from '../../../electron/athena/expedition-submit-types'
 
 import { EXPEDITION_SESSION_DIALOG, SessionSelect } from './expedition-session-dialog'
@@ -69,6 +73,10 @@ export const EXPEDITION_SUBMIT_DIALOG = {
   name: 'Name',
   nameHint: "The job's name on the workbench.",
   noRuntime: 'The workbench offers no runtime',
+  outputKept: (script: string) =>
+    `Athena starts ${script} through a small wrapper it writes in .athena/runs, which keeps what the script prints so Athena can show the end of it. The job runs your script as it is.`,
+  outputNotKept:
+    "Athena cannot read this job's output: its runtime is not one Athena's wrapper serves (a Python runtime, for a .py or .sh script), so the workbench runs the script directly.",
   project: 'Project',
   reason: 'Why',
   runtime: 'Runtime',
@@ -221,6 +229,8 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
   })
 
   const maxGpu = expeditionMaxGpu(options)
+  // Slice 46: whether the runtime chosen lets Athena keep the run's output (its wrapper serves Python runtimes).
+  const kept = expeditionOutputKept(options.runtimes, values.runtime, request.script)
   // The proposed size, when it is no profile of the workbench's: offered first, as proposed.
   const proposedSize = sizeKey(request.values.cpu, request.values.memory)
   const otherSize = !options.cpuProfiles.some(profile => sizeKey(profile.cpu, profile.memory) === proposedSize)
@@ -285,6 +295,13 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
             </div>
           ))}
         </dl>
+        <p
+          className="max-w-prose text-xs text-(--ui-text-secondary)"
+          data-athena-output={kept ? 'kept' : 'not_kept'}
+          data-testid="athena-expedition-submit-output"
+        >
+          {kept ? EXPEDITION_SUBMIT_DIALOG.outputKept(request.script) : EXPEDITION_SUBMIT_DIALOG.outputNotKept}
+        </p>
         <HpcFieldGroup title={EXPEDITION_SUBMIT_DIALOG.groupJob}>
           <HpcField
             {...field('name')}

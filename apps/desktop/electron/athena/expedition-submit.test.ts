@@ -284,8 +284,10 @@ describe('`submit` over the socket, against the stand-in', () => {
       memory: 8,
       name: 'Monthly counts',
       runtime_identifier: PYTHON,
-      script: 'scripts/hello.py'
+      // Slice 46: on a Python runtime the job runs Athena's wrapper, which runs the user's script.
+      script: expect.stringMatching(/^\.athena\/runs\/[^/]+\/athena-run\.py$/)
     })
+    expect(result).toMatchObject({ output: 'kept', wrapper: job!.script })
     expect(result.job_id).toBe(job!.id)
     expect(standin.runList(job!.id).map(run => run.id)).toEqual([result.run_id])
 

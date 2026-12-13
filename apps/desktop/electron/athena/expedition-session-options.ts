@@ -8,8 +8,9 @@
 //   offered empty (the quota as unknown), and the dialog says the workbench did not list them.
 // - A project the agent names that the cut list does not hold is read on its own (`GET /api/v2/projects/{id}`).
 // - Each item is kept field by field, and only what the dialog shows: a profile's CPU and memory, a GPU profile's
-//   name and the most GPUs one job may take of it (only an available one), a runtime's image identifier and a name
-//   made of its editor, kernel, edition and version, and the quota's configured and used CPU, memory and GPUs.
+//   name and the most GPUs one job may take of it (only an available one), a runtime's image identifier, its kernel
+//   (slice 46: what decides whether the run wrapper serves it) and a name made of its editor, kernel, edition and
+//   version, and the quota's configured and used CPU, memory and GPUs.
 
 import type { Expedition } from './expedition'
 import { type ExpeditionCallFailure, expeditionOpCall, isRecord } from './expedition-call'
@@ -100,7 +101,9 @@ export function runtimeOf(value: unknown): ExpeditionRuntime | null {
     (part): part is string => part !== null
   )
 
-  return { id, label: parts.length > 0 ? parts.join(' · ') : id }
+  const kernel = text(value.kernel)
+
+  return { id, ...(kernel ? { kernel } : {}), label: parts.length > 0 ? parts.join(' · ') : id }
 }
 
 /** The quota of the key's user: the entry that names them, or the one entry there is. Null when neither. */

@@ -108,6 +108,11 @@ export interface ExpeditionGpuProfile {
 /** A runtime of the workbench (`GET /api/v2/runtimes`): its image identifier and a name for the eye. */
 export interface ExpeditionRuntime {
   id: string
+  /**
+   * F28 slice 46: the runtime's kernel as the workbench names it (`Python 3.11`, `R 4.4`), when it says: what decides
+   * whether Athena's wrapper can keep a job's output (expedition-submit-types.ts `expeditionOutputKept`).
+   */
+  kernel?: string
   label: string
 }
 

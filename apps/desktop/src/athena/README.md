@@ -3269,6 +3269,31 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
     script and field refusals with no dialog, decline, time out, the pause, "Do not ask again", level `read`, no socket
     approval, the real plugin), `src/athena/managed/expedition-submit-dialog.test.tsx`,
     `electron/athena/expedition-http.test.ts`, `electron/athena/expedition-level.test.ts`.
+- **A run's output (slice 46).** `electron/athena/expedition-runs.ts`. The workbench has no call for a run's log, so on
+  Submit, for a runtime the wrapper serves (`expeditionWrapperKind` in `expedition-submit-types.ts`: a kernel that is
+  Python, a `.py` script started with the runtime's Python or a `.sh` script with `bash`), main uploads a Python
+  wrapper to `<project>/.athena/runs/<stamp>/athena-run.py` (`EXPEDITION_RUNS_FOLDER`, `expeditionRunsFolder`,
+  `expeditionWrapperPath`, `expeditionRunWrapper`; the stamp is the trash's) and creates the job with it as the script.
+  Main's own upload: the file tool refuses `.athena`, so the agent cannot write or delete there. A wrapper the
+  workbench will not take creates no job.
+  - The wrapper runs the user's script in the project's folder with the job's arguments, keeps standard output and
+    error in `<run id>.log` beside itself (`expeditionRunOutputPath`; the run id is `CDSW_ENGINE_ID`, which the spike
+    checks), passes them on to the run's console, and ends with the script's exit code, so a failing script leaves its
+    output and the run is reported failed. The stand-in's `finishRun` already writes `<script dir>/<run id>.log`: it is
+    unchanged.
+  - Old output files: the wrapper removes the oldest `.log` files of its folder before a run, keeping
+    `EXPEDITION_RUN_OUTPUTS_KEPT` (20). Main sends no delete for them (the closed list's only delete is the trash's).
+  - Reading: `expeditionRunOutputReader(expedition)` is the socket's `runOutput` (default in
+    `installAthenaExpeditionSocket`): it downloads `<run id>.log` (at most `EXPEDITION_RUN_OUTPUT_READ_BYTES`, 32 MiB)
+    into a sink that scrubs each chunk and keeps only the end, then answers the last 16 KiB on a whole character. A job
+    Athena created without the wrapper answers `why: 'no_wrapper'`; a run with no file yet `no_output`.
+  - `ExpeditionRuntime.kernel` (read by `runtimeOf`) decides it; the kept record gains `output: 'wrapper' | 'none'`;
+    `submit` answers `output: 'kept'` with `wrapper`, or `output: 'not_kept'`. The dialog names the user's script and
+    says Athena starts it through a wrapper, or that the output cannot be read (`athena-expedition-submit-output`),
+    following the runtime chosen.
+  - Tests: `electron/athena/expedition-runs.test.ts` (the wrapper run with the machine's Python: arguments, output,
+    exit code, bash, pruning; the upload before the job; a failed run's output with the key out, also across the cut;
+    no wrapper on R; `.athena/runs` closed to the file tool; the real plugin end to end).
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

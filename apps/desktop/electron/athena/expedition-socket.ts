@@ -71,6 +71,7 @@ import {
 } from './expedition-level'
 import { ExpeditionOverview } from './expedition-overview'
 import { expeditionProjectsOp } from './expedition-projects'
+import { expeditionRunOutputReader } from './expedition-runs'
 import type { ExpeditionSessionNeed } from './expedition-session-types'
 import { expeditionStatusOp } from './expedition-status-op'
 import type { ExpeditionSubmits } from './expedition-submit'
@@ -266,6 +267,11 @@ export interface InstallExpeditionSocketOptions {
   /** Slice 30: the jobs the agent proposes, created only by the window's Submit (`installAthenaExpeditionSubmits`). */
   submits?: ExpeditionSubmits
   /**
+   * Slice 46: the end of a run's output for `jobs`. Default: `expeditionRunOutputReader` over the same `Expedition`,
+   * which main uses; a test may give another.
+   */
+  runOutput?: ExpeditionSocketOpsOptions['runOutput']
+  /**
    * The agents' sessions (slice 21, `installAthenaExpeditionSessions`): the `session` operation, and the gate of every
    * operation that declares `session`. Without it (tests of other rules) such an operation answers `session_required`.
    */
@@ -293,6 +299,8 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
       athenaDir: options.athenaDir,
       onRefused: recordRefusal,
       overview: options.overview,
+      // Slice 46: the end of a run's output file, for a run of a job Athena created with its wrapper.
+      runOutput: options.runOutput ?? expeditionRunOutputReader(options.expedition),
       submits: options.submits,
       transfer: options.transfer
     }),

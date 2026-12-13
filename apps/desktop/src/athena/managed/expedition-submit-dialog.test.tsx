@@ -49,8 +49,8 @@ const request = (id: string, values: Partial<ExpeditionJobValues> = {}): Expedit
     gpuProfiles: [{ label: 'NVIDIA-A10', maxGpu: 1 }],
     quota: { configured: { cpu: '8', gpu: '1', memory: '32' }, usage: { cpu: '2', gpu: '0', memory: '8' } },
     runtimes: [
-      { id: PYTHON, label: 'PBJ Workbench · Python 3.11 · Standard' },
-      { id: R, label: 'PBJ Workbench · R 4.4 · Standard' }
+      { id: PYTHON, kernel: 'Python 3.11', label: 'PBJ Workbench · Python 3.11 · Standard' },
+      { id: R, kernel: 'R 4.4', label: 'PBJ Workbench · R 4.4 · Standard' }
     ]
   },
   projectId: 'p-write',
@@ -279,6 +279,24 @@ describe('the Expedition job dialog', () => {
       { action: 'decline', id: 'r2' }
     ])
     expect(main.submitted).toEqual([])
+  })
+
+  test('slice 46: it names the user`s script and says Athena starts it through a wrapper, or that the output cannot be read', async () => {
+    const main = fakeMain([request('r1')])
+
+    open(main)
+    await shown()
+
+    const output = () => screen.getByTestId('athena-expedition-submit-output')
+
+    expect(output().getAttribute('data-athena-output')).toBe('kept')
+    expect(output().textContent).toBe(EXPEDITION_SUBMIT_DIALOG.outputKept('scripts/count.py'))
+    expect(output().textContent).toContain('scripts/count.py')
+    expect(output().textContent).not.toContain('athena-run.py')
+    // An R runtime: the wrapper does not serve it.
+    choose('runtime', R)
+    expect(output().getAttribute('data-athena-output')).toBe('not_kept')
+    expect(output().textContent).toBe(EXPEDITION_SUBMIT_DIALOG.outputNotKept)
   })
 
   test('with row F28 off nothing is asked and nothing shows', async () => {

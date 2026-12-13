@@ -152,9 +152,10 @@ export type ExpeditionRunOutput =
   | { bytes: number; content: string; status: 'read'; truncated: boolean }
   /**
    * `not_athena`: the run is of a job Athena did not create, which writes no output file Athena can read;
-   * `no_output`: a job Athena created, whose run has no output file (yet).
+   * `no_output`: a job Athena created, whose run has no output file (yet);
+   * `no_wrapper` (slice 46): a job Athena created on a runtime its wrapper does not serve, which keeps no output.
    */
-  | { status: 'none'; why: 'no_output' | 'not_athena' }
+  | { status: 'none'; why: 'no_output' | 'no_wrapper' | 'not_athena' }
 
 /**
  * The end of a run's output as the agent is told it (for slice 46's reader): the key taken out of all of it first, so

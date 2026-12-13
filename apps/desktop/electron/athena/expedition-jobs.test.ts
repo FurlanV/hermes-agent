@@ -344,10 +344,10 @@ describe.skipIf(!posix)('`jobs` over the socket, against the stand-in', () => {
 
     keepExpeditionJob(athenaDir, { id: nightly.id, keptAt: '2026-12-13T00:00:00Z', projectId })
 
-    // Until slice 46 keeps the output file there is no reader: Athena's run says it has no output either.
+    // Slice 46's reader: a job of Athena's whose script is not its wrapper keeps no output Athena can read.
     expect((await jobs(app, { job_id: nightly.id, project_id: projectId, run_id: ok.id }))!.result).toMatchObject({
       job: { athena: true },
-      output: { status: 'none', why: 'no_output' }
+      output: { status: 'none', why: 'no_wrapper' }
     })
 
     // Slice 46's hook is asked only for a run of Athena's job, and what it reads is passed on.
@@ -484,7 +484,8 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin',
 
     const run = (await tool('expedition_jobs', { job_id: nightly.id, project_id: projectId, run_id: ok.id })).answer!
 
-    expect(run).toMatchObject({ output: { status: 'none', why: 'no_output' }, run: { state: 'succeeded' } })
+    // Kept, but its script is not Athena's wrapper (slice 46): no output Athena can read.
+    expect(run).toMatchObject({ output: { status: 'none', why: 'no_wrapper' }, run: { state: 'succeeded' } })
 
     const report = (listed.jobs as Record<string, unknown>[]).find(entry => entry.id !== nightly.id)!
     const [reportRun] = report.runs as { id: string }[]
