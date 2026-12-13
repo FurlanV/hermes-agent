@@ -138,15 +138,20 @@ describe('the level', () => {
   })
 
   test('every socket operation declares its level and its tool; `status`, `projects` and reading files need `read`, writing `full`', () => {
-    const ops = expeditionSocketOps({
-      call: async () => ({ failure: 'no_key' }),
-      download: async () => ({ failure: 'no_key' }),
-      onPause: () => () => {},
-      paused: false,
-      readConnection: async () => {},
-      scrubber: () => new HpcScrubber(() => null),
-      state: () => ({ baseUrl: null, key: { canSave: true, saved: false } })
-    })
+    const ops = expeditionSocketOps(
+      {
+        call: async () => ({ failure: 'no_key' }),
+        download: async () => ({ failure: 'no_key' }),
+        downloadTo: async () => ({ failure: 'no_key' }),
+        onPause: () => () => {},
+        paused: false,
+        readConnection: async () => {},
+        scrubber: () => new HpcScrubber(() => null),
+        state: () => ({ baseUrl: null, key: { canSave: true, saved: false } })
+      },
+      null,
+      { athenaDir: '/nonexistent/athena' }
+    )
 
     expect(Object.fromEntries(Object.entries(ops).map(([name, op]) => [name, [op.level, op.tool]]))).toEqual({
       files_ask: ['full', 'expedition_files'],
@@ -156,7 +161,9 @@ describe('the level', () => {
       files_restore: ['full', 'expedition_files'],
       files_write: ['full', 'expedition_files'],
       projects: ['read', 'expedition_projects'],
-      status: ['read', 'expedition_status']
+      status: ['read', 'expedition_status'],
+      transfer: ['full', 'expedition_transfer'],
+      transfer_ask: ['full', 'expedition_transfer']
     })
   })
 

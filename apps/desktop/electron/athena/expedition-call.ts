@@ -15,6 +15,8 @@
 //   sent (`ExpeditionCallRefused`). For an operation of the socket that is the agent's mistake: `expeditionOpCall`
 //   answers it `bad_request`, as slice 45 says.
 
+import type { Writable } from 'node:stream'
+
 import type { Expedition } from './expedition'
 import { type ExpeditionCall, ExpeditionCallRefused, type ExpeditionRequestOptions } from './expedition-http'
 import { HpcSocketError } from './hpc-socket-types'
@@ -42,6 +44,13 @@ export type ExpeditionCallAnswer = { body: unknown; status: number } | { failure
  */
 export type ExpeditionDownloadCallAnswer =
   { bytes: Buffer; size: null | number; status: number; truncated: boolean } | { failure: ExpeditionCallFailure }
+
+/**
+ * A download into a sink's end (slice 27): how many bytes of a 2xx answer were written, at most the cap, whether there
+ * were more, and the size the workbench announced; or why there is none.
+ */
+export type ExpeditionSinkCallAnswer =
+  { size: null | number; status: number; truncated: boolean; written: number } | { failure: ExpeditionCallFailure }
 
 /** The word for an answer that is not 2xx. */
 export function expeditionStatusFailure(status: number): Exclude<ExpeditionCallFailure, 'no_key' | 'not_configured'> {
@@ -74,6 +83,23 @@ export async function expeditionOpCall<C extends ExpeditionCall>(
 ): Promise<ExpeditionCallAnswer> {
   try {
     return await expedition.call(call, options)
+  } catch (error) {
+    if (error instanceof ExpeditionCallRefused) {
+      throw new HpcSocketError('bad_request')
+    }
+
+    throw error
+  }
+}
+
+/** `Expedition.downloadTo` for an operation of the socket (slice 27): a request Athena refused to build is `bad_request`. */
+export async function expeditionOpDownloadTo<C extends ExpeditionCall>(
+  expedition: Pick<Expedition, 'downloadTo'>,
+  call: C,
+  options: ExpeditionRequestOptions<C> & { sink: Writable }
+): Promise<ExpeditionSinkCallAnswer> {
+  try {
+    return await expedition.downloadTo(call, options)
   } catch (error) {
     if (error instanceof ExpeditionCallRefused) {
       throw new HpcSocketError('bad_request')

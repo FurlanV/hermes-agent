@@ -23,7 +23,9 @@
 //   `full`, where the session allows writing, and `files_ask`, the plugin's hook's question before a write, which says
 //   whether the user is asked first on a card; `files_delete` and `files_restore`, level `full`, which move to the
 //   project's trash and back (no operation empties it); a refusal of their rules is recorded under
-//   `expedition_files`). An
+//   `expedition_files`), and the transfer's (slice 27, expedition-transfer.ts: `transfer`, level `full`, one file
+//   between the chat's working folder and the session's project, and `transfer_ask`, the hook's question before it;
+//   refusals recorded under `expedition_transfer`). An
 //   operation that works in a project declares `session` (what the user's permission there must allow): it answers
 //   `session_required` until the chat has an accepted session, and `session_read_only` where the permission does not
 //   allow it, before any call.
@@ -65,6 +67,7 @@ import {
 import { expeditionProjectsOp } from './expedition-projects'
 import type { ExpeditionSessionNeed } from './expedition-session-types'
 import { expeditionStatusOp } from './expedition-status-op'
+import { expeditionTransferOps, type ExpeditionTransferOptions } from './expedition-transfer'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
 import { type HpcModelRoute, type HpcModelRouteState, profileGatewayUrl, routeModelOf } from './hpc-model-route'
@@ -122,7 +125,14 @@ export type ExpeditionSocketOps = Readonly<Record<string, ExpeditionSocketOp>>
 
 /** What the operations tell main beside their answer: a refusal of the file tool's rules (slice 23). */
 export interface ExpeditionSocketOpsOptions {
+  /**
+   * Slice 27: `$HERMES_HOME/athena`, which names the Profile, a folder the transfer never reads or writes on this
+   * computer. Without it (tests of other rules) there is no `transfer` operation.
+   */
+  athenaDir?: string
   onRefused?: (tool: ExpeditionSocketOp['tool'], refusal: { code: string; subject: string }) => void
+  /** Tests only: the transfer's limits (expedition-transfer.ts). */
+  transfer?: Partial<Omit<ExpeditionTransferOptions, 'athenaDir' | 'onRefused'>>
 }
 
 /** The socket's operations over `expedition`, each with its level and its tool. */
@@ -135,6 +145,15 @@ export function expeditionSocketOps(
   const files = expeditionFilesOps(expedition, {
     onRefused: refusal => options.onRefused?.('expedition_files', refusal)
   })
+
+  // Slice 27: one file between the chat's working folder on this computer and the session's project.
+  const transfer = options.athenaDir
+    ? expeditionTransferOps(expedition, {
+        ...options.transfer,
+        athenaDir: options.athenaDir,
+        onRefused: refusal => options.onRefused?.('expedition_transfer', refusal)
+      })
+    : null
 
   return {
     // Where Expedition stands: not configured, no key, key refused, unreachable or connected (as whom), and the chat's
@@ -155,7 +174,15 @@ export function expeditionSocketOps(
     // Slice 25: delete moves an item to the project's trash (a card first, the hook's), restore moves it back where
     // the trash recorded. No operation empties the trash: only the user does, from the window.
     files_delete: { ...files.delete, level: 'full', session: 'write', tool: 'expedition_files' },
-    files_restore: { ...files.restore, level: 'full', session: 'write', tool: 'expedition_files' }
+    files_restore: { ...files.restore, level: 'full', session: 'write', tool: 'expedition_files' },
+    // Slice 27: copy one file up or down, up to 100 MB, where the session allows writing. Over a file that exists the
+    // plugin's hook shows a card first, when `transfer_ask` says so; the card is not a boundary.
+    ...(transfer
+      ? {
+          transfer: { ...transfer.transfer, level: 'full', session: 'write', tool: 'expedition_transfer' },
+          transfer_ask: { ...transfer.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_transfer' }
+        }
+      : {})
   }
 }
 
@@ -177,7 +204,10 @@ export interface InstallExpeditionSocketOptions {
   /** The running client-config source: its snapshot says whether row F28 is on. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   /** Expedition in main (`installAthenaExpedition`): the key, the workbench, the connection and the pause. */
-  expedition: Pick<Expedition, 'call' | 'download' | 'onPause' | 'paused' | 'readConnection' | 'scrubber' | 'state'>
+  expedition: Pick<
+    Expedition,
+    'call' | 'download' | 'downloadTo' | 'onPause' | 'paused' | 'readConnection' | 'scrubber' | 'state'
+  >
   log: (line: string) => void
   /**
    * Whether the model that asked for a request may use Expedition (slice 17). Default: the route the request carries
@@ -198,6 +228,8 @@ export interface InstallExpeditionSocketOptions {
   platform?: NodeJS.Platform
   runtimeDir?: string
   timings?: Partial<HpcSocketTimings>
+  /** Tests only: the transfer's limits (a smaller largest file, a shorter time). Main never passes it. */
+  transfer?: ExpeditionSocketOpsOptions['transfer']
 }
 
 export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOptions): HpcSocketServer {
@@ -212,7 +244,11 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
   const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
   const declared: ExpeditionSocketOps = {
-    ...expeditionSocketOps(options.expedition, options.sessions ?? null, { onRefused: recordRefusal }),
+    ...expeditionSocketOps(options.expedition, options.sessions ?? null, {
+      athenaDir: options.athenaDir,
+      onRefused: recordRefusal,
+      transfer: options.transfer
+    }),
     ...options.ops
   }
 

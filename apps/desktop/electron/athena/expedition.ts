@@ -31,7 +31,8 @@
 // - The agent's tools (slice 20 on) make their calls through `call`: the closed list, the configured workbench and
 //   the key Athena may send by itself (never one the workbench refused); a 401 marks the key refused
 //   (expedition-call.ts). A file's content comes through `download` (slice 23), cut at a cap, and goes through
-//   `scrubber()`, the HPC's filter over the saved key, before the agent is given it.
+//   `scrubber()`, the HPC's filter over the saved key, before the agent is given it. A transfer's file (slice 27)
+//   comes through `downloadTo`, written into a file while it arrives, never held in memory and never given the agent.
 // - The workbench is trusted as the system trusts it. Tests reach the stand-in (expedition-standin.ts) through
 //   `workbench` (its address, which has a port the config refuses, and its authority); main never sets it.
 // - Over guarded IPC (`athena:expedition:status|save|remove|test|pause`, pushed on `athena:expedition:changed`). The
@@ -42,6 +43,8 @@
 //   (`EXPEDITION_CHANNEL_LEVELS`, slice 15, expedition-level.ts): a call the verified config's level does not allow is
 //   refused with a fixed text and recorded in `policy-decisions.jsonl` with surface `expedition`.
 
+import type { Writable } from 'node:stream'
+
 import type { BrowserWindow, IpcMain } from 'electron'
 
 import type { AthenaClientConfig } from './client-config'
@@ -50,6 +53,7 @@ import {
   type ExpeditionCallAnswer,
   type ExpeditionCallFailure,
   type ExpeditionDownloadCallAnswer,
+  type ExpeditionSinkCallAnswer,
   expeditionStatusFailure
 } from './expedition-call'
 import { expeditionConfig } from './expedition-config'
@@ -58,6 +62,7 @@ import { ExpeditionCredential } from './expedition-credential'
 import {
   type ExpeditionCall,
   expeditionDownload,
+  expeditionDownloadTo,
   type ExpeditionHttpLimits,
   expeditionRequest,
   type ExpeditionRequestOptions,
@@ -305,6 +310,20 @@ export class Expedition {
   ): Promise<ExpeditionDownloadCallAnswer> {
     return this.send<Exclude<ExpeditionDownloadCallAnswer, { failure: unknown }>, C>(options, (target, key, limits) =>
       expeditionDownload(target, call, key, { ...options, limits })
+    )
+  }
+
+  /**
+   * One download of the closed list written into `sink` while it arrives (slice 27, `expedition_transfer`): `call`'s
+   * rules, and the bytes of a 2xx answer written up to `limits.maxBytes`, cut there (`truncated`). Nothing is kept in
+   * memory. The sink is the caller's to end; what it holds is the file's own bytes, not scrubbed, never given the agent.
+   */
+  async downloadTo<C extends ExpeditionCall>(
+    call: C,
+    options: ExpeditionRequestOptions<C> & { sink: Writable }
+  ): Promise<ExpeditionSinkCallAnswer> {
+    return this.send<Exclude<ExpeditionSinkCallAnswer, { failure: unknown }>, C>(options, (target, key, limits) =>
+      expeditionDownloadTo(target, call, key, { ...options, limits })
     )
   }
 

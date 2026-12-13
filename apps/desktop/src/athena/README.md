@@ -3154,6 +3154,43 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
     requests: a look, the record, a rename and never a delete; restore onto a path taken again; a record that leaves
     the project; no operation empties the trash; level `read`; the real plugin: a refused card deletes nothing),
     `electron/athena/expedition-http.test.ts` (the rename and its body).
+- **The Trash row of Settings › Expedition (slice 26, decision 8).** `src/athena/managed/expedition-trash.tsx`
+  (`ExpeditionTrashRow`, in "Access" once a key is saved; `ExpeditionTrashList` is the list itself, for the page's
+  Trash section in slice 36; `ExpeditionEmptyTrash` the button) over main's `electron/athena/expedition-trash.ts`
+  (`installAthenaExpeditionTrash`, `ExpeditionTrash`), names in `expedition-trash-types.ts`
+  (`EXPEDITION_TRASH_CHANNELS`: `athena:expedition:trash:list` (level `read`), `…:restore` and `…:empty` (level
+  `full`), declared in `EXPEDITION_CHANNEL_LEVELS`; the bridge is `window.athenaDesktop.expeditionTrash`).
+  - It covers the projects of the remembered sessions (`ExpeditionAgentSessions.projects()`: every project a session
+    was accepted in since the app started, newest first, at most 20). The plan's "default project" setting has no
+    slice that builds it, so it is not covered.
+  - `list`: newest first across the projects, at most 200 items (`more` past that); a delete's folder holding only
+    its record is skipped; paths pass the scrubber. Each item has an id main made (an HMAC of its project and place
+    with a secret of the run); main keeps what each id names (forgotten with the key and with row F28).
+  - `restore` takes such an id, never a place, and is the agent's own restore (`expeditionRestoreTrashItem`, now
+    shared from `expedition-files.ts` with `expeditionWhatIsAt`): back where the record says, never over something.
+  - `empty`: after one confirm in the window, one `DELETE` per entry right below a covered project's `.athena/trash/`
+    (`expeditionTrashEntry`), the closed list's `deleteTrashItem` (`DELETE /api/v2/projects/{project_id}/files/
+    {trash_path}`), the one delete Athena sends. No socket operation reaches it.
+  - Under level `read` the answer's `canChange` is false: no Restore and no "Empty trash" in the window, and main
+    refuses both, recorded as for every channel. It works while the agent is paused: it is the user's own act.
+  - Tests: `electron/athena/expedition-trash.test.ts`, `src/athena/managed/expedition-trash.test.tsx`,
+    `electron/athena/expedition-http.test.ts` (the delete), `electron/athena/expedition-level.test.ts`.
+- **The transfer (slice 27).** `electron/athena/expedition-transfer.ts` (`expeditionTransferOps`): socket operations
+  `transfer` and `transfer_ask` (level `full`, session `write`, tool `expedition_transfer`), the twin of
+  `hpc-transfer.ts`. One file, at most `EXPEDITION_TRANSFER_MAX_BYTES` (the HPC's 100 MB), between the chat's working
+  folder (`local_folder`, which the plugin reads from hermes) and the session's project.
+  - This computer: the HPC's `hpcLocalFile` and `hpcProtectedLocalFolders` (`outside_local_folder`,
+    `protected_local_path`, `local_folder_too_wide`). The project: `expeditionFilePath` (`outside_project`,
+    `other_project`) and `.athena` closed both ways (`athena_folder`).
+  - Over a file that exists the plugin's hook asks `transfer_ask` (in the project for an upload, on this computer for
+    a download) and shows a card; no `overwrite` argument. Only a plain file is replaced on this computer.
+  - Streamed: an upload's file is `ExpeditionStreamedFile` (`file.open`, exactly `file.size` bytes) in
+    `expedition-http.ts`; a download goes through `Expedition.downloadTo` / `expeditionDownloadTo` into
+    `<name>.athena-part-<random>`, cut at the limit, then linked or renamed into place. The limit is checked before any
+    byte: the measured file for an upload, the listing's size for a download.
+  - `expeditionSocketOps` takes `athenaDir` (the Profile is protected); without it there is no transfer operation.
+  - Tests: `electron/athena/expedition-transfer.test.ts` (round trip of 3 MB, the card's question, the refusals with
+    nothing sent, the limit both ways, level `read`, and the real plugin).
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

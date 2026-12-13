@@ -39,10 +39,15 @@
 // a call that is not an upload takes no file (`bad_body`). Its answer may be empty (`answer: 'empty'`). A call whose
 // body names a place (`body`, F28 slice 25: a rename's new path) takes exactly those fields, each checked the same
 // way.
+//
+// F28 slice 27 (`expedition_transfer`, up to 100 MB): an upload's file may be streamed (`file.open`, a stream of exactly
+// `file.size` bytes), so a large file is never held in memory; and a download may be written while it arrives into a
+// sink (`expeditionDownloadTo`), cut at the cap, never kept here.
 
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import type { Readable, Writable } from 'node:stream'
 
 export type ExpeditionMethod = 'DELETE' | 'GET' | 'PATCH' | 'POST'
 
@@ -322,6 +327,22 @@ export type ExpeditionDownloadAnswer =
   | { bytes: Buffer; size: null | number; status: number; truncated: boolean }
   | { failure: Exclude<ExpeditionHttpFailure, 'not_json' | 'too_large'> }
 
+/**
+ * The end of a download into a sink (slice 27): how many bytes of a 2xx answer were written, at most the cap, and
+ * whether there were more (`truncated`: the rest was not read); the size the workbench announced, when it did; or the
+ * status of another answer (nothing written). The sink is the caller's to end.
+ */
+export type ExpeditionSinkAnswer =
+  | { size: null | number; status: number; truncated: boolean; written: number }
+  | { failure: Exclude<ExpeditionHttpFailure, 'not_json' | 'too_large'> }
+
+/** An upload's file read from a stream (slice 27): `open` makes a stream of exactly `size` bytes, read once. */
+export interface ExpeditionStreamedFile {
+  open: () => Readable
+  path: string
+  size: number
+}
+
 /** Node's words for a certificate that is not trusted, or not the host's. */
 const CERTIFICATE_CODES: ReadonlySet<string> = new Set([
   'CERT_CHAIN_TOO_LONG',
@@ -403,8 +424,11 @@ export function expeditionUrl(
 export interface ExpeditionRequestOptions<C extends ExpeditionCall> {
   /** Sent as JSON. */
   body?: unknown
-  /** F28 slice 24, for an upload only: the file, its place in the project (the part's name) and its content. */
-  file?: { content: Buffer; path: string }
+  /**
+   * F28 slice 24, for an upload only: the file, its place in the project (the part's name) and its content; or
+   * (slice 27) a stream of its bytes, read while it is sent.
+   */
+  file?: { content: Buffer; path: string } | ExpeditionStreamedFile
   limits?: Partial<ExpeditionHttpLimits>
   /** The values the call's path holds, each checked against its parameter's pattern. */
   params?: ExpeditionParams<C>
@@ -452,19 +476,38 @@ export function expeditionDownload<C extends ExpeditionCall>(
   return send(target, call, key, options, 'bytes') as Promise<ExpeditionDownloadAnswer>
 }
 
-/** One request: the JSON of the answer (`json`), or its bytes up to the cap (`bytes`). */
+/**
+ * Make one download of the closed list (slice 27) with the key, writing the bytes of a 2xx answer into `sink` while
+ * they arrive, up to `limits.maxBytes`: past it the request is cut (`truncated`) and the rest is never read. Nothing
+ * is written for another answer. The same rules as `expeditionRequest`. The sink is the caller's: it is not ended here.
+ */
+export function expeditionDownloadTo<C extends ExpeditionCall>(
+  target: ExpeditionTarget,
+  call: C,
+  key: string,
+  options: ExpeditionRequestOptions<C> & { sink: Writable }
+): Promise<ExpeditionSinkAnswer> {
+  const spec = expeditionCallSpec(call)
+
+  if (spec.answer !== 'bytes') {
+    throw new Error('expedition: only a download is made with expeditionDownloadTo')
+  }
+
+  return send(target, call, key, options, { sink: options.sink }) as Promise<ExpeditionSinkAnswer>
+}
+
+/** One request: the JSON of the answer (`json`), its bytes up to the cap (`bytes`), or its bytes into a sink. */
 function send<C extends ExpeditionCall>(
   target: ExpeditionTarget,
   call: C,
   key: string,
   options: ExpeditionRequestOptions<C>,
-  read: 'bytes' | 'json'
-): Promise<ExpeditionDownloadAnswer | ExpeditionHttpAnswer> {
+  read: 'bytes' | 'json' | { sink: Writable }
+): Promise<ExpeditionDownloadAnswer | ExpeditionHttpAnswer | ExpeditionSinkAnswer> {
   const spec = expeditionCallSpec(call)
   const url = expeditionUrl(target.baseUrl, call, options.params, options.query)
   const limits = { ...EXPEDITION_HTTP_LIMITS, ...options.limits }
   const sent = requestBody(spec, options)
-  const payload = sent?.payload ?? null
 
   return new Promise(resolve => {
     let settled = false
@@ -477,7 +520,7 @@ function send<C extends ExpeditionCall>(
       finish({ failure: why })
     }
 
-    const finish = (answer: ExpeditionDownloadAnswer | ExpeditionHttpAnswer): void => {
+    const finish = (answer: ExpeditionDownloadAnswer | ExpeditionHttpAnswer | ExpeditionSinkAnswer): void => {
       if (!settled) {
         settled = true
         clearTimeout(timer)
@@ -493,9 +536,9 @@ function send<C extends ExpeditionCall>(
         ...(target.ca === undefined ? {} : { ca: target.ca }),
         headers: {
           // A file's content is whatever the file is.
-          accept: read === 'bytes' ? '*/*' : 'application/json',
+          accept: read === 'json' ? 'application/json' : '*/*',
           authorization: `Bearer ${key}`,
-          ...(sent ? { 'content-length': String(sent.payload.length), 'content-type': sent.type } : {}),
+          ...(sent ? { 'content-length': String(sent.length), 'content-type': sent.type } : {}),
           'user-agent': 'Athena'
         },
         method: spec.method
@@ -514,6 +557,58 @@ function send<C extends ExpeditionCall>(
 
         const chunks: Buffer[] = []
         let size = 0
+
+        if (typeof read === 'object') {
+          const announced = Number(res.headers['content-length'])
+          const told = Number.isSafeInteger(announced) && announced >= 0 ? announced : null
+
+          if (status < 200 || status >= 300) {
+            // Nothing of another answer is written.
+            res.resume()
+            res.on('error', () => finish({ failure: cut === 'no_answer' ? 'no_answer' : 'unreachable' }))
+            res.on('end', () => finish({ size: told, status, truncated: false, written: 0 }))
+
+            return
+          }
+
+          const { sink } = read
+
+          sink.once('error', () => {
+            // The caller's sink failed (a full disk): the request is cut, and the caller knows why.
+            finish({ failure: 'unreachable' })
+            req.destroy()
+          })
+
+          res.on('data', (chunk: Buffer) => {
+            if (settled) {
+              return
+            }
+
+            const room = limits.maxBytes - size
+            const part = chunk.length > room ? chunk.subarray(0, room) : chunk
+
+            size += part.length
+
+            const flowing = part.length === 0 || sink.write(part)
+
+            // Cut while it arrives: no more than the cap is written, and the rest is not read.
+            if (chunk.length > room) {
+              finish({ size: told, status, truncated: true, written: size })
+              req.destroy()
+
+              return
+            }
+
+            if (!flowing) {
+              res.pause()
+              sink.once('drain', () => res.resume())
+            }
+          })
+          res.on('error', () => finish({ failure: cut === 'no_answer' ? 'no_answer' : 'unreachable' }))
+          res.on('end', () => finish({ size: told, status, truncated: false, written: size }))
+
+          return
+        }
 
         if (read === 'bytes') {
           const announced = Number(res.headers['content-length'])
@@ -590,7 +685,60 @@ function send<C extends ExpeditionCall>(
 
     req.on('error', error => finish({ failure: cut ?? expeditionNetworkFailure(error) }))
 
-    req.end(payload ?? undefined)
+    if (!sent) {
+      req.end()
+
+      return
+    }
+
+    if (!sent.streamed) {
+      req.end(Buffer.concat([sent.head, sent.tail]))
+
+      return
+    }
+
+    // Slice 27: the file's bytes go out as they are read, between the part's head and the body's end. The stream must
+    // give exactly the size announced: a file that changed meanwhile cuts the request.
+    const { file } = sent
+    let source: Readable
+
+    try {
+      source = file.open()
+    } catch {
+      req.destroy()
+      finish({ failure: 'unreachable' })
+
+      return
+    }
+
+    let streamed = 0
+
+    req.write(sent.head)
+    source.on('data', (chunk: Buffer) => {
+      streamed += chunk.length
+
+      if (streamed > file.size) {
+        source.destroy()
+        req.destroy()
+        finish({ failure: 'unreachable' })
+      }
+    })
+    source.on('error', () => {
+      req.destroy()
+      finish({ failure: 'unreachable' })
+    })
+    source.on('end', () => {
+      if (streamed !== file.size) {
+        req.destroy()
+        finish({ failure: 'unreachable' })
+
+        return
+      }
+
+      req.end(sent.tail)
+    })
+    req.on('close', () => source.destroy())
+    source.pipe(req, { end: false })
   })
 }
 
@@ -601,10 +749,14 @@ function send<C extends ExpeditionCall>(
  * Refused (`bad_body`) for an upload without its file or with a JSON body, for a file given to a call that is not an
  * upload, and for a body its call's `body` does not describe.
  */
+type RequestBody =
+  | { head: Buffer; length: number; streamed: false; tail: Buffer; type: string }
+  | { file: ExpeditionStreamedFile; head: Buffer; length: number; streamed: true; tail: Buffer; type: string }
+
 function requestBody(
   spec: ExpeditionCallSpec,
   options: Pick<ExpeditionRequestOptions<ExpeditionCall>, 'body' | 'file'>
-): null | { payload: Buffer; type: string } {
+): null | RequestBody {
   const { file } = options
 
   if (spec.upload === undefined) {
@@ -630,15 +782,28 @@ function requestBody(
       }
     }
 
-    return options.body === undefined
-      ? null
-      : { payload: Buffer.from(JSON.stringify(options.body), 'utf8'), type: 'application/json' }
+    if (options.body === undefined) {
+      return null
+    }
+
+    const json = Buffer.from(JSON.stringify(options.body), 'utf8')
+
+    return { head: json, length: json.length, streamed: false, tail: Buffer.alloc(0), type: 'application/json' }
   }
+
+  const streamedFile =
+    file !== undefined &&
+    'open' in file &&
+    typeof file.open === 'function' &&
+    Number.isSafeInteger(file.size) &&
+    file.size >= 0
+      ? file
+      : null
 
   if (
     options.body !== undefined ||
     !file ||
-    !Buffer.isBuffer(file.content) ||
+    (!streamedFile && !Buffer.isBuffer((file as { content?: unknown }).content)) ||
     typeof file.path !== 'string' ||
     file.path.includes('"') ||
     !EXPEDITION_PARAMETERS[spec.upload](file.path)
@@ -646,12 +811,13 @@ function requestBody(
     throw new ExpeditionCallRefused('bad_body')
   }
 
-  // A boundary the content does not hold.
+  // A boundary the content does not hold. A streamed file's bytes are not known beforehand: 128 random bits are a
+  // boundary no file holds by chance.
   let boundary = ''
 
   do {
     boundary = `athena-${randomBytes(16).toString('hex')}`
-  } while (file.content.includes(boundary))
+  } while (!streamedFile && (file as { content: Buffer }).content.includes(boundary))
 
   const name = file.path.slice(file.path.lastIndexOf('/') + 1)
 
@@ -660,8 +826,23 @@ function requestBody(
     `content-disposition: form-data; name="${file.path}"; filename="${name}"\r\n` +
     'content-type: application/octet-stream\r\n\r\n'
 
-  return {
-    payload: Buffer.concat([Buffer.from(head, 'utf8'), file.content, Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8')]),
-    type: `multipart/form-data; boundary=${boundary}`
+  const headBytes = Buffer.from(head, 'utf8')
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8')
+  const type = `multipart/form-data; boundary=${boundary}`
+
+  if (streamedFile) {
+    return {
+      file: streamedFile,
+      head: headBytes,
+      length: headBytes.length + streamedFile.size + tail.length,
+      streamed: true,
+      tail,
+      type
+    }
   }
+
+  const content = (file as { content: Buffer }).content
+  const whole = Buffer.concat([headBytes, content])
+
+  return { head: whole, length: whole.length + tail.length, streamed: false, tail, type }
 }

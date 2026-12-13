@@ -773,17 +773,22 @@ describe('the trash (slice 25): where a delete goes and what it records', () => 
   })
 
   test('no operation empties the trash or sends a delete: the socket has none', () => {
-    const ops = expeditionSocketOps({
-      call: async () => ({ failure: 'no_key' }),
-      download: async () => ({ failure: 'no_key' }),
-      onPause: () => () => {},
-      paused: false,
-      readConnection: async () => {},
-      scrubber: () => {
-        throw new Error('not used')
+    const ops = expeditionSocketOps(
+      {
+        call: async () => ({ failure: 'no_key' }),
+        download: async () => ({ failure: 'no_key' }),
+        downloadTo: async () => ({ failure: 'no_key' }),
+        onPause: () => () => {},
+        paused: false,
+        readConnection: async () => {},
+        scrubber: () => {
+          throw new Error('not used')
+        },
+        state: () => ({ baseUrl: null, key: { canSave: true, saved: false } })
       },
-      state: () => ({ baseUrl: null, key: { canSave: true, saved: false } })
-    })
+      null,
+      { athenaDir }
+    )
 
     expect(Object.keys(ops).filter(name => /empty|purge|remove|trash/.test(name))).toEqual([])
   })

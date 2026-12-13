@@ -14,7 +14,12 @@ import {
   type ExpeditionAgentSessionTimings,
   installAthenaExpeditionSessions
 } from './expedition-agent-session'
-import { EXPEDITION_SOCKET_FILES, type ExpeditionSocketOps, installAthenaExpeditionSocket } from './expedition-socket'
+import {
+  EXPEDITION_SOCKET_FILES,
+  type ExpeditionSocketOps,
+  type ExpeditionSocketOpsOptions,
+  installAthenaExpeditionSocket
+} from './expedition-socket'
 import { type ExpeditionTestApp, type ExpeditionTestOptions, installExpeditionForTest } from './expedition.test-helper'
 import type { HpcSocketServer } from './hpc-socket'
 import { everyModel, type Pointer, request } from './hpc-socket.test-helper'
@@ -41,6 +46,8 @@ export interface ExpeditionSocketTestOptions extends Omit<ExpeditionTestOptions,
   sessionTimings?: Partial<ExpeditionAgentSessionTimings>
   /** Slice 21: whether a window is there to show a dialog in (default: yes). */
   hasWindow?: boolean
+  /** Slice 27: the transfer's limits (a smaller largest file). */
+  transfer?: ExpeditionSocketOpsOptions['transfer']
 }
 
 export interface ExpeditionSocketTestApp extends ExpeditionTestApp {
@@ -70,7 +77,7 @@ export async function installExpeditionSocketForTest(
 ): Promise<ExpeditionSocketTestApp> {
   const features = options.features ?? { F28: 'on' }
 
-  const { checkModels, hasWindow, sessionTimings, socketOps, ...rest } = options
+  const { checkModels, hasWindow, sessionTimings, socketOps, transfer, ...rest } = options
 
   const app = installExpeditionForTest({
     ...rest,
@@ -104,7 +111,8 @@ export async function installExpeditionSocketForTest(
     modelAllowed: checkModels ? undefined : everyModel,
     ops: socketOps,
     sessions,
-    timings: EXPEDITION_SOCKET_FAST
+    timings: EXPEDITION_SOCKET_FAST,
+    transfer
   })
 
   // The first start runs in the background, as in the app.
