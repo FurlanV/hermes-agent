@@ -1,0 +1,972 @@
+{
+ "comment": "F28 slice 08: the expedition section of the client config. athena's schema (athena_schemas.client_config.Expedition, expedition_allowed_model_ids, expedition_level) and the fork's reader (apps/desktop/electron/athena/expedition-config.ts) give the same answer for each document: 'refused' (the server's strict parse refuses it, and the reader refuses the section), or the address, the level and the ids of the models whose requests may call the Expedition tools. The fork keeps a byte-equal copy at apps/desktop/electron/athena/fixtures/expedition-config.json.",
+ "cases": [
+  {
+   "name": "left out: the default address, level read, the role's local models",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    }
+   },
+   "expect": {
+    "base_url": "https://research.apps.dap.sickkids.ca",
+    "level": "read",
+    "allowed_models": [
+     "qwen",
+     "deepseek"
+    ]
+   }
+  },
+  {
+   "name": "an empty section: the defaults",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {}
+   },
+   "expect": {
+    "base_url": "https://research.apps.dap.sickkids.ca",
+    "level": "read",
+    "allowed_models": [
+     "qwen",
+     "deepseek"
+    ]
+   }
+  },
+  {
+   "name": "every field",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "https://workbench.example.org",
+     "level": "full",
+     "allowed_models": [
+      "gpt-6-luna",
+      "qwen"
+     ]
+    }
+   },
+   "expect": {
+    "base_url": "https://workbench.example.org",
+    "level": "full",
+    "allowed_models": [
+     "gpt-6-luna",
+     "qwen"
+    ]
+   }
+  },
+  {
+   "name": "the address alone: level read, the local models",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "https://workbench.example.org"
+    }
+   },
+   "expect": {
+    "base_url": "https://workbench.example.org",
+    "level": "read",
+    "allowed_models": [
+     "qwen",
+     "deepseek"
+    ]
+   }
+  },
+  {
+   "name": "level full alone: the default address",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "level": "full"
+    }
+   },
+   "expect": {
+    "base_url": "https://research.apps.dap.sickkids.ca",
+    "level": "full",
+    "allowed_models": [
+     "qwen",
+     "deepseek"
+    ]
+   }
+  },
+  {
+   "name": "a list: exactly its models, in models.allowed order",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "allowed_models": [
+      "deepseek",
+      "gpt-chat"
+     ]
+    }
+   },
+   "expect": {
+    "base_url": "https://research.apps.dap.sickkids.ca",
+    "level": "read",
+    "allowed_models": [
+     "gpt-chat",
+     "deepseek"
+    ]
+   }
+  },
+  {
+   "name": "an empty list: no model",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "allowed_models": []
+    }
+   },
+   "expect": {
+    "base_url": "https://research.apps.dap.sickkids.ca",
+    "level": "read",
+    "allowed_models": []
+   }
+  },
+  {
+   "name": "an http address is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "http://research.apps.dap.sickkids.ca"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "an address with a path is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "https://research.apps.dap.sickkids.ca/api/v2"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "an address with a trailing slash is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "https://research.apps.dap.sickkids.ca/"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "an address with a query is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "https://research.apps.dap.sickkids.ca?x=1"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "an address with a fragment is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "https://research.apps.dap.sickkids.ca#x"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "an address with a user name is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "https://user@research.apps.dap.sickkids.ca"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "an address with a port is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "https://research.apps.dap.sickkids.ca:8443"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "a bare host name is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "base_url": "research.apps.dap.sickkids.ca"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "an unknown level is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "level": "admin"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "a level in capitals is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "level": "Full"
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "an unknown model is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "allowed_models": [
+      "gpt-6-luna",
+      "retired"
+     ]
+    }
+   },
+   "expect": "refused"
+  },
+  {
+   "name": "a model named twice is refused",
+   "config": {
+    "schema_version": "1.0",
+    "models": {
+     "allowed": [
+      {
+       "id": "gpt-6-luna",
+       "label": "Luna"
+      },
+      {
+       "id": "qwen",
+       "label": "Qwen",
+       "provider": "bridge"
+      },
+      {
+       "id": "gpt-chat",
+       "label": "Chat",
+       "provider": "gateway-chat"
+      },
+      {
+       "id": "deepseek",
+       "label": "DS",
+       "provider": "bridge"
+      }
+     ],
+     "default": "gpt-6-luna"
+    },
+    "local_models": {
+     "enabled": true,
+     "login_host": "login5.ccm.sickkids.ca",
+     "target_host": "cn3825.ccm.sickkids.ca",
+     "target_port": 9931,
+     "models": {
+      "qwen": {
+       "name": "qwen3"
+      },
+      "deepseek": {
+       "name": "deepseek-r2"
+      }
+     }
+    },
+    "expedition": {
+     "allowed_models": [
+      "qwen",
+      "qwen"
+     ]
+    }
+   },
+   "expect": "refused"
+  }
+ ]
+}
