@@ -20,6 +20,9 @@
  *   it), or another job of the project this one runs after, never both. It says the schedule in plain words with the
  *   time zone ("every day at 02:00, America/Toronto time"), or the job by name, and that the job runs again by itself,
  *   without being asked. "Do not ask again" is not offered for such a job: the dialog opens for it every time.
+ * - Slice 32: a request to run a job of the project again (`kind: 'run'`) shows the job, its last run's state and the
+ *   new run's values, of which only the sizes can change: a run takes its job's sizes, so changed sizes are saved to
+ *   the job, as it says. For a job Athena did not create it says so, and "Do not ask again" is not offered.
  * - It shows one request at a time, the oldest first, and says how many more are waiting.
  * - The dialog checks with main's own rules (`checkExpeditionJobValues`) only to say sooner what main would refuse.
  *   Nothing here is a credential, and the dialog has no key field. It looks like the HPC's job dialog (hpc-field.tsx).
@@ -43,10 +46,12 @@ import { expeditionMaxGpu } from '../../../electron/athena/expedition-session-ty
 import {
   checkExpeditionCron,
   checkExpeditionJobValues,
+  checkExpeditionRunSizes,
   EXPEDITION_DEFAULT_TIMEZONE,
   type ExpeditionJobField,
   type ExpeditionJobProblem,
   type ExpeditionJobProblems,
+  expeditionJobRepeats,
   expeditionJobSizeText,
   expeditionOutputKept,
   expeditionRepeatText
@@ -106,6 +111,23 @@ export const EXPEDITION_SUBMIT_DIALOG = {
   timezone: 'Time zone',
   timezoneHint: 'The time zone the schedule runs in, such as America/Toronto.',
   title: 'Run a job on the workbench'
+} as const
+
+/** Slice 32: what the dialog says for a new run of a job of the project. */
+export const EXPEDITION_RUN_DIALOG = {
+  alsoRepeats: (when: string) => `This job also runs by itself, without being asked: ${when}.`,
+  intro: (job: string, project: string) => `Athena wants to run the job ${job} again, in the project ${project}.`,
+  introNote: 'Change the sizes if they are not right. Nothing runs on the workbench until you press Submit.',
+  job: 'Job',
+  jobName: (name: string, id: string) => `${name} (${id})`,
+  lastRun: 'Last run',
+  lastRunNone: 'None yet',
+  lastRunState: (state: string, id: string) => `${state.replace(/_/g, ' ')} (run ${id})`,
+  notAthena: 'Athena did not create this job, so it asks every time before it runs it.',
+  now: (size: string) => `The job asks for ${size} now.`,
+  sizesSaved:
+    'A run takes its sizes from its job: sizes you change here are saved to the job, so its later runs use them too.',
+  title: 'Run a job again on the workbench'
 } as const
 
 /** What the dialog says of a value main would refuse. */
@@ -506,35 +528,250 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
           </label>
         )}
       </div>
-      <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
-        {failed ? (
-          <p className="text-xs text-destructive" data-testid="athena-expedition-submit-error" role="alert">
-            {EXPEDITION_SUBMIT_DIALOG.failed}
+      <SubmitFooter busy={busy} failed={failed} id={request.id} waiting={waiting} />
+    </form>
+  )
+}
+
+/** Slice 32: a new run of a job of the project; only its sizes can change. */
+function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiting: number }) {
+  const { options } = request
+  const job = request.job!
+  const [size, setSize] = useState(() => sizeKey(request.values.cpu, request.values.memory))
+  const [gpu, setGpu] = useState(() => String(request.values.gpu))
+  const [problems, setProblems] = useState<ExpeditionJobProblems>({})
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [dontAskAgain, setDontAskAgain] = useState(false)
+  const [cpu, memory] = size.split('|').map(Number)
+  const sizes = { cpu, gpu: Number(gpu), memory }
+  // "Do not ask again" covers new runs of Athena's own jobs that do not run again by themselves.
+  const offerDontAsk = job.athena && !expeditionJobRepeats(job.current)
+  const repeats = expeditionRepeatText(job.current)
+  const maxGpu = expeditionMaxGpu(options)
+  const currentSize = sizeKey(job.current.cpu, job.current.memory)
+  const proposedSize = sizeKey(request.values.cpu, request.values.memory)
+
+  const extraSizes = [...new Set([proposedSize, currentSize])].filter(
+    key => !options.cpuProfiles.some(profile => sizeKey(profile.cpu, profile.memory) === key)
+  )
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+
+    if (busy) {
+      return
+    }
+
+    const checked = checkExpeditionRunSizes(sizes, options)
+
+    if ('problems' in checked) {
+      setProblems(checked.problems)
+
+      return
+    }
+
+    setBusy(true)
+    setFailed(false)
+
+    const result = await answerExpeditionSubmit({
+      action: 'submit',
+      dontAskAgain: dontAskAgain && offerDontAsk,
+      id: request.id,
+      values: { ...request.values, ...checked.sizes }
+    })
+
+    setBusy(false)
+
+    if (!result) {
+      setFailed(true)
+    } else if (!result.ok && 'problems' in result) {
+      setProblems(result.problems)
+    }
+  }
+
+  const problem = (field: 'cpu' | 'gpu' | 'memory') => {
+    const word = problems[field]
+
+    return word ? EXPEDITION_SUBMIT_PROBLEMS[field][word] : undefined
+  }
+
+  const facts = [
+    {
+      label: EXPEDITION_RUN_DIALOG.job,
+      mono: false,
+      testId: 'job',
+      value: EXPEDITION_RUN_DIALOG.jobName(job.name, job.id)
+    },
+    { label: EXPEDITION_SUBMIT_DIALOG.script, mono: true, testId: 'script', value: job.script },
+    {
+      label: EXPEDITION_RUN_DIALOG.lastRun,
+      mono: false,
+      testId: 'last-run',
+      value: job.lastRun
+        ? EXPEDITION_RUN_DIALOG.lastRunState(job.lastRun.state, job.lastRun.id)
+        : EXPEDITION_RUN_DIALOG.lastRunNone
+    },
+    { label: EXPEDITION_SUBMIT_DIALOG.project, mono: false, testId: 'project', value: request.projectName },
+    { label: EXPEDITION_SUBMIT_DIALOG.reason, mono: false, testId: 'reason', value: request.reason }
+  ]
+
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      data-testid="athena-expedition-submit-form"
+      noValidate
+      onSubmit={event => void submit(event)}
+    >
+      <DialogHeader className="px-5 pb-4 pr-10 pt-4">
+        <DialogTitle>{EXPEDITION_RUN_DIALOG.title}</DialogTitle>
+        <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
+          {EXPEDITION_RUN_DIALOG.intro(job.name, request.projectName)}
+          <span className="block text-(--ui-text-tertiary)">{EXPEDITION_RUN_DIALOG.introNote}</span>
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 pb-4">
+        <dl className="grid">
+          {facts.map(({ label, mono, testId, value }) => (
+            <div
+              className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
+              key={label}
+            >
+              <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{label}</dt>
+              <dd
+                className={
+                  mono
+                    ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
+                    : 'min-w-0 whitespace-pre-wrap text-xs text-foreground'
+                }
+                data-testid={`athena-expedition-submit-${testId}`}
+              >
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {job.athena ? null : (
+          <p
+            className="max-w-prose text-xs text-(--ui-text-secondary)"
+            data-testid="athena-expedition-submit-not-athena"
+          >
+            {EXPEDITION_RUN_DIALOG.notAthena}
+          </p>
+        )}
+        {repeats ? (
+          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-repeats">
+            {EXPEDITION_RUN_DIALOG.alsoRepeats(repeats)}
           </p>
         ) : null}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <p
-            className="min-w-0 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
-            data-testid={waiting > 0 ? 'athena-expedition-submit-more' : undefined}
-          >
-            {waiting > 0 ? EXPEDITION_SUBMIT_DIALOG.more(waiting) : null}
-          </p>
-          <DialogFooter className="flex-row justify-end">
-            <Button
+        <HpcFieldGroup title={EXPEDITION_SUBMIT_DIALOG.groupJob}>
+          <HpcFieldRow>
+            <SessionSelect
               disabled={busy}
-              onClick={() => void answerExpeditionSubmit({ action: 'decline', id: request.id })}
-              type="button"
-              variant="outline"
+              hint={EXPEDITION_SUBMIT_DIALOG.cpuMemoryHint}
+              label={EXPEDITION_SUBMIT_DIALOG.cpuMemory}
+              name="athena-expedition-submit-size"
+              onChange={value => {
+                setProblems({})
+                setSize(value)
+              }}
+              problem={problem('cpu') ?? problem('memory')}
+              value={size}
             >
-              {EXPEDITION_SUBMIT_DIALOG.decline}
-            </Button>
-            <Button disabled={busy} type="submit">
-              {EXPEDITION_SUBMIT_DIALOG.submit}
-            </Button>
-          </DialogFooter>
-        </div>
+              {extraSizes.map(key => {
+                const [extraCpu = 0, extraMemory = 0] = key.split('|').map(Number)
+
+                return (
+                  <option key={key} value={key}>
+                    {EXPEDITION_SESSION_DIALOG.cpuMemoryOther(extraCpu, extraMemory)}
+                  </option>
+                )
+              })}
+              {options.cpuProfiles.map(profile => (
+                <option key={sizeKey(profile.cpu, profile.memory)} value={sizeKey(profile.cpu, profile.memory)}>
+                  {EXPEDITION_SESSION_DIALOG.cpuMemoryOption(profile.cpu, profile.memory)}
+                </option>
+              ))}
+            </SessionSelect>
+            <SessionSelect
+              disabled={busy || Math.max(maxGpu, job.current.gpu) === 0}
+              label={EXPEDITION_SUBMIT_DIALOG.gpu}
+              name="athena-expedition-submit-gpu"
+              onChange={value => {
+                setProblems({})
+                setGpu(value)
+              }}
+              problem={problem('gpu')}
+              value={gpu}
+            >
+              {Array.from({ length: Math.max(maxGpu, request.values.gpu, job.current.gpu) + 1 }, (_unused, count) => (
+                <option key={count} value={String(count)}>
+                  {count === 0 ? EXPEDITION_SESSION_DIALOG.gpuNone : EXPEDITION_SESSION_DIALOG.gpuOption(count)}
+                </option>
+              ))}
+            </SessionSelect>
+          </HpcFieldRow>
+          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-now">
+            {EXPEDITION_RUN_DIALOG.now(expeditionJobSizeText(job.current))} {EXPEDITION_RUN_DIALOG.sizesSaved}
+          </p>
+          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-session">
+            {EXPEDITION_SUBMIT_DIALOG.sessionLargest(expeditionJobSizeText(request.session))}
+          </p>
+          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-quota">
+            {options.quota ? EXPEDITION_SESSION_DIALOG.quota(options.quota) : EXPEDITION_SESSION_DIALOG.quotaUnknown}
+          </p>
+        </HpcFieldGroup>
+        {offerDontAsk ? (
+          <label className="flex items-start gap-2 text-xs text-foreground">
+            <Checkbox
+              checked={dontAskAgain}
+              data-testid="athena-expedition-submit-dont-ask"
+              disabled={busy}
+              onCheckedChange={value => setDontAskAgain(value === true)}
+            />
+            <span className="grid gap-0.5">
+              {EXPEDITION_SUBMIT_DIALOG.dontAskAgain}
+              <span className="text-(--ui-text-tertiary)">{EXPEDITION_SUBMIT_DIALOG.dontAskAgainHint}</span>
+            </span>
+          </label>
+        ) : null}
       </div>
+      <SubmitFooter busy={busy} failed={failed} id={request.id} waiting={waiting} />
     </form>
+  )
+}
+
+/** Decline and Submit, an error, and how many more requests wait: the same for every kind of request. */
+function SubmitFooter({ busy, failed, id, waiting }: { busy: boolean; failed: boolean; id: string; waiting: number }) {
+  return (
+    <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
+      {failed ? (
+        <p className="text-xs text-destructive" data-testid="athena-expedition-submit-error" role="alert">
+          {EXPEDITION_SUBMIT_DIALOG.failed}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p
+          className="min-w-0 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+          data-testid={waiting > 0 ? 'athena-expedition-submit-more' : undefined}
+        >
+          {waiting > 0 ? EXPEDITION_SUBMIT_DIALOG.more(waiting) : null}
+        </p>
+        <DialogFooter className="flex-row justify-end">
+          <Button
+            disabled={busy}
+            onClick={() => void answerExpeditionSubmit({ action: 'decline', id })}
+            type="button"
+            variant="outline"
+          >
+            {EXPEDITION_SUBMIT_DIALOG.decline}
+          </Button>
+          <Button disabled={busy} type="submit">
+            {EXPEDITION_SUBMIT_DIALOG.submit}
+          </Button>
+        </DialogFooter>
+      </div>
+    </div>
   )
 }
 
@@ -564,8 +801,12 @@ export function AthenaExpeditionSubmitDialog() {
           // A click beside the dialog is not an answer.
           onInteractOutside={event => event.preventDefault()}
         >
-          {/* Another request: the dialog starts from its values. */}
-          <SubmitForm key={request.id} request={request} waiting={requests.length - 1} />
+          {/* Another request: the dialog starts from its values. Slice 32: a new run of a job has its own form. */}
+          {request.kind === 'run' && request.job ? (
+            <RunForm key={request.id} request={request} waiting={requests.length - 1} />
+          ) : (
+            <SubmitForm key={request.id} request={request} waiting={requests.length - 1} />
+          )}
         </DialogContent>
       ) : null}
     </Dialog>

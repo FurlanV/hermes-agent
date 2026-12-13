@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { EXPEDITION_CALLS } from './expedition-http'
 import { EXPEDITION_JOBS_FILE, readExpeditionKeptJobs } from './expedition-kept-jobs'
+import { expeditionJobUser, expeditionRunUser } from './expedition-owner'
 import { EXPEDITION_SESSION_CHANNELS, type ExpeditionSessionRequest } from './expedition-session-types'
 import { installExpeditionSocketForTest } from './expedition-socket.test-helper'
 import {
@@ -37,6 +38,7 @@ import {
 } from './expedition-submit-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { type TestCipher, testCipher } from './hpc-cluster.test-helper'
+import { POLICY_DECISIONS_FILE } from './policy-decisions'
 
 const posix = process.platform !== 'win32'
 const KEY = 'fake-expedition-key-for-tests-0000-not-real-30aa'
@@ -152,6 +154,21 @@ const posts = (standin: ExpeditionStandin) => standin.requests.filter(request =>
 const created = (standin: ExpeditionStandin) =>
   standin.requests.filter(request => request.method === 'POST' && request.path.endsWith('/jobs'))
 
+/** The policy decisions recorded on the throwaway Profile. */
+const decisions = (): Record<string, unknown>[] => {
+  const file = path.join(athenaDir, POLICY_DECISIONS_FILE)
+
+  return existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map(line => JSON.parse(line) as Record<string, unknown>)
+    : []
+}
+
+/** Another user of the workbench, who shares the user's project. */
+const COLLEAGUE = { email: 'colleague@example.invalid', name: 'Col League', username: 'colleague2' }
+
 /** The project with a script, its id. */
 function pipelines(standin: ExpeditionStandin): string {
   return standin.projectList()[0]!.id
@@ -253,11 +270,14 @@ describe('the rules of a job', () => {
       problems: { runs_after: 'both' }
     })
     expect(
-      checkExpeditionJobValues({ ...base, runs_after: 'other', timezone: 'Nowhere/Land' }, {
-        gpuProfiles: [],
-        jobs,
-        runtimes: []
-      })
+      checkExpeditionJobValues(
+        { ...base, runs_after: 'other', timezone: 'Nowhere/Land' },
+        {
+          gpuProfiles: [],
+          jobs,
+          runtimes: []
+        }
+      )
     ).toEqual({ problems: { runs_after: 'not_listed', timezone: 'invalid' } })
     expect(checkExpeditionJobValues({ ...base, schedule: 'every night' })).toEqual({
       problems: { schedule: 'invalid' }
@@ -752,13 +772,215 @@ describe('a schedule or a job to run after (slice 31)', () => {
 
     // The box ticked on a scheduled job allowed nothing more: a plain small job still goes quietly (the first box),
     // and a scheduled one still asks.
-    expect((await app.ask('submit', { chat: 'chat-1', cpu: 1, memory: 2, reason: 'r', script: 'scripts/hello.py' }))!
-      .result).toMatchObject({ asked: false, status: 'submitted' })
+    expect(
+      (await app.ask('submit', { chat: 'chat-1', cpu: 1, memory: 2, reason: 'r', script: 'scripts/hello.py' }))!.result
+    ).toMatchObject({ asked: false, status: 'submitted' })
 
     const again = await propose(app, { cpu: 1, memory: 2, schedule: '0 3 * * *', script: 'scripts/hello.py' })
 
     app.invoke(EXPEDITION_SUBMIT_CHANNELS.answer, { action: 'decline', id: again.request.id })
     expect((await again.answer)!.result).toEqual({ status: 'declined' })
+  })
+})
+
+describe('run a job again (slice 32)', () => {
+  test('whose a job or a run is: its creator, else its owner; a run`s own creator, else its job`s', () => {
+    const me = { username: 'researcher1' }
+
+    expect(expeditionJobUser({ creator: me, owner: COLLEAGUE })).toBe('researcher1')
+    expect(expeditionJobUser({ creator: { username: '' }, owner: COLLEAGUE })).toBe('colleague2')
+    expect(expeditionJobUser({})).toBeNull()
+    expect(expeditionRunUser({ creator: COLLEAGUE }, { creator: me })).toBe('colleague2')
+    expect(expeditionRunUser({}, { creator: me })).toBe('researcher1')
+    expect(expeditionRunUser({})).toBeNull()
+  })
+
+  test('a new run starts only after Submit, with the sizes the user approved, saved to the job first', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    // Athena's job, whose first run ran out of memory.
+    const first = await propose(app, { cpu: 1, memory: 2, script: 'scripts/hello.py' })
+
+    submit(app, first.request, first.request.values)
+
+    const made = (await first.answer)!.result as { job_id: string; run_id: string }
+
+    standin.finishRun(made.run_id, 'ENGINE_FAILED', { failureReason: 'OOMKilled' })
+
+    const { answer, request } = await propose(app, {
+      job_id: made.job_id,
+      memory: 8,
+      reason: 'Again, with more memory.'
+    })
+
+    // The dialog: the job, its last run's state, the new run's values.
+    expect(request).toMatchObject({
+      job: { athena: true, id: made.job_id, lastRun: { id: made.run_id, state: 'failed' }, name: 'hello.py' },
+      kind: 'run',
+      projectId,
+      reason: 'Again, with more memory.',
+      values: { cpu: 1, memory: 8, name: 'hello.py', runtime: PYTHON }
+    })
+    expect(request.job!.current).toMatchObject({ cpu: 1, memory: 2 })
+
+    // Nothing runs, and the job is unchanged, while the dialog waits.
+    expect(standin.runList(made.job_id)).toHaveLength(1)
+    expect(standin.requests.filter(r => r.method === 'PATCH')).toEqual([])
+
+    // The user gives it 2 vCPU too; another name the dialog sent is not taken: a run is of the job as it is.
+    expect(submit(app, request, { ...request.values, cpu: 2, name: 'Renamed' })).toEqual({ ok: true })
+
+    const result = (await answer)!.result as Record<string, unknown>
+
+    expect(result).toMatchObject({
+      asked: true,
+      athena: true,
+      changed: ['cpu'],
+      job_id: made.job_id,
+      kind: 'run',
+      output: 'kept',
+      resized: ['cpu', 'memory'],
+      status: 'run_started',
+      values: { cpu: 2, memory: 8, name: 'hello.py' }
+    })
+
+    const [patch] = standin.requests.filter(r => r.method === 'PATCH')
+
+    expect(JSON.parse(patch!.body!)).toEqual({ cpu: 2, memory: 8 })
+    expect(standin.job(made.job_id)).toMatchObject({ cpu: 2, memory: 8, name: 'hello.py' })
+    expect(standin.runList(made.job_id).map(run => run.id)).toEqual([made.run_id, result.run_id])
+    expect(standin.run(result.run_id as string)).toMatchObject({ cpu: 2, memory: 8 })
+    expect(standin.requests.filter(r => r.method === 'POST' && r.path.endsWith('/runs')).at(-1)!.body).toBe('{}')
+  })
+
+  test('the same sizes send no change; Decline runs nothing', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const mine = standin.addJob(projectId, { cpu: 2, memory: 8, name: 'Load', script: 'scripts/hello.py' })
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    const declined = await propose(app, { job_id: mine.id })
+
+    expect(declined.request.job!.lastRun).toBeNull()
+    app.invoke(EXPEDITION_SUBMIT_CHANNELS.answer, { action: 'decline', id: declined.request.id })
+    expect((await declined.answer)!.result).toEqual({ status: 'declined' })
+    expect(standin.runList(mine.id)).toEqual([])
+
+    const again = await propose(app, { job_id: mine.id })
+
+    submit(app, again.request, again.request.values)
+    expect((await again.answer)!.result).toMatchObject({
+      athena: false,
+      output: 'not_kept',
+      resized: [],
+      status: 'run_started'
+    })
+    expect(standin.requests.filter(r => r.method === 'PATCH')).toEqual([])
+    expect(standin.runList(mine.id)).toHaveLength(1)
+  })
+
+  test('a job of another user is refused and recorded; nothing is shown or sent', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const theirs = standin.addJob(projectId, { name: 'Their pipeline', script: 'scripts/hello.py' }, COLLEAGUE)
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    expect((await app.ask('submit', { chat: 'chat-1', job_id: theirs.id, reason: 'r' }))!.result).toEqual({
+      job_id: theirs.id,
+      status: 'other_user'
+    })
+    expect(shown(app)).toEqual([])
+    expect(standin.requests.filter(r => r.method !== 'GET' && !r.path.endsWith('validate_key'))).toEqual([])
+    expect(standin.runList(theirs.id)).toEqual([])
+
+    const recorded = decisions().filter(entry => entry.id === 'expedition_submit')
+
+    expect(recorded).toEqual([expect.objectContaining({ surface: 'expedition', target: 'other_user:job' })])
+    expect(JSON.stringify(recorded)).not.toMatch(/Their pipeline|colleague/)
+  })
+
+  test('a job Athena did not create always opens the dialog, whatever "Do not ask again" allowed', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+
+    const mine = standin.addJob(projectId, {
+      cpu: 1,
+      memory: 2,
+      name: 'Load',
+      runtime_identifier: PYTHON,
+      script: 'scripts/hello.py'
+    })
+
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    // "Do not ask again" for jobs up to 4 vCPU and 16 GiB.
+    const big = await propose(app, { cpu: 4, memory: 16, script: 'scripts/hello.py' })
+
+    submit(app, big.request, big.request.values, true)
+
+    const athenas = (await big.answer)!.result as { job_id: string }
+
+    // Athena's own job runs again with no dialog, within it.
+    expect(
+      (await app.ask('submit', { chat: 'chat-1', job_id: athenas.job_id, reason: 'Again.' }))!.result
+    ).toMatchObject({
+      asked: false,
+      athena: true,
+      status: 'run_started'
+    })
+
+    // The user's other job, smaller, still asks; ticking the box on it allows nothing more.
+    const again = await propose(app, { job_id: mine.id })
+
+    expect(again.request).toMatchObject({ job: { athena: false }, kind: 'run' })
+    submit(app, again.request, again.request.values, true)
+    expect((await again.answer)!.result).toMatchObject({ asked: true, athena: false, status: 'run_started' })
+
+    const once = await propose(app, { job_id: mine.id })
+
+    app.invoke(EXPEDITION_SUBMIT_CHANNELS.answer, { action: 'decline', id: once.request.id })
+    expect((await once.answer)!.result).toEqual({ status: 'declined' })
+  })
+
+  test('another project`s job, a script or a name with a job, and sizes over the session are refused; no dialog', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const elsewhere = standin.addProject({ name: 'Elsewhere' })
+    const there = standin.addJob(elsewhere.id, { name: 'There', script: 'x.py' })
+    const mine = standin.addJob(projectId, { cpu: 1, memory: 2, name: 'Load', script: 'scripts/hello.py' })
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 2, memory: 8, runtime: PYTHON })
+
+    const ask = (args: Record<string, unknown>) =>
+      app.ask('submit', { chat: 'chat-1', reason: 'r', ...args }).then(reply => reply!.result)
+
+    expect(await ask({ job_id: there.id })).toEqual({ status: 'not_found' })
+    expect(await ask({ job_id: mine.id, name: 'x', script: 'scripts/hello.py' })).toEqual({
+      fields: ['name', 'script'],
+      status: 'wrong_fields'
+    })
+    expect(await ask({ job_id: mine.id, schedule: '0 2 * * *' })).toEqual({
+      fields: ['schedule'],
+      status: 'wrong_fields'
+    })
+    expect(await ask({ job_id: mine.id, memory: 16 })).toEqual({
+      problems: { memory: 'over_session' },
+      status: 'invalid'
+    })
+    expect(await ask({ job_id: '../x' })).toBeUndefined()
+    expect(shown(app)).toEqual([])
+    expect(standin.runList(mine.id)).toEqual([])
   })
 })
 
@@ -777,6 +999,9 @@ const realPlugin =
 
 /** Slice 31 on: the plugin passes on a schedule and says that the job runs again by itself. */
 const pluginSchedules = realPlugin && readFileSync(pluginTools, 'utf8').includes('SUBMIT_REPEATS_TEXT')
+
+/** Slice 32 on: the plugin runs a job again. */
+const pluginRunsAgain = realPlugin && readFileSync(pluginTools, 'utf8').includes('def run_again_answer')
 
 const GATEWAY_URL = 'https://athena-app-01.internal.example/v1'
 
@@ -918,6 +1143,50 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin',
       })
       expect(answer.message).toContain('runs again by itself, without being asked: every day at 02:00')
       expect(standin.jobList()[0]).toMatchObject({ schedule: '0 2 * * *', timezone: 'America/Toronto' })
+    }
+  )
+
+  test.skipIf(!pluginRunsAgain)(
+    'slice 32: a job runs again through the plugin only after Submit; another user`s is refused',
+    async () => {
+      const standin = await standinWith()
+      const projectId = pipelines(standin)
+      const mine = standin.addJob(projectId, { cpu: 1, memory: 2, name: 'Load', script: 'scripts/hello.py' })
+      const theirs = standin.addJob(projectId, { name: 'Theirs', script: 'scripts/hello.py' }, COLLEAGUE)
+      const app = await start(standin, { checkModels: true, config: allowed, waitMs: 10_000 })
+      const session = tool('expedition_session', { cpu: 4, memory: 16, project_id: projectId, runtime: PYTHON })
+
+      await vi.waitFor(
+        () => expect(lastPush<ExpeditionSessionRequest>(app, EXPEDITION_SESSION_CHANNELS.changed)).toHaveLength(1),
+        { timeout: 10_000 }
+      )
+
+      const open = lastPush<ExpeditionSessionRequest>(app, EXPEDITION_SESSION_CHANNELS.changed)[0]!
+
+      app.invoke(EXPEDITION_SESSION_CHANNELS.answer, { action: 'accept', id: open.id, values: open.values })
+      await session
+
+      expect(await tool('expedition_submit', { job_id: theirs.id, reason: 'r' })).toMatchObject({
+        job_id: theirs.id,
+        status: 'other_user'
+      })
+
+      const proposed = tool('expedition_submit', { job_id: mine.id, memory: 8, reason: 'Again, with more memory.' })
+
+      await vi.waitFor(() => expect(shown(app)).toHaveLength(1), { timeout: 10_000 })
+      expect(standin.runList(mine.id)).toEqual([])
+
+      const request = shown(app)[0]!
+
+      expect(request).toMatchObject({ job: { athena: false, id: mine.id }, kind: 'run', values: { memory: 8 } })
+      submit(app, request, request.values)
+
+      const answer = await proposed
+
+      expect(answer).toMatchObject({ job_id: mine.id, kind: 'run', resized: ['memory'], status: 'run_started' })
+      expect(answer.message).toContain('Athena saved the new memory to the job first')
+      expect(standin.runList(mine.id)).toHaveLength(1)
+      expect(standin.job(mine.id)).toMatchObject({ memory: 8 })
     }
   )
 })

@@ -3244,7 +3244,7 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Arguments: `script`, `reason` and the job's values `EXPEDITION_JOB_FIELDS` (`name`, `runtime`, `cpu`, `memory`,
     `gpu`, `arguments`, `timeout` in minutes). Any other name answers `fields_refused` with the names (never dropped),
     before any call; the names later slices take (`EXPEDITION_SUBMIT_LATER`) answer `not_offered` (slice 31 took
-    `schedule`, `timezone` and `runs_after`).
+    `schedule`, `timezone` and `runs_after`, slice 32 `job_id`).
   - The script: `expeditionFilePath`, then a listing (`expeditionWhatIsAt`): `script_refused` with `outside_project`,
     `athena_folder` or `not_a_file`, before any dialog. A proposal larger than the session's largest job is `invalid`
     (`over_session`).
@@ -3319,6 +3319,31 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-submit.test.ts` (the rules and the words; the schedule and time zone the user
     approved; a parent named in the dialog; both, another project's parent; "Do not ask again"),
     `src/athena/managed/expedition-submit-dialog.test.tsx`, `electron/athena/expedition-overview.test.ts`.
+- **Run a job again (slice 32).** `submit` with `job_id` (and no script) proposes a new run of that job of the
+  session's project; it takes the reason and the new run's sizes (`EXPEDITION_RUN_FIELDS`: `cpu`, `memory`, `gpu`)
+  and nothing else (`wrong_fields`, with the names). `ExpeditionSubmitRequest` gains `kind: 'run'` and `job`
+  (`ExpeditionSubmitJob`: `athena`, `current` values, `lastRun` `{id, state, endedAt}`, `name`, `script`).
+  - Whose a job is (`electron/athena/expedition-owner.ts`): `expeditionKeyUser` (the connection's user, else one
+    `validate_key`), `expeditionJobUser` (the job's `creator.username`, else its `owner.username`),
+    `expeditionRunUser` (the run's `creator.username`, else its job's). Another user's job answers `other_user`,
+    recorded as `other_user:job` under `expedition_submit` (surface `expedition`); a job that names nobody answers
+    `owner_unknown`. Both before any dialog.
+  - The job's values now: `expeditionJobCurrentValues(job, scrub)` (the timeout from seconds to whole minutes, never
+    the environment). Its last run: `expeditionJobReader(...).runsOf(project, job, 1)`.
+  - The dialog (`RunForm` in `expedition-submit-dialog.tsx`, `EXPEDITION_RUN_DIALOG`): the job, its script, its last
+    run's state, the project, the reason, and the sizes only; it says a run takes its job's sizes, so changed sizes
+    are saved to the job. For a job Athena did not create it says so (`athena-expedition-submit-not-athena`) and
+    always opens; "Do not ask again" covers new runs of Athena's own jobs that do not repeat, as for new jobs.
+  - On Submit (`ExpeditionSubmits.answer` takes only the sizes, `checkExpeditionRunSizes`): sizes that differ from
+    the job's are saved first with `updateJob` (those fields only), since the specification's `CreateJobRunRequest`
+    takes only `environment` and `arguments`; then `createJobRun` with an empty body. Answers `run_started` (`kind:
+    'run'`, `athena`, `resized`, `changed`, `run_id`, `values`, `repeats`, `output`) or `run_not_started`.
+  - Closed list: `updateJob` (`PATCH /api/v2/projects/{project_id}/jobs/{job_id}`, the specification's `UpdateJob`
+    whose path names `{job.id}`), with `fields` `cpu`, `memory`, `nvidia_gpu` for now.
+  - The stand-in: `addJob(project, fields, by)` and `startRun(job, fields, by)` name another user as the creator.
+  - Tests: `electron/athena/expedition-submit.test.ts` (whose; nothing before Submit, the sizes saved to the job, the
+    run; another user's job refused and recorded; a job Athena did not create always asks; wrong fields, another
+    project's job, over the session), `src/athena/managed/expedition-submit-dialog.test.tsx`.
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

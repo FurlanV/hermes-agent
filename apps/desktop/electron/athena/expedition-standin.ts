@@ -1047,9 +1047,12 @@ export class ExpeditionStandin {
     return [...[...state.dirs].map(dir => `${dir}/`), ...state.files.keys()].sort()
   }
 
-  /** Add a job as someone did on the workbench (not through the API, nothing recorded). */
-  addJob(projectId: string, fields: Record<string, unknown>): StandinJob {
-    return this.createJob(projectId, fields)
+  /**
+   * Add a job as someone did on the workbench (not through the API, nothing recorded). `by` (F28 slice 32): the user
+   * who made it, its `creator` and `owner` (default: the key's user).
+   */
+  addJob(projectId: string, fields: Record<string, unknown>, by: StandinUser = this.user): StandinJob {
+    return this.createJob(projectId, fields, by)
   }
 
   job(jobId: string): StandinJob | undefined {
@@ -1069,15 +1072,22 @@ export class ExpeditionStandin {
     return [...this.runs.values()].filter(run => jobId === undefined || run.job_id === jobId)
   }
 
-  /** Start a run as the workbench's own schedule or a person would (nothing recorded). */
-  startRun(jobId: string, fields: { arguments?: string; environment?: Record<string, string> } = {}): StandinRun {
+  /**
+   * Start a run as the workbench's own schedule or a person would (nothing recorded). `by` (F28 slice 32): the user who
+   * started it, its `creator` (default: the key's user).
+   */
+  startRun(
+    jobId: string,
+    fields: { arguments?: string; environment?: Record<string, string> } = {},
+    by: StandinUser = this.user
+  ): StandinRun {
     const job = this.jobs.get(jobId)
 
     if (!job) {
       throw new Error(`no stand-in job ${jobId}`)
     }
 
-    return this.createRun(job, fields)
+    return this.createRun(job, fields, by)
   }
 
   /** Move a run to a state that is not its last (`ENGINE_STARTING`, `ENGINE_RUNNING`, …), with that state's time. */
@@ -1786,7 +1796,7 @@ export class ExpeditionStandin {
     return run
   }
 
-  private createJob(projectId: string, body: Record<string, unknown>): StandinJob {
+  private createJob(projectId: string, body: Record<string, unknown>, by: StandinUser = this.user): StandinJob {
     const state = this.state(projectId)
     const text = (key: string, fallback = '') => (typeof body[key] === 'string' ? (body[key] as string) : fallback)
     const number = (key: string, fallback: number) => (typeof body[key] === 'number' ? (body[key] as number) : fallback)
@@ -1813,7 +1823,7 @@ export class ExpeditionStandin {
       attachments: Array.isArray(body.attachments) ? body.attachments.map(String) : [],
       cpu: number('cpu', 1),
       created_at: at,
-      creator: { ...this.user },
+      creator: { ...by },
       engine_image_id: '0',
       english_schedule: '',
       environment: isRecord(body.environment) ? JSON.stringify(body.environment) : '{}',
@@ -1824,7 +1834,7 @@ export class ExpeditionStandin {
       memory: number('memory', 1),
       name: text('name'),
       nvidia_gpu: number('nvidia_gpu', 0),
-      owner: { ...this.user },
+      owner: { ...by },
       parent_id: parent,
       paused: body.paused === true,
       project: {
@@ -1868,14 +1878,18 @@ export class ExpeditionStandin {
     }
   }
 
-  private createRun(job: StandinJob, fields: { arguments?: string; environment?: Record<string, string> }): StandinRun {
+  private createRun(
+    job: StandinJob,
+    fields: { arguments?: string; environment?: Record<string, string> },
+    by: StandinUser = this.user
+  ): StandinRun {
     const at = this.iso()
 
     const run: StandinRun = {
       arguments: fields.arguments ?? job.arguments,
       cpu: job.cpu,
       created_at: at,
-      creator: { ...this.user },
+      creator: { ...by },
       environment: fields.environment ? JSON.stringify(fields.environment) : '{}',
       id: runId(),
       job_id: job.id,

@@ -11,8 +11,11 @@
 // - Slice 31: a job may run on a schedule (a cron line, with its time zone: `America/Toronto` unless the user changes
 //   it) or after another job of the project (`runs_after`, the workbench's `parent_id`), never both. The schedule is
 //   said in words (`expeditionScheduleWords`, `expeditionRepeatText`), and a job that will run again by itself says
-//   so. Slices 32 and 33 add running a job again and changing one; the names they will take are kept out of the
-//   proposal for now (expedition-submit.ts `EXPEDITION_SUBMIT_LATER`): a proposal that names one is told so, not run.
+//   so.
+// - Slice 32: a request may be to run a job of the project again (`kind: 'run'`, `job`): the dialog shows the job, its
+//   last run's state and the new run's values, of which the user may change the sizes (`EXPEDITION_RUN_FIELDS`).
+//   Slice 33 adds changing a job; the name it will take is kept out of the proposal for now (expedition-submit.ts
+//   `EXPEDITION_SUBMIT_LATER`): a proposal that names it is told so, not run.
 
 import type { ExpeditionRuntime, ExpeditionSessionOptions } from './expedition-session-types'
 
@@ -26,16 +29,7 @@ export const EXPEDITION_SUBMIT_CHANNELS = Object.freeze({
 } as const)
 
 export type ExpeditionJobField =
-  | 'arguments'
-  | 'cpu'
-  | 'gpu'
-  | 'memory'
-  | 'name'
-  | 'runs_after'
-  | 'runtime'
-  | 'schedule'
-  | 'timeout'
-  | 'timezone'
+  'arguments' | 'cpu' | 'gpu' | 'memory' | 'name' | 'runs_after' | 'runtime' | 'schedule' | 'timeout' | 'timezone'
 
 /** The values of a job, in the order the dialog shows them. */
 export const EXPEDITION_JOB_FIELDS: readonly ExpeditionJobField[] = [
@@ -99,10 +93,34 @@ export type ExpeditionSubmitOptions = Pick<
   jobs?: ExpeditionJobChoice[]
 }
 
+/** What a request asks: a new job (slice 30), or a new run of a job of the project (slice 32). */
+export type ExpeditionSubmitKind = 'create' | 'run'
+
+/** Slice 32: the values of a job the user may change for a new run of it: its sizes. */
+export const EXPEDITION_RUN_FIELDS = Object.freeze(['cpu', 'memory', 'gpu'] as const)
+
+/** Slice 32: a job of the workbench a request is about, as main read it when the request was made. */
+export interface ExpeditionSubmitJob {
+  /** Whether Athena created it (its id is kept): for any other job the dialog always opens. */
+  athena: boolean
+  /** Its values on the workbench now: what a new run takes, but the sizes the user changes. */
+  current: ExpeditionJobValues
+  id: string
+  /** Its latest run, with the state in the agent's word (`failed`, `succeeded`, …); null for none. */
+  lastRun: null | { endedAt: null | string; id: string; state: string }
+  name: string
+  /** Its script on the workbench (Athena's wrapper, for a job Athena runs through it). */
+  script: string
+}
+
 /** One proposed job waiting for the user in the Athena window. */
 export interface ExpeditionSubmitRequest {
   /** Made by main for this request; an answer names it. */
   id: string
+  /** Slice 32: what it asks; left out, a new job. */
+  kind?: ExpeditionSubmitKind
+  /** Slice 32: the job a new run is of. */
+  job?: ExpeditionSubmitJob
   options: ExpeditionSubmitOptions
   projectId: string
   projectName: string
@@ -121,7 +139,8 @@ export type ExpeditionSubmitAnswer =
       action: 'submit'
       /**
        * "Do not ask again in this chat for jobs of this size or smaller": later jobs of the chat in the same project,
-       * with the same runtime, at or under these sizes, are created with no dialog until the app quits.
+       * with the same runtime, at or under these sizes, are created with no dialog until the app quits. Slice 32: new
+       * runs of Athena's own jobs too; never for a job Athena did not create.
        */
       dontAskAgain?: boolean
       id: string
@@ -498,6 +517,28 @@ export function checkExpeditionJobValues(
 
 /** A job's id as the workbench makes one (expedition-http.ts `EXPEDITION_PARAMETERS.job_id`). */
 const JOB_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+
+/**
+ * Slice 32: the sizes of a new run of a job (`EXPEDITION_RUN_FIELDS`), checked as a job's are, or what is wrong with
+ * them: positive CPU and memory within the limits, whole GPUs no more than a GPU profile gives one job.
+ */
+export function checkExpeditionRunSizes(
+  input: unknown,
+  options?: Pick<ExpeditionSubmitOptions, 'gpuProfiles'>
+): { problems: ExpeditionJobProblems } | { sizes: Pick<ExpeditionJobValues, 'cpu' | 'gpu' | 'memory'> } {
+  const given = (input && typeof input === 'object' ? input : {}) as { [Field in ExpeditionJobField]?: unknown }
+
+  const checked = checkExpeditionJobValues(
+    { cpu: given.cpu, gpu: given.gpu, memory: given.memory, name: 'run', runtime: null },
+    options ? { gpuProfiles: options.gpuProfiles, runtimes: [] } : undefined
+  )
+
+  if ('problems' in checked) {
+    return { problems: checked.problems }
+  }
+
+  return { sizes: { cpu: checked.values.cpu, gpu: checked.values.gpu, memory: checked.values.memory } }
+}
 
 /** Whether two jobs have the same value of one field. */
 export const sameExpeditionJobField = (a: ExpeditionJobValues, b: ExpeditionJobValues, field: ExpeditionJobField) =>

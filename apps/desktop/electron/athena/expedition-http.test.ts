@@ -104,6 +104,11 @@ describe('the closed list', () => {
         query: ['page_size', 'page_token', 'search_filter', 'sort']
       },
       renameFile: { body: { path: 'path' }, method: 'PATCH', path: '/api/v2/projects/{project_id}/files/{path}' },
+      updateJob: {
+        fields: ['cpu', 'memory', 'nvidia_gpu'],
+        method: 'PATCH',
+        path: '/api/v2/projects/{project_id}/jobs/{job_id}'
+      },
       uploadFile: { answer: 'empty', method: 'POST', path: '/api/v2/projects/{project_id}/files', upload: 'path' },
       validateKey: { method: 'POST', path: '/api/v2/auth/validate_key' }
     })

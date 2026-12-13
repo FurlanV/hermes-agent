@@ -20,6 +20,7 @@ import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } fro
 import { $expeditionSubmitRequests } from './expedition-submit'
 import {
   AthenaExpeditionSubmitDialog,
+  EXPEDITION_RUN_DIALOG,
   EXPEDITION_SUBMIT_DIALOG,
   EXPEDITION_SUBMIT_PROBLEMS
 } from './expedition-submit-dialog'
@@ -351,7 +352,9 @@ describe('the Expedition job dialog', () => {
       { id: 'clean-job', name: 'Clean' }
     ]
 
-    const main = fakeMain([{ ...request('r1', { runs_after: 'load-job' }), options: { ...request('r1').options, jobs } }])
+    const main = fakeMain([
+      { ...request('r1', { runs_after: 'load-job' }), options: { ...request('r1').options, jobs } }
+    ])
 
     open(main)
     await shown()
@@ -363,9 +366,7 @@ describe('the Expedition job dialog', () => {
       'Load',
       'Clean'
     ])
-    expect(repeats().textContent).toBe(
-      'This job runs again by itself, without being asked: after the job Load ends.'
-    )
+    expect(repeats().textContent).toBe('This job runs again by itself, without being asked: after the job Load ends.')
 
     // Both a schedule and a job to run after: refused at the field, nothing sent.
     choose('schedule', '0 2 * * *')
@@ -381,6 +382,66 @@ describe('the Expedition job dialog', () => {
     choose('runs-after', '')
     expect(repeats().textContent).toBe(EXPEDITION_SUBMIT_DIALOG.once)
     expect(screen.getByTestId('athena-expedition-submit-dont-ask')).toBeTruthy()
+  })
+
+  test('slice 32: a new run shows the job, its last run and the new run`s sizes; only the sizes change', async () => {
+    const current = { ...VALUES, cpu: 1, memory: 2 }
+
+    const run = (athena: boolean, extra: Partial<ExpeditionJobValues> = {}): ExpeditionSubmitRequest => ({
+      ...request('r1', { ...current, memory: 8 }),
+      job: {
+        athena,
+        current: { ...current, ...extra },
+        id: 'job1-aaaa',
+        lastRun: { endedAt: '2026-12-13T02:10:00Z', id: 'run1aaaa', state: 'timed_out' },
+        name: 'Monthly counts',
+        script: '.athena/runs/x/athena-run.py'
+      },
+      kind: 'run',
+      script: '.athena/runs/x/athena-run.py'
+    })
+
+    const main = fakeMain([run(true)])
+
+    open(main)
+
+    const dialog = await shown()
+
+    expect(dialog.textContent).toContain(EXPEDITION_RUN_DIALOG.title)
+    expect(dialog.textContent).toContain(EXPEDITION_RUN_DIALOG.intro('Monthly counts', 'Pipelines'))
+    expect(screen.getByTestId('athena-expedition-submit-job').textContent).toBe('Monthly counts (job1-aaaa)')
+    expect(screen.getByTestId('athena-expedition-submit-last-run').textContent).toBe('timed out (run run1aaaa)')
+    expect(screen.getByTestId('athena-expedition-submit-now').textContent).toContain(
+      'The job asks for 1 vCPU · 2 GiB memory · no GPU now.'
+    )
+    expect(screen.getByTestId('athena-expedition-submit-now').textContent).toContain(EXPEDITION_RUN_DIALOG.sizesSaved)
+    // Only the sizes: no name, runtime, arguments or schedule field.
+    expect(field('name')).toBeNull()
+    expect(field('schedule')).toBeNull()
+    expect(field<HTMLSelectElement>('size').value).toBe('1|8')
+    expect(screen.queryByTestId('athena-expedition-submit-not-athena')).toBeNull()
+    choose('size', '4|16')
+    fireEvent.click(screen.getByTestId('athena-expedition-submit-dont-ask'))
+    submit()
+    await gone()
+    expect(main.answers).toEqual([
+      { action: 'submit', dontAskAgain: true, id: 'r1', values: { ...current, cpu: 4, gpu: 0, memory: 16 } }
+    ])
+    cleanup()
+
+    // A job Athena did not create: said, and "Do not ask again" is not offered; nor for a job that repeats.
+    open(fakeMain([run(false)]))
+    await shown()
+    expect(screen.getByTestId('athena-expedition-submit-not-athena').textContent).toBe(EXPEDITION_RUN_DIALOG.notAthena)
+    expect(screen.queryByTestId('athena-expedition-submit-dont-ask')).toBeNull()
+    cleanup()
+
+    open(fakeMain([run(true, { schedule: '0 2 * * *' })]))
+    await shown()
+    expect(screen.getByTestId('athena-expedition-submit-repeats').textContent).toBe(
+      EXPEDITION_RUN_DIALOG.alsoRepeats('every day at 02:00, America/Toronto time')
+    )
+    expect(screen.queryByTestId('athena-expedition-submit-dont-ask')).toBeNull()
   })
 
   test('with row F28 off nothing is asked and nothing shows', async () => {

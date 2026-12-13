@@ -234,6 +234,17 @@ export const EXPEDITION_CALLS = Object.freeze({
     method: 'POST',
     path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs'
   }),
+  /**
+   * Change a job of a project (slice 32), only after the user pressed Submit in the Athena window: the specification's
+   * `UpdateJob`, `PATCH .../jobs/{job.id}` with a `Job` holding the fields to change. Slice 32 sends only a job's
+   * sizes, the ones the user changed for a new run of it (the workbench's `CreateJobRunRequest` takes none: a run
+   * takes its job's). Never `run_as`, `recipients`, `attachments`, `environment` or any other field.
+   */
+  updateJob: Object.freeze({
+    fields: Object.freeze(['cpu', 'memory', 'nvidia_gpu']),
+    method: 'PATCH',
+    path: '/api/v2/projects/{project_id}/jobs/{job_id}'
+  }),
   /** One job of a project (slice 28): a `Job`, of which main passes on what `listJobs` does. */
   getJob: Object.freeze({ method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}' }),
   /**

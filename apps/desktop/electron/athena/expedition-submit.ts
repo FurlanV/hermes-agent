@@ -16,6 +16,14 @@
 //    (`parent_refused`) before any dialog. Main always sends the time zone, `America/Toronto` unless the user changes
 //    it in the dialog: the workbench's own default is Los Angeles. The dialog says the schedule in words with its time
 //    zone, or the job it runs after by name, and that the job runs again by itself.
+// 1c. Slice 32: with a job's id (`job_id`) and no script, the proposal is a new run of that job, which may take other
+//    sizes (`cpu`, `memory`, `gpu`) and nothing else (`wrong_fields`). The job must be one of the session's project
+//    and the user's own: main confirms on the workbench whose it is (expedition-owner.ts, its creator) and refuses
+//    another user's (`other_user`, recorded with surface `expedition`), or one it cannot tell (`owner_unknown`). The
+//    dialog shows the job, its last run's state and the new run's values; for a job Athena did not create it always
+//    opens. On Submit, sizes the user changed are saved to the job first (`updateJob`, only those fields): the
+//    workbench's `CreateJobRunRequest` takes no sizes, a run takes its job's, so the job's later runs take them too,
+//    as the dialog says. Then the run starts (`createJobRun`, empty body).
 // 2. The chat must have an accepted session in a project the user may write (the socket's gate). The script must be a
 //    file inside that project (`expeditionFilePath`, then a listing of its folder), never in `.athena`; one that leaves
 //    the project, or is not a file, is refused (`script_refused`) before any dialog.
@@ -59,15 +67,19 @@ import { type ExpeditionAcceptedSession, expeditionChatOf, type ExpeditionSocket
 import { type ExpeditionCallFailure, expeditionOpCall, isRecord } from './expedition-call'
 import { expeditionFilePath, expeditionWhatIsAt, insideAthenaFolder } from './expedition-files'
 import { EXPEDITION_PARAMETERS } from './expedition-http'
-import { keepExpeditionJob } from './expedition-kept-jobs'
+import { expeditionJobReader } from './expedition-jobs'
+import { type ExpeditionKeptJob, keepExpeditionJob, readExpeditionKeptJobs } from './expedition-kept-jobs'
 import { expeditionRefusalRecorder, type ExpeditionRefusedId } from './expedition-level'
+import { expeditionJobUser, expeditionKeyUser } from './expedition-owner'
 import { expeditionRunsFolder, expeditionRunWrapper, expeditionWrapperPath } from './expedition-runs'
 import { readExpeditionSessionOptions } from './expedition-session-options'
 import type { ExpeditionRuntime } from './expedition-session-types'
 import {
   checkExpeditionJobValues,
+  checkExpeditionRunSizes,
   EXPEDITION_DEFAULT_TIMEZONE,
   EXPEDITION_JOB_FIELDS,
+  EXPEDITION_RUN_FIELDS,
   EXPEDITION_SUBMIT_CHANNELS,
   type ExpeditionJobChoice,
   type ExpeditionJobField,
@@ -76,6 +88,7 @@ import {
   expeditionJobWithin,
   expeditionRepeatText,
   type ExpeditionSubmitAnswerResult,
+  type ExpeditionSubmitJob,
   type ExpeditionSubmitOptions,
   type ExpeditionSubmitRequest,
   expeditionWrapperKind,
@@ -153,14 +166,20 @@ export function expeditionJobRequestBody(
   }
 }
 
-/** Everything a `submit` request may carry: the chat, the script, the reason and a job's values. */
-const ARGUMENTS: readonly string[] = ['chat', 'script', 'reason', ...EXPEDITION_JOB_FIELDS]
+/**
+ * Everything a `submit` request may carry: the chat, the script, the reason and a job's values; slice 32: a job's id,
+ * to run that job again.
+ */
+const ARGUMENTS: readonly string[] = ['chat', 'script', 'reason', 'job_id', ...EXPEDITION_JOB_FIELDS]
+
+/** Slice 32: everything a request to run a job again may carry: the job, the reason, and the new run's sizes. */
+const RUN_ARGUMENTS: readonly string[] = ['chat', 'reason', 'job_id', ...EXPEDITION_RUN_FIELDS]
 
 /**
- * The names slices 32 and 33 will take: a job to run again; the changes to a job. Not built yet: a proposal that names
- * one is told so (`not_offered`), and nothing is done.
+ * The name slice 33 will take: the changes to a job. Not built yet: a proposal that names it is told so
+ * (`not_offered`), and nothing is done.
  */
-export const EXPEDITION_SUBMIT_LATER: readonly string[] = ['job_id', 'changes']
+export const EXPEDITION_SUBMIT_LATER: readonly string[] = ['changes']
 
 /** The most jobs of the project the dialog offers to run after (slice 31): the latest changed. */
 export const EXPEDITION_SUBMIT_MAX_JOB_CHOICES = 50
@@ -215,7 +234,40 @@ export type ExpeditionSubmitResult =
       status: 'run_not_started'
       values: ExpeditionWireJobValues
     } & ExpeditionSubmitOutput)
-  | { fields: string[]; status: 'fields_refused' | 'not_offered' }
+  /** Slice 32: a new run of a job of the project started, with the sizes the user approved. */
+  | ({
+      asked: boolean
+      /** Whether Athena created the job. */
+      athena: boolean
+      changed: string[]
+      job_id: string
+      kind: 'run'
+      project_id: string
+      repeats: null | string
+      /** The sizes saved to the job before the run, because the user changed them: its later runs take them too. */
+      resized: string[]
+      run_id: string
+      script: string
+      status: 'run_started'
+      values: ExpeditionWireJobValues
+    } & ExpeditionSubmitOutput)
+  /** Slice 32: the run did not start (the sizes in `resized` were saved to the job already). */
+  | ({
+      asked: boolean
+      athena: boolean
+      failure: ExpeditionCallFailure
+      job_id: string
+      kind: 'run'
+      project_id: string
+      repeats: null | string
+      resized: string[]
+      script: string
+      status: 'run_not_started'
+      values: ExpeditionWireJobValues
+    } & ExpeditionSubmitOutput)
+  | { fields: string[]; status: 'fields_refused' | 'not_offered' | 'wrong_fields' }
+  /** Slice 32: the job is another user's (recorded), or Athena cannot tell whose it is. Nothing was done. */
+  | { job_id: string; status: 'other_user' | 'owner_unknown' }
   | { problem: ExpeditionScriptProblem; script: string; status: 'script_refused' }
   /** Slice 31: the job to run after is not a job of the session's project (another project's, or none). */
   | { problem: 'not_in_project'; runs_after: string; status: 'parent_refused' }
@@ -234,6 +286,8 @@ interface Open extends ExpeditionSubmitRequest {
 interface Proposal {
   chat: null | string
   given: { [Field in ExpeditionJobField]?: number | string }
+  /** Slice 32: the job to run again; null for a new job. */
+  jobId: null | string
   reason: string
   script: string
 }
@@ -250,6 +304,8 @@ export interface ExpeditionSubmitsOptions {
   log?: (line: string) => void
   /** Called with the open requests after each change: main sends them to every window. */
   onChange?: (requests: ExpeditionSubmitRequest[]) => void
+  /** Slice 32: a refusal of the rules, recorded as a policy decision (another user's job). */
+  onRefused?: (tool: 'expedition_submit', refusal: { code: string; subject: string }) => void
   timings?: Partial<ExpeditionSubmitTimings>
 }
 
@@ -280,6 +336,40 @@ const emptyValue = (value: unknown) => value === undefined || value === null || 
 const ID = (value: unknown): value is string =>
   typeof value === 'string' && value !== '' && EXPEDITION_PARAMETERS.job_id(value)
 
+const MAX_NAME = 200
+
+/**
+ * Slice 32: a workbench `Job`'s values as a job's values (`ExpeditionJobValues`), each text scrubbed: the timeout from
+ * seconds (an int64 the workbench may write as text) to whole minutes, an empty time zone the default, an empty
+ * schedule or parent none. Never its environment, who it runs as, who is mailed or attachments.
+ */
+export function expeditionJobCurrentValues(
+  body: Record<string, unknown>,
+  scrub: (value: string) => string
+): ExpeditionJobValues {
+  const number = (value: unknown) => {
+    const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
+
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+  }
+
+  const seconds = number(body.timeout)
+  const parent = text(body.parent_id)
+
+  return {
+    arguments: scrub(text(body.arguments) ?? ''),
+    cpu: number(body.cpu),
+    gpu: Math.trunc(number(body.nvidia_gpu)),
+    memory: number(body.memory),
+    name: scrub(text(body.name) ?? '').slice(0, MAX_NAME),
+    runs_after: parent && ID(parent) ? parent : null,
+    runtime: text(body.runtime_identifier),
+    schedule: text(body.schedule) === null ? null : scrub(text(body.schedule)!),
+    timeout: seconds > 0 ? Math.ceil(seconds / 60) : null,
+    timezone: text(body.timezone) ?? EXPEDITION_DEFAULT_TIMEZONE
+  }
+}
+
 export class ExpeditionSubmits {
   private readonly log: (line: string) => void
   private readonly timings: ExpeditionSubmitTimings
@@ -305,16 +395,20 @@ export class ExpeditionSubmits {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): ExpeditionSubmitRequest[] {
-    return [...this.open.values()].map(({ id, options, projectId, projectName, reason, script, session, values }) => ({
-      id,
-      options,
-      projectId,
-      projectName,
-      reason,
-      script,
-      session,
-      values
-    }))
+    return [...this.open.values()].map(
+      ({ id, job, kind, options, projectId, projectName, reason, script, session, values }) => ({
+        id,
+        ...(kind ? { kind } : {}),
+        ...(job ? { job } : {}),
+        options,
+        projectId,
+        projectName,
+        reason,
+        script,
+        session,
+        values
+      })
+    )
   }
 
   /**
@@ -343,7 +437,10 @@ export class ExpeditionSubmits {
       return { ok: true }
     }
 
-    const checked = checkExpeditionJobValues(given.values, request.options)
+    // Slice 32: a new run takes the job's values but the sizes, which are all the user may change.
+    const checked = request.job
+      ? this.runValues(given.values, request.job, request.options)
+      : checkExpeditionJobValues(given.values, request.options)
 
     if ('problems' in checked) {
       return { ok: false, problems: checked.problems }
@@ -359,7 +456,9 @@ export class ExpeditionSubmits {
     }
 
     // Slice 31: "Do not ask again" never covers a job that runs again by itself; ticked on one, it allows nothing.
-    const dontAskAgain = given.dontAskAgain === true && !expeditionJobRepeats(checked.values)
+    // Slice 32: nor a job Athena did not create.
+    const dontAskAgain =
+      given.dontAskAgain === true && !expeditionJobRepeats(checked.values) && (!request.job || request.job.athena)
 
     if (dontAskAgain) {
       this.allowed.set(request.key, { projectId: request.projectId, values: checked.values })
@@ -418,12 +517,20 @@ export class ExpeditionSubmits {
       return { fields: later, status: 'not_offered' }
     }
 
-    const { chat = null, reason, script } = args
+    const { chat = null, job_id: jobId = null, reason, script } = args
+
+    // Slice 32: a new run of a job takes the job, the reason and the run's sizes; any other value is the job's own.
+    if (jobId !== null) {
+      const extra = names.filter(name => !RUN_ARGUMENTS.includes(name))
+
+      if (extra.length > 0) {
+        return { fields: extra, status: 'wrong_fields' }
+      }
+    }
 
     let usable =
       (chat === null || (typeof chat === 'string' && chat.length <= 256)) &&
-      typeof script === 'string' &&
-      script.length <= 8192 &&
+      (jobId === null ? typeof script === 'string' && script.length <= 8192 : ID(jobId)) &&
       typeof reason === 'string' &&
       reason.length <= 4 * EXPEDITION_SUBMIT_MAX_REASON_CHARS
 
@@ -446,8 +553,9 @@ export class ExpeditionSubmits {
     return {
       chat: expeditionChatOf(args),
       given,
+      jobId: jobId as null | string,
       reason: (reason as string).replace(/\r\n?/g, '\n').trim(),
-      script: script as string
+      script: jobId === null ? (script as string) : ''
     }
   }
 
@@ -594,7 +702,8 @@ export class ExpeditionSubmits {
     })
 
     // Without the list the dialog offers only the job the agent named.
-    const items = 'failure' in listed || !isRecord(listed.body) || !Array.isArray(listed.body.jobs) ? [] : listed.body.jobs
+    const items =
+      'failure' in listed || !isRecord(listed.body) || !Array.isArray(listed.body.jobs) ? [] : listed.body.jobs
 
     for (const item of items as unknown[]) {
       const id = isRecord(item) ? text(item.id) : null
@@ -605,6 +714,223 @@ export class ExpeditionSubmits {
     }
 
     return { jobs: choices.slice(0, EXPEDITION_SUBMIT_MAX_JOB_CHOICES + 1) }
+  }
+
+  /** Slice 32: a new run's values: the job's own, with the sizes given; or what is wrong with the sizes. */
+  private runValues(
+    input: unknown,
+    job: Pick<ExpeditionSubmitJob, 'current'>,
+    options: Pick<ExpeditionSubmitOptions, 'gpuProfiles'>
+  ): { problems: Record<string, string> } | { values: ExpeditionJobValues } {
+    const given = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+    const pick = (field: 'cpu' | 'gpu' | 'memory') => given[field] ?? job.current[field]
+    const checked = checkExpeditionRunSizes({ cpu: pick('cpu'), gpu: pick('gpu'), memory: pick('memory') }, options)
+
+    return 'problems' in checked ? checked : { values: { ...job.current, ...checked.sizes } }
+  }
+
+  /**
+   * Slice 32: propose a new run of the job `jobId` of the session's project: the user's own job only, confirmed on the
+   * workbench; the dialog always opens for a job Athena did not create.
+   */
+  private async again(
+    proposal: Proposal,
+    jobId: string,
+    session: ExpeditionAcceptedSession,
+    call: ExpeditionSocketCall
+  ): Promise<ExpeditionSubmitResult> {
+    const { expedition } = this.options
+    const projectId = session.values.projectId
+    const reason = this.reasonProblem(proposal.reason)
+
+    if (reason) {
+      return { problems: { reason }, status: 'invalid' }
+    }
+
+    const user = await expeditionKeyUser(expedition)
+
+    if ('failure' in user) {
+      return { status: user.failure }
+    }
+
+    const found = await expeditionOpCall(expedition, 'getJob', { params: { job_id: jobId, project_id: projectId } })
+
+    if ('failure' in found) {
+      return { status: found.failure }
+    }
+
+    if (!isRecord(found.body) || text(found.body.id) !== jobId) {
+      return { status: 'workbench_error' }
+    }
+
+    const owner = expeditionJobUser(found.body)
+
+    if (owner === null) {
+      return { job_id: jobId, status: 'owner_unknown' }
+    }
+
+    if (owner !== user.username) {
+      this.options.onRefused?.('expedition_submit', { code: 'other_user', subject: 'job' })
+      this.log('[athena] expedition job: another user`s job; refused')
+
+      return { job_id: jobId, status: 'other_user' }
+    }
+
+    const kept = readExpeditionKeptJobs(this.options.athenaDir).find(
+      entry => entry.id === jobId && entry.projectId === projectId
+    )
+
+    const scrub = (value: string) => expedition.scrubber().text(value)
+    const current = expeditionJobCurrentValues(found.body, scrub)
+
+    const [runs, read] = await Promise.all([
+      expeditionJobReader(expedition).runsOf(projectId, jobId, 1),
+      readExpeditionSessionOptions(expedition, projectId, user.username)
+    ])
+
+    if ('failure' in read) {
+      return { status: read.failure }
+    }
+
+    const { cpuProfiles, gpuProfiles, quota, runtimes } = read.options
+    const options: ExpeditionSubmitOptions = { cpuProfiles, gpuProfiles, jobs: [], quota, runtimes }
+    const values = this.runValues(proposal.given, { current }, options)
+
+    // The agent proposes within the session's largest job; the user may go further.
+    const problems: Record<string, string> = 'problems' in values ? { ...values.problems } : {}
+
+    if ('values' in values) {
+      for (const field of EXPEDITION_RUN_FIELDS) {
+        if (proposal.given[field] !== undefined && values.values[field] > session.values[field]) {
+          problems[field] = 'over_session'
+        }
+      }
+    }
+
+    if ('problems' in values || Object.keys(problems).length > 0) {
+      return { problems, status: 'invalid' }
+    }
+
+    if (expedition.paused) {
+      throw new HpcSocketError('paused')
+    }
+
+    const last = 'failure' in runs ? null : (runs.runs[0] ?? null)
+
+    const job: ExpeditionSubmitJob = {
+      athena: kept !== undefined,
+      current,
+      id: jobId,
+      lastRun: last ? { endedAt: last.ended_at, id: last.id, state: last.state } : null,
+      name: current.name,
+      script: scrub(text(found.body.script) ?? '')
+    }
+
+    const key = proposal.chat ?? PROFILE
+    const allowed = this.allowed.get(key)
+
+    // "Do not ask again" covers a new run of Athena's own job only, as it does a new job (never one that repeats).
+    if (
+      job.athena &&
+      allowed &&
+      allowed.projectId === projectId &&
+      expeditionJobWithin(values.values, allowed.values)
+    ) {
+      this.log('[athena] expedition job: a new run within what the user allowed in this chat; no dialog')
+
+      return this.runAgain(projectId, job, kept, values.values, values.values, false)
+    }
+
+    const request = this.ask(key, {
+      job,
+      kind: 'run',
+      options,
+      projectId,
+      projectName: session.projectName,
+      reason: proposal.reason,
+      script: job.script,
+      session: { cpu: session.values.cpu, gpu: session.values.gpu, memory: session.values.memory },
+      values: values.values
+    })
+
+    if ('status' in request) {
+      return request
+    }
+
+    const settled = await this.wait(request, call.signal)
+
+    if ('status' in settled) {
+      return settled
+    }
+
+    return this.runAgain(projectId, job, kept, values.values, settled.values, true)
+  }
+
+  /**
+   * Slice 32: start a new run of `job` with the values the user approved. Sizes that differ from the job's are saved
+   * to it first (`updateJob`, those fields only): the workbench's run takes its job's sizes and nothing else.
+   */
+  private async runAgain(
+    projectId: string,
+    job: ExpeditionSubmitJob,
+    kept: ExpeditionKeptJob | undefined,
+    proposed: ExpeditionJobValues,
+    values: ExpeditionJobValues,
+    asked: boolean
+  ): Promise<ExpeditionSubmitResult> {
+    const resized = EXPEDITION_RUN_FIELDS.filter(field => values[field] !== job.current[field])
+    const names = { cpu: 'cpu', gpu: 'nvidia_gpu', memory: 'memory' } as const
+
+    if (resized.length > 0) {
+      const patched = await expeditionOpCall(this.options.expedition, 'updateJob', {
+        body: Object.fromEntries(resized.map(field => [names[field], values[field]])),
+        params: { job_id: job.id, project_id: projectId }
+      })
+
+      if ('failure' in patched) {
+        this.log(`[athena] expedition job: ${job.id}'s sizes were not saved (${patched.failure}); no run`)
+
+        return { status: patched.failure }
+      }
+    }
+
+    const output: ExpeditionSubmitOutput =
+      kept?.output === 'wrapper' ? { output: 'kept', wrapper: job.script } : { output: 'not_kept' }
+
+    const common = {
+      asked,
+      athena: job.athena,
+      job_id: job.id,
+      kind: 'run' as const,
+      project_id: projectId,
+      repeats: expeditionRepeatText(values),
+      resized: [...resized],
+      script: job.script,
+      values: wire(values),
+      ...output
+    }
+
+    const run = await expeditionOpCall(this.options.expedition, 'createJobRun', {
+      body: {},
+      params: { job_id: job.id, project_id: projectId }
+    })
+
+    const runId = 'failure' in run || !isRecord(run.body) ? null : text(run.body.id)
+
+    if ('failure' in run || !ID(runId)) {
+      this.log(`[athena] expedition job: ${job.id}'s new run did not start`)
+
+      return { ...common, failure: 'failure' in run ? run.failure : 'workbench_error', status: 'run_not_started' }
+    }
+
+    this.log(`[athena] expedition job: started run ${runId} of ${job.id}${asked ? '' : ' with no dialog'}`)
+
+    return {
+      ...common,
+      changed: EXPEDITION_RUN_FIELDS.filter(field => values[field] !== proposed[field]),
+      run_id: runId,
+      status: 'run_started'
+    }
   }
 
   private async propose(args: Record<string, unknown>, call: ExpeditionSocketCall): Promise<ExpeditionSubmitResult> {
@@ -621,6 +947,11 @@ export class ExpeditionSubmits {
 
     if (!session) {
       return { status: 'session_required' }
+    }
+
+    // Slice 32: a new run of a job of the project.
+    if (proposal.jobId !== null) {
+      return this.again(proposal, proposal.jobId, session, call)
     }
 
     const projectId = session.values.projectId
@@ -671,7 +1002,14 @@ export class ExpeditionSubmits {
     }
 
     const key = proposal.chat ?? PROFILE
-    const job = { jobs: options.jobs, projectId, proposed: values.values, runtimes: options.runtimes, script: script.path }
+
+    const job = {
+      jobs: options.jobs,
+      projectId,
+      proposed: values.values,
+      runtimes: options.runtimes,
+      script: script.path
+    }
 
     // "Do not ask again": a job at or under what the user allowed in this chat and project goes without a dialog.
     const allowed = this.allowed.get(key)
@@ -886,6 +1224,7 @@ export interface InstallExpeditionSubmitsOptions {
 
 export function installAthenaExpeditionSubmits(options: InstallExpeditionSubmitsOptions): ExpeditionSubmits {
   const live = () => options.allWindows().filter(win => !win.isDestroyed() && !win.webContents.isDestroyed())
+  const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
   const submits = new ExpeditionSubmits({
     athenaDir: options.athenaDir,
@@ -893,6 +1232,8 @@ export function installAthenaExpeditionSubmits(options: InstallExpeditionSubmits
     expedition: options.expedition,
     hasWindow: () => live().length > 0,
     log: options.log,
+    // Slice 32: another user's job is refused, and the refusal recorded with surface `expedition`.
+    onRefused: (tool, refusal) => recordRefusal(tool, refusal),
     onChange: requests => {
       for (const win of live()) {
         win.webContents.send(EXPEDITION_SUBMIT_CHANNELS.changed, requests)
@@ -922,7 +1263,6 @@ export function installAthenaExpeditionSubmits(options: InstallExpeditionSubmits
 
   // These channels are the only way a job is created. Row F28's, from an app window's main frame, at the level each
   // declares (`EXPEDITION_CHANNEL_LEVELS`: the answer `full`, as it creates a job; the list `read`).
-  const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
   const guarded = expeditionWindowChannel(options.clientConfig, live, {
     levels: options.levels,
