@@ -28,6 +28,9 @@
 //   agent's tools and answers the ones under way, and the agent's Expedition dialogs close (later slices subscribe).
 //   Runs on the workbench go on. Test connection, the status read and the window's own calls are the user's, so
 //   they still work. Removing the key keeps the pause: only the switch ends it.
+// - The agent's tools (slice 20 on) make their calls through `call`: the closed list, the configured workbench and
+//   the key Athena may send by itself (never one the workbench refused); a 401 marks the key refused
+//   (expedition-call.ts).
 // - The workbench is trusted as the system trusts it. Tests reach the stand-in (expedition-standin.ts) through
 //   `workbench` (its address, which has a port the config refuses, and its authority); main never sets it.
 // - Over guarded IPC (`athena:expedition:status|save|remove|test|pause`, pushed on `athena:expedition:changed`). The
@@ -42,10 +45,17 @@ import type { BrowserWindow, IpcMain } from 'electron'
 
 import type { AthenaClientConfig } from './client-config'
 import type { ClientConfigSnapshot } from './client-config-types'
+import { type ExpeditionCallAnswer, expeditionStatusFailure } from './expedition-call'
 import { expeditionConfig } from './expedition-config'
 import { validateExpeditionKey } from './expedition-connection'
 import { ExpeditionCredential } from './expedition-credential'
-import type { ExpeditionHttpLimits, ExpeditionTarget } from './expedition-http'
+import {
+  type ExpeditionCall,
+  type ExpeditionHttpLimits,
+  expeditionRequest,
+  type ExpeditionRequestOptions,
+  type ExpeditionTarget
+} from './expedition-http'
 import { ExpeditionKeyExpiry, type ExpeditionKeyExpiryTimings, readExpeditionKeyList } from './expedition-key-expiry'
 import {
   EXPEDITION_CHANNEL_LEVELS,
@@ -259,6 +269,70 @@ export class Expedition {
     })
 
     return this.testing
+  }
+
+  /**
+   * One call of the closed list for the agent's tools (slice 20, expedition-call.ts): with the key Athena may send by
+   * itself, to the configured workbench, within main's limits. Nothing is sent with no workbench, no key or a key
+   * the workbench refused; a 401 marks the key refused. Throws `ExpeditionCallRefused` for a request off the closed
+   * list, before anything is sent. Never answers or logs the key.
+   */
+  async call<C extends ExpeditionCall>(
+    call: C,
+    options: ExpeditionRequestOptions<C> = {}
+  ): Promise<ExpeditionCallAnswer> {
+    const target = this.target()
+
+    if (target === null) {
+      return { failure: 'not_configured' }
+    }
+
+    if (!this.options.credential.state().saved) {
+      return { failure: 'no_key' }
+    }
+
+    const key = this.options.credential.usableKey()
+
+    if (key === null) {
+      return { failure: 'key_refused' }
+    }
+
+    // A request off the closed list throws here, before anything is sent.
+    const answer = await expeditionRequest(target, call, key, {
+      ...options,
+      limits: { ...this.options.httpLimits, ...options.limits }
+    })
+
+    if ('failure' in answer) {
+      return { failure: 'unreachable' }
+    }
+
+    if (answer.status >= 200 && answer.status < 300) {
+      return answer
+    }
+
+    const failure = expeditionStatusFailure(answer.status)
+
+    if (failure === 'key_refused') {
+      this.markKeyRefused()
+    }
+
+    return { failure }
+  }
+
+  /**
+   * The workbench refused the saved key in a call of the agent's tools (a 401): keep it, mark it refused (F28 decision
+   * 11) so it is not sent by itself again, and tell the windows, as a refused status read does.
+   */
+  markKeyRefused(): void {
+    if (this.options.credential.state().refused) {
+      return
+    }
+
+    this.options.credential.markRefused()
+    this.status.record({ failure: 'key_refused' })
+    this.log('[athena] expedition: the workbench refused the key')
+    this.changed()
   }
 
   /** Where a request goes under the current config: null when Expedition is not configured. */

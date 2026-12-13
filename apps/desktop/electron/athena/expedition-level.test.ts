@@ -134,8 +134,9 @@ describe('the level', () => {
     expect(new ExpeditionLevelRefused().message).toBe(EXPEDITION_LEVEL_REFUSED_TEXT)
   })
 
-  test('every socket operation declares its level and its tool; `status` needs `read`', () => {
+  test('every socket operation declares its level and its tool; `status` and `projects` need `read`', () => {
     const ops = expeditionSocketOps({
+      call: async () => ({ failure: 'no_key' }),
       onPause: () => () => {},
       paused: false,
       readConnection: async () => {},
@@ -143,6 +144,7 @@ describe('the level', () => {
     })
 
     expect(Object.fromEntries(Object.entries(ops).map(([name, op]) => [name, [op.level, op.tool]]))).toEqual({
+      projects: ['read', 'expedition_projects'],
       status: ['read', 'expedition_status']
     })
   })

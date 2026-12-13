@@ -56,6 +56,7 @@ describe('the closed list', () => {
   test('is exactly these calls: a new one changes this test', () => {
     expect(EXPEDITION_CALLS).toEqual({
       listKeys: { method: 'GET', path: '/api/v2/users/{username}/v2_keys' },
+      listProjects: { method: 'GET', path: '/api/v2/projects', query: ['page_size', 'page_token', 'search_filter'] },
       validateKey: { method: 'POST', path: '/api/v2/auth/validate_key' }
     })
     expect(Object.isFrozen(EXPEDITION_CALLS)).toBe(true)

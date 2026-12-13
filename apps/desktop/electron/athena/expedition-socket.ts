@@ -16,7 +16,8 @@
 //   switch is turned on, the requests being worked on are answered `paused` at once (`HpcSocketServer.pause`), and
 //   the agent's Expedition dialogs close: a later slice's dialog subscribes with `Expedition.onPause`. Runs on the
 //   workbench go on, and the window's own calls (Test connection, the status bar's read) are not behind the socket.
-// - The operations (`expeditionSocketOps`, one or more per tool of the plugin): `status` (expedition-status-op.ts).
+// - The operations (`expeditionSocketOps`, one or more per tool of the plugin): `status` (expedition-status-op.ts) and
+//   `projects` (slice 20, expedition-projects.ts).
 //   Each declares the level of the role it needs and the agent's tool it serves (`ExpeditionSocketOp`, slice 15):
 //   `admit` refuses one the verified config's level does not allow (`level_not_allowed`, with
 //   `EXPEDITION_LEVEL_REFUSED_TEXT`), after the row, the pause and the operation's name, and the refusal is written
@@ -34,7 +35,7 @@
 //
 // To add an operation (a later slice): write it as an `HpcSocketOp`, and add it to `expeditionSocketOps` with its
 // `level` (`read` for what only reads, `full` for what writes, submits or stops) and its `tool` (the plugin's tool
-// name), e.g. `projects: { ...expeditionProjectsOp(expedition), level: 'read', tool: 'expedition_projects' }`.
+// name), e.g. `files: { ...expeditionFilesOp(expedition), level: 'full', tool: 'expedition_files' }`.
 
 import type { AthenaClientConfig } from './client-config'
 import type { Expedition } from './expedition'
@@ -46,6 +47,7 @@ import {
   expeditionLevelOf,
   expeditionRefusalRecorder
 } from './expedition-level'
+import { expeditionProjectsOp } from './expedition-projects'
 import { expeditionStatusOp } from './expedition-status-op'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
@@ -92,7 +94,9 @@ export type ExpeditionSocketOps = Readonly<Record<string, ExpeditionSocketOp>>
 export function expeditionSocketOps(expedition: InstallExpeditionSocketOptions['expedition']): ExpeditionSocketOps {
   return {
     // Where Expedition stands: not configured, no key, key refused, unreachable or connected (as whom).
-    status: { ...expeditionStatusOp(expedition), level: 'read', tool: 'expedition_status' }
+    status: { ...expeditionStatusOp(expedition), level: 'read', tool: 'expedition_status' },
+    // The projects the key's user can see, cut at a cap, with what the user may do in each (slice 20). No session.
+    projects: { ...expeditionProjectsOp(expedition), level: 'read', tool: 'expedition_projects' }
   }
 }
 
@@ -114,7 +118,7 @@ export interface InstallExpeditionSocketOptions {
   /** The running client-config source: its snapshot says whether row F28 is on. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   /** Expedition in main (`installAthenaExpedition`): the key, the workbench, the connection and the pause. */
-  expedition: Pick<Expedition, 'onPause' | 'paused' | 'readConnection' | 'state'>
+  expedition: Pick<Expedition, 'call' | 'onPause' | 'paused' | 'readConnection' | 'state'>
   log: (line: string) => void
   /**
    * Whether the model that asked for a request may use Expedition (slice 17). Default: the route the request carries

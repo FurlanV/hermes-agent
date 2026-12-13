@@ -55,7 +55,17 @@ export const EXPEDITION_CALLS = Object.freeze({
    * The user's keys (slice 47), read once a day while connected for their expiry dates: `{keys: [{key_id,
    * created_at, expiry_date, comments, audiences}]}`, never a key itself. Only the dates and comments are kept.
    */
-  listKeys: Object.freeze({ method: 'GET', path: '/api/v2/users/{username}/v2_keys' })
+  listKeys: Object.freeze({ method: 'GET', path: '/api/v2/users/{username}/v2_keys' }),
+  /**
+   * The projects the key's user can see (slice 20, `expedition_projects`), a page at a time, optionally those whose
+   * name holds a text (`search_filter` `{"name": …}`): `{projects: [Project], next_page_token}`. Main passes on only
+   * the id, the name, the owner, the last change and the user's permission.
+   */
+  listProjects: Object.freeze({
+    method: 'GET',
+    path: '/api/v2/projects',
+    query: Object.freeze(['page_size', 'page_token', 'search_filter'])
+  })
 } as const satisfies Record<string, ExpeditionCallSpec>)
 
 export type ExpeditionCall = keyof typeof EXPEDITION_CALLS
