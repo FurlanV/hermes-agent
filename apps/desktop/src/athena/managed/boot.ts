@@ -14,6 +14,7 @@ import { installEntryPointPolicies } from './entry-point-guards'
 import { installExpeditionJobsSections } from './expedition-jobs-section'
 import { installExpeditionPage } from './expedition-page'
 import { installExpeditionSessionLabel } from './expedition-session-label'
+import { installExpeditionSessionsSections } from './expedition-sessions-section'
 import { installExpeditionStatusItem } from './expedition-status-item'
 import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
@@ -64,6 +65,8 @@ installExpeditionSessionLabel()
 // what ran across the user's projects and one project's jobs and runs.
 installExpeditionPage()
 installExpeditionJobsSections()
+// F28 slice 36: the page's Agent sessions (End, Open chat) and Trash (the settings row's list) sections.
+installExpeditionSessionsSections()
 // F28 slice 44: which open chats used Expedition (they continue only on models allowed for it; the dialog of F26
 // says so, as connectHpcModelRefusals takes Expedition's refusals too).
 connectExpeditionChats()

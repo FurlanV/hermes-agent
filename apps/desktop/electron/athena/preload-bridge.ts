@@ -99,6 +99,8 @@ const EXPEDITION_VIEW_OVERVIEW = 'athena:expedition:view:overview'
 const EXPEDITION_VIEW_JOBS = 'athena:expedition:view:jobs'
 const EXPEDITION_VIEW_OUTPUT = 'athena:expedition:view:output'
 const EXPEDITION_VIEW_STOP = 'athena:expedition:view:stop'
+// F28 slice 36: End of a chat's session from the page.
+const EXPEDITION_VIEW_END = 'athena:expedition:view:end'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -368,7 +370,10 @@ export function exposeAthenaBridge(): void {
           job_id: String(run?.jobId),
           project_id: String(run?.projectId),
           run_id: String(run?.runId)
-        })
+        }),
+      // Slice 36: end a chat's session. It carries the chat's id (null: the Profile's session) and nothing else.
+      end: (chat: null | string) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_END, { chat: typeof chat === 'string' ? chat : null })
     },
     // F27: update Athena while it runs. `check` is the user's "Check for updates". The calls reject while feature
     // row F27 is off.

@@ -15122,7 +15122,9 @@ installAthenaExpeditionView({
   expedition: athenaExpedition,
   ipcMain,
   log: rememberLog,
-  overview: athenaExpeditionOverview
+  overview: athenaExpeditionOverview,
+  // F28 slice 36: End of a chat's session from the page.
+  sessions: athenaExpeditionSessions
 })
 
 // Athena (F28 slice 14): the second local socket, the one the `athena_expedition` hermes plugin reaches the workbench

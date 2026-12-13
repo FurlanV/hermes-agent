@@ -5,7 +5,9 @@
 //   and is told when that may have changed, so their model pickers list only models allowed for Expedition.
 // - A chat's Expedition request refused for its model: the window opens the model dialog (hpc-model-dialog.tsx).
 // - The Expedition page (slice 35, `/expedition`, expedition-view.ts): the overview across the user's projects, one
-//   project's jobs and runs, one run's output and its Stop. The output goes to the window, never to the model.
+//   project's jobs and runs, one run's output and its Stop. The output goes to the window, never to the model. Slice
+//   36: End of a chat's session (its list is slice 22's `athena:expedition:session:sessions`); the trash section uses
+//   slice 26's `athena:expedition:trash:*`.
 //
 // Each channel is behind `expeditionWindowChannel` (expedition.ts): row F28 on in an Athena build, from the main frame
 // of an app window. None is behind the socket: they are the user's own and work while the agent is paused.
@@ -21,6 +23,11 @@ export const EXPEDITION_PAGE_ROUTE = '/expedition'
 export const EXPEDITION_VIEW_CHANNELS = Object.freeze({
   /** renderer → main: which of the chats named (hermes's stored ids) used Expedition. Answers those ids. */
   chats: 'athena:expedition:view:chats',
+  /**
+   * renderer → main (slice 36): end a chat's session, `{ chat }` (hermes's id; null for the Profile's session). The
+   * user's own act; it changes nothing on the workbench, so level `read`.
+   */
+  end: 'athena:expedition:view:end',
   /** main → every window: the list may have changed (no ids: the window asks again). */
   chatsChanged: 'athena:expedition:view:chats-changed',
   /** renderer → main (slice 35): one project's jobs and their latest runs, `{ project_id }`. Level `read`. */
@@ -59,6 +66,9 @@ export type ExpeditionViewJobsResult =
 export type ExpeditionViewOutputResult =
   Extract<ExpeditionJobsResult, { status: 'run' }> | { status: ExpeditionViewFailure }
 
+/** What End answers (slice 36): ended, or the chat had no session (already ended, or the key removed). */
+export type ExpeditionViewEndResult = { failure: 'bad_request' | 'no_session'; ok: false } | { ok: true }
+
 /** What a Stop from the page answers: `expedition_cancel`'s answers (expedition-cancel.ts). */
 export type ExpeditionViewStopResult = ExpeditionCancelResult | { status: 'bad_request' }
 
@@ -72,4 +82,6 @@ export interface AthenaExpeditionViewApi {
   jobs: (projectId: string) => Promise<ExpeditionViewJobsResult>
   output: (run: ExpeditionViewRun) => Promise<ExpeditionViewOutputResult>
   stop: (run: ExpeditionViewRun) => Promise<ExpeditionViewStopResult>
+  /** Slice 36: end a chat's session. */
+  end: (chat: null | string) => Promise<ExpeditionViewEndResult>
 }

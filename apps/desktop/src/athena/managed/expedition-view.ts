@@ -3,7 +3,7 @@
  * electron/athena/expedition-view.ts), and how often.
  *
  * - The overview across the user's projects, one project's jobs and runs, one run's output, and Stop. Each sends a
- *   project's id, or a run's three ids, and nothing else. What comes back is for the section that asked: it is kept in
+ *   project's id, or a run's three ids, and nothing else. Slice 36: End of a chat's session, which sends the chat's id. What comes back is for the section that asked: it is kept in
  *   no store, and a run's output never leaves the window.
  * - They are the user's own: they work while the agent's Expedition access is paused, and open no card.
  * - `useExpeditionPageReads` reads again once a minute while the page is open and the window is visible, and when the
@@ -18,6 +18,7 @@ import { useEffect, useRef } from 'react'
 import { expeditionConfig, type ExpeditionLevel } from '../../../electron/athena/expedition-config'
 import type {
   AthenaExpeditionViewApi,
+  ExpeditionViewEndResult,
   ExpeditionViewJobsResult,
   ExpeditionViewOutputResult,
   ExpeditionViewOverviewResult,
@@ -28,6 +29,7 @@ import type {
 import { $clientConfig } from './client-config'
 
 export type {
+  ExpeditionViewEndResult,
   ExpeditionViewJobsResult,
   ExpeditionViewOutputResult,
   ExpeditionViewOverviewResult,
@@ -91,6 +93,10 @@ export async function stopExpeditionRun(run: ExpeditionViewRun): Promise<Expedit
 
   return result
 }
+
+/** Slice 36: end a chat's session (null: the Profile's). Null when main did not answer. */
+export const endExpeditionChat = (chat: null | string): Promise<ExpeditionViewEndResult | null> =>
+  asked(api => api.end?.(chat))
 
 /**
  * Call `read` now (while `enabled`), again every `EXPEDITION_PAGE_PACE_MS` while the window is visible, when it shows

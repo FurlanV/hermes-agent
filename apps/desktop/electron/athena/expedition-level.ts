@@ -70,7 +70,9 @@ export const EXPEDITION_CHANNEL_LEVELS: Readonly<Record<string, ExpeditionLevel>
   [EXPEDITION_VIEW_CHANNELS.jobs]: 'read',
   [EXPEDITION_VIEW_CHANNELS.output]: 'read',
   [EXPEDITION_VIEW_CHANNELS.overview]: 'read',
-  [EXPEDITION_VIEW_CHANNELS.stop]: 'full'
+  [EXPEDITION_VIEW_CHANNELS.stop]: 'full',
+  // Slice 36: End of a chat's session changes nothing on the workbench.
+  [EXPEDITION_VIEW_CHANNELS.end]: 'read'
 })
 
 /** Whether a role at `level` may do what needs `needs`: `full` may do all, `read` only what needs `read`. */

@@ -34,7 +34,11 @@
 //   (`drop`). The last values of each project are kept: they are not a session.
 // - The windows are told which chats have a session, with the project's name (slice 22, `chats`, on
 //   `athena:expedition:session:sessions` and pushed on `…:sessions-changed`), for the label by the chat input. Names
-//   only: no channel acts on a session.
+//   only: no channel of these acts on a session.
+// - The user ends a chat's session on the Expedition page (slice 36, `end`, the page's `athena:expedition:view:end`,
+//   expedition-view.ts). The chat's next request that needs a session is answered `session_required` with
+//   `ended_by: 'user'`, once (`toldEnded`, in `expeditionSessionGate`): the agent is told the user ended it and not to
+//   propose one again unless asked. A session accepted again clears that, as the HPC's does (hpc-agent-session.ts).
 // - The key is in none of this, and the log names that a session was proposed, accepted or cancelled, never a value.
 
 import { randomBytes } from 'node:crypto'
@@ -221,6 +225,8 @@ export class ExpeditionAgentSessions {
   private readonly names = new Map<string, string>()
   /** Told when the accepted sessions changed. */
   private readonly viewers = new Set<() => void>()
+  /** Slice 36: the chats whose session the user ended on the page, until their agent is told or one is accepted. */
+  private readonly endedByUser = new Set<string>()
 
   constructor(private readonly options: ExpeditionAgentSessionsOptions) {
     this.log = options.log ?? (() => {})
@@ -327,6 +333,8 @@ export class ExpeditionAgentSessions {
     }
 
     this.sessions.set(request.key, accepted)
+    // What the user ended is behind them: this chat has a session again.
+    this.endedByUser.delete(request.key)
     // The next chat in this project is offered the same again.
     this.last.set(checked.values.projectId, checked.values)
     // Newest last in the map, so `projects` lists it first.
@@ -361,9 +369,37 @@ export class ExpeditionAgentSessions {
     }
   }
 
+  /**
+   * Slice 36: the user ended the chat's session on the Expedition page (`chat` null: the Profile's session). Answers
+   * whether it had one. Nothing on the workbench changes: runs go on, files stay.
+   */
+  end(chat: null | string): boolean {
+    const key = chat ?? PROFILE
+
+    if (!this.sessions.has(key)) {
+      return false
+    }
+
+    this.sessions.delete(key)
+    this.endedByUser.add(key)
+    this.log('[athena] expedition session: ended on the Expedition page')
+    this.sessionsChanged()
+
+    return true
+  }
+
+  /**
+   * Slice 36: whether the user ended the chat's session on the page and its agent was not told yet. Asking is telling:
+   * the next answer is false.
+   */
+  toldEnded(chat: null | string): boolean {
+    return this.endedByUser.delete(chat ?? PROFILE)
+  }
+
   /** The key was removed, or row F28 went off: the open dialogs are closed and no chat has a session. */
   drop(): void {
     this.closeDialogs()
+    this.endedByUser.clear()
 
     if (this.sessions.size > 0) {
       this.sessions.clear()
@@ -565,7 +601,7 @@ export interface ExpeditionSocketCall extends HpcSocketCall {
 
 /**
  * An operation that works in the session's project, behind its gate: with no accepted session for the request's chat
- * it answers `session_required`, and in a project whose permission does not allow what it needs (`write` in a project
+ * it answers `session_required` (with `ended_by: 'user'` once after the user ended the chat's session, slice 36), and in a project whose permission does not allow what it needs (`write` in a project
  * the user may only read) `session_read_only` with the permission, before it runs, so nothing is sent to the
  * workbench. Otherwise it runs with the session (`ExpeditionSocketCall.session`).
  */
@@ -574,15 +610,19 @@ export function expeditionSessionGate(
     run: (args: Record<string, unknown>, call: ExpeditionSocketCall) => Promise<Record<string, unknown>>
   },
   need: ExpeditionSessionNeed,
-  sessions: Pick<ExpeditionAgentSessions, 'session'> | null
+  sessions: (Pick<ExpeditionAgentSessions, 'session'> & Partial<Pick<ExpeditionAgentSessions, 'toldEnded'>>) | null
 ): HpcSocketOp {
   return {
     ...op,
     run: async (args, call) => {
-      const session = sessions?.session(expeditionChatOf(args)) ?? null
+      const chat = expeditionChatOf(args)
+      const session = sessions?.session(chat) ?? null
 
+      // Slice 36: the user ended this chat's session on the page; its agent is told so, once.
       if (!session) {
-        return { status: 'session_required' }
+        return sessions?.toldEnded?.(chat)
+          ? { ended_by: 'user', status: 'session_required' }
+          : { status: 'session_required' }
       }
 
       if (!expeditionPermissionAllows(session.permission, need)) {

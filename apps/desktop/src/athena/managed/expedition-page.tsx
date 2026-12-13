@@ -11,7 +11,8 @@
  * - With no workbench or no key the page says so and offers "Open Expedition settings"; a refused key says so too. The
  *   sections then ask nothing.
  * - The sections are added with `registerExpeditionPageSection`, with no edit here: the overview (10) and Jobs and runs
- *   (20) in slice 35 (expedition-jobs-section.tsx). Each is told whether main has a key it may send and the role's
+ *   (20) in slice 35 (expedition-jobs-section.tsx), Agent sessions (30) and Trash (40) in slice 36
+ *   (expedition-sessions-section.tsx). Each is told whether main has a key it may send and the role's
  *   level, and reads again once a minute while the page is open and visible (expedition-view.ts).
  * - "Open Expedition" in the status item's popover is the status item's (expedition-status-item.tsx).
  */
@@ -82,7 +83,7 @@ export interface ExpeditionPageSection {
   Section: ComponentType<ExpeditionPageSectionProps>
   /** Stable id, e.g. `overview`. Registering the same id again replaces the section. */
   id: string
-  /** Where it goes on the page, lowest first: the overview 10, Jobs and runs 20. */
+  /** Where it goes on the page, lowest first: the overview 10, Jobs and runs 20, Agent sessions 30, Trash 40. */
   order: number
   /** The heading above it. */
   title: string

@@ -20,12 +20,16 @@
 //   `expedition_cancel` (expedition-cancel.ts): main confirms on the workbench whose the run is and refuses another
 //   user's (recorded under this channel), with no card: the user asked in the window. After a stop the overview is
 //   forgotten, so the page does not show the old state for up to a minute.
+// - **End** (slice 36, `athena:expedition:view:end`, `{ chat }`, level `read`): ends the chat's session
+//   (`ExpeditionAgentSessions.end`); its agent's next request that needs one is told the user ended it, once. Nothing on
+//   the workbench changes.
 // - Nothing of a job's name, script or output is logged.
 
 import type { BrowserWindow, IpcMain } from 'electron'
 
 import type { AthenaClientConfig } from './client-config'
 import { type Expedition, type ExpeditionChannelLevels, expeditionWindowChannel } from './expedition'
+import type { ExpeditionAgentSessions } from './expedition-agent-session'
 import { expeditionCancelOps } from './expedition-cancel'
 import { expeditionJobsOp, type ExpeditionJobsOptions } from './expedition-jobs'
 import { expeditionRefusalRecorder, type ExpeditionRefusedId } from './expedition-level'
@@ -33,6 +37,7 @@ import type { ExpeditionOverview } from './expedition-overview'
 import { expeditionRunOutputReader } from './expedition-runs'
 import {
   EXPEDITION_VIEW_CHANNELS,
+  type ExpeditionViewEndResult,
   type ExpeditionViewJobsResult,
   type ExpeditionViewOutputResult,
   type ExpeditionViewOverviewResult,
@@ -88,10 +93,13 @@ export interface InstallExpeditionViewOptions {
   overview: Pick<ExpeditionOverview, 'forget' | 'read'>
   /** Tests only: the end of a run's output. Default: `expeditionRunOutputReader` over the same `Expedition`. */
   runOutput?: ExpeditionJobsOptions['output']
+  /** Slice 36: the agents' sessions (`installAthenaExpeditionSessions`), for End. Without it there is no End channel. */
+  sessions?: Pick<ExpeditionAgentSessions, 'end'>
 }
 
 /** What the page asks on, installed in main. Answers the operations, for the tests. */
 export function installAthenaExpeditionView(options: InstallExpeditionViewOptions): {
+  end: (payload: unknown) => ExpeditionViewEndResult
   jobs: (payload: unknown) => Promise<ExpeditionViewJobsResult>
   output: (payload: unknown) => Promise<ExpeditionViewOutputResult>
   overview: (payload: unknown) => Promise<ExpeditionViewOverviewResult>
@@ -160,11 +168,27 @@ export function installAthenaExpeditionView(options: InstallExpeditionViewOption
     return result
   }
 
+  const end = (payload: unknown): ExpeditionViewEndResult => {
+    const given = isRecord(payload) ? payload.chat : undefined
+    const chat = typeof given === 'string' && given !== '' && given.length <= 256 ? given : null
+
+    if ((given !== null && chat === null) || !options.sessions) {
+      return { failure: 'bad_request', ok: false }
+    }
+
+    return options.sessions.end(chat) ? { ok: true } : { failure: 'no_session', ok: false }
+  }
+
   options.ipcMain.handle(EXPEDITION_VIEW_CHANNELS.overview, guarded(EXPEDITION_VIEW_CHANNELS.overview, overview))
   options.ipcMain.handle(EXPEDITION_VIEW_CHANNELS.jobs, guarded(EXPEDITION_VIEW_CHANNELS.jobs, jobs))
   options.ipcMain.handle(EXPEDITION_VIEW_CHANNELS.output, guarded(EXPEDITION_VIEW_CHANNELS.output, output))
   // The user's own act in the window, at level `full`: no card, and still only the user's own runs.
   options.ipcMain.handle(EXPEDITION_VIEW_CHANNELS.stop, guarded(EXPEDITION_VIEW_CHANNELS.stop, stop))
 
-  return { jobs, output, overview, stop }
+  if (options.sessions) {
+    // The user's own act, at level `read`: it changes nothing on the workbench.
+    options.ipcMain.handle(EXPEDITION_VIEW_CHANNELS.end, guarded(EXPEDITION_VIEW_CHANNELS.end, end))
+  }
+
+  return { end, jobs, output, overview, stop }
 }

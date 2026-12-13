@@ -195,7 +195,9 @@ describe('the level', () => {
         EXPEDITION_VIEW_CHANNELS.jobs,
         EXPEDITION_VIEW_CHANNELS.output,
         EXPEDITION_VIEW_CHANNELS.overview,
-        EXPEDITION_VIEW_CHANNELS.stop
+        EXPEDITION_VIEW_CHANNELS.stop,
+        // Slice 36: End of a chat's session.
+        EXPEDITION_VIEW_CHANNELS.end
       ].sort()
     )
     expect(
