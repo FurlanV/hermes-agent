@@ -36,6 +36,13 @@ export const EXPEDITION_CALL_FAILURES: readonly ExpeditionCallFailure[] = [
 /** A call's end: the body of a 2xx answer with its status, or why there is none. */
 export type ExpeditionCallAnswer = { body: unknown; status: number } | { failure: ExpeditionCallFailure }
 
+/**
+ * A download's end (slice 23): the bytes of a 2xx answer, at most the cap, whether there were more, and the size the
+ * workbench announced; or why there is none. The bytes still hold whatever the file held, the key too: scrub them.
+ */
+export type ExpeditionDownloadCallAnswer =
+  { bytes: Buffer; size: null | number; status: number; truncated: boolean } | { failure: ExpeditionCallFailure }
+
 /** The word for an answer that is not 2xx. */
 export function expeditionStatusFailure(status: number): Exclude<ExpeditionCallFailure, 'no_key' | 'not_configured'> {
   switch (status) {
@@ -67,6 +74,23 @@ export async function expeditionOpCall<C extends ExpeditionCall>(
 ): Promise<ExpeditionCallAnswer> {
   try {
     return await expedition.call(call, options)
+  } catch (error) {
+    if (error instanceof ExpeditionCallRefused) {
+      throw new HpcSocketError('bad_request')
+    }
+
+    throw error
+  }
+}
+
+/** `Expedition.download` for an operation of the socket (slice 23): a request Athena refused to build is `bad_request`. */
+export async function expeditionOpDownload<C extends ExpeditionCall>(
+  expedition: Pick<Expedition, 'download'>,
+  call: C,
+  options: ExpeditionRequestOptions<C> = {}
+): Promise<ExpeditionDownloadCallAnswer> {
+  try {
+    return await expedition.download(call, options)
   } catch (error) {
     if (error instanceof ExpeditionCallRefused) {
       throw new HpcSocketError('bad_request')

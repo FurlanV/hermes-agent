@@ -29,6 +29,10 @@
 // does not resolve, a refused or cut connection), `certificate` (the certificate is not trusted, or not the host's),
 // `no_answer` (the limit passed), `redirected`, `not_json` (the answer is not JSON: a sign-in page, another site) or
 // `too_large`.
+//
+// A call whose answer is a file's content (`answer: 'bytes'`, F28 slice 23: a download) is made with
+// `expeditionDownload`, never `expeditionRequest`: its answer is read up to the cap and cut there while it arrives
+// (`truncated`), never refused for its size and never parsed.
 
 import type { IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
@@ -42,6 +46,11 @@ export interface ExpeditionCallSpec {
   readonly path: string
   /** The query names the call may carry. None when left out. */
   readonly query?: readonly string[]
+  /**
+   * What the answer is. Left out: JSON, refused as `too_large` past the cap. `bytes` (F28 slice 23): a file's
+   * content, made with `expeditionDownload` only, read up to the cap and cut there.
+   */
+  readonly answer?: 'bytes'
 }
 
 /**
@@ -97,6 +106,25 @@ export const EXPEDITION_CALLS = Object.freeze({
     method: 'GET',
     path: '/api/v2/usersquota',
     query: Object.freeze(['page_size', 'page_token'])
+  }),
+  /**
+   * One folder of a project, not walked (slice 23, `expedition_files` list): `{files: [FileInfo {path, is_dir,
+   * file_size}]}`. A file's path answers that file. Main passes on each item's name, kind and size.
+   */
+  listFiles: Object.freeze({ method: 'GET', path: '/api/v2/projects/{project_id}/files/{path}' }),
+  /**
+   * The project's own folder, `/home/cdsw` (slice 23): `listFiles` with an empty path, which no `path` value can be.
+   * The specification gives no other way to name the root; the spike tries this one (slice 41).
+   */
+  listRootFiles: Object.freeze({ method: 'GET', path: '/api/v2/projects/{project_id}/files/' }),
+  /**
+   * A project file's content (slice 23, `expedition_files` read), made with `expeditionDownload`: read up to the cap
+   * and cut there. Main passes on text only, with the key taken out.
+   */
+  downloadFile: Object.freeze({
+    answer: 'bytes',
+    method: 'POST',
+    path: '/api/v2/projects/{project_id}/files/{path}:download'
   })
 } as const satisfies Record<string, ExpeditionCallSpec>)
 
@@ -232,6 +260,15 @@ export type ExpeditionHttpFailure =
 
 export type ExpeditionHttpAnswer = { body: unknown; status: number } | { failure: ExpeditionHttpFailure }
 
+/**
+ * The end of a download (slice 23): the bytes read, at most the cap, and whether there were more (`truncated`); the
+ * size the workbench announced (`content-length`), when it did. Never `too_large` or `not_json`: a file is cut, not
+ * refused, and is whatever it is.
+ */
+export type ExpeditionDownloadAnswer =
+  | { bytes: Buffer; size: null | number; status: number; truncated: boolean }
+  | { failure: Exclude<ExpeditionHttpFailure, 'not_json' | 'too_large'> }
+
 /** Node's words for a certificate that is not trusted, or not the host's. */
 const CERTIFICATE_CODES: ReadonlySet<string> = new Set([
   'CERT_CHAIN_TOO_LONG',
@@ -332,6 +369,43 @@ export function expeditionRequest<C extends ExpeditionCall>(
   options: ExpeditionRequestOptions<C> = {}
 ): Promise<ExpeditionHttpAnswer> {
   const spec = expeditionCallSpec(call)
+
+  if (spec.answer === 'bytes') {
+    throw new Error('expedition: a download is made with expeditionDownload')
+  }
+
+  return send(target, call, key, options, 'json') as Promise<ExpeditionHttpAnswer>
+}
+
+/**
+ * Make one download of the closed list (a call whose answer is `bytes`, slice 23) with the key: the bytes of a 2xx
+ * answer up to `limits.maxBytes`, cut there while they arrive (`truncated`), or the status of another answer, or why
+ * there is none. The same rules as `expeditionRequest`: the closed list, https only, no redirect, the time limit.
+ */
+export function expeditionDownload<C extends ExpeditionCall>(
+  target: ExpeditionTarget,
+  call: C,
+  key: string,
+  options: ExpeditionRequestOptions<C> = {}
+): Promise<ExpeditionDownloadAnswer> {
+  const spec = expeditionCallSpec(call)
+
+  if (spec.answer !== 'bytes') {
+    throw new Error('expedition: only a download is made with expeditionDownload')
+  }
+
+  return send(target, call, key, options, 'bytes') as Promise<ExpeditionDownloadAnswer>
+}
+
+/** One request: the JSON of the answer (`json`), or its bytes up to the cap (`bytes`). */
+function send<C extends ExpeditionCall>(
+  target: ExpeditionTarget,
+  call: C,
+  key: string,
+  options: ExpeditionRequestOptions<C>,
+  read: 'bytes' | 'json'
+): Promise<ExpeditionDownloadAnswer | ExpeditionHttpAnswer> {
+  const spec = expeditionCallSpec(call)
   const url = expeditionUrl(target.baseUrl, call, options.params, options.query)
   const limits = { ...EXPEDITION_HTTP_LIMITS, ...options.limits }
   const payload = options.body === undefined ? null : Buffer.from(JSON.stringify(options.body), 'utf8')
@@ -347,7 +421,7 @@ export function expeditionRequest<C extends ExpeditionCall>(
       finish({ failure: why })
     }
 
-    const finish = (answer: ExpeditionHttpAnswer): void => {
+    const finish = (answer: ExpeditionDownloadAnswer | ExpeditionHttpAnswer): void => {
       if (!settled) {
         settled = true
         clearTimeout(timer)
@@ -362,7 +436,8 @@ export function expeditionRequest<C extends ExpeditionCall>(
         agent: false,
         ...(target.ca === undefined ? {} : { ca: target.ca }),
         headers: {
-          accept: 'application/json',
+          // A file's content is whatever the file is.
+          accept: read === 'bytes' ? '*/*' : 'application/json',
           authorization: `Bearer ${key}`,
           ...(payload ? { 'content-length': String(payload.length), 'content-type': 'application/json' } : {}),
           'user-agent': 'Athena'
@@ -383,6 +458,38 @@ export function expeditionRequest<C extends ExpeditionCall>(
 
         const chunks: Buffer[] = []
         let size = 0
+
+        if (read === 'bytes') {
+          const announced = Number(res.headers['content-length'])
+          const told = Number.isSafeInteger(announced) && announced >= 0 ? announced : null
+
+          const bytes = (truncated: boolean) => ({
+            bytes: Buffer.concat(chunks).subarray(0, limits.maxBytes),
+            size: told,
+            status,
+            truncated
+          })
+
+          res.on('data', (chunk: Buffer) => {
+            if (settled) {
+              return
+            }
+
+            size += chunk.length
+            chunks.push(chunk)
+
+            // Cut while it arrives: no more than the cap is kept, and the rest is not read. The errors of the cut
+            // come after the answer, which is settled.
+            if (size > limits.maxBytes) {
+              finish(bytes(true))
+              req.destroy()
+            }
+          })
+          res.on('error', () => finish({ failure: cut === 'no_answer' ? 'no_answer' : 'unreachable' }))
+          res.on('end', () => finish(bytes(false)))
+
+          return
+        }
 
         res.on('data', (chunk: Buffer) => {
           size += chunk.length

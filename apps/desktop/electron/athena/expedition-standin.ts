@@ -1390,7 +1390,12 @@ export class ExpeditionStandin {
       )
     }
 
-    return { body: content, headers: { 'content-type': 'application/octet-stream' }, status: 200 }
+    // The size is announced, as a file server does (F28 slice 23: a cut read says how large the file is).
+    return {
+      body: content,
+      headers: { 'content-length': String(content.length), 'content-type': 'application/octet-stream' },
+      status: 200
+    }
   }
 
   private rename(projectId: string | undefined, raw: string | undefined, ctx: Context): Answer {

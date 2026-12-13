@@ -32,6 +32,7 @@ import {
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { EXPEDITION_CALLED } from './expedition.test-helper'
 import { type TestCipher, testCipher } from './hpc-cluster.test-helper'
+import { HpcScrubber } from './hpc-scrub'
 import { HpcSocketServer } from './hpc-socket'
 import { request } from './hpc-socket.test-helper'
 import { POLICY_DECISIONS_FILE } from './policy-decisions'
@@ -135,16 +136,20 @@ describe('the level', () => {
     expect(new ExpeditionLevelRefused().message).toBe(EXPEDITION_LEVEL_REFUSED_TEXT)
   })
 
-  test('every socket operation declares its level and its tool; `status` and `projects` need `read`', () => {
+  test('every socket operation declares its level and its tool; `status`, `projects` and reading files need `read`', () => {
     const ops = expeditionSocketOps({
       call: async () => ({ failure: 'no_key' }),
+      download: async () => ({ failure: 'no_key' }),
       onPause: () => () => {},
       paused: false,
       readConnection: async () => {},
+      scrubber: () => new HpcScrubber(() => null),
       state: () => ({ baseUrl: null, key: { canSave: true, saved: false } })
     })
 
     expect(Object.fromEntries(Object.entries(ops).map(([name, op]) => [name, [op.level, op.tool]]))).toEqual({
+      files_list: ['read', 'expedition_files'],
+      files_read: ['read', 'expedition_files'],
       projects: ['read', 'expedition_projects'],
       status: ['read', 'expedition_status']
     })

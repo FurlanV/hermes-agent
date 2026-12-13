@@ -15,6 +15,7 @@ import {
   EXPEDITION_TRASH_PREFIX,
   type ExpeditionCall,
   ExpeditionCallRefused,
+  expeditionDownload,
   expeditionPath,
   expeditionRequest,
   expeditionUrl
@@ -55,6 +56,9 @@ const calls = (): { method: string; name: string; path: string }[] =>
 describe('the closed list', () => {
   test('is exactly these calls: a new one changes this test', () => {
     expect(EXPEDITION_CALLS).toEqual({
+      downloadFile: { answer: 'bytes', method: 'POST', path: '/api/v2/projects/{project_id}/files/{path}:download' },
+      listFiles: { method: 'GET', path: '/api/v2/projects/{project_id}/files/{path}' },
+      listRootFiles: { method: 'GET', path: '/api/v2/projects/{project_id}/files/' },
       listKeys: { method: 'GET', path: '/api/v2/users/{username}/v2_keys' },
       getProject: { method: 'GET', path: '/api/v2/projects/{project_id}' },
       listCpuProfiles: { method: 'GET', path: '/api/v2/cpuprofiles', query: ['page_size', 'page_token'] },
@@ -357,5 +361,78 @@ describe('a value is checked against its pattern before it is put into a path', 
     expect(refusal(() => expeditionPath(PROJECT, { job_id: 'j1', project_id: 'p1' }))).toBe('bad_parameter')
     expect(refusal(() => expeditionPath('/api/v2/{anything}', { anything: 'x' }))).toBe('bad_parameter')
     expect(refusal(() => expeditionPath('/api/v2/{__proto__}', {}))).toBe('bad_parameter')
+  })
+})
+
+describe('a download (slice 23): a file`s content, cut at the cap while it arrives', () => {
+  test('a file under the cap comes whole, with the size the workbench announced', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const [pipelines] = workbench.projectList()
+
+    const answer = await expeditionDownload(target, 'downloadFile', KEY, {
+      params: { path: 'scripts/hello.py', project_id: pipelines!.id }
+    })
+
+    expect(answer).toEqual({
+      bytes: Buffer.from('print("hello from the stand-in")\n'),
+      size: 33,
+      status: 200,
+      truncated: false
+    })
+    expect(workbench.requests.map(request => `${request.method} ${request.path}`)).toEqual([
+      `POST /api/v2/projects/${pipelines!.id}/files/scripts/hello.py:download`
+    ])
+  })
+
+  test('a file over the cap is cut at the cap and says so; it is never refused as too large', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const [pipelines] = workbench.projectList()
+
+    workbench.writeFile(pipelines!.id, 'big.txt', 'x'.repeat(200_000))
+
+    const answer = await expeditionDownload(target, 'downloadFile', KEY, {
+      limits: { maxBytes: 1000 },
+      params: { path: 'big.txt', project_id: pipelines!.id }
+    })
+
+    expect(answer).toMatchObject({ size: 200_000, status: 200, truncated: true })
+    expect((answer as { bytes: Buffer }).bytes).toEqual(Buffer.from('x'.repeat(1000)))
+  })
+
+  test('an answer that is not 2xx gives its status; a download goes only through expeditionDownload', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const [pipelines] = workbench.projectList()
+
+    expect(
+      await expeditionDownload(target, 'downloadFile', KEY, {
+        params: { path: 'missing.txt', project_id: pipelines!.id }
+      })
+    ).toMatchObject({ status: 404 })
+    expect(() => expeditionRequest(target, 'downloadFile', KEY, { params: { path: 'a', project_id: 'p1' } })).toThrow(
+      /expeditionDownload/
+    )
+    expect(() => expeditionDownload(target, 'listFiles', KEY, { params: { path: 'a', project_id: 'p1' } })).toThrow(
+      /only a download/
+    )
+  })
+
+  test('the project`s own folder has its own call, as no path value can be empty', async () => {
+    expect(expeditionUrl(BASE, 'listRootFiles', { project_id: 'p1' }).pathname).toBe('/api/v2/projects/p1/files/')
+    expect(refusal(() => expeditionUrl(BASE, 'listFiles', { path: '', project_id: 'p1' }))).toBe('bad_parameter')
+
+    const workbench = await standin()
+    const [pipelines] = workbench.projectList()
+
+    expect(
+      await expeditionRequest({ baseUrl: workbench.url, ca: workbench.ca }, 'listRootFiles', KEY, {
+        params: { project_id: pipelines!.id }
+      })
+    ).toMatchObject({
+      body: { files: [expect.objectContaining({ path: 'README.md' }), expect.anything()] },
+      status: 200
+    })
   })
 })

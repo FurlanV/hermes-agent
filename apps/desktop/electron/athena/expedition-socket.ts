@@ -17,8 +17,10 @@
 //   the agent's Expedition dialogs close: a later slice's dialog subscribes with `Expedition.onPause`. Runs on the
 //   workbench go on, and the window's own calls (Test connection, the status bar's read) are not behind the socket.
 // - The operations (`expeditionSocketOps`, one or more per tool of the plugin): `status` (expedition-status-op.ts),
-//   `projects` (slice 20, expedition-projects.ts) and `session` (slice 21, expedition-agent-session.ts: the agent
-//   proposes, only the user's answer in the Athena window accepts). An operation that works in a project declares
+//   `projects` (slice 20, expedition-projects.ts), `session` (slice 21, expedition-agent-session.ts: the agent
+//   proposes, only the user's answer in the Athena window accepts) and the file tool's, one per action (slice 23 on,
+//   expedition-files.ts: `files_list` and `files_read`, level `read`, in the session's project; a refusal of their
+//   rules is recorded under `expedition_files`). An operation that works in a project declares
 //   `session` (what the user's permission there must allow): it answers `session_required` until the chat has an
 //   accepted session, and `session_read_only` where the permission does not allow it, before any call.
 //   Each declares the level of the role it needs and the agent's tool it serves (`ExpeditionSocketOp`, slice 15):
@@ -48,6 +50,7 @@ import {
   type ExpeditionSocketCall
 } from './expedition-agent-session'
 import { expeditionConfig } from './expedition-config'
+import { expeditionFilesOps } from './expedition-files'
 import {
   EXPEDITION_LEVEL_REFUSED_TEXT,
   type ExpeditionLevel,
@@ -107,11 +110,22 @@ export interface ExpeditionSocketOp extends HpcSocketOp {
 
 export type ExpeditionSocketOps = Readonly<Record<string, ExpeditionSocketOp>>
 
+/** What the operations tell main beside their answer: a refusal of the file tool's rules (slice 23). */
+export interface ExpeditionSocketOpsOptions {
+  onRefused?: (tool: ExpeditionSocketOp['tool'], refusal: { code: string; subject: string }) => void
+}
+
 /** The socket's operations over `expedition`, each with its level and its tool. */
 export function expeditionSocketOps(
   expedition: InstallExpeditionSocketOptions['expedition'],
-  sessions: ExpeditionAgentSessions | null = null
+  sessions: ExpeditionAgentSessions | null = null,
+  options: ExpeditionSocketOpsOptions = {}
 ): ExpeditionSocketOps {
+  // Slice 23: the file tool, one operation per action, each in the session's project only.
+  const files = expeditionFilesOps(expedition, {
+    onRefused: refusal => options.onRefused?.('expedition_files', refusal)
+  })
+
   return {
     // Where Expedition stands: not configured, no key, key refused, unreachable or connected (as whom), and the chat's
     // session or its open dialog (slice 21).
@@ -120,7 +134,10 @@ export function expeditionSocketOps(
     projects: { ...expeditionProjectsOp(expedition), level: 'read', tool: 'expedition_projects' },
     // Slice 21: propose the chat's session; only the user's answer in the Athena window accepts it. Accepting changes
     // nothing on the workbench, so it needs `read`. With no session store (tests of other rules) there is none.
-    ...(sessions ? { session: { ...sessions.op(), level: 'read', tool: 'expedition_session' } } : {})
+    ...(sessions ? { session: { ...sessions.op(), level: 'read', tool: 'expedition_session' } } : {}),
+    // Slice 23: list one folder and read a file of the session's project; `.athena` is closed to both.
+    files_list: { ...files.list, level: 'read', session: 'read', tool: 'expedition_files' },
+    files_read: { ...files.read, level: 'read', session: 'read', tool: 'expedition_files' }
   }
 }
 
@@ -142,7 +159,7 @@ export interface InstallExpeditionSocketOptions {
   /** The running client-config source: its snapshot says whether row F28 is on. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   /** Expedition in main (`installAthenaExpedition`): the key, the workbench, the connection and the pause. */
-  expedition: Pick<Expedition, 'call' | 'onPause' | 'paused' | 'readConnection' | 'state'>
+  expedition: Pick<Expedition, 'call' | 'download' | 'onPause' | 'paused' | 'readConnection' | 'scrubber' | 'state'>
   log: (line: string) => void
   /**
    * Whether the model that asked for a request may use Expedition (slice 17). Default: the route the request carries
@@ -173,8 +190,11 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
     return Boolean(snapshot && snapshot.variant !== 'stock' && featureStates(snapshot.config).flag(EXPEDITION_FEATURE))
   }
 
+  // Slice 15: the role's level, from the verified config at each request. A refusal is a policy decision.
+  const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
+
   const declared: ExpeditionSocketOps = {
-    ...expeditionSocketOps(options.expedition, options.sessions ?? null),
+    ...expeditionSocketOps(options.expedition, options.sessions ?? null, { onRefused: recordRefusal }),
     ...options.ops
   }
 
@@ -186,8 +206,6 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
     ])
   )
 
-  // Slice 15: the role's level, from the verified config at each request. A refusal is a policy decision.
-  const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
   const opOf = (name: string): ExpeditionSocketOp | undefined => (Object.hasOwn(ops, name) ? ops[name] : undefined)
 
   // Slice 17: only a model the verified config allows for Expedition, read anew for every request.

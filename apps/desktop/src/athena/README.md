@@ -3076,6 +3076,35 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-session.test.ts` (against the stand-in, with stand-in operations that declare
     `session`), `src/athena/managed/expedition-session-dialog.test.tsx`.
 
+- **The files: list and read (slice 23).** The agent's `expedition_files` (athena `athena_expedition`, one tool with
+  actions, as `hpc_files`), in `electron/athena/expedition-files.ts` (`expeditionFilesOps`). Each action is its own
+  socket operation with its own level and session need: `files_list` and `files_read` are level `read`, session
+  `read`, tool `expedition_files`.
+  - **Only the session's project.** Main builds every request from the accepted session's project
+    (`call.session.values.projectId`) and a path relative to the project's folder (`/home/cdsw`):
+    `expeditionFilePath(given)` answers `{path}`, `{refused: 'outside_project'}` (absolute, `..` anywhere, `~`, a
+    drive; never worked out) or `{problem: 'bad_path'}` (a control character, `\ ? # % :`, too long). A request
+    that names another project than the session's (`project_id`) is refused `other_project`. `<project>/.athena`
+    is closed (`insideAthenaFolder`, `athena_folder`) and is listed with `closed: true`. A refusal answers
+    `{status: 'refused', code, message}` (`EXPEDITION_FILES_REFUSALS`) and is recorded as a policy decision under
+    `expedition_files` (`<code>:<action>`, never the path; `expeditionSocketOps(…, {onRefused})`). Nothing is sent
+    for any of these.
+  - **List** is one folder: `listFiles` (`GET /api/v2/projects/{project_id}/files/{path}`) or, for the project's
+    folder, `listRootFiles` (`…/files/`, the one way the specification leaves to name the root; the spike tries it).
+    Each item is `{name, path, kind, size, closed?}` (`expeditionFileItems`, which takes a path from the project's
+    folder or a bare name), sorted by path, at most `EXPEDITION_FILES_MAX_LIST_ITEMS` (500), `truncated` past it.
+  - **Read** is `downloadFile` (`POST …/files/{path}:download`, `answer: 'bytes'` on the closed list), made with
+    `expeditionDownload` (expedition-http.ts) through `Expedition.download` / `expeditionOpDownload`: the answer's
+    bytes are cut at `max_bytes` (default 64 KiB, at most 256 KiB, the HPC's numbers) while they arrive, never
+    refused for their size; the answer says `truncated` and the size the workbench announced (`content-length`).
+    The workbench gives no range, so a read starts at the file's start. A file that is not text is `binary` and not
+    returned (the HPC's `wholeText`).
+  - **The key is taken out** of what is read and of a listing's names by `Expedition.scrubber()`, the HPC's
+    `HpcScrubber` over `credential.key()` (a refused key too). At a cut, an end that could be the start of the key is
+    dropped. The stand-in now announces a download's size.
+  - Tests: `electron/athena/expedition-files.test.ts` (the path rules, each refusal with nothing sent, the cut, a
+    file holding the key, a binary file, level `read` in a read-only project, and the real plugin's tool),
+    `electron/athena/expedition-http.test.ts` (the download, the root's call).
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

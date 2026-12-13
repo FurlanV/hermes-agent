@@ -30,7 +30,8 @@
 //   they still work. Removing the key keeps the pause: only the switch ends it.
 // - The agent's tools (slice 20 on) make their calls through `call`: the closed list, the configured workbench and
 //   the key Athena may send by itself (never one the workbench refused); a 401 marks the key refused
-//   (expedition-call.ts).
+//   (expedition-call.ts). A file's content comes through `download` (slice 23), cut at a cap, and goes through
+//   `scrubber()`, the HPC's filter over the saved key, before the agent is given it.
 // - The workbench is trusted as the system trusts it. Tests reach the stand-in (expedition-standin.ts) through
 //   `workbench` (its address, which has a port the config refuses, and its authority); main never sets it.
 // - Over guarded IPC (`athena:expedition:status|save|remove|test|pause`, pushed on `athena:expedition:changed`). The
@@ -45,12 +46,18 @@ import type { BrowserWindow, IpcMain } from 'electron'
 
 import type { AthenaClientConfig } from './client-config'
 import type { ClientConfigSnapshot } from './client-config-types'
-import { type ExpeditionCallAnswer, expeditionStatusFailure } from './expedition-call'
+import {
+  type ExpeditionCallAnswer,
+  type ExpeditionCallFailure,
+  type ExpeditionDownloadCallAnswer,
+  expeditionStatusFailure
+} from './expedition-call'
 import { expeditionConfig } from './expedition-config'
 import { validateExpeditionKey } from './expedition-connection'
 import { ExpeditionCredential } from './expedition-credential'
 import {
   type ExpeditionCall,
+  expeditionDownload,
   type ExpeditionHttpLimits,
   expeditionRequest,
   type ExpeditionRequestOptions,
@@ -79,6 +86,7 @@ import {
 } from './expedition-types'
 import { featureStates } from './feature-registry'
 import type { HpcCredentialCipher } from './hpc-credential'
+import { HpcScrubber } from './hpc-scrub'
 import { policyRefusalMessage } from './policy-seams'
 
 type Window = Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
@@ -281,6 +289,43 @@ export class Expedition {
     call: C,
     options: ExpeditionRequestOptions<C> = {}
   ): Promise<ExpeditionCallAnswer> {
+    return this.send<Exclude<ExpeditionCallAnswer, { failure: unknown }>, C>(options, (target, key, limits) =>
+      expeditionRequest(target, call, key, { ...options, limits })
+    )
+  }
+
+  /**
+   * One download of the closed list for the agent's tools (slice 23): `call`'s rules, and the bytes of the answer
+   * read up to `limits.maxBytes` and cut there (`truncated`). What comes back still holds the key wherever the file
+   * did: the caller passes it through `scrubber()` before it leaves main.
+   */
+  async download<C extends ExpeditionCall>(
+    call: C,
+    options: ExpeditionRequestOptions<C> = {}
+  ): Promise<ExpeditionDownloadCallAnswer> {
+    return this.send<Exclude<ExpeditionDownloadCallAnswer, { failure: unknown }>, C>(options, (target, key, limits) =>
+      expeditionDownload(target, call, key, { ...options, limits })
+    )
+  }
+
+  /**
+   * A filter that takes the key out of what the agent is given (slice 23, design G: a file it reads, a run's output),
+   * the HPC's (hpc-scrub.ts) over the key saved now. It asks for the key each time and keeps no copy: a refused key is
+   * still taken out, and with no key there is nothing to take out.
+   */
+  scrubber(): HpcScrubber {
+    return new HpcScrubber(() => this.options.credential.key())
+  }
+
+  /** What `call` and `download` share: the workbench, the key Athena may send, main's limits and the 401. */
+  private async send<A extends { status: number }, C extends ExpeditionCall>(
+    options: ExpeditionRequestOptions<C>,
+    request: (
+      target: ExpeditionTarget,
+      key: string,
+      limits: Partial<ExpeditionHttpLimits>
+    ) => Promise<A | { failure: string }>
+  ): Promise<A | { failure: ExpeditionCallFailure }> {
     const target = this.target()
 
     if (target === null) {
@@ -298,10 +343,7 @@ export class Expedition {
     }
 
     // A request off the closed list throws here, before anything is sent.
-    const answer = await expeditionRequest(target, call, key, {
-      ...options,
-      limits: { ...this.options.httpLimits, ...options.limits }
-    })
+    const answer = await request(target, key, { ...this.options.httpLimits, ...options.limits })
 
     if ('failure' in answer) {
       return { failure: 'unreachable' }

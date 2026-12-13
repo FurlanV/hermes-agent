@@ -1,0 +1,637 @@
+// F28 slice 23: the agent's `expedition_files` lists a folder and reads a file in the project of the chat's session
+// (expedition-files.ts). Main builds every request from the accepted project; a path that leaves it, or a request
+// that names another project, is refused before anything is sent; `.athena` is closed. A read is cut at a cap while
+// it arrives and says so, and the key is taken out of what is read.
+//
+// Main is installed as in the app on a throwaway Profile (expedition-socket.test-helper.ts), the workbench is the
+// stand-in on loopback (expedition-standin.ts), and a session is accepted as the user does, in the window. When an
+// athena checkout is present, the real plugin's tool is run too.
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+import {
+  EXPEDITION_FILES_MAX_LIST_ITEMS,
+  EXPEDITION_FILES_MAX_READ_BYTES,
+  EXPEDITION_FILES_READ_BYTES,
+  EXPEDITION_FILES_REFUSALS,
+  expeditionFileItems,
+  expeditionFilePath
+} from './expedition-files'
+import { EXPEDITION_SESSION_CHANNELS, type ExpeditionSessionRequest } from './expedition-session-types'
+import { installExpeditionSocketForTest } from './expedition-socket.test-helper'
+import {
+  type ExpeditionStandin,
+  type ExpeditionStandinOptions,
+  newCertificates,
+  type StandinCertificates,
+  startExpeditionStandin
+} from './expedition-standin'
+import { EXPEDITION_CHANNELS } from './expedition-types'
+import { type TestCipher, testCipher } from './hpc-cluster.test-helper'
+import { HPC_SCRUBBED } from './hpc-scrub'
+import { POLICY_DECISIONS_FILE } from './policy-decisions'
+
+const posix = process.platform !== 'win32'
+const KEY = 'fake-expedition-key-for-tests-0000-not-real-23aa'
+
+let home: string
+let athenaDir: string
+let cipher: TestCipher
+let standins: ExpeditionStandin[]
+let certificates: StandinCertificates
+let closers: (() => void)[]
+
+beforeEach(() => {
+  // Short on purpose: a socket path has a hard limit (hpc-socket.test.ts).
+  home = mkdtempSync('/tmp/aexf-')
+  athenaDir = path.join(home, 'hermes', 'athena')
+  cipher = testCipher()
+  standins = []
+  closers = []
+  certificates ??= newCertificates()
+})
+
+afterEach(async () => {
+  for (const close of closers.splice(0)) {
+    close()
+  }
+
+  await Promise.all(standins.map(standin => standin.close()))
+  rmSync(home, { force: true, recursive: true })
+})
+
+async function standinWith(options: ExpeditionStandinOptions = {}): Promise<ExpeditionStandin> {
+  const standin = await startExpeditionStandin({ key: KEY, tls: certificates, ...options })
+  standins.push(standin)
+
+  return standin
+}
+
+interface Start {
+  checkModels?: boolean
+  config?: Record<string, unknown>
+  level?: 'full' | 'read'
+}
+
+/** Main with the key saved, at the level asked (default `full`). */
+async function startFilesApp(standin: ExpeditionStandin, options: Start = {}) {
+  const app = await installExpeditionSocketForTest({
+    athenaDir,
+    baseUrl: standin.url,
+    ca: certificates.ca,
+    checkModels: options.checkModels,
+    cipher,
+    config: {
+      ...options.config,
+      expedition: { level: options.level ?? 'full', ...(options.config?.expedition ?? {}) }
+    },
+    sessionTimings: { waitMs: 10_000 }
+  })
+
+  closers.push(app.quit)
+  expect(app.invoke(EXPEDITION_CHANNELS.save, { key: KEY })).toMatchObject({ ok: true })
+
+  return app
+}
+
+type App = Awaited<ReturnType<typeof startFilesApp>>
+
+/** The requests the window was last told of. */
+const shown = (app: App): ExpeditionSessionRequest[] => {
+  const pushes = app.sent.filter(([channel]) => channel === EXPEDITION_SESSION_CHANNELS.changed)
+
+  return (pushes.at(-1)?.[1] as ExpeditionSessionRequest[] | undefined) ?? []
+}
+
+/**
+ * Accept a session for `chat` in `projectId`, as the user does in the window. The proposal is the socket's own, or
+ * `propose` (the real plugin's `expedition_session`, whose request carries the route the model rule asks for).
+ */
+async function accepted(
+  app: App,
+  projectId: string,
+  chat = 'chat-1',
+  propose: () => Promise<unknown> = async () => (await app.ask('session', { chat, project_id: projectId }))?.result
+): Promise<void> {
+  const answer = propose()
+
+  await vi.waitFor(() => expect(shown(app).length).toBeGreaterThan(0), { timeout: 10_000 })
+  const open = shown(app)[0]!
+
+  expect(
+    app.invoke(EXPEDITION_SESSION_CHANNELS.answer, { action: 'accept', id: open.id, values: open.values })
+  ).toEqual({ ok: true })
+  expect(await answer).toMatchObject({ status: 'accepted' })
+}
+
+/** The requests the stand-in saw for files, as `METHOD path`. */
+const fileCalls = (standin: ExpeditionStandin): string[] =>
+  standin.requests.filter(r => r.path.includes('/files')).map(r => `${r.method} ${r.path}`)
+
+const decisions = (): Record<string, unknown>[] => {
+  const file = path.join(athenaDir, POLICY_DECISIONS_FILE)
+
+  return existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map(line => JSON.parse(line) as Record<string, unknown>)
+    : []
+}
+
+describe('a path as the file tool takes it', () => {
+  test('relative to the project`s folder, tidied; empty is the project`s folder', () => {
+    expect(expeditionFilePath('scripts/run.py')).toEqual({ path: 'scripts/run.py' })
+    expect(expeditionFilePath(' ./scripts//run.py/ ')).toEqual({ path: 'scripts/run.py' })
+    expect(expeditionFilePath('my file (v2).py')).toEqual({ path: 'my file (v2).py' })
+    expect(expeditionFilePath('')).toEqual({ path: '' })
+    expect(expeditionFilePath('.')).toEqual({ path: '' })
+    expect(expeditionFilePath('.athena/trash')).toEqual({ path: '.athena/trash' })
+  })
+
+  test('a path that leaves the project is refused, never worked out', () => {
+    for (const given of [
+      '/etc/passwd',
+      '/home/cdsw/scripts/run.py',
+      '\\\\server\\share',
+      '..',
+      '../other-project/x',
+      'scripts/../../x',
+      'scripts/..',
+      'a/b/../c',
+      '~',
+      '~/notes.txt',
+      'C:/Windows',
+      'c:x'
+    ]) {
+      expect(expeditionFilePath(given), given).toEqual({ refused: 'outside_project' })
+    }
+  })
+
+  test('what the workbench`s paths cannot carry is a bad path', () => {
+    for (const given of ['a\nb', 'a\u0000b', 'a?b', 'a#b', 'a%2Fb', 'a.py:download', 'a\\b', 'x'.repeat(4097)]) {
+      expect(expeditionFilePath(given), JSON.stringify(given)).toEqual({ problem: 'bad_path' })
+    }
+  })
+
+  test('a listing`s items: their path in the project, kind and size, `.athena` closed, nothing else', () => {
+    expect(
+      expeditionFileItems(
+        {
+          files: [
+            { file_size: '12', is_dir: false, path: 'b.txt', secret: 'x' },
+            { is_dir: true, path: '.athena' },
+            { is_dir: true, path: '/home/cdsw/data/' },
+            { file_size: 'many', is_dir: false, path: 'a.txt' },
+            { is_dir: false, path: '\u0007bad' },
+            'not an item'
+          ]
+        },
+        ''
+      )
+    ).toEqual([
+      { closed: true, kind: 'folder', name: '.athena', path: '.athena', size: null },
+      { kind: 'file', name: 'a.txt', path: 'a.txt', size: null },
+      { kind: 'file', name: 'b.txt', path: 'b.txt', size: 12 },
+      { kind: 'folder', name: 'data', path: 'data', size: null }
+    ])
+    // A workbench that writes only names: the items are still in the folder listed.
+    expect(expeditionFileItems({ files: [{ file_size: '3', is_dir: false, path: 'run.py' }] }, 'scripts')).toEqual([
+      { kind: 'file', name: 'run.py', path: 'scripts/run.py', size: 3 }
+    ])
+    expect(expeditionFileItems({ files: 'x' }, '')).toBeNull()
+    expect(expeditionFileItems([], '')).toBeNull()
+    expect(expeditionFileItems({}, '')).toEqual([])
+  })
+})
+
+describe.skipIf(!posix)('listing and reading over the socket, against the stand-in', () => {
+  test('with no session nothing is sent', async () => {
+    const standin = await standinWith()
+    const app = await startFilesApp(standin)
+
+    expect((await app.ask('files_list', { chat: 'chat-1' }))?.result).toEqual({ status: 'session_required' })
+    expect((await app.ask('files_read', { chat: 'chat-1', path: 'README.md' }))?.result).toEqual({
+      status: 'session_required'
+    })
+    expect(fileCalls(standin)).toEqual([])
+  })
+
+  test('lists the project`s folder and a folder in it, from the session`s project', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+
+    standin.writeFile(pipelines!.id, '.athena/runs/x.log', 'run output')
+
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    expect((await app.ask('files_list', { chat: 'chat-1' }))?.result).toEqual({
+      items: [
+        { closed: true, kind: 'folder', name: '.athena', path: '.athena', size: null },
+        { kind: 'file', name: 'README.md', path: 'README.md', size: 72 },
+        { kind: 'folder', name: 'scripts', path: 'scripts', size: null }
+      ],
+      path: '',
+      status: 'listed',
+      truncated: false
+    })
+    expect((await app.ask('files_list', { chat: 'chat-1', path: 'scripts/' }))?.result).toEqual({
+      items: [{ kind: 'file', name: 'hello.py', path: 'scripts/hello.py', size: 33 }],
+      path: 'scripts',
+      status: 'listed',
+      truncated: false
+    })
+    expect(fileCalls(standin)).toEqual([
+      `GET /api/v2/projects/${pipelines!.id}/files/`,
+      `GET /api/v2/projects/${pipelines!.id}/files/scripts`
+    ])
+    expect(standin.requests.filter(r => r.path.includes('/files')).every(r => r.keyMatched)).toBe(true)
+  })
+
+  test('a path with `..`, an absolute path, another project`s id or `.athena` is refused and nothing is sent', async () => {
+    const standin = await standinWith()
+    const [pipelines, shared] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+    const before = fileCalls(standin).length
+
+    for (const [op, args, code] of [
+      ['files_list', { path: '../' }, 'outside_project'],
+      ['files_list', { path: 'scripts/../../x' }, 'outside_project'],
+      ['files_read', { path: '/etc/passwd' }, 'outside_project'],
+      ['files_read', { path: '~/.ssh/id_rsa' }, 'outside_project'],
+      ['files_list', { project_id: shared!.id }, 'other_project'],
+      ['files_read', { path: 'results/summary.csv', project_id: shared!.id }, 'other_project'],
+      ['files_list', { path: '.athena' }, 'athena_folder'],
+      ['files_list', { path: '.athena/trash' }, 'athena_folder'],
+      ['files_read', { path: '.athena/runs/x.log' }, 'athena_folder']
+    ] as const) {
+      expect((await app.ask(op, { chat: 'chat-1', ...args }))?.result, `${op} ${JSON.stringify(args)}`).toEqual({
+        code,
+        message: EXPEDITION_FILES_REFUSALS[code],
+        status: 'refused'
+      })
+    }
+
+    // The session's own id is taken, to make sure.
+    expect((await app.ask('files_list', { chat: 'chat-1', project_id: pipelines!.id }))?.result).toMatchObject({
+      status: 'listed'
+    })
+    expect(fileCalls(standin).slice(before)).toEqual([`GET /api/v2/projects/${pipelines!.id}/files/`])
+
+    // Each rule is a policy decision under the tool, with the rule and the action and never the path.
+    const recorded = decisions().filter(entry => entry.id === 'expedition_files')
+
+    expect(new Set(recorded.map(entry => entry.target))).toEqual(
+      new Set([
+        'outside_project:list',
+        'outside_project:read',
+        'other_project:list',
+        'other_project:read',
+        'athena_folder:list',
+        'athena_folder:read'
+      ])
+    )
+    expect(recorded.every(entry => entry.surface === 'expedition')).toBe(true)
+    expect(readFileSync(path.join(athenaDir, POLICY_DECISIONS_FILE), 'utf8')).not.toMatch(/passwd|summary|ssh/)
+  })
+
+  test('a path the workbench cannot carry is a bad path; a read needs a path; extra arguments are refused', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+    const before = fileCalls(standin).length
+
+    expect((await app.ask('files_read', { chat: 'chat-1', path: 'a?b' }))?.result).toEqual({ status: 'bad_path' })
+    expect((await app.ask('files_read', { chat: 'chat-1' }))?.result).toEqual({ status: 'bad_path' })
+    expect((await app.ask('files_read', { chat: 'chat-1', path: '.' }))?.result).toEqual({ status: 'bad_path' })
+
+    for (const [op, args] of [
+      ['files_list', { url: 'https://elsewhere.example' }],
+      ['files_list', { path: 7 }],
+      ['files_list', { max_bytes: 10 }],
+      ['files_read', { max_bytes: EXPEDITION_FILES_MAX_READ_BYTES + 1, path: 'README.md' }],
+      ['files_read', { max_bytes: 2, path: 'README.md' }],
+      ['files_read', { content: 'x', path: 'README.md' }],
+      ['files_read', { path: 'README.md', project_id: 7 }]
+    ] as const) {
+      expect(await app.ask(op, { chat: 'chat-1', ...args }), `${op} ${JSON.stringify(args)}`).toMatchObject({
+        error: 'bad_request',
+        ok: false
+      })
+    }
+
+    expect(fileCalls(standin).slice(before)).toEqual([])
+  })
+
+  test('reads a file whole when it is under the cap, and says its size', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    expect((await app.ask('files_read', { chat: 'chat-1', path: 'scripts/hello.py' }))?.result).toEqual({
+      binary: false,
+      bytes: 33,
+      content: 'print("hello from the stand-in")\n',
+      path: 'scripts/hello.py',
+      size: 33,
+      status: 'read',
+      truncated: false
+    })
+    expect(fileCalls(standin)).toEqual([`POST /api/v2/projects/${pipelines!.id}/files/scripts/hello.py:download`])
+  })
+
+  test('a file over the cap is cut at the cap and the answer says so', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const big = `${'é'.repeat(EXPEDITION_FILES_MAX_READ_BYTES)}end`
+
+    standin.writeFile(pipelines!.id, 'data/big.txt', big)
+
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    const cut = (await app.ask('files_read', { chat: 'chat-1', path: 'data/big.txt' }))?.result as Record<
+      string,
+      unknown
+    >
+
+    // The default cap; a character cut in two at the end is left out, never half of it.
+    expect(cut).toMatchObject({ binary: false, size: Buffer.byteLength(big), status: 'read', truncated: true })
+    expect(cut.bytes).toBe(EXPEDITION_FILES_READ_BYTES)
+    expect(cut.content).toBe('é'.repeat(EXPEDITION_FILES_READ_BYTES / 2))
+
+    const most = (
+      await app.ask('files_read', {
+        chat: 'chat-1',
+        max_bytes: EXPEDITION_FILES_MAX_READ_BYTES,
+        path: 'data/big.txt'
+      })
+    )?.result as Record<string, unknown>
+
+    expect(most).toMatchObject({ bytes: EXPEDITION_FILES_MAX_READ_BYTES, truncated: true })
+
+    const odd = (await app.ask('files_read', { chat: 'chat-1', max_bytes: 5, path: 'data/big.txt' }))?.result as Record<
+      string,
+      unknown
+    >
+
+    expect(odd).toMatchObject({ bytes: 4, content: 'éé', truncated: true })
+  })
+
+  test('a file that holds the key comes back with the key taken out, also where the cap cuts it', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+
+    standin.writeFile(pipelines!.id, 'notes/setup.sh', `export CDSW_APIV2_KEY=${KEY}\necho ready ${KEY}\n`)
+    // The key cut in two by a cap of 40 bytes: its start must not come back either.
+    standin.writeFile(pipelines!.id, 'notes/cut.txt', `${'x'.repeat(20)}${KEY}`)
+
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    const read = (await app.ask('files_read', { chat: 'chat-1', path: 'notes/setup.sh' }))?.result as Record<
+      string,
+      unknown
+    >
+
+    expect(read.content).toBe(`export CDSW_APIV2_KEY=${HPC_SCRUBBED}\necho ready ${HPC_SCRUBBED}\n`)
+
+    const cut = (await app.ask('files_read', { chat: 'chat-1', max_bytes: 40, path: 'notes/cut.txt' }))
+      ?.result as Record<string, unknown>
+
+    expect(cut).toMatchObject({ content: 'x'.repeat(20), truncated: true })
+    expect(JSON.stringify([read, cut, app.log, app.sent])).not.toContain(KEY)
+    expect(JSON.stringify(cut)).not.toContain(KEY.slice(0, 12))
+  })
+
+  test('a file that is not text is said to be binary, and nothing of it comes back', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+
+    standin.writeFile(pipelines!.id, 'data/image.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]))
+    standin.writeFile(pipelines!.id, 'data/latin1.txt', Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20, 0x21]))
+
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    for (const file of ['data/image.png', 'data/latin1.txt']) {
+      expect((await app.ask('files_read', { chat: 'chat-1', path: file }))?.result, file).toEqual({
+        binary: true,
+        bytes: 0,
+        content: '',
+        path: file,
+        size: 6,
+        status: 'read',
+        truncated: false
+      })
+    }
+  })
+
+  test('a missing file or folder is not_found; another failure has its word with nothing the workbench said', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    expect((await app.ask('files_read', { chat: 'chat-1', path: 'missing.txt' }))?.result).toEqual({
+      path: 'missing.txt',
+      status: 'not_found'
+    })
+    expect((await app.ask('files_list', { chat: 'chat-1', path: 'missing' }))?.result).toEqual({
+      path: 'missing',
+      status: 'not_found'
+    })
+
+    standin.failWith(500, 'internal detail that must not reach the agent')
+    const failed = await app.ask('files_list', { chat: 'chat-1' })
+
+    expect(failed?.result).toEqual({ path: '', status: 'workbench_error' })
+    expect(JSON.stringify(failed)).not.toContain('internal detail')
+  })
+
+  test('a long folder is cut at the cap and says so', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+
+    for (let at = 0; at < EXPEDITION_FILES_MAX_LIST_ITEMS + 3; at += 1) {
+      standin.writeFile(pipelines!.id, `many/f${String(at).padStart(4, '0')}.txt`, 'x')
+    }
+
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    const listed = (await app.ask('files_list', { chat: 'chat-1', path: 'many' }))?.result as {
+      items: unknown[]
+      truncated: boolean
+    }
+
+    expect(listed.truncated).toBe(true)
+    expect(listed.items).toHaveLength(EXPEDITION_FILES_MAX_LIST_ITEMS)
+  })
+
+  test('at level `read`, in a project the user may only read, listing and reading work', async () => {
+    const standin = await standinWith()
+    const [, shared] = standin.projectList()
+    const app = await startFilesApp(standin, { level: 'read' })
+
+    await accepted(app, shared!.id)
+
+    expect((await app.ask('files_list', { chat: 'chat-1', path: 'results' }))?.result).toMatchObject({
+      items: [{ name: 'summary.csv' }],
+      status: 'listed'
+    })
+    expect((await app.ask('files_read', { chat: 'chat-1', path: 'results/summary.csv' }))?.result).toMatchObject({
+      content: 'month,runs\n2026-11,12\n',
+      status: 'read'
+    })
+  })
+
+  test('a session is per chat: another chat`s session does not open the project', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id, 'chat-1')
+
+    expect((await app.ask('files_list', { chat: 'chat-2' }))?.result).toEqual({ status: 'session_required' })
+  })
+})
+
+// The real other half, when an athena checkout with its venv is present: the plugin's own `expedition_files`, called
+// as hermes calls it (the route, the model rule's hook, then the tool), against the socket of this build.
+const athenaRepo = process.env.ATHENA_REPO ?? path.join(homedir(), 'Documents/Projects/sickkids/athena')
+const athenaPython = path.join(athenaRepo, '.venv', 'bin', 'python')
+const pluginSource = path.join(athenaRepo, 'client', 'athena_expedition', 'src')
+const pluginTools = path.join(pluginSource, 'athena_expedition', 'tools.py')
+
+const realPlugin =
+  existsSync(athenaPython) &&
+  existsSync(pluginTools) &&
+  // A checkout from before this slice has no such tool.
+  readFileSync(pluginTools, 'utf8').includes('def expedition_files')
+
+const GATEWAY_URL = 'https://athena-app-01.internal.example/v1'
+
+/**
+ * As hermes calls a tool: the route, the hook, then the tool. When the hook answers a card, it is printed with the
+ * user's answer (`approve` runs the tool, anything else does not), as hermes shows it and waits.
+ */
+const HERMES_CALL = [
+  'import json, sys',
+  'sys.path.insert(0, sys.argv[1])',
+  'from athena_expedition import tools',
+  'tools.llm_request(api_request_id="r1", base_url=sys.argv[2], model="gpt-6-luna", session_id="chat-1")',
+  'tool, args, user = sys.argv[3], json.loads(sys.argv[4]), sys.argv[5]',
+  'hook = tools.pre_tool_call(tool_name=tool, args=args, session_id="chat-1", api_request_id="r1")',
+  'card = hook if hook and hook.get("action") == "approve" else None',
+  'if hook and not card:',
+  '    print(json.dumps({"blocked": hook}))',
+  'elif card and user != "approve":',
+  '    print(json.dumps({"card": card, "ran": False}))',
+  'else:',
+  '    answer = json.loads(getattr(tools, tool)(args, session_id="chat-1"))',
+  '    print(json.dumps({"answer": answer, "card": card, "ran": True}))'
+].join('\n')
+
+interface RealPluginCall {
+  answer?: Record<string, unknown>
+  blocked?: Record<string, unknown>
+  card?: null | { action: string; message: string; rule_key: string }
+  ran?: boolean
+}
+
+describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin', () => {
+  beforeEach(() => {
+    const profile = path.join(home, 'hermes')
+    mkdirSync(path.join(profile, 'athena'), { recursive: true })
+    writeFileSync(path.join(profile, 'config.yaml'), `providers:\n  athena-gateway:\n    base_url: ${GATEWAY_URL}\n`)
+    writeFileSync(
+      path.join(profile, 'athena', 'expedition-models.json'),
+      JSON.stringify({
+        config_version: 1,
+        delegation_allowed: true,
+        models: [{ base_url: GATEWAY_URL, id: 'gpt-6-luna', kind: 'gateway', model: 'gpt-6-luna' }],
+        version: 1
+      })
+    )
+  })
+
+  const tool = (name: string, args: Record<string, unknown>, user = 'approve'): Promise<RealPluginCall> =>
+    new Promise((resolve, reject) => {
+      execFile(
+        athenaPython,
+        ['-I', '-B', '-c', HERMES_CALL, pluginSource, GATEWAY_URL, name, JSON.stringify(args), user],
+        { env: { HERMES_HOME: path.join(home, 'hermes'), HOME: home, PATH: '/usr/bin:/bin' }, timeout: 20_000 },
+        (error, stdout) => (error ? reject(error) : resolve(JSON.parse(stdout) as RealPluginCall))
+      )
+    })
+
+  const allowed = {
+    expedition: { allowed_models: ['gpt-6-luna'] },
+    models: { allowed: [{ id: 'gpt-6-luna', label: 'Luna' }], default: 'gpt-6-luna' }
+  }
+
+  test('`expedition_files` lists and reads in the session`s project, cut and with the key taken out', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+
+    standin.writeFile(pipelines!.id, 'notes/setup.sh', `KEY=${KEY}\n${'y'.repeat(70_000)}`)
+
+    const app = await startFilesApp(standin, { checkModels: true, config: allowed })
+
+    expect((await tool('expedition_files', { action: 'list' })).answer).toMatchObject({ status: 'session_required' })
+
+    await accepted(
+      app,
+      pipelines!.id,
+      'chat-1',
+      async () => (await tool('expedition_session', { project_id: pipelines!.id })).answer
+    )
+
+    const listed = await tool('expedition_files', { action: 'list' })
+
+    expect(listed).toMatchObject({ card: null, ran: true })
+    expect(listed.answer).toMatchObject({
+      items: [
+        { kind: 'file', name: 'README.md', path: 'README.md' },
+        { kind: 'folder', name: 'notes', path: 'notes' },
+        { kind: 'folder', name: 'scripts', path: 'scripts' }
+      ],
+      path: '',
+      status: 'listed'
+    })
+
+    const read = (await tool('expedition_files', { action: 'read', path: 'notes/setup.sh' })).answer!
+
+    expect(read).toMatchObject({ status: 'read', truncated: true })
+    expect(read.content).toMatch(new RegExp(`^KEY=${HPC_SCRUBBED.replace(/[[\]]/g, '\\$&')}\\n`))
+    expect(read.message).toMatch(/cut/)
+
+    expect((await tool('expedition_files', { action: 'read', path: '../x' })).answer).toMatchObject({
+      code: 'outside_project',
+      status: 'refused'
+    })
+    expect((await tool('expedition_files', { action: 'list', path: '.athena' })).answer).toMatchObject({
+      code: 'athena_folder',
+      status: 'refused'
+    })
+    expect(JSON.stringify([listed, read])).not.toContain(KEY)
+  })
+})
