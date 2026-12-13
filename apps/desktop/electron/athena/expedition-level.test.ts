@@ -177,7 +177,7 @@ describe('the level', () => {
     })
   })
 
-  test('every window channel declares its level: only Restore, "Empty trash" (slice 26) and Submit (slice 30) need `full`', () => {
+  test('every window channel declares its level: only Restore, "Empty trash" (slice 26), Submit (slice 30) and the page`s Stop (slice 35) need `full`', () => {
     expect(Object.keys(EXPEDITION_CHANNEL_LEVELS).sort()).toEqual(
       [
         ...EXPEDITION_CALLED,
@@ -190,7 +190,12 @@ describe('the level', () => {
         EXPEDITION_TRASH_CHANNELS.list,
         EXPEDITION_TRASH_CHANNELS.restore,
         // Slice 44: which chats used Expedition.
-        EXPEDITION_VIEW_CHANNELS.chats
+        EXPEDITION_VIEW_CHANNELS.chats,
+        // Slice 35: the Expedition page.
+        EXPEDITION_VIEW_CHANNELS.jobs,
+        EXPEDITION_VIEW_CHANNELS.output,
+        EXPEDITION_VIEW_CHANNELS.overview,
+        EXPEDITION_VIEW_CHANNELS.stop
       ].sort()
     )
     expect(
@@ -199,7 +204,12 @@ describe('the level', () => {
         .map(([channel]) => channel)
         .sort()
     ).toEqual(
-      [EXPEDITION_SUBMIT_CHANNELS.answer, EXPEDITION_TRASH_CHANNELS.empty, EXPEDITION_TRASH_CHANNELS.restore].sort()
+      [
+        EXPEDITION_SUBMIT_CHANNELS.answer,
+        EXPEDITION_TRASH_CHANNELS.empty,
+        EXPEDITION_TRASH_CHANNELS.restore,
+        EXPEDITION_VIEW_CHANNELS.stop
+      ].sort()
     )
     expect(new Set(Object.values(EXPEDITION_CHANNEL_LEVELS))).toEqual(new Set(['read', 'full']))
   })

@@ -81,6 +81,7 @@ import { installAthenaExpeditionOverview } from './athena/expedition-overview'
 import { installAthenaExpeditionSocket } from './athena/expedition-socket'
 import { installAthenaExpeditionSubmits } from './athena/expedition-submit'
 import { installAthenaExpeditionTrash } from './athena/expedition-trash'
+import { installAthenaExpeditionView } from './athena/expedition-view'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
 import { installAthenaHpcCluster } from './athena/hpc-cluster'
@@ -15109,6 +15110,19 @@ const athenaExpeditionSubmits = installAthenaExpeditionSubmits({
 const athenaExpeditionOverview = installAthenaExpeditionOverview({
   athenaDir: path.join(HERMES_HOME, 'athena'),
   expedition: athenaExpedition
+})
+
+// Athena (F28 slice 35): the Expedition page's channels (`athena:expedition:view:*`), row F28's: the overview it
+// shares with the agent, a project's jobs and runs, a run's output and its Stop. The user's own: they work while the
+// agent's access is paused.
+installAthenaExpeditionView({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
+  ipcMain,
+  log: rememberLog,
+  overview: athenaExpeditionOverview
 })
 
 // Athena (F28 slice 14): the second local socket, the one the `athena_expedition` hermes plugin reaches the workbench

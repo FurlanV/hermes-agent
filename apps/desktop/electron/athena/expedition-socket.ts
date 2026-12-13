@@ -184,6 +184,27 @@ export function expeditionSocketOps(
       })
     : null
 
+  // Slice 29: the overview `jobs` answers with no project, the one main holds (shared with the Expedition page).
+  const overview = options.athenaDir
+    ? (options.overview ?? new ExpeditionOverview(expedition, { athenaDir: options.athenaDir }))
+    : null
+
+  // Slice 35: after a stop, a new job, a new run or a change, the overview kept for a minute is forgotten, so neither
+  // the agent's next overview nor the page shows the old state.
+  const forgetting = <T extends HpcSocketOp>(op: T): T =>
+    overview
+      ? ({
+          ...op,
+          run: async (args: Record<string, unknown>, call: ExpeditionSocketCall) => {
+            try {
+              return await op.run(args, call)
+            } finally {
+              overview.forget()
+            }
+          }
+        } as T)
+      : op
+
   // Slice 27: one file between the chat's working folder on this computer and the session's project.
   const transfer = options.athenaDir
     ? expeditionTransferOps(expedition, {
@@ -224,14 +245,10 @@ export function expeditionSocketOps(
     // Slice 28: a project's jobs and runs, one job, or one run with its failure reason; Athena's jobs marked. Level
     // `read`, no session, as `hpc_jobs`. Slice 29: with no project, the overview across the user's projects, kept a
     // minute and shared with the window.
-    ...(options.athenaDir
+    ...(options.athenaDir && overview
       ? {
           jobs: {
-            ...expeditionJobsOp(expedition, {
-              athenaDir: options.athenaDir,
-              output: options.runOutput,
-              overview: options.overview ?? new ExpeditionOverview(expedition, { athenaDir: options.athenaDir })
-            }),
+            ...expeditionJobsOp(expedition, { athenaDir: options.athenaDir, output: options.runOutput, overview }),
             level: 'read',
             tool: 'expedition_jobs'
           }
@@ -240,14 +257,14 @@ export function expeditionSocketOps(
     // Slice 30: propose a new job and its first run; only the user's Submit in the Athena window creates it. Level
     // `full`, in a project the session lets the agent write.
     ...(options.submits
-      ? { submit: { ...options.submits.op(), level: 'full', session: 'write', tool: 'expedition_submit' } }
+      ? { submit: { ...forgetting(options.submits.op()), level: 'full', session: 'write', tool: 'expedition_submit' } }
       : {}),
     // Slice 34: stop one of the user's runs, confirmed on the workbench; a run of a job Athena created goes with no
     // card, any other after the plugin's hook's card, when `cancel_ask` says so. Level `full`; no session, as
     // `hpc_cancel` needs none: the run is named by its project, its job and its id.
     ...(cancel
       ? {
-          cancel: { ...cancel.cancel, level: 'full', tool: 'expedition_cancel' },
+          cancel: { ...forgetting(cancel.cancel), level: 'full', tool: 'expedition_cancel' },
           cancel_ask: { ...cancel.ask, ask: true, level: 'full', tool: 'expedition_cancel' }
         }
       : {})

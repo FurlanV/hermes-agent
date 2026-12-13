@@ -10,8 +10,8 @@
  *   and not checked yet, checking, connected (the user the workbench named), key refused, or unreachable (main reads
  *   again later by itself). Nothing here asks the workbench anything: main makes one read at launch with a saved key
  *   (electron/athena/expedition-status.ts).
- * - With no key, a click opens Settings › Expedition. Otherwise it opens a popover with the state in words and
- *   "Open settings".
+ * - With no key, a click opens Settings › Expedition. Otherwise it opens a popover with the state in words,
+ *   "Open Expedition" (the Expedition page, slice 35) and "Open settings".
  * - When one of the user's keys expires within 14 days (slice 47, `ExpeditionState.expiring`), the bar adds "key
  *   expires <date>" for the soonest, in the warning colour, and the popover names each key with its date and says how
  *   to make a new one.
@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { registry } from '@/contrib/registry'
 import { cn } from '@/lib/utils'
+import { requestRoute } from '@/store/recovery-requests'
 
 import {
   EXPEDITION_NETWORK_SENTENCE,
@@ -32,6 +33,7 @@ import {
   type ExpeditionState,
   expeditionTestPassed
 } from '../../../electron/athena/expedition-types'
+import { EXPEDITION_PAGE_ROUTE } from '../../../electron/athena/expedition-view-types'
 
 import { $expedition, $expeditionOn, connectExpedition } from './expedition'
 import { EXPEDITION_EXPIRY, expeditionExpiryLabel, expeditionExpirySentence } from './expedition-expiry'
@@ -41,6 +43,7 @@ export const EXPEDITION_STATUS = {
   checking: 'Checking the connection to the workbench…',
   name: 'Expedition',
   noKey: 'No key is saved. Save your workbench key in Settings › Expedition.',
+  openPage: 'Open Expedition',
   notChecked: 'A key is saved. Test connection in Settings › Expedition checks it.',
   openSettings: 'Open settings',
   refused:
@@ -203,6 +206,17 @@ export function ExpeditionStatusItem() {
             </div>
           ) : null}
           <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <Button
+              data-testid="athena-expedition-status-open-page"
+              onClick={() => {
+                setOpen(false)
+                requestRoute(EXPEDITION_PAGE_ROUTE)
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {EXPEDITION_STATUS.openPage}
+            </Button>
             <Button
               onClick={() => {
                 setOpen(false)

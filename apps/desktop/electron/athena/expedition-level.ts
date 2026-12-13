@@ -64,7 +64,13 @@ export const EXPEDITION_CHANNEL_LEVELS: Readonly<Record<string, ExpeditionLevel>
   [EXPEDITION_SUBMIT_CHANNELS.answer]: 'full',
   [EXPEDITION_SUBMIT_CHANNELS.pending]: 'read',
   // Slice 44: which of the window's chats used Expedition, for their model pickers. Names only.
-  [EXPEDITION_VIEW_CHANNELS.chats]: 'read'
+  [EXPEDITION_VIEW_CHANNELS.chats]: 'read',
+  // Slice 35: the Expedition page. The overview, a project's jobs and a run's output only read; Stop stops a run on
+  // the workbench, so it needs `full`, and the page shows no Stop under `read`.
+  [EXPEDITION_VIEW_CHANNELS.jobs]: 'read',
+  [EXPEDITION_VIEW_CHANNELS.output]: 'read',
+  [EXPEDITION_VIEW_CHANNELS.overview]: 'read',
+  [EXPEDITION_VIEW_CHANNELS.stop]: 'full'
 })
 
 /** Whether a role at `level` may do what needs `needs`: `full` may do all, `read` only what needs `read`. */

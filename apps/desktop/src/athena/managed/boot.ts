@@ -11,6 +11,8 @@ import { connectAppUpdate } from '../update/update-store'
 import { connectClientConfig } from './client-config'
 import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
+import { installExpeditionJobsSections } from './expedition-jobs-section'
+import { installExpeditionPage } from './expedition-page'
 import { installExpeditionSessionLabel } from './expedition-session-label'
 import { installExpeditionStatusItem } from './expedition-status-item'
 import { installFeaturePolicy } from './feature-policy'
@@ -58,6 +60,10 @@ connectHpcClusterChats()
 installExpeditionStatusItem()
 // F28 slice 22: the label by the chat input of a chat that has an Expedition session, while row F28 is on.
 installExpeditionSessionLabel()
+// F28 slice 35: the Expedition page and its row in the navigation, below HPC, while row F28 is on; its first sections,
+// what ran across the user's projects and one project's jobs and runs.
+installExpeditionPage()
+installExpeditionJobsSections()
 // F28 slice 44: which open chats used Expedition (they continue only on models allowed for it; the dialog of F26
 // says so, as connectHpcModelRefusals takes Expedition's refusals too).
 connectExpeditionChats()

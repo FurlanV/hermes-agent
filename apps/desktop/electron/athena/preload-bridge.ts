@@ -94,6 +94,11 @@ const EXPEDITION_TRASH_EMPTY = 'athena:expedition:trash:empty'
 const EXPEDITION_VIEW_CHATS = 'athena:expedition:view:chats'
 const EXPEDITION_VIEW_CHATS_CHANGED = 'athena:expedition:view:chats-changed'
 const EXPEDITION_VIEW_MODEL_REFUSED = 'athena:expedition:view:model-refused'
+// F28 slice 35: the Expedition page.
+const EXPEDITION_VIEW_OVERVIEW = 'athena:expedition:view:overview'
+const EXPEDITION_VIEW_JOBS = 'athena:expedition:view:jobs'
+const EXPEDITION_VIEW_OUTPUT = 'athena:expedition:view:output'
+const EXPEDITION_VIEW_STOP = 'athena:expedition:view:stop'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -346,7 +351,24 @@ export function exposeAthenaBridge(): void {
         return () => {
           ipcRenderer.removeListener(EXPEDITION_VIEW_MODEL_REFUSED, listener)
         }
-      }
+      },
+      // Slice 35: the Expedition page. Each names a project, or one run by its three ids, and nothing else; `stop`
+      // rejects under level `read` too.
+      overview: (options?: { refresh?: boolean }) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_OVERVIEW, options?.refresh === true ? { refresh: true } : {}),
+      jobs: (projectId: string) => ipcRenderer.invoke(EXPEDITION_VIEW_JOBS, { project_id: String(projectId) }),
+      output: (run: { jobId: string; projectId: string; runId: string }) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_OUTPUT, {
+          job_id: String(run?.jobId),
+          project_id: String(run?.projectId),
+          run_id: String(run?.runId)
+        }),
+      stop: (run: { jobId: string; projectId: string; runId: string }) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_STOP, {
+          job_id: String(run?.jobId),
+          project_id: String(run?.projectId),
+          run_id: String(run?.runId)
+        })
     },
     // F27: update Athena while it runs. `check` is the user's "Check for updates". The calls reject while feature
     // row F27 is off.
