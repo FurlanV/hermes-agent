@@ -33,7 +33,12 @@
 // A call whose answer is a file's content (`answer: 'bytes'`, F28 slice 23: a download) is made with
 // `expeditionDownload`, never `expeditionRequest`: its answer is read up to the cap and cut there while it arrives
 // (`truncated`), never refused for its size and never parsed.
+//
+// An upload (`upload`, F28 slice 24) sends one file as `multipart/form-data`, the part's name being the place in the
+// project: that name is a value like a path's, checked against its parameter's pattern before anything is sent, and
+// a call that is not an upload takes no file (`bad_body`). Its answer may be empty (`answer: 'empty'`).
 
+import { randomBytes } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 
@@ -48,9 +53,16 @@ export interface ExpeditionCallSpec {
   readonly query?: readonly string[]
   /**
    * What the answer is. Left out: JSON, refused as `too_large` past the cap. `bytes` (F28 slice 23): a file's
-   * content, made with `expeditionDownload` only, read up to the cap and cut there.
+   * content, made with `expeditionDownload` only, read up to the cap and cut there. `empty` (F28 slice 24): JSON, or
+   * nothing at all (`body: null`): the specification gives an upload's answer no body.
    */
-  readonly answer?: 'bytes'
+  readonly answer?: 'bytes' | 'empty'
+  /**
+   * F28 slice 24: the body is one file, sent as `multipart/form-data`, whose part's name is a value of this
+   * parameter (the place in the project), checked against its pattern as a value in the path is. Such a call takes
+   * `file` and no `body`; every other call takes no `file`.
+   */
+  readonly upload?: ExpeditionParameter
 }
 
 /**
@@ -125,6 +137,17 @@ export const EXPEDITION_CALLS = Object.freeze({
     answer: 'bytes',
     method: 'POST',
     path: '/api/v2/projects/{project_id}/files/{path}:download'
+  }),
+  /**
+   * One file into a project (slice 24, `expedition_files` write): multipart, the part's name the file's `path` in the
+   * project. The workbench makes the folders on the way; whether it replaces a file that is there the specification
+   * does not say, so main lists the folder first. Its answer may be empty.
+   */
+  uploadFile: Object.freeze({
+    answer: 'empty',
+    method: 'POST',
+    path: '/api/v2/projects/{project_id}/files',
+    upload: 'path'
   })
 } as const satisfies Record<string, ExpeditionCallSpec>)
 
@@ -180,7 +203,7 @@ export type ExpeditionParams<C extends ExpeditionCall> = Readonly<
 export type ExpeditionQueryValue = boolean | number | string
 
 /** Why a request was refused before anything was sent. */
-export type ExpeditionRefusal = 'bad_parameter' | 'bad_query' | 'unknown_call'
+export type ExpeditionRefusal = 'bad_body' | 'bad_parameter' | 'bad_query' | 'unknown_call'
 
 /**
  * A request Athena refused to build, so nothing was sent: a call that is not on the closed list, a value that does not
@@ -350,6 +373,8 @@ export function expeditionUrl(
 export interface ExpeditionRequestOptions<C extends ExpeditionCall> {
   /** Sent as JSON. */
   body?: unknown
+  /** F28 slice 24, for an upload only: the file, its place in the project (the part's name) and its content. */
+  file?: { content: Buffer; path: string }
   limits?: Partial<ExpeditionHttpLimits>
   /** The values the call's path holds, each checked against its parameter's pattern. */
   params?: ExpeditionParams<C>
@@ -408,7 +433,8 @@ function send<C extends ExpeditionCall>(
   const spec = expeditionCallSpec(call)
   const url = expeditionUrl(target.baseUrl, call, options.params, options.query)
   const limits = { ...EXPEDITION_HTTP_LIMITS, ...options.limits }
-  const payload = options.body === undefined ? null : Buffer.from(JSON.stringify(options.body), 'utf8')
+  const sent = requestBody(spec, options)
+  const payload = sent?.payload ?? null
 
   return new Promise(resolve => {
     let settled = false
@@ -439,7 +465,7 @@ function send<C extends ExpeditionCall>(
           // A file's content is whatever the file is.
           accept: read === 'bytes' ? '*/*' : 'application/json',
           authorization: `Bearer ${key}`,
-          ...(payload ? { 'content-length': String(payload.length), 'content-type': 'application/json' } : {}),
+          ...(sent ? { 'content-length': String(sent.payload.length), 'content-type': sent.type } : {}),
           'user-agent': 'Athena'
         },
         method: spec.method
@@ -506,6 +532,13 @@ function send<C extends ExpeditionCall>(
         res.on('end', () => {
           const type = String(res.headers['content-type'] ?? '').toLowerCase()
 
+          // An answer the call allows to be empty (an upload's), and that is.
+          if (spec.answer === 'empty' && size === 0) {
+            finish({ body: null, status })
+
+            return
+          }
+
           if (!type.startsWith('application/json')) {
             finish({ failure: 'not_json' })
 
@@ -529,4 +562,57 @@ function send<C extends ExpeditionCall>(
 
     req.end(payload ?? undefined)
   })
+}
+
+/**
+ * What a request sends, checked before anything is: a file as `multipart/form-data` for an upload (its place passes
+ * the call's `upload` parameter's pattern, and holds no `"`, which the part's header cannot carry), the JSON body
+ * otherwise, or nothing. Refused (`bad_body`) for an upload without its file or with a JSON body, and for a file given
+ * to a call that is not an upload.
+ */
+function requestBody(
+  spec: ExpeditionCallSpec,
+  options: Pick<ExpeditionRequestOptions<ExpeditionCall>, 'body' | 'file'>
+): null | { payload: Buffer; type: string } {
+  const { file } = options
+
+  if (spec.upload === undefined) {
+    if (file !== undefined) {
+      throw new ExpeditionCallRefused('bad_body')
+    }
+
+    return options.body === undefined
+      ? null
+      : { payload: Buffer.from(JSON.stringify(options.body), 'utf8'), type: 'application/json' }
+  }
+
+  if (
+    options.body !== undefined ||
+    !file ||
+    !Buffer.isBuffer(file.content) ||
+    typeof file.path !== 'string' ||
+    file.path.includes('"') ||
+    !EXPEDITION_PARAMETERS[spec.upload](file.path)
+  ) {
+    throw new ExpeditionCallRefused('bad_body')
+  }
+
+  // A boundary the content does not hold.
+  let boundary = ''
+
+  do {
+    boundary = `athena-${randomBytes(16).toString('hex')}`
+  } while (file.content.includes(boundary))
+
+  const name = file.path.slice(file.path.lastIndexOf('/') + 1)
+
+  const head =
+    `--${boundary}\r\n` +
+    `content-disposition: form-data; name="${file.path}"; filename="${name}"\r\n` +
+    'content-type: application/octet-stream\r\n\r\n'
+
+  return {
+    payload: Buffer.concat([Buffer.from(head, 'utf8'), file.content, Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8')]),
+    type: `multipart/form-data; boundary=${boundary}`
+  }
 }

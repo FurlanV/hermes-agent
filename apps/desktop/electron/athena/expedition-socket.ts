@@ -19,10 +19,12 @@
 // - The operations (`expeditionSocketOps`, one or more per tool of the plugin): `status` (expedition-status-op.ts),
 //   `projects` (slice 20, expedition-projects.ts), `session` (slice 21, expedition-agent-session.ts: the agent
 //   proposes, only the user's answer in the Athena window accepts) and the file tool's, one per action (slice 23 on,
-//   expedition-files.ts: `files_list` and `files_read`, level `read`, in the session's project; a refusal of their
-//   rules is recorded under `expedition_files`). An operation that works in a project declares
-//   `session` (what the user's permission there must allow): it answers `session_required` until the chat has an
-//   accepted session, and `session_read_only` where the permission does not allow it, before any call.
+//   expedition-files.ts: `files_list` and `files_read`, level `read`, in the session's project; `files_write`, level
+//   `full`, where the session allows writing, and `files_ask`, the plugin's hook's question before a write, which says
+//   whether the user is asked first on a card; a refusal of their rules is recorded under `expedition_files`). An
+//   operation that works in a project declares `session` (what the user's permission there must allow): it answers
+//   `session_required` until the chat has an accepted session, and `session_read_only` where the permission does not
+//   allow it, before any call.
 //   Each declares the level of the role it needs and the agent's tool it serves (`ExpeditionSocketOp`, slice 15):
 //   `admit` refuses one the verified config's level does not allow (`level_not_allowed`, with
 //   `EXPEDITION_LEVEL_REFUSED_TEXT`), after the row, the pause and the operation's name, and the refusal is written
@@ -94,6 +96,12 @@ export const EXPEDITION_SOCKET_ERRORS: HpcSocketErrorTexts = Object.freeze({
 
 /** One operation of the Expedition socket: the HPC's operation, with what it needs and whom it serves (slice 15). */
 export interface ExpeditionSocketOp extends HpcSocketOp {
+  /**
+   * Slice 24: a question the plugin's hook asks before a call runs (`files_ask`: is the user asked first on a card?).
+   * The level refuses it as it refuses the call, and then no card is shown; that refusal is not recorded, as the
+   * call's own is.
+   */
+  ask?: true
   /** The level of the role it needs: `read`, or `full` for what writes, submits or stops on the workbench. */
   level: ExpeditionLevel
   /**
@@ -137,7 +145,11 @@ export function expeditionSocketOps(
     ...(sessions ? { session: { ...sessions.op(), level: 'read', tool: 'expedition_session' } } : {}),
     // Slice 23: list one folder and read a file of the session's project; `.athena` is closed to both.
     files_list: { ...files.list, level: 'read', session: 'read', tool: 'expedition_files' },
-    files_read: { ...files.read, level: 'read', session: 'read', tool: 'expedition_files' }
+    files_read: { ...files.read, level: 'read', session: 'read', tool: 'expedition_files' },
+    // Slice 24: write a file into the project, where the session allows writing. Over a file that exists the
+    // plugin's hook shows a card first, when `files_ask` says so; the card is not a boundary.
+    files_write: { ...files.write, level: 'full', session: 'write', tool: 'expedition_files' },
+    files_ask: { ...files.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_files' }
   }
 }
 
@@ -241,9 +253,16 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
         code: 'model_not_allowed',
         subject: request.op === EXPEDITION_MODEL_REFUSED_OP ? 'call' : request.op
       }),
-    // The operation was found before the level is asked: it names the tool.
-    onLevelRefused: request =>
-      recordRefusal(opOf(request.op)?.tool ?? 'expedition_status', { code: 'level_not_allowed', subject: request.op }),
+    // The operation was found before the level is asked: it names the tool. The hook's question is not recorded: the
+    // call it asks about is refused, and recorded, in its turn.
+    onLevelRefused: request => {
+      if (!opOf(request.op)?.ask) {
+        recordRefusal(opOf(request.op)?.tool ?? 'expedition_status', {
+          code: 'level_not_allowed',
+          subject: request.op
+        })
+      }
+    },
     ops,
     paused: () => options.expedition.paused,
     platform: options.platform,

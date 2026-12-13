@@ -3105,6 +3105,29 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-files.test.ts` (the path rules, each refusal with nothing sent, the cut, a
     file holding the key, a binary file, level `read` in a read-only project, and the real plugin's tool),
     `electron/athena/expedition-http.test.ts` (the download, the root's call).
+- **The files: write (slice 24).** `files_write` (level `full`, session `write`, tool `expedition_files`): at most
+  `EXPEDITION_FILES_MAX_WRITE_BYTES` (1 MiB, the HPC's) of text, sent with `uploadFile` (`POST
+  /api/v2/projects/{project_id}/files`), now on the closed list with `upload: 'path'` (one file as
+  `multipart/form-data`, the part's name its `path` in the project, checked against the `path` pattern and holding
+  no `"`; `expeditionRequest(…, { file: { content, path } })`; a file given to another call, or an upload without
+  one, is refused `bad_body` before anything is sent) and `answer: 'empty'` (its answer may have no body). The
+  specification does not say what an upload over a file does, so main lists the folder first: a folder at the path is
+  `is_folder`, and the answer says `created`. `.athena`, a path outside the project and another project are refused
+  as for a read; under level `read` the socket's `admit` refuses it, and in a project the user may only read the gate
+  answers `session_read_only`.
+  - **The card before an overwrite** is athena's plugin's `pre_tool_call` hook, as the HPC's ask-first cards
+    (`hpc-ask-first.ts`): before a write it asks main `files_ask` (`{action: 'write', path, chat}`; level `full`,
+    session `write`, declared `ask: true`, so a level refusal of it is not recorded: the write's is). Main lists the
+    folder (4 s at most) and answers `{status: 'ask', project_name}` for a file that exists, `go` for a new file or a
+    write that will be refused, and `unchecked` when the workbench did not say, for which the hook asks to be safe.
+    Its rule key is new for each call. **The card is not a boundary**: it is hermes's, main never hears of it, and
+    a request written to the socket, or hermes set to skip cards, writes with no card. The level, the session's
+    project and permission and `.athena` are what main enforces. A card cannot be closed from main: none is opened
+    while Expedition access is paused (the question is answered `paused`), and one left open when the pause is
+    turned on ends in a write the socket refuses.
+  - Tests: `electron/athena/expedition-files.test.ts` (a new file read back, the question and the overwrite, the
+    refusals with nothing sent, level `read` and a read-only project, and the real plugin: no card for a new file, a
+    refused card writes nothing, an accepted one replaces), `electron/athena/expedition-http.test.ts` (the upload).
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

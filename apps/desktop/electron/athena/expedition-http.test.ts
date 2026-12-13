@@ -66,6 +66,7 @@ describe('the closed list', () => {
       listProjects: { method: 'GET', path: '/api/v2/projects', query: ['page_size', 'page_token', 'search_filter'] },
       listRuntimes: { method: 'GET', path: '/api/v2/runtimes', query: ['page_size', 'page_token'] },
       listUsersQuota: { method: 'GET', path: '/api/v2/usersquota', query: ['page_size', 'page_token'] },
+      uploadFile: { answer: 'empty', method: 'POST', path: '/api/v2/projects/{project_id}/files', upload: 'path' },
       validateKey: { method: 'POST', path: '/api/v2/auth/validate_key' }
     })
     expect(Object.isFrozen(EXPEDITION_CALLS)).toBe(true)
@@ -434,5 +435,61 @@ describe('a download (slice 23): a file`s content, cut at the cap while it arriv
       body: { files: [expect.objectContaining({ path: 'README.md' }), expect.anything()] },
       status: 200
     })
+  })
+})
+
+describe('an upload (slice 24): one file as multipart, the part named by its place in the project', () => {
+  test('the file reaches the project at its place, and an empty answer is an answer', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const [pipelines] = workbench.projectList()
+    const content = Buffer.from('a,b\r\n--athena-not-the-boundary\r\n1,2\n')
+
+    expect(
+      await expeditionRequest(target, 'uploadFile', KEY, {
+        file: { content, path: 'data/in.csv' },
+        params: { project_id: pipelines!.id }
+      })
+    ).toEqual({ body: {}, status: 200 })
+    expect(workbench.readFile(pipelines!.id, 'data/in.csv')).toEqual(content)
+    expect(workbench.requests.at(-1)).toMatchObject({
+      headers: expect.objectContaining({ 'content-type': expect.stringMatching(/^multipart\/form-data; boundary=/) }),
+      method: 'POST',
+      parts: [{ name: 'data/in.csv', size: content.length }],
+      path: `/api/v2/projects/${pipelines!.id}/files`
+    })
+  })
+
+  test('an upload without its file, with a place that is not a path, or with a JSON body is refused; nothing is sent', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const params = { project_id: 'p1' }
+    const content = Buffer.from('x')
+
+    for (const path of ['', '/etc/passwd', '../x', 'a/../b', 'a?b', 'a:b', 'a"b', 'a\nb']) {
+      expect(
+        refusal(() => expeditionRequest(target, 'uploadFile', KEY, { file: { content, path }, params })),
+        JSON.stringify(path)
+      ).toBe('bad_body')
+    }
+
+    expect(refusal(() => expeditionRequest(target, 'uploadFile', KEY, { params }))).toBe('bad_body')
+    expect(
+      refusal(() =>
+        expeditionRequest(target, 'uploadFile', KEY, { body: { a: 1 }, file: { content, path: 'a' }, params })
+      )
+    ).toBe('bad_body')
+    expect(
+      refusal(() =>
+        expeditionRequest(target, 'uploadFile', KEY, { file: { content: 'x' as unknown as Buffer, path: 'a' }, params })
+      )
+    ).toBe('bad_body')
+    // A file given to a call that is not an upload.
+    expect(refusal(() => expeditionRequest(target, 'validateKey', KEY, { file: { content, path: 'a' } }))).toBe(
+      'bad_body'
+    )
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(workbench.requests).toEqual([])
   })
 })

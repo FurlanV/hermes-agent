@@ -4,8 +4,8 @@
 // shell on the login node.
 //
 // - **One operation per action**, each with its own level and session need (expedition-socket.ts): `files_list` and
-//   `files_read` need level `read` and a session the user may read. The tool is one, `expedition_files`, as `hpc_files`
-//   is.
+//   `files_read` need level `read` and a session the user may read; `files_write` (slice 24) needs level `full` and a
+//   session the user may write. The tool is one, `expedition_files`, as `hpc_files` is.
 // - **Only inside the session's project.** The agent never names the project: main builds every request from the
 //   project the user accepted for the chat (`call.session`, expedition-agent-session.ts) and the path the agent gave,
 //   relative to the project's own folder (`/home/cdsw` on the workbench). A path that leaves the project is refused
@@ -28,6 +28,14 @@
 //   `HpcScrubber`): a file that holds the key comes back with `[removed by Athena]` in its place. The cut is made
 //   first, and an end of the bytes that could be the start of the key is dropped, so a key cut in two by the cap is
 //   not passed on in part either.
+// - **A write** (slice 24) is the multipart upload (`POST .../files`, the part's name the path), of text, at most
+//   `EXPEDITION_FILES_MAX_WRITE_BYTES`. The specification does not say what an upload over a file that exists does,
+//   so main lists the folder first: a folder at the path is `is_folder`, and the answer says whether the file is new
+//   (`created`). A file that exists is written over: **the user is asked first on a hermes approval card**, which the
+//   plugin's `pre_tool_call` hook shows when `files_ask` answers `ask` (main lists the folder for it too). The card
+//   is hermes's: main never hears of it and cannot tell a write the user accepted from one that never had a card (a
+//   request written straight to the socket, hermes set to skip cards). It guards against the model's mistakes; it is
+//   not a boundary. The level, the session's permission, the project and `.athena` are, and main checks those.
 // - A refusal is answered `refused` with the rule's word and one sentence, and told to `onRefused`, which records it
 //   as a policy decision with surface `expedition` (expedition-level.ts): the rule and the action, never the path.
 // - A call that got no answer the tool can use is one word of expedition-call.ts (`not_configured`, `no_key`,
@@ -38,7 +46,13 @@ import type { Expedition } from './expedition'
 import type { ExpeditionAcceptedSession, ExpeditionSocketCall } from './expedition-agent-session'
 import { type ExpeditionCallFailure, expeditionOpCall, expeditionOpDownload, isRecord } from './expedition-call'
 import { EXPEDITION_PARAMETERS } from './expedition-http'
-import { HPC_FILES_MAX_READ_BYTES, HPC_FILES_MIN_READ_BYTES, HPC_FILES_READ_BYTES, wholeText } from './hpc-files'
+import {
+  HPC_FILES_MAX_READ_BYTES,
+  HPC_FILES_MAX_WRITE_BYTES,
+  HPC_FILES_MIN_READ_BYTES,
+  HPC_FILES_READ_BYTES,
+  wholeText
+} from './hpc-files'
 import { HPC_ATHENA_FOLDER } from './hpc-files-node'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 
@@ -50,6 +64,9 @@ export const EXPEDITION_FILES_MAX_READ_BYTES = HPC_FILES_MAX_READ_BYTES
 export const EXPEDITION_FILES_READ_BYTES = HPC_FILES_READ_BYTES
 export const EXPEDITION_FILES_MIN_READ_BYTES = HPC_FILES_MIN_READ_BYTES
 
+/** The largest content one write takes, in bytes (the HPC's). */
+export const EXPEDITION_FILES_MAX_WRITE_BYTES = HPC_FILES_MAX_WRITE_BYTES
+
 /** The most items of a folder one listing answers. */
 export const EXPEDITION_FILES_MAX_LIST_ITEMS = 500
 
@@ -59,9 +76,22 @@ export const EXPEDITION_FILES_MAX_PATH_BYTES = 4096
 /** How long a listing or a read may take: one call of 30 s at most (expedition-http.ts), with room. */
 const ONE_CALL_DEADLINE_MS = 60_000
 
+/** How long a write may take: the folder's listing, then the upload. */
+const TWO_CALLS_DEADLINE_MS = 90_000
+
+/**
+ * The question of the plugin's hook (`files_ask`) answers well within the hook's own wait for the Desktop (5 s
+ * without a word, athena `ASK_TIMEOUTS`): its one listing gets `ASK_CALL_MS`.
+ */
+const ASK_DEADLINE_MS = 5000
+const ASK_CALL_MS = 4000
+
 const MAX_CHAT_LENGTH = 256
 
-export type ExpeditionFilesAction = 'list' | 'read'
+export type ExpeditionFilesAction = 'list' | 'read' | 'write'
+
+/** The actions the plugin's hook asks about before it lets a call run (`files_ask`). */
+export type ExpeditionFilesAsked = 'write'
 
 /**
  * The rule a request was refused under:
@@ -94,10 +124,12 @@ export interface ExpeditionFileItem {
 /**
  * Why a request did nothing, when no rule refused it and no call failed:
  * - `bad_path`: not a path the tool takes (empty where one is needed, a control character, a character the
- *   workbench's paths cannot carry, too long);
+ *   workbench's paths cannot carry, too long; for a write also `"`, which an upload's part cannot name);
+ * - `is_folder`: a write named a folder;
+ * - `too_large`: the content of a write is over the limit;
  * - `session_required`: no session was given (the socket's gate answers it first; this is the operation's own).
  */
-export type ExpeditionFilesProblem = 'bad_path' | 'session_required'
+export type ExpeditionFilesProblem = 'bad_path' | 'is_folder' | 'session_required' | 'too_large'
 
 /** The `result` of a file request. */
 export type ExpeditionFilesResult =
@@ -111,8 +143,18 @@ export type ExpeditionFilesResult =
       truncated: boolean
     }
   | { code: ExpeditionFilesRefusalCode; message: string; status: 'refused' }
+  | { bytes: number; created: boolean; path: string; status: 'written' }
   | { items: ExpeditionFileItem[]; path: string; status: 'listed'; truncated: boolean }
   | { path?: string; status: ExpeditionCallFailure | ExpeditionFilesProblem }
+
+/**
+ * The `result` of a `files_ask` request, the question of the plugin's hook before a call runs:
+ * - `ask`: the user is asked first on a card (a write over a file that exists), naming the project;
+ * - `go`: nothing to ask (a new file; or the call will be refused or fail by itself, and nothing will be done);
+ * - `unchecked`: main could not find out (the workbench did not answer in time): the hook asks, to be safe.
+ */
+export type ExpeditionFilesAskResult =
+  { project_name: string; status: 'ask' } | { status: 'go' } | { status: 'unchecked' }
 
 // eslint-disable-next-line no-control-regex -- the point: a control character is refused.
 const CONTROL = /[\u0000-\u001f\u007f]/
@@ -214,12 +256,20 @@ export function expeditionFileItems(body: unknown, folder: string): ExpeditionFi
 }
 
 /** What every file request may carry, and what each action adds. */
-const ARGUMENTS: Readonly<Record<ExpeditionFilesAction, readonly string[]>> = {
+const ARGUMENTS: Readonly<Record<'ask' | ExpeditionFilesAction, readonly string[]>> = {
+  ask: ['action', 'chat', 'path', 'project_id'],
   list: ['chat', 'path', 'project_id'],
-  read: ['chat', 'max_bytes', 'path', 'project_id']
+  read: ['chat', 'max_bytes', 'path', 'project_id'],
+  write: ['chat', 'content', 'path', 'project_id']
 }
 
+const ASKED: readonly string[] = ['write']
+
 interface Request {
+  /** For `files_ask`: the action the hook asks about. */
+  asked: ExpeditionFilesAsked | null
+  /** For a write: what to write. */
+  content: Buffer | null
   maxBytes: number
   /** The path as the agent gave it; '' when it gave none. */
   path: string
@@ -228,8 +278,8 @@ interface Request {
 }
 
 /** What a request asks for, or the refusal of arguments that do not say. */
-function readArgs(action: ExpeditionFilesAction, args: Record<string, unknown>): Request {
-  const { chat, path, project_id: projectId } = args
+function readArgs(action: 'ask' | ExpeditionFilesAction, args: Record<string, unknown>): Request {
+  const { action: asked, chat, content, path, project_id: projectId } = args
   const maxBytes = args.max_bytes ?? EXPEDITION_FILES_READ_BYTES
 
   const usable =
@@ -239,13 +289,18 @@ function readArgs(action: ExpeditionFilesAction, args: Record<string, unknown>):
     (projectId === undefined || projectId === null || typeof projectId === 'string') &&
     Number.isSafeInteger(maxBytes) &&
     (maxBytes as number) >= EXPEDITION_FILES_MIN_READ_BYTES &&
-    (maxBytes as number) <= EXPEDITION_FILES_MAX_READ_BYTES
+    (maxBytes as number) <= EXPEDITION_FILES_MAX_READ_BYTES &&
+    // A write says what to write, as text; the hook names what it asks about.
+    (action === 'write' ? typeof content === 'string' : true) &&
+    (action === 'ask' ? typeof asked === 'string' && ASKED.includes(asked) : true)
 
   if (!usable) {
     throw new HpcSocketError('bad_request')
   }
 
   return {
+    asked: action === 'ask' ? (asked as ExpeditionFilesAsked) : null,
+    content: typeof content === 'string' ? Buffer.from(content, 'utf8') : null,
     maxBytes: maxBytes as number,
     path: typeof path === 'string' ? path : '',
     projectId: typeof projectId === 'string' && projectId !== '' ? projectId : null
@@ -261,9 +316,16 @@ export interface ExpeditionFilesOptions {
 export function expeditionFilesOps(
   expedition: Pick<Expedition, 'call' | 'download' | 'scrubber'>,
   options: ExpeditionFilesOptions = {}
-): Record<ExpeditionFilesAction, HpcSocketOp & { run: ExpeditionFilesRun }> {
-  const refused = (code: ExpeditionFilesRefusalCode, action: ExpeditionFilesAction): ExpeditionFilesResult => {
-    options.onRefused?.({ code, subject: action })
+): Record<'ask' | ExpeditionFilesAction, HpcSocketOp & { run: ExpeditionFilesRun }> {
+  /** A refusal, told to `onRefused`; not for the hook's question (`quiet`): the call it asks about tells its own. */
+  const refused = (
+    code: ExpeditionFilesRefusalCode,
+    action: ExpeditionFilesAction,
+    quiet = false
+  ): ExpeditionFilesResult => {
+    if (!quiet) {
+      options.onRefused?.({ code, subject: action })
+    }
 
     return { code, message: EXPEDITION_FILES_REFUSALS[code], status: 'refused' }
   }
@@ -276,7 +338,7 @@ export function expeditionFilesOps(
     action: ExpeditionFilesAction,
     request: Request,
     session: ExpeditionAcceptedSession | undefined,
-    rules: { root: boolean }
+    rules: { quiet?: boolean; root: boolean }
   ): { path: string; projectId: string } | { result: ExpeditionFilesResult } => {
     if (!session) {
       return { result: { status: 'session_required' } }
@@ -285,13 +347,13 @@ export function expeditionFilesOps(
     const projectId = session.values.projectId
 
     if (request.projectId !== null && request.projectId !== projectId) {
-      return { result: refused('other_project', action) }
+      return { result: refused('other_project', action, rules.quiet) }
     }
 
     const checked = expeditionFilePath(request.path)
 
     if ('refused' in checked) {
-      return { result: refused(checked.refused, action) }
+      return { result: refused(checked.refused, action, rules.quiet) }
     }
 
     if ('problem' in checked || (checked.path === '' && !rules.root)) {
@@ -299,7 +361,7 @@ export function expeditionFilesOps(
     }
 
     if (insideAthenaFolder(checked.path)) {
-      return { result: refused('athena_folder', action) }
+      return { result: refused('athena_folder', action, rules.quiet) }
     }
 
     return { path: checked.path, projectId }
@@ -335,6 +397,87 @@ export function expeditionFilesOps(
     }
   }
 
+  /**
+   * What is at `path` now, from a listing of its folder: a file, a folder or nothing (a folder that is not there holds
+   * nothing), or why the workbench did not say.
+   */
+  const what = async (
+    path: string,
+    projectId: string,
+    limits: { timeoutMs?: number } = {}
+  ): Promise<{ failure: ExpeditionCallFailure } | { kind: 'file' | 'folder' | null }> => {
+    const folder = parentOf(path)
+
+    const answer =
+      folder === ''
+        ? await expeditionOpCall(expedition, 'listRootFiles', { limits, params: { project_id: projectId } })
+        : await expeditionOpCall(expedition, 'listFiles', { limits, params: { path: folder, project_id: projectId } })
+
+    if ('failure' in answer) {
+      return answer.failure === 'not_found' ? { kind: null } : answer
+    }
+
+    const items = expeditionFileItems(answer.body, folder)
+
+    if (!items) {
+      return { failure: 'workbench_error' }
+    }
+
+    return { kind: items.find(item => item.path === path)?.kind ?? null }
+  }
+
+  const write = async (path: string, projectId: string, content: Buffer): Promise<ExpeditionFilesResult> => {
+    if (content.length > EXPEDITION_FILES_MAX_WRITE_BYTES) {
+      return { path, status: 'too_large' }
+    }
+
+    // The specification does not say what an upload over a file does: main looks first.
+    const there = await what(path, projectId)
+
+    if ('failure' in there) {
+      return { path, status: there.failure }
+    }
+
+    if (there.kind === 'folder') {
+      return { path, status: 'is_folder' }
+    }
+
+    const answer = await expeditionOpCall(expedition, 'uploadFile', {
+      file: { content, path },
+      params: { project_id: projectId }
+    })
+
+    if ('failure' in answer) {
+      return { path, status: answer.failure }
+    }
+
+    return { bytes: content.length, created: there.kind === null, path, status: 'written' }
+  }
+
+  /** The hook's question: is the user asked first before this call runs? */
+  const ask = async (
+    request: Request,
+    session: ExpeditionAcceptedSession | undefined
+  ): Promise<ExpeditionFilesAskResult> => {
+    const where = place(request.asked ?? 'write', request, session, { quiet: true, root: false })
+
+    // A call that will be refused, or that names no file, does nothing: no card.
+    if ('result' in where || !session || where.path.includes('"')) {
+      return { status: 'go' }
+    }
+
+    const there = await what(where.path, where.projectId, { timeoutMs: ASK_CALL_MS })
+
+    if ('failure' in there) {
+      // With no workbench or no key the call will do nothing; otherwise the user is asked, to be safe.
+      return ['key_refused', 'no_key', 'not_configured'].includes(there.failure)
+        ? { status: 'go' }
+        : { status: 'unchecked' }
+    }
+
+    return there.kind === 'file' ? { project_name: session.projectName, status: 'ask' } : { status: 'go' }
+  }
+
   const read = async (path: string, projectId: string, maxBytes: number): Promise<ExpeditionFilesResult> => {
     const answer = await expeditionOpDownload(expedition, 'downloadFile', {
       limits: { maxBytes },
@@ -361,10 +504,11 @@ export function expeditionFilesOps(
   }
 
   const op = (
-    action: ExpeditionFilesAction,
-    act: (request: Request, call: ExpeditionSocketCall) => Promise<ExpeditionFilesResult>
+    action: 'ask' | ExpeditionFilesAction,
+    act: (request: Request, call: ExpeditionSocketCall) => Promise<ExpeditionFilesAskResult | ExpeditionFilesResult>,
+    deadlineMs = ONE_CALL_DEADLINE_MS
   ): HpcSocketOp & { run: ExpeditionFilesRun } => ({
-    deadlineMs: ONE_CALL_DEADLINE_MS,
+    deadlineMs,
     run: async (args, call) => {
       const request = readArgs(action, args)
 
@@ -382,7 +526,24 @@ export function expeditionFilesOps(
       const where = place('read', request, call.session, { root: false })
 
       return 'result' in where ? where.result : read(where.path, where.projectId, request.maxBytes)
-    })
+    }),
+    write: op(
+      'write',
+      async (request, call) => {
+        const where = place('write', request, call.session, { root: false })
+
+        if ('result' in where) {
+          return where.result
+        }
+
+        // An upload's part names the path between quotes.
+        return where.path.includes('"')
+          ? { path: where.path, status: 'bad_path' }
+          : write(where.path, where.projectId, request.content ?? Buffer.alloc(0))
+      },
+      TWO_CALLS_DEADLINE_MS
+    ),
+    ask: op('ask', async (request, call) => ask(request, call.session), ASK_DEADLINE_MS)
   }
 }
 

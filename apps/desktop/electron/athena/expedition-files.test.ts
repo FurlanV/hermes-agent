@@ -16,11 +16,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   EXPEDITION_FILES_MAX_LIST_ITEMS,
   EXPEDITION_FILES_MAX_READ_BYTES,
+  EXPEDITION_FILES_MAX_WRITE_BYTES,
   EXPEDITION_FILES_READ_BYTES,
   EXPEDITION_FILES_REFUSALS,
   expeditionFileItems,
   expeditionFilePath
 } from './expedition-files'
+import { EXPEDITION_LEVEL_REFUSED_TEXT } from './expedition-level'
 import { EXPEDITION_SESSION_CHANNELS, type ExpeditionSessionRequest } from './expedition-session-types'
 import { installExpeditionSocketForTest } from './expedition-socket.test-helper'
 import {
@@ -87,7 +89,7 @@ async function startFilesApp(standin: ExpeditionStandin, options: Start = {}) {
     cipher,
     config: {
       ...options.config,
-      expedition: { level: options.level ?? 'full', ...(options.config?.expedition ?? {}) }
+      expedition: { level: options.level ?? 'full', ...(options.config?.expedition as object | undefined) }
     },
     sessionTimings: { waitMs: 10_000 }
   })
@@ -514,6 +516,221 @@ describe.skipIf(!posix)('listing and reading over the socket, against the stand-
   })
 })
 
+describe.skipIf(!posix)('writing over the socket (slice 24), against the stand-in', () => {
+  test('a new file is written, after a look at its folder, and can be read back', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    const content = 'import sys\nprint("ünïcode", sys.argv)\n'
+
+    expect(
+      (await app.ask('files_ask', { action: 'write', chat: 'chat-1', path: 'scripts/new/run.py' }))?.result
+    ).toEqual({ status: 'go' })
+    expect((await app.ask('files_write', { chat: 'chat-1', content, path: 'scripts/new/run.py' }))?.result).toEqual({
+      bytes: Buffer.byteLength(content),
+      created: true,
+      path: 'scripts/new/run.py',
+      status: 'written'
+    })
+    expect(standin.readFile(pipelines!.id, 'scripts/new/run.py')?.toString('utf8')).toBe(content)
+    expect((await app.ask('files_read', { chat: 'chat-1', path: 'scripts/new/run.py' }))?.result).toMatchObject({
+      content,
+      status: 'read'
+    })
+
+    // The hook's look, the write's look, the upload (its one part named by the path), the read.
+    const id = pipelines!.id
+
+    expect(fileCalls(standin)).toEqual([
+      `GET /api/v2/projects/${id}/files/scripts/new`,
+      `GET /api/v2/projects/${id}/files/scripts/new`,
+      `POST /api/v2/projects/${id}/files`,
+      `POST /api/v2/projects/${id}/files/scripts/new/run.py:download`
+    ])
+    expect(standin.requests.find(r => r.method === 'POST' && r.path.endsWith('/files'))).toMatchObject({
+      keyMatched: true,
+      parts: [{ name: 'scripts/new/run.py', size: Buffer.byteLength(content) }]
+    })
+  })
+
+  test('over a file that exists the hook is told to ask, naming the project; the write then replaces it', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    expect((await app.ask('files_ask', { action: 'write', chat: 'chat-1', path: 'scripts/hello.py' }))?.result).toEqual(
+      {
+        project_name: 'Pipelines',
+        status: 'ask'
+      }
+    )
+    expect((await app.ask('files_ask', { action: 'write', chat: 'chat-1', path: 'README.md' }))?.result).toEqual({
+      project_name: 'Pipelines',
+      status: 'ask'
+    })
+    expect(
+      (await app.ask('files_write', { chat: 'chat-1', content: 'print(2)\n', path: 'scripts/hello.py' }))?.result
+    ).toEqual({ bytes: 9, created: false, path: 'scripts/hello.py', status: 'written' })
+    expect(standin.readFile(pipelines!.id, 'scripts/hello.py')?.toString()).toBe('print(2)\n')
+  })
+
+  test('the hook is told to ask, to be safe, when the workbench does not say; not when nothing can be written', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    standin.failWith(500, 'internal detail')
+    expect((await app.ask('files_ask', { action: 'write', chat: 'chat-1', path: 'README.md' }))?.result).toEqual({
+      status: 'unchecked'
+    })
+    standin.resetControls()
+    standin.answerSlowly(10_000, { only: `/api/v2/projects/${pipelines!.id}/files` })
+
+    const slow = Date.now()
+
+    expect((await app.ask('files_ask', { action: 'write', chat: 'chat-1', path: 'README.md' }))?.result).toEqual({
+      status: 'unchecked'
+    })
+    expect(Date.now() - slow).toBeLessThan(5000)
+    standin.resetControls()
+
+    // A path the write will refuse, or a folder: no card, and the question records nothing.
+    for (const path of ['../x', '.athena/runs/x.log', 'scripts', 'a?b']) {
+      expect((await app.ask('files_ask', { action: 'write', chat: 'chat-1', path }))?.result, path).toEqual({
+        status: 'go'
+      })
+    }
+
+    expect(decisions()).toEqual([])
+
+    // With the key removed nothing is written: no card either.
+    app.invoke(EXPEDITION_CHANNELS.remove)
+    expect((await app.ask('files_ask', { action: 'write', chat: 'chat-1', path: 'README.md' }))?.result).toEqual({
+      status: 'session_required'
+    })
+  })
+
+  test('a write under `.athena`, outside the project or in another project is refused and nothing is sent', async () => {
+    const standin = await standinWith()
+    const [pipelines, shared] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+    const before = fileCalls(standin).length
+
+    for (const [args, code] of [
+      [{ path: '.athena/trash/x' }, 'athena_folder'],
+      [{ path: '.athena' }, 'athena_folder'],
+      [{ path: '../escape.py' }, 'outside_project'],
+      [{ path: '/home/cdsw/x.py' }, 'outside_project'],
+      [{ path: 'x.py', project_id: shared!.id }, 'other_project']
+    ] as const) {
+      expect(
+        (await app.ask('files_write', { chat: 'chat-1', content: 'x', ...args }))?.result,
+        JSON.stringify(args)
+      ).toEqual({ code, message: EXPEDITION_FILES_REFUSALS[code], status: 'refused' })
+    }
+
+    expect(fileCalls(standin).slice(before)).toEqual([])
+    expect(new Set(decisions().map(entry => entry.target))).toEqual(
+      new Set(['athena_folder:write', 'outside_project:write', 'other_project:write'])
+    )
+    expect(standin.paths(pipelines!.id).some(file => file.startsWith('.athena'))).toBe(false)
+  })
+
+  test('a folder at the path, content over the limit, a `"` in the path or no content does nothing', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, pipelines!.id)
+
+    expect((await app.ask('files_write', { chat: 'chat-1', content: 'x', path: 'scripts' }))?.result).toEqual({
+      path: 'scripts',
+      status: 'is_folder'
+    })
+
+    const before = fileCalls(standin).length
+
+    expect(
+      (
+        await app.ask('files_write', {
+          chat: 'chat-1',
+          content: 'x'.repeat(EXPEDITION_FILES_MAX_WRITE_BYTES + 1),
+          path: 'big.txt'
+        })
+      )?.result
+    ).toEqual({ path: 'big.txt', status: 'too_large' })
+    expect((await app.ask('files_write', { chat: 'chat-1', content: 'x', path: 'a"b.txt' }))?.result).toEqual({
+      path: 'a"b.txt',
+      status: 'bad_path'
+    })
+    expect(await app.ask('files_write', { chat: 'chat-1', path: 'x.txt' })).toMatchObject({
+      error: 'bad_request',
+      ok: false
+    })
+    expect(await app.ask('files_write', { chat: 'chat-1', content: 3, path: 'x.txt' })).toMatchObject({
+      error: 'bad_request'
+    })
+    expect(await app.ask('files_ask', { action: 'delete_everything', chat: 'chat-1', path: 'x' })).toMatchObject({
+      error: 'bad_request'
+    })
+    expect(fileCalls(standin).slice(before)).toEqual([])
+  })
+
+  test('under level `read` the write and the hook`s question are refused in main, and only the write is recorded', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin, { level: 'read' })
+
+    await accepted(app, pipelines!.id)
+    const before = fileCalls(standin).length
+
+    for (const [op, args] of [
+      ['files_ask', { action: 'write', path: 'new.py' }],
+      ['files_write', { content: 'x', path: 'new.py' }]
+    ] as const) {
+      expect(await app.ask(op, { chat: 'chat-1', ...args }), op).toMatchObject({
+        error: 'level_not_allowed',
+        message: EXPEDITION_LEVEL_REFUSED_TEXT,
+        ok: false
+      })
+    }
+
+    expect(fileCalls(standin).slice(before)).toEqual([])
+    expect(standin.readFile(pipelines!.id, 'new.py')).toBeUndefined()
+    expect(decisions().map(entry => [entry.id, entry.target])).toEqual([
+      ['expedition_files', 'level_not_allowed:files_write']
+    ])
+  })
+
+  test('in a project the user may only read, the write is refused before any call', async () => {
+    const standin = await standinWith()
+    const [, shared] = standin.projectList()
+    const app = await startFilesApp(standin)
+
+    await accepted(app, shared!.id)
+    const before = fileCalls(standin).length
+
+    expect((await app.ask('files_write', { chat: 'chat-1', content: 'x', path: 'x.txt' }))?.result).toEqual({
+      permission: 'read',
+      status: 'session_read_only'
+    })
+    expect((await app.ask('files_ask', { action: 'write', chat: 'chat-1', path: 'x.txt' }))?.result).toEqual({
+      permission: 'read',
+      status: 'session_read_only'
+    })
+    expect(fileCalls(standin).slice(before)).toEqual([])
+  })
+})
+
 // The real other half, when an athena checkout with its venv is present: the plugin's own `expedition_files`, called
 // as hermes calls it (the route, the model rule's hook, then the tool), against the socket of this build.
 const athenaRepo = process.env.ATHENA_REPO ?? path.join(homedir(), 'Documents/Projects/sickkids/athena')
@@ -633,5 +850,69 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin',
       status: 'refused'
     })
     expect(JSON.stringify([listed, read])).not.toContain(KEY)
+  })
+
+  test('`expedition_files` writes a new file with no card; over one that exists it asks first, and a refusal writes nothing', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin, { checkModels: true, config: allowed })
+
+    await accepted(
+      app,
+      pipelines!.id,
+      'chat-1',
+      async () => (await tool('expedition_session', { project_id: pipelines!.id })).answer
+    )
+
+    const created = await tool('expedition_files', { action: 'write', content: 'print(1)\n', path: 'scripts/new.py' })
+
+    expect(created).toMatchObject({ card: null, ran: true })
+    expect(created.answer).toMatchObject({ created: true, path: 'scripts/new.py', status: 'written' })
+    expect(standin.readFile(pipelines!.id, 'scripts/new.py')?.toString()).toBe('print(1)\n')
+
+    const before = standin.requests.filter(r => r.method === 'POST' && r.path.endsWith('/files')).length
+
+    const refused = await tool(
+      'expedition_files',
+      { action: 'write', content: 'lost\n', path: 'scripts/hello.py' },
+      'reject'
+    )
+
+    expect(refused).toMatchObject({ card: { action: 'approve' }, ran: false })
+    expect(refused.card!.message).toMatch(/scripts\/hello\.py/)
+    expect(refused.card!.message).toMatch(/Pipelines/)
+    expect(refused.card!.message).not.toMatch(/hermes/i)
+    expect(standin.readFile(pipelines!.id, 'scripts/hello.py')?.toString()).toBe('print("hello from the stand-in")\n')
+    expect(standin.requests.filter(r => r.method === 'POST' && r.path.endsWith('/files'))).toHaveLength(before)
+
+    const replaced = await tool('expedition_files', {
+      action: 'write',
+      content: 'print(3)\n',
+      path: 'scripts/hello.py'
+    })
+
+    expect(replaced).toMatchObject({ card: { action: 'approve' }, ran: true })
+    expect(replaced.answer).toMatchObject({ created: false, status: 'written' })
+    expect(replaced.card!.rule_key).not.toBe(refused.card!.rule_key)
+    expect(standin.readFile(pipelines!.id, 'scripts/hello.py')?.toString()).toBe('print(3)\n')
+  })
+
+  test('under level `read`, the plugin`s write gets no card and main refuses it', async () => {
+    const standin = await standinWith()
+    const [pipelines] = standin.projectList()
+    const app = await startFilesApp(standin, { checkModels: true, config: allowed, level: 'read' })
+
+    await accepted(
+      app,
+      pipelines!.id,
+      'chat-1',
+      async () => (await tool('expedition_session', { project_id: pipelines!.id })).answer
+    )
+
+    const write = await tool('expedition_files', { action: 'write', content: 'x', path: 'scripts/hello.py' })
+
+    expect(write).toMatchObject({ card: null, ran: true })
+    expect(write.answer).toMatchObject({ status: 'level_not_allowed' })
+    expect(standin.readFile(pipelines!.id, 'scripts/hello.py')?.toString()).toBe('print("hello from the stand-in")\n')
   })
 })
