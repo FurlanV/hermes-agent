@@ -10,14 +10,15 @@
 // temporary directory:
 //
 //   key                    the key, made on the first run and kept (or the one `--key` gave)
-//   ca.pem                 the throwaway authority that signed its certificate: what an HTTPS client must trust
+//   ca.pem                 the throwaway authority that signed its certificate: what an HTTPS client must trust,
+//                          for ATHENA_EXPEDITION_CA_FILE (../expedition-dev.ts)
 //   server.pem, server-key.pem   its certificate and private key, made on the first run and kept
 //   dev-overrides.json     `expedition.base_url`, for ATHENA_DEV_OVERRIDES_FILE (../client-config.ts)
 //
 // A Desktop build that is not a managed release reads the overrides file when it is started with
-// ATHENA_DEV_OVERRIDES=1. The `expedition` section of the client config has no reader in the Desktop yet (a later
-// slice adds it, and says how the Desktop is told to trust ca.pem); until then the file only names the address.
-// Ctrl-C stops it.
+// ATHENA_DEV_OVERRIDES=1 and ATHENA_DEV_OVERRIDES_FILE, and then takes its loopback address with a port; with
+// ATHENA_EXPEDITION_CA_FILE naming ca.pem it trusts that authority for that address only (slice 38,
+// ../expedition-dev.ts). A managed release ignores all three. athena's docs/f28/try-it has the steps. Ctrl-C stops it.
 
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -145,9 +146,10 @@ say()
 say(`  CA certificate   ${caFile} (${freshCertificate ? 'made now' : 'kept from an earlier run'})`)
 say(`  Dev overrides    ${overridesFile}`)
 say()
-say('A Desktop build that is not a managed release reads the address when started with:')
+say('A Desktop build that is not a managed release reaches it when started with:')
 say(`  ATHENA_DEV_OVERRIDES=1`)
 say(`  ATHENA_DEV_OVERRIDES_FILE=${overridesFile}`)
+say(`  ATHENA_EXPEDITION_CA_FILE=${caFile}`)
 say()
 say('Ctrl-C stops it. Requests are listed below.')
 

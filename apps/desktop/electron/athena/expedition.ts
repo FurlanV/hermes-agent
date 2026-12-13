@@ -37,6 +37,10 @@
 //   comes through `downloadTo`, written into a file while it arrives, never held in memory and never given the agent.
 // - The workbench is trusted as the system trusts it. Tests reach the stand-in (expedition-standin.ts) through
 //   `workbench` (its address, which has a port the config refuses, and its authority); main never sets it.
+//   Slice 38: a Desktop started for development reaches the stand-in through its dev overrides instead
+//   (expedition-dev.ts): with them active, the config may name a loopback address with a port, and for that address
+//   only the authority of `ATHENA_EXPEDITION_CA_FILE` is trusted in place of the system's. A managed release ignores
+//   both (`devOverridesFromEnv`), so there the config's rule and the system's trust are the only ones.
 // - Over guarded IPC (`athena:expedition:status|save|remove|test|pause`, pushed on `athena:expedition:changed`). The
 //   channels are feature row F28's: they are not registered while the row is off, and each call asks the row again.
 //   Only the main frame of
@@ -49,8 +53,7 @@ import type { Writable } from 'node:stream'
 
 import type { BrowserWindow, IpcMain } from 'electron'
 
-import type { AthenaClientConfig } from './client-config'
-import type { ClientConfigSnapshot } from './client-config-types'
+import { type AthenaClientConfig, devOverridesFromEnv } from './client-config'
 import {
   type ExpeditionCallAnswer,
   type ExpeditionCallFailure,
@@ -58,9 +61,10 @@ import {
   type ExpeditionSinkCallAnswer,
   expeditionStatusFailure
 } from './expedition-call'
-import { expeditionConfig } from './expedition-config'
+import { expeditionConfig, type ExpeditionConfigSnapshot } from './expedition-config'
 import { validateExpeditionKey } from './expedition-connection'
 import { ExpeditionCredential } from './expedition-credential'
+import { type ExpeditionDevAuthority, expeditionDevAuthority, isExpeditionDevAddress } from './expedition-dev'
 import {
   type ExpeditionCall,
   expeditionDownload,
@@ -106,8 +110,17 @@ export interface ExpeditionOptions {
   log?: (line: string) => void
   /** Called with the state after each change. */
   onChange?: (state: ExpeditionState) => void
-  /** The current client-config snapshot (null before there is one: the bundled default's section is read then). */
-  snapshot: () => null | Pick<ClientConfigSnapshot, 'config'>
+  /**
+   * The current client-config snapshot (null before there is one: the bundled default's section is read then), and
+   * whether dev overrides are merged into it (slice 38).
+   */
+  snapshot: () => ExpeditionConfigSnapshot | null
+  /**
+   * Slice 38, dev overrides only: the stand-in's authority, trusted for a loopback address while the snapshot's dev
+   * overrides are active (expedition-dev.ts). Main makes it from `ATHENA_EXPEDITION_CA_FILE`, which a managed release
+   * ignores.
+   */
+  devAuthority?: ExpeditionDevAuthority
   /** Tests only: the limits of a request to the workbench (expedition-http.ts), shorter than 30 s. */
   httpLimits?: Partial<ExpeditionHttpLimits>
   /** Tests only: the backoff of the status read (expedition-status.ts), shorter than half a minute. */
@@ -401,11 +414,29 @@ export class Expedition {
     this.changed()
   }
 
-  /** Where a request goes under the current config: null when Expedition is not configured. */
+  /**
+   * Where a request goes under the current config: null when Expedition is not configured. The system's authorities
+   * are trusted, but for the stand-in's address while dev overrides are active (slice 38): then its own authority.
+   */
   target(): ExpeditionTarget | null {
-    const baseUrl = this.baseUrl()
+    const snapshot = this.options.snapshot()
+    const baseUrl = expeditionConfig(snapshot)?.baseUrl ?? null
 
-    return baseUrl === null ? null : (this.options.workbench ?? { baseUrl })
+    if (baseUrl === null) {
+      return null
+    }
+
+    if (this.options.workbench) {
+      return this.options.workbench
+    }
+
+    if (snapshot?.devOverridesActive === true && isExpeditionDevAddress(baseUrl)) {
+      const ca = this.options.devAuthority?.() ?? null
+
+      return ca === null ? { baseUrl } : { baseUrl, ca }
+    }
+
+    return { baseUrl }
   }
 
   private async runTest(input: unknown): Promise<ExpeditionTestResult> {
@@ -586,6 +617,10 @@ export interface InstallExpeditionOptions {
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   /** What encrypts the key on this computer: Electron's `safeStorage` (`electronCredentialCipher`). */
   credentialCipher: HpcCredentialCipher
+  /** Slice 38: where `ATHENA_DEV_OVERRIDES` and `ATHENA_EXPEDITION_CA_FILE` are read (default `process.env`). */
+  env?: Record<string, string | undefined>
+  /** Slice 38: the build's install stamp: a managed release ignores the dev overrides (`devOverridesFromEnv`). */
+  installStamp: unknown
   /** Tests only (see `ExpeditionOptions.httpLimits`). */
   httpLimits?: Partial<ExpeditionHttpLimits>
   /** Tests only (see `ExpeditionOptions.statusTimings`). */
@@ -607,6 +642,13 @@ export function installAthenaExpedition(options: InstallExpeditionOptions): Expe
     return Boolean(current && current.variant !== 'stock' && featureStates(current.config).flag(EXPEDITION_FEATURE))
   }
 
+  // Slice 38: the stand-in's authority, only where dev overrides are allowed (expedition-dev.ts).
+  const devAuthority = expeditionDevAuthority(
+    options.env ?? process.env,
+    devOverridesFromEnv(options.env ?? process.env, options.installStamp),
+    options.log
+  )
+
   const expedition = new Expedition({
     athenaDir: options.athenaDir,
     // Saving and reading the key are row F28's, in the Athena build: with the row off a saved file is left alone.
@@ -616,6 +658,7 @@ export function installAthenaExpedition(options: InstallExpeditionOptions): Expe
       enabled: rowOn,
       log: options.log
     }),
+    devAuthority,
     expiryTimings: options.expiryTimings,
     httpLimits: options.httpLimits,
     log: options.log,

@@ -23,9 +23,14 @@
 // The twin of athena's `Expedition` (strict parse), `expedition_allowed_model_ids` and `expedition_level`; both pass
 // the cases of `fixtures/expedition-config.json`, a byte-equal copy of athena's
 // `tests/client/fixtures/expedition-config.json`.
+//
+// Slice 38: while a snapshot's dev overrides are active (an unmanaged build started with `ATHENA_DEV_OVERRIDES=1`,
+// client-config.ts), `expeditionConfig` also takes a loopback address with a port, the stand-in workbench's
+// (expedition-dev.ts); the rest of the section is checked as above. `expeditionConfigOf`, the twin, never does.
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import type { ClientConfigSnapshot } from './client-config-types'
+import { isExpeditionDevAddress } from './expedition-dev'
 import { sectionAllowedModelIdsOf } from './hpc-allowed-models'
 
 export const EXPEDITION_LEVELS = ['read', 'full'] as const
@@ -43,7 +48,10 @@ export const EXPEDITION_DEFAULT_LEVEL: ExpeditionLevel = 'read'
 export const EXPEDITION_MAX_ALLOWED_MODELS = 64
 
 export interface ExpeditionConfig {
-  /** The workbench's address: `https://` and a host name, with no port, path, trailing `/`, query or user name. */
+  /**
+   * The workbench's address: `https://` and a host name, with no port, path, trailing `/`, query or user name (a
+   * loopback address with a port only while dev overrides are active, slice 38).
+   */
   baseUrl: string
   /** What the agent may do there. */
   level: ExpeditionLevel
@@ -86,13 +94,27 @@ function modelListAccepted(chosen: unknown, known: Set<string>): boolean {
   return ids.length === chosen.length && new Set(ids).size === ids.length
 }
 
+/** What `expeditionConfig` reads of a snapshot: the config, and whether dev overrides are merged into it. */
+export type ExpeditionConfigSnapshot = Pick<ClientConfigSnapshot, 'config'> &
+  Partial<Pick<ClientConfigSnapshot, 'devOverridesActive'>>
+
 /**
  * The workbench, the level and the models under a client-config snapshot: the verified config's `expedition`
  * section, or the bundled default's with no snapshot. Null when the section is one athena's server would refuse:
- * Expedition is then not configured.
+ * Expedition is then not configured. Slice 38: with the snapshot's dev overrides active, a loopback address with a
+ * port is taken too (the stand-in's), and nothing else changes.
  */
-export function expeditionConfig(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): ExpeditionConfig | null {
-  return expeditionConfigOf(snapshot ? snapshot.config : BUNDLED_DEFAULT_CONFIG)
+export function expeditionConfig(snapshot: ExpeditionConfigSnapshot | null): ExpeditionConfig | null {
+  const config = snapshot ? snapshot.config : BUNDLED_DEFAULT_CONFIG
+  const section = isRecord(config) && isRecord(config.expedition) ? config.expedition : null
+
+  if (snapshot?.devOverridesActive === true && section && isExpeditionDevAddress(section.base_url)) {
+    const checked = expeditionConfigOf({ ...config, expedition: { ...section, base_url: EXPEDITION_BASE_URL } })
+
+    return checked && { ...checked, baseUrl: section.base_url }
+  }
+
+  return expeditionConfigOf(config)
 }
 
 /** `expeditionConfig` of a config document itself. */

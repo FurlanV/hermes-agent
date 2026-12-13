@@ -15077,6 +15077,7 @@ const athenaExpedition = installAthenaExpedition({
   athenaDir: path.join(HERMES_HOME, 'athena'),
   clientConfig: athenaClientConfig,
   credentialCipher: electronCredentialCipher(app, safeStorage),
+  installStamp: INSTALL_STAMP,
   ipcMain,
   log: rememberLog
 })

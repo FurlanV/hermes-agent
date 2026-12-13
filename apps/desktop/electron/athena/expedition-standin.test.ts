@@ -659,6 +659,8 @@ describe.skipIf(process.platform === 'win32')('the stand-in workbench a develope
     expect(printed(text, 'Address')).toBe(url)
     expect(key).toMatch(/^standin-expedition-key-[A-Za-z0-9_-]{12}$/)
     expect(text).toContain(`ATHENA_DEV_OVERRIDES_FILE=${path.join(real, 'dev-overrides.json')}`)
+    // Slice 38: and the variable that has a Desktop with dev overrides trust its authority (expedition-dev.ts).
+    expect(text).toContain(`ATHENA_EXPEDITION_CA_FILE=${path.join(real, 'ca.pem')}`)
     expect(JSON.parse(readFileSync(path.join(real, 'dev-overrides.json'), 'utf8'))).toEqual({
       expedition: { base_url: url }
     })

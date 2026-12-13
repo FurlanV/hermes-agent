@@ -3,7 +3,7 @@
 // the channels, and a test cipher in place of Electron's `safeStorage`.
 import { isPolicyIpcChannel } from './backend-policy'
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
-import { AthenaClientConfig } from './client-config'
+import { AthenaClientConfig, type DevOverrides } from './client-config'
 import type { ClientConfigSnapshot } from './client-config-types'
 import { type Expedition, installAthenaExpedition, type InstallExpeditionOptions } from './expedition'
 import { EXPEDITION_CHANNELS } from './expedition-types'
@@ -48,6 +48,8 @@ export interface ExpeditionTestOptions {
   cipher?: HpcCredentialCipher
   /** Merged over the bundled default (an `expedition` section, say). */
   config?: Record<string, unknown>
+  /** Slice 38: the client config's dev overrides (default: not allowed), as `devOverridesFromEnv` gives them. */
+  devOverrides?: DevOverrides
   features?: Record<string, string>
   /** The rest of what main is installed with (the workbench's test trust, timings). */
   install?: Partial<InstallExpeditionOptions>
@@ -76,6 +78,7 @@ export function installExpeditionForTest(options: ExpeditionTestOptions): Expedi
       features: { ...(bundled.features as object), ...options.features },
       managed: { ...(bundled.managed as object), features: 'enforce' }
     },
+    devOverrides: options.devOverrides,
     onChange: snapshot => applyMainPolicies(snapshot),
     variant: options.variant ?? 'athena'
   })
@@ -112,6 +115,8 @@ export function installExpeditionForTest(options: ExpeditionTestOptions): Expedi
     athenaDir: options.athenaDir,
     clientConfig: () => clientConfig,
     credentialCipher: options.cipher ?? testCipher(),
+    env: {},
+    installStamp: null,
     ipcMain: ipc as never,
     log: line => log.push(line),
     ...options.install
