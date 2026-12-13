@@ -11,6 +11,7 @@ import { connectAppUpdate } from '../update/update-store'
 import { connectClientConfig } from './client-config'
 import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
+import { installExpeditionStatusItem } from './expedition-status-item'
 import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
 import { connectHpcClusterChats } from './hpc-cluster-chat'
@@ -52,6 +53,8 @@ installHpcConnectOffers()
 connectHpcModelRefusals()
 // F26 slice 20: which open chats used the HPC cluster (they continue only on models allowed for it).
 connectHpcClusterChats()
+// F28 slice 13: the Expedition item in the status bar, while row F28 is on.
+installExpeditionStatusItem()
 // F27 slices 05 and 06: main's update state, for the update item in the status bar and the card in About.
 connectAppUpdate()
 installAppUpdateStatusItem()

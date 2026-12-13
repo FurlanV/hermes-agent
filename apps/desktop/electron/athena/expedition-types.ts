@@ -13,6 +13,12 @@ export const EXPEDITION_SETTINGS_PAGE_ENTRY = 'settings:expedition'
 /** The form on that page (row F28). */
 export const EXPEDITION_SETTINGS_ENTRY = 'settings-control:expedition'
 
+/** The id of the Expedition item in the status bar (a contribution to `statusBar.right`, slice 13). */
+export const EXPEDITION_STATUS_ITEM_ID = 'athena-expedition'
+
+/** The item's entry in the feature registry (row F28). */
+export const EXPEDITION_STATUS_ITEM_ENTRY = `statusbar:${EXPEDITION_STATUS_ITEM_ID}`
+
 /** The window's channels (mirrored in preload-bridge.ts). Row F28's wildcard (`athena:expedition:*`) covers them. */
 export const EXPEDITION_CHANNELS = Object.freeze({
   /** main → every window: the state after each change. */
@@ -70,9 +76,25 @@ export interface ExpeditionKeyState {
 }
 
 /**
+ * What main knows of the connection with the saved key (slice 13): a read is running (`checking`), the workbench took
+ * the key (`connected`, with the user it named), or the read ended another way and is tried again later
+ * (`unreachable`, with the test's word for why: off the VPN, a certificate, no answer, …). A refused key is said by
+ * `key.refused`, not here.
+ */
+export type ExpeditionConnection =
+  | { failure: ExpeditionTestFailure; state: 'unreachable' }
+  | { state: 'checking' }
+  | { state: 'connected'; username: string }
+
+/**
  * What the window is told of Expedition. Never the key, nor any part of it.
  */
 export interface ExpeditionState {
+  /**
+   * The connection with the saved key (slice 13): left out while nothing is known (no key, a key saved and not read
+   * yet, a refused key).
+   */
+  connection?: ExpeditionConnection
   /**
    * The workbench's address, from the signed client config (`expedition.base_url`). The page shows it and never asks
    * for it. Null when the config's section is one Athena refuses: Expedition is then not configured on this laptop.

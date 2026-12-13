@@ -2897,6 +2897,27 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - The renderer's copy of the last test is `$expeditionTest` (`testExpedition`, `src/athena/managed/expedition.ts`).
   - Tests: `electron/athena/expedition-connection.test.ts` (against the stand-in: every kind, the redirect to
     another stand-in, a typed key, a 401 and a restart), `src/athena/managed/expedition-settings.test.tsx`.
+- **The status bar item (slice 13).** `src/athena/managed/expedition-status-item.tsx`, a `statusBar.right`
+  contribution with id `athena-expedition` (`EXPEDITION_STATUS_ITEM_ID`; entry `statusbar:athena-expedition` of row
+  F28; the item also asks `$expeditionOn`), installed from `managed/boot.ts` (`installExpeditionStatusItem`, which
+  also follows main's state with `connectExpedition`). It says "Expedition ·" and: `not set up` (no workbench, or no
+  key: a click opens Settings › Expedition, `openExpeditionSettings`), `key saved` (not read yet), `checking…`, the
+  user the workbench named, `key refused`, or `unreachable`; otherwise a click opens a popover with the state in words
+  (`expeditionStatusSentence`, words in `EXPEDITION_STATUS`) and "Open settings". No native `title`.
+  - Main (`electron/athena/expedition-status.ts`, `ExpeditionStatus`, held by `Expedition`): once the app is ready
+    (`installAthenaExpedition({ app })`, `Expedition.readAtLaunch`), one status read with `usableKey()`,
+    `validateExpeditionKey` (`POST /api/v2/auth/validate_key`). With no saved key, a key marked refused, row F28 off
+    or no workbench, nothing is sent. A refusal (`key_refused`, `no_audience`) marks the key refused (decision 11)
+    and nothing is read again; any other failure keeps the key and reads again on a backoff
+    (`EXPEDITION_STATUS_TIMINGS.backoffMs`: 30 s, 1, 2, 5, 10 and 15 min, the last repeated). A Test connection of
+    the saved key stands for a read (`ExpeditionStatus.record`); saving or removing a key forgets what was known and
+    drops a waiting read (`forget`). The log says `status read: <word>`.
+  - The window is told `ExpeditionState.connection` (`ExpeditionConnection`, `expedition-types.ts`): `{state:
+    'checking'}`, `{state: 'connected', username}` or `{state: 'unreachable', failure}` (the test's word). It is left
+    out while nothing is known: no key, a key saved and not read yet, a refused key (said by `key.refused`).
+  - Tests: `electron/athena/expedition-status.test.ts` (against the stand-in: no key sends nothing, one read and the
+    user, off the VPN and back at the same address, the backoff, a refusal and a restart, remove and replace, row F28
+    off), `src/athena/managed/expedition-status-item.test.tsx`.
 - **The closed list (slice 45).** `EXPEDITION_CALLS` in `electron/athena/expedition-http.ts` is every call Athena
   makes to the workbench: a method, a path with a `{name}` for each value, and the query names the call takes. A
   caller names a call and gives the values (`params`, `query`); `expeditionRequest` refuses anything else before a
@@ -2927,4 +2948,4 @@ table as well as the F02 and F14 ones.
 | `src/app/settings/index.tsx`        | The view `expedition` (`?tab=expedition`), Settings › Expedition: it is in `SETTINGS_VIEWS`, its page (`AthenaExpeditionSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`expeditionSettingsNavGroup`) follows "HPC cluster" (or "Model") while `useExpeditionSettingsListed` says Expedition is on, and `useExpeditionSettingsStockFallback` sends a stock build's `?tab=expedition` to the Settings home (F28 slice 10) |
 | `src/app/settings/types.ts`         | `SettingsView` gains `'expedition'` (F28 slice 10)                                                                                                                                                                                                         |
 | `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `expeditionPaletteEntries()`, the row that opens Settings › Expedition (`set-expedition`, `sp-expedition`) (F28 slice 10)                                                               |
-| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11)               |
+| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13) |

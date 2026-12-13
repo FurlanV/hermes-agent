@@ -1,5 +1,5 @@
-// Athena Expedition in Electron main (F28 slices 10, 11 and 12): what Settings › Expedition shows, the user's key,
-// and Test connection.
+// Athena Expedition in Electron main (F28 slices 10, 11, 12 and 13): what Settings › Expedition shows, the user's key,
+// Test connection, and the connection the status bar shows.
 //
 // - The workbench's address is the signed client config's (`expedition.base_url`, expedition-config.ts), read each
 //   time it is asked for, so a config sync takes effect with no restart. The user cannot change it: a typed address
@@ -15,6 +15,10 @@
 //   A timeout, a name that does not resolve or any other failure never marks it. The answer is a stable word with a
 //   fixed text on the page (`EXPEDITION_TEST_FAILURES`), or the user name the workbench answered; no answer and no
 //   log line carries the key.
+// - The connection (slice 13, expedition-status.ts): once the app is ready, main makes one status read with the saved
+//   key (`readAtLaunch`); with none, or one marked refused, nothing is sent. A refused read marks the key; an
+//   unreachable workbench is read again on a backoff. A Test connection of the saved key stands for a read; saving or
+//   removing a key forgets what was known. The state carries it as `connection` (never the key).
 // - The workbench is trusted as the system trusts it. Tests reach the stand-in (expedition-standin.ts) through
 //   `workbench` (its address, which has a port the config refuses, and its authority); main never sets it.
 // - Over guarded IPC (`athena:expedition:status|save|remove|test`, pushed on `athena:expedition:changed`). The
@@ -31,6 +35,7 @@ import { expeditionConfig } from './expedition-config'
 import { validateExpeditionKey } from './expedition-connection'
 import { ExpeditionCredential } from './expedition-credential'
 import type { ExpeditionHttpLimits, ExpeditionTarget } from './expedition-http'
+import { EXPEDITION_REFUSING, ExpeditionStatus, type ExpeditionStatusTimings } from './expedition-status'
 import {
   checkExpeditionKey,
   EXPEDITION_CHANNELS,
@@ -58,6 +63,8 @@ export interface ExpeditionOptions {
   snapshot: () => null | Pick<ClientConfigSnapshot, 'config'>
   /** Tests only: the limits of a request to the workbench (expedition-http.ts), shorter than 30 s. */
   httpLimits?: Partial<ExpeditionHttpLimits>
+  /** Tests only: the backoff of the status read (expedition-status.ts), shorter than half a minute. */
+  statusTimings?: Partial<ExpeditionStatusTimings>
   /**
    * Tests only: the stand-in workbench in place of the config's address (its own has a port, which the config refuses),
    * and its authority in place of the system's. Main never sets it: there the config's address and the system's trust
@@ -66,18 +73,26 @@ export interface ExpeditionOptions {
   workbench?: ExpeditionTarget
 }
 
-/** What the workbench answers of a key that is not the user's to use: kept and marked refused (decision 11). */
-const REFUSING: ReadonlySet<ExpeditionTestFailure> = new Set(['key_refused', 'no_audience'])
-
 export class Expedition {
   /** Who is told when the key is removed (`onRemoved`). */
   private readonly removedListeners = new Set<() => void>()
   private readonly log: (line: string) => void
   /** The connection test that is running (a second request gets its answer). */
   private testing: null | Promise<ExpeditionTestResult> = null
+  /** The connection with the saved key, read at launch and on a backoff (slice 13). */
+  private readonly status: ExpeditionStatus
 
   constructor(private readonly options: ExpeditionOptions) {
     this.log = options.log ?? (() => {})
+    this.status = new ExpeditionStatus({
+      check: (target, key) => validateExpeditionKey(target, key, options.httpLimits),
+      key: () => options.credential.usableKey(),
+      log: this.log,
+      markRefused: () => options.credential.markRefused(),
+      onChange: () => void this.changed(),
+      target: () => this.target(),
+      timings: options.statusTimings
+    })
   }
 
   /** The user's key on this computer. Only main reads it. */
@@ -91,7 +106,18 @@ export class Expedition {
   }
 
   state(): ExpeditionState {
-    return { baseUrl: this.baseUrl(), key: this.options.credential.state() }
+    const key = this.options.credential.state()
+    const connection = key.saved && !key.refused ? this.status.current() : null
+
+    return { baseUrl: this.baseUrl(), ...(connection ? { connection } : {}), key }
+  }
+
+  /**
+   * The status read at launch (slice 13): one, with the saved key, once the app is ready. Nothing is sent with no key,
+   * one marked refused, row F28 off or no workbench. Answers when the first read ended.
+   */
+  readAtLaunch(): Promise<void> {
+    return this.status.atLaunch()
   }
 
   /**
@@ -106,6 +132,8 @@ export class Expedition {
     }
 
     this.options.credential.save(checked.key)
+    // A new key: nothing is known of it until it is read or tested.
+    this.status.forget()
 
     return { ok: true, state: this.changed() }
   }
@@ -152,8 +180,15 @@ export class Expedition {
       } else {
         this.options.credential.save(typed)
       }
-    } else if (typed === null && REFUSING.has(outcome.failure)) {
-      this.options.credential.markRefused()
+
+      this.status.record(outcome)
+    } else if (typed === null) {
+      if (EXPEDITION_REFUSING.has(outcome.failure)) {
+        this.options.credential.markRefused()
+      }
+
+      // What the test of the saved key found stands for a status read.
+      this.status.record(outcome)
     }
 
     this.log(`[athena] expedition: connection test: ${'failure' in outcome ? outcome.failure : 'passed'}`)
@@ -189,6 +224,7 @@ export class Expedition {
   /** Remove the key: the file and the key in memory. Whatever was agreed with the key is over (`onRemoved`). */
   remove(): ExpeditionState {
     this.options.credential.remove()
+    this.status.forget()
 
     for (const listener of this.removedListeners) {
       listener()
@@ -252,6 +288,8 @@ export function expeditionWindowChannel(
 
 export interface InstallExpeditionOptions {
   allWindows: () => readonly Window[]
+  /** `whenReady()`: from then on the secret store can be asked for the saved key, and the status read is made. */
+  app?: { whenReady: () => Promise<unknown> }
   athenaDir: string
   /** The running client-config source: its snapshot says whether row F28 is on, and names the workbench. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
@@ -259,6 +297,8 @@ export interface InstallExpeditionOptions {
   credentialCipher: HpcCredentialCipher
   /** Tests only (see `ExpeditionOptions.httpLimits`). */
   httpLimits?: Partial<ExpeditionHttpLimits>
+  /** Tests only (see `ExpeditionOptions.statusTimings`). */
+  statusTimings?: Partial<ExpeditionStatusTimings>
   /** Tests only: the stand-in workbench and its authority (see `ExpeditionOptions.workbench`). Main never sets it. */
   workbench?: ExpeditionTarget
   ipcMain: Pick<IpcMain, 'handle'>
@@ -291,8 +331,12 @@ export function installAthenaExpedition(options: InstallExpeditionOptions): Expe
       }
     },
     snapshot: () => options.clientConfig()?.snapshot() ?? null,
+    statusTimings: options.statusTimings,
     workbench: options.workbench
   })
+
+  // Slice 13: one status read with the saved key once the app is ready (the secret store answers only then).
+  void options.app?.whenReady().then(() => expedition.readAtLaunch())
 
   // The channels are row F28's, so the IPC guard registers them only while the row lets it (policy-seams.ts).
   // Under `managed.features: report` it registers them whatever the row says: each call asks the row again.
