@@ -31,6 +31,29 @@ export const HPC_SOCKET_POINTER_FILE = 'hpc-socket.json'
 /** In `$HERMES_HOME/athena`: the Unix socket, when that path is short enough to bind. */
 export const HPC_SOCKET_FILE = 'hpc.sock'
 
+/**
+ * The names of one socket server's files (F28 slice 05: a second server, with its own pointer file, can listen beside
+ * the HPC's). The protocol, the handshake and the limits are the same for every server; only these names differ.
+ */
+export interface HpcSocketFiles {
+  /** In `$HERMES_HOME/athena`: the pointer file the plugin reads (`hpc-socket.json`). */
+  pointer: string
+  /** In `$HERMES_HOME/athena`: the Unix socket, when that path is short enough (`hpc.sock`). */
+  socket: string
+  /**
+   * The word in the other names (`hpc`): the short socket path `<stem>-<12 hex>.sock`, when the Profile's path is too
+   * long, and the Windows named pipe `athena-<stem>-<16 hex>`.
+   */
+  stem: string
+}
+
+/** The HPC socket's files: `hpc-socket.json` and `hpc.sock`. */
+export const HPC_SOCKET_FILES: HpcSocketFiles = Object.freeze({
+  pointer: HPC_SOCKET_POINTER_FILE,
+  socket: HPC_SOCKET_FILE,
+  stem: 'hpc'
+})
+
 export const HPC_SOCKET_MAX_LINE_BYTES = 8 * 1024 * 1024
 
 /**
@@ -62,6 +85,8 @@ export interface HpcSocketPointer {
  * - `model_not_allowed`: the request's route is not a model the client config allows to use the HPC tools, or it
  *   names none (F26, hpc-model-route.ts);
  * - `unknown_op`: this build has no such operation (a newer plugin);
+ * - `level_not_allowed`: the operation needs more than the level the client config gives the user's role (F28 slice
+ *   15: only a server given `levelAllowed` answers it; the HPC's never does);
  * - `timeout`: the operation's deadline passed;
  * - `too_large`: the result does not fit a line;
  * - `failed`: the operation threw.
@@ -69,6 +94,7 @@ export interface HpcSocketPointer {
 export type HpcSocketErrorCode =
   | 'bad_request'
   | 'failed'
+  | 'level_not_allowed'
   | 'model_not_allowed'
   | 'paused'
   | 'timeout'
@@ -77,10 +103,15 @@ export type HpcSocketErrorCode =
   | 'unavailable'
   | 'unknown_op'
 
+/** A text for each word: what a server tells its plugin (F28 slice 05: each server has its own). */
+export type HpcSocketErrorTexts = Readonly<Record<HpcSocketErrorCode, string>>
+
 /** What the plugin is told with each word. Fixed texts: nothing of the request or of an exception is in them. */
-export const HPC_SOCKET_ERRORS: Readonly<Record<HpcSocketErrorCode, string>> = {
+export const HPC_SOCKET_ERRORS: HpcSocketErrorTexts = {
   bad_request: 'Athena could not read this HPC request.',
   failed: 'Athena could not carry out this HPC request.',
+  // Never answered by the HPC's server, which has no levels (F28 slice 15); here because every server has a text.
+  level_not_allowed: 'The administrator does not let your role make this HPC request in Athena, so nothing was done.',
   // The same text as the plugin's own refusal (athena `constants.MODEL_NOT_ALLOWED_TEXT`): it names no model.
   model_not_allowed:
     'The HPC cluster tools do not work with the model this chat is on: the administrator allows them only for certain models. Nothing was sent to the cluster. Stop working on the cluster. Tell the user to switch this chat to a model that may use the HPC cluster, and do not try to reach the cluster another way.',

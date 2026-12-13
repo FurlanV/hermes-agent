@@ -11,6 +11,8 @@
 //   never run on Windows (the check for a person is athena `docs/f19/spike05/`).
 // - The pointer file, `<athenaDir>/hpc-socket.json` (hpc-socket-types.ts `HpcSocketPointer`), is written whole and
 //   renamed into place, mode 0600, once main listens, and removed when it stops. The plugin reads only this file.
+// - Every name above is the HPC socket's (`HPC_SOCKET_FILES`, the default). A second server passes its own
+//   (`HpcSocketFiles`, F28 slice 05): its pointer file, its socket, and the word in its short path and pipe name.
 
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -18,7 +20,7 @@ import { connect } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import path from 'node:path'
 
-import { HPC_SOCKET_FILE, HPC_SOCKET_POINTER_FILE, type HpcSocketPointer } from './hpc-socket-types'
+import { HPC_SOCKET_FILES, type HpcSocketFiles, type HpcSocketPointer } from './hpc-socket-types'
 
 /** The longest socket path main binds, in bytes: under what Python's `connect` takes on macOS (103). */
 export const MAX_SOCKET_PATH_BYTES = 100
@@ -31,6 +33,8 @@ export interface HpcSocketEndpoint {
 export interface HpcSocketEndpointOptions {
   /** `$HERMES_HOME/athena`. */
   athenaDir: string
+  /** The names of the socket and its pointer file (default: the HPC socket's, `HPC_SOCKET_FILES`). */
+  files?: HpcSocketFiles
   /** Tests (default: this computer's). */
   platform?: NodeJS.Platform
   /** Tests: where the folder of the short path is made (default: `XDG_RUNTIME_DIR`, else the temp directory). */
@@ -61,11 +65,13 @@ function privateRuntimeFolder(base: string): string {
 
 /** Where main listens for this Profile. Throws (with a reason for the log) when there is no safe place. */
 export function chooseHpcSocketEndpoint(options: HpcSocketEndpointOptions): HpcSocketEndpoint {
+  const files = options.files ?? HPC_SOCKET_FILES
+
   if ((options.platform ?? process.platform) === 'win32') {
-    return { path: `\\\\.\\pipe\\athena-hpc-${randomBytes(8).toString('hex')}`, transport: 'pipe' }
+    return { path: `\\\\.\\pipe\\athena-${files.stem}-${randomBytes(8).toString('hex')}`, transport: 'pipe' }
   }
 
-  const inProfile = path.join(options.athenaDir, HPC_SOCKET_FILE)
+  const inProfile = path.join(options.athenaDir, files.socket)
 
   if (Buffer.byteLength(inProfile) <= MAX_SOCKET_PATH_BYTES) {
     return { path: inProfile, transport: 'unix' }
@@ -74,7 +80,7 @@ export function chooseHpcSocketEndpoint(options: HpcSocketEndpointOptions): HpcS
   const folder = privateRuntimeFolder(options.runtimeDir ?? (process.env.XDG_RUNTIME_DIR || tmpdir()))
   // Named after the Profile, so two Profiles of one user do not meet.
   const tag = createHash('sha256').update(options.athenaDir).digest('hex').slice(0, 12)
-  const short = path.join(folder, `hpc-${tag}.sock`)
+  const short = path.join(folder, `${files.stem}-${tag}.sock`)
 
   if (Buffer.byteLength(short) > MAX_SOCKET_PATH_BYTES) {
     throw new Error(`no socket path of ${MAX_SOCKET_PATH_BYTES} bytes or less (${short})`)
@@ -124,10 +130,13 @@ export async function clearStaleSocket(socketPath: string, probeTimeoutMs: numbe
   return true
 }
 
-const pointerPath = (athenaDir: string): string => path.join(athenaDir, HPC_SOCKET_POINTER_FILE)
-
-export function writeHpcSocketPointer(athenaDir: string, pointer: HpcSocketPointer): void {
-  const file = pointerPath(athenaDir)
+/** Write the pointer file, `name` in `athenaDir` (default: the HPC socket's, `hpc-socket.json`). */
+export function writeHpcSocketPointer(
+  athenaDir: string,
+  pointer: HpcSocketPointer,
+  name: string = HPC_SOCKET_FILES.pointer
+): void {
+  const file = path.join(athenaDir, name)
   const tmp = `${file}.${process.pid}.tmp`
 
   writeFileSync(tmp, `${JSON.stringify(pointer)}\n`, { mode: 0o600 })
@@ -142,8 +151,8 @@ export function writeHpcSocketPointer(athenaDir: string, pointer: HpcSocketPoint
 }
 
 /** Remove the pointer file of this launch. One another Athena wrote since (another token) is not ours to remove. */
-export function removeHpcSocketPointer(athenaDir: string, token: string): void {
-  const file = pointerPath(athenaDir)
+export function removeHpcSocketPointer(athenaDir: string, token: string, name: string = HPC_SOCKET_FILES.pointer): void {
+  const file = path.join(athenaDir, name)
 
   try {
     if ((JSON.parse(readFileSync(file, 'utf8')) as Partial<HpcSocketPointer>).token === token) {

@@ -2816,3 +2816,663 @@ when the user asks, and restarts to install it when the user says so. Before F27
   the app's environment (`updateLauncherCommand`, win32). It is detached and hidden, so it outlives the app, and the
   launcher logs by itself. Not run on a Windows PC yet (F27 slice 11).
 
+## Expedition (F28)
+
+The agent on the hospital's Cloudera AI Workbench ("Expedition"), with the user's own workbench key, modelled on the
+HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.md`.
+
+- **Feature row `F28`** (`disable`, area "Expedition", before F27): entries `settings:expedition`,
+  `settings-control:expedition`, `ipc:athena:expedition:*`, `route:/expedition` and `statusbar:athena-expedition`.
+  Off by default until the walk-through on the real workbench. `features.json` does not carry a row's entries, so
+  adding `settings:expedition` (slice 10) did not change it.
+- **The workbench's address** (slice 08): `electron/athena/expedition-config.ts`, `expeditionConfig(snapshot)`, from
+  the signed client config's `expedition` section, read each time it is asked for. The user cannot change it.
+- **The stand-in for development (slice 38).** `electron/athena/expedition-dev.ts`. A build that is not a managed
+  release, started with `ATHENA_DEV_OVERRIDES=1` (`devOverridesFromEnv`), reaches the stand-in workbench
+  (`node electron/athena/dev/expedition-standin.ts`): while the snapshot's dev overrides are active,
+  `expeditionConfig` takes a loopback `expedition.base_url` with a port (`isExpeditionDevAddress`), which the
+  stand-in writes into its `dev-overrides.json`; and for that address only, `Expedition.target` trusts the PEM file
+  `ATHENA_EXPEDITION_CA_FILE` names (the stand-in's `ca.pem`, `expeditionDevAuthority`) in place of the system's
+  authorities. A managed release, or a start without the variable, refuses the port and trusts the system only.
+  `expeditionConfigOf`, athena's twin, is unchanged. Tests: `electron/athena/expedition-dev.test.ts`. The guide is
+  athena's `docs/f28/try-it`.
+- **Settings › Expedition (slice 10).** The view `expedition` (`/settings?tab=expedition`), listed in the sidebar
+  after "HPC cluster" (after "Model" while the HPC cluster is off), `src/athena/managed/expedition-settings-page.tsx`.
+  Its entry is `settings:expedition` on row `F28`, so with the row off the sidebar, the route guard, the command
+  palette (`set-expedition`, `sp-expedition`), the settings search and the deep links leave it out. A stock build
+  has no filter, so the sidebar entry and the palette row also ask `$expeditionOn`, and a `?tab=expedition` link
+  lands on the Settings home there. The page (`src/athena/managed/expedition-settings.tsx`, words in
+  `EXPEDITION_SETTINGS`) shows the workbench's address, read-only, and whether a key is saved; "Not set up" when the
+  config's section is one Athena refuses.
+  - Main: `electron/athena/expedition.ts` (`Expedition`, `installAthenaExpedition`), over
+    `athena:expedition:status`, pushed on `athena:expedition:changed` (`EXPEDITION_CHANNELS`,
+    `electron/athena/expedition-types.ts`); preload `window.athenaDesktop.expedition`. Each channel is behind
+    `expeditionWindowChannel`, the twin of the HPC's `hpcWindowChannel`: an Athena build, row F28 on, and a sender
+    that is the main frame of one of the app's windows.
+  - The renderer's copy is `$expedition` (`src/athena/managed/expedition.ts`), asked again after each config change
+    while the row is on, null while it is off.
+  - Tests: `electron/athena/expedition.test.ts`, `src/athena/managed/expedition-settings-page.test.tsx`,
+    `electron/athena/feature-registry-f28.test.ts`. `electron/athena/expedition.test-helper.ts` installs main for
+    the tests (a stand-in `ipcMain` behind the real IPC guard, one app window, a test cipher).
+- **The key (slice 11).** A password field and "Save key" on Settings › Expedition. The key is saved when it is
+  entered, with no tick box (decision 14): `athena:expedition:save` (`{ key }`, preload `expedition.save(key)`) hands
+  it to main once; main checks it (`checkExpeditionKey`, `expedition-types.ts`: one line of visible ASCII, at most
+  4096 characters, trimmed) and encrypts it with `safeStorage` (`electronCredentialCipher`) into
+  `$HERMES_HOME/athena/expedition-credential.bin` (`AEXPCRED`, version 1, `{"key"}`; mode 0600, through a temporary
+  file), with the HPC's store (`HpcSecretStore` and `EXPEDITION_KEY_FORMAT` in
+  `electron/athena/expedition-credential.ts`, class `ExpeditionCredential`). The field is cleared after a save.
+  - The window is told `key: {saved, canSave, reason, refused}` (`ExpeditionKeyState`) and never the key nor any part
+    of it; the page says "Saved" (decision 13). No log line names it.
+  - With no secret store (`no_secret_store`, or `unavailable` once a save found it so) nothing is written: the key is
+    held in memory until Athena quits, and the page says so. A key that could not be written removes the one saved
+    before.
+  - Another key overwrites the file. "Remove key" (`athena:expedition:remove`) deletes the file, forgets the key in
+    memory and tells `Expedition.onRemoved` listeners (the agent's sessions, a later slice).
+  - A refused key is kept and marked refused (decision 11): `ExpeditionCredential.markRefused`, kept as
+    `keyRefused` in `$HERMES_HOME/athena/expedition.json` (`expedition-settings.ts`, no secret) so it holds after a
+    restart. `usableKey()` is null while it is refused: what Athena sends by itself; `key()` is what the user's own
+    test sends. Saving or removing a key forgets the mark.
+  - Saving and reading are row F28's, in the Athena build: with the row off nothing is saved or read, and a file
+    that is there is left alone.
+  - The page says in three steps how to make a key on the workbench (for Athena alone, the audience "API", an expiry
+    date) and opens the workbench's address (`openExternalLink`). Athena never makes, lists or deletes a key.
+  - Tests: `electron/athena/expedition-credential.test.ts`, `src/athena/managed/expedition-settings.test.tsx`.
+- **Test connection (slice 12).** "Test connection" in the page's strip (`athena:expedition:test`, preload
+  `expedition.test(key?)`; `Expedition.test` in `electron/athena/expedition.ts`). One call,
+  `POST /api/v2/auth/validate_key` with `{"audience": "API"}` (`validateExpeditionKey`,
+  `electron/athena/expedition-connection.ts`), which answers `{valid, username, message}`: a valid key shows the user
+  the workbench named. It tests the saved key, or the key in the field, which main saves only when the workbench
+  takes it (the field is then cleared); a failed test saves nothing.
+  - **`electron/athena/expedition-http.ts`** is the one place that adds `authorization: Bearer <key>`
+    (`expeditionRequest(target, call, key, { body, limits, params, query })`). A caller names a call of the closed
+    list, `EXPEDITION_CALLS` (slice 45, below); the address is the workbench's
+    origin over https (`expeditionUrl`). No redirect is followed (`redirected`), a request has 30 s in all and an
+    answer a 1 MiB cap (`EXPEDITION_HTTP_LIMITS`), no proxy, a new connection each time. Failures are words only:
+    `unreachable`, `certificate`, `no_answer`, `redirected`, `not_json`, `too_large`.
+  - **Trust and address.** Main trusts the workbench as the system does: Node's default authorities plus the
+    system's store (`installSystemCaTrust`), and the address is `expeditionConfig(snapshot).baseUrl`, asked at each
+    test. Tests reach the stand-in through `installAthenaExpedition({ workbench: { baseUrl: standin.url, ca:
+    standin.ca }, httpLimits })`: its address has a port, which the config refuses, and its authority is a throwaway
+    one; the config must still name a workbench. Main never passes `workbench`, so a running Desktop cannot yet be
+    pointed at the stand-in (`dev/expedition-standin.ts`); that is left to the try-it guide (slice 38).
+  - The failure kinds (`ExpeditionTestFailure`), each with a fixed text (`EXPEDITION_TEST_FAILURES`,
+    `electron/athena/expedition-types.ts`): `not_configured`, `no_key`, `unreachable` and `not_a_workbench` (both
+    say the workbench is reached only from the hospital network or its VPN), `certificate`, `key_refused` (401, or
+    `valid: false`), `no_audience` (the workbench's message names the audience: make a key with the audience "API"),
+    `not_permitted` (403), `no_answer` (the limit passed) and `workbench_error` (another status, 5xx say).
+  - A test of the saved key that ends `key_refused` or `no_audience` keeps the key and marks it refused (decision
+    11); one that passes clears the mark. A timeout, an unreachable workbench, a certificate or a redirect never
+    marks it. No answer, push or log line carries the key; the log says `connection test: <word>`.
+  - The renderer's copy of the last test is `$expeditionTest` (`testExpedition`, `src/athena/managed/expedition.ts`).
+  - Tests: `electron/athena/expedition-connection.test.ts` (against the stand-in: every kind, the redirect to
+    another stand-in, a typed key, a 401 and a restart), `src/athena/managed/expedition-settings.test.tsx`.
+- **The status bar item (slice 13).** `src/athena/managed/expedition-status-item.tsx`, a `statusBar.right`
+  contribution with id `athena-expedition` (`EXPEDITION_STATUS_ITEM_ID`; entry `statusbar:athena-expedition` of row
+  F28; the item also asks `$expeditionOn`), installed from `managed/boot.ts` (`installExpeditionStatusItem`, which
+  also follows main's state with `connectExpedition`). It says "Expedition ·" and: `not set up` (no workbench, or no
+  key: a click opens Settings › Expedition, `openExpeditionSettings`), `key saved` (not read yet), `checking…`, the
+  user the workbench named, `key refused`, or `unreachable`; otherwise a click opens a popover with the state in words
+  (`expeditionStatusSentence`, words in `EXPEDITION_STATUS`) and "Open settings". No native `title`.
+  - Main (`electron/athena/expedition-status.ts`, `ExpeditionStatus`, held by `Expedition`): once the app is ready
+    (`installAthenaExpedition({ app })`, `Expedition.readAtLaunch`), one status read with `usableKey()`,
+    `validateExpeditionKey` (`POST /api/v2/auth/validate_key`). With no saved key, a key marked refused, row F28 off
+    or no workbench, nothing is sent. A refusal (`key_refused`, `no_audience`) marks the key refused (decision 11)
+    and nothing is read again; any other failure keeps the key and reads again on a backoff
+    (`EXPEDITION_STATUS_TIMINGS.backoffMs`: 30 s, 1, 2, 5, 10 and 15 min, the last repeated). A Test connection of
+    the saved key stands for a read (`ExpeditionStatus.record`); saving or removing a key forgets what was known and
+    drops a waiting read (`forget`). The log says `status read: <word>`.
+  - The window is told `ExpeditionState.connection` (`ExpeditionConnection`, `expedition-types.ts`): `{state:
+    'checking'}`, `{state: 'connected', username}` or `{state: 'unreachable', failure}` (the test's word). It is left
+    out while nothing is known: no key, a key saved and not read yet, a refused key (said by `key.refused`).
+  - Tests: `electron/athena/expedition-status.test.ts` (against the stand-in: no key sends nothing, one read and the
+    user, off the VPN and back at the same address, the backoff, a refusal and a restart, remove and replace, row F28
+    off), `src/athena/managed/expedition-status-item.test.tsx`.
+- **Before a key expires (slice 47).** Once a day while connected, main reads the user's key list,
+  `GET /api/v2/users/{username}/v2_keys` (the closed list's `listKeys`, a read; the user name is the one
+  `validate_key` answered), in `electron/athena/expedition-key-expiry.ts` (`readExpeditionKeyList`,
+  `ExpeditionKeyExpiry`, held by `Expedition`). Of each key only its comment (one line, at most 200 characters) and
+  its expiry date are kept; the keys that expire within 14 days (`EXPEDITION_EXPIRY_WARNING_DAYS`), the soonest first,
+  are told to the window as `ExpeditionState.expiring` (`ExpeditionExpiringKey {comment, expiresAt}`), left out when
+  none does. The workbench does not say which listed key is the saved one, so every key of the user's is named.
+  - The first read is made when a status read or a passing Test connection finds the connection, the next a day after
+    (`EXPEDITION_KEY_EXPIRY_TIMINGS.everyMs`), and only while connected (`ExpeditionStatus`'s `onConnection` drives
+    `whileConnected` and `pause`). A failed read keeps the last warnings and is tried a day later. Saving or removing
+    a key forgets them. The log says only `key list read: <word>`; nothing of the list is written to a file.
+  - The warnings are for the window only: never for the agent. A later slice that reports Expedition to the agent
+    (the socket's status) must not carry `expiring`.
+  - Settings › Expedition shows a warning under the strip (`athena-expedition-expiry`): each key's comment and date,
+    how to make a new one, and why every key is named. The status item adds "· key expires <date>" for the soonest,
+    and its popover names each key (`src/athena/managed/expedition-expiry.ts`, words in `EXPEDITION_EXPIRY`).
+  - Tests: `electron/athena/expedition-key-expiry.test.ts` (against the stand-in's `keys`),
+    `src/athena/managed/expedition-settings.test.tsx`, `src/athena/managed/expedition-status-item.test.tsx`.
+- **The closed list (slice 45).** `EXPEDITION_CALLS` in `electron/athena/expedition-http.ts` is every call Athena
+  makes to the workbench: a method, a path with a `{name}` for each value, and the query names the call takes. A
+  caller names a call and gives the values (`params`, `query`); `expeditionRequest` refuses anything else before a
+  connection is opened, with `ExpeditionCallRefused` (`unknown_call`, `bad_parameter`, `bad_query`; the message names
+  no value). Each value passes its parameter's pattern (`EXPEDITION_PARAMETERS`: `project_id`, `job_id`, `run_id`,
+  `username`, `path`, `trash_path`) before it is put into the path, each segment percent-encoded: no `/..`, `?`, `#`,
+  `%` or `:` (a colon is only the call's own verb, `:download` or `:stop`, in the fixed path). `trash_path` is a path
+  under `.athena/trash/`, the only place a delete may name.
+  - A later slice adds its call to `EXPEDITION_CALLS` and to the pinned list in `electron/athena/expedition-http.test.ts`
+    in the same commit, e.g. `listJobs: Object.freeze({ method: 'GET', path:
+    '/api/v2/projects/{project_id}/jobs', query: ['page_size', 'page_token'] })`, and calls
+    `expeditionRequest(target, 'listJobs', key, { params: { project_id }, query: { page_size: 50 } })`. The params
+    are typed from the path.
+  - The test also refuses, for any later list, a call that makes, rotates or deletes a key, a delete other than
+    `DELETE /api/v2/projects/{project_id}/files/{trash_path}`, a write outside a project's files and jobs, and every
+    path of collaborators, teams, quotas (but the user's own, `GET /api/v2/usersquota`), site settings, runtimes (but
+    reading them), credentials, applications, models and experiments.
+  - Tests: `electron/athena/expedition-http.test.ts` (the pinned list, the rules, refusals with nothing sent to the
+    stand-in, every pattern).
+- **The Expedition socket and `expedition_status` (slice 14).** `electron/athena/expedition-socket.ts`
+  (`installAthenaExpeditionSocket`, from `electron/main.ts`) is a second `HpcSocketServer` (slice 05), with its own
+  files (`EXPEDITION_SOCKET_FILES`: `$HERMES_HOME/athena/expedition-socket.json`, `expedition.sock`, stem
+  `expedition`, so the short path is `expedition-<12 hex>.sock` and the Windows pipe
+  `\\.\pipe\athena-expedition-<16 hex>`, the plugin's `PIPE_PREFIX`), its own texts (`EXPEDITION_SOCKET_ERRORS`)
+  and label `expedition socket`. The protocol is the HPC's; athena's `client/athena_expedition` speaks the other
+  half. Main listens and writes the pointer file only while row F28 is on in an Athena build, and stops when it goes
+  off and when the app quits; `admit` asks the row for every request (`unavailable`). The model rule is slice 17's.
+  - Its operation `status` (`electron/athena/expedition-status-op.ts`, `expeditionStatusOp`) answers `{status,
+    username?}` with one of five words (`EXPEDITION_STATUS_WORDS`), from `Expedition.state()` in this order:
+    `not_configured` (`baseUrl` null), `no_key` (no key held), `key_refused` (`key.refused`: a 401 or a key without
+    the audience "API"), `connected` (`connection.state` `connected`, with its user name when the workbench gave
+    one), and `unreachable` for every other end of a read (off the VPN, a certificate, no answer, not the workbench,
+    a 403, a 5xx). Connected answers from what main knows; with nothing known yet, a read under way or a failed last
+    read, it makes one status read now (`Expedition.readConnection`, `ExpeditionStatus.readNow`: a running read is
+    waited for, a backoff skipped), the status bar's own read, then answers. The answer is built field by field:
+    never the key, never `expiring` or anything else of the key list. It opens no dialog.
+  - While row F19 or F28 is on, `HERMES_YOLO_MODE` is not handed to the backend (`backend-approval-env.ts`).
+  - Tests: `electron/athena/expedition-socket.test.ts` (row off, each word against the stand-in through the real
+    `Expedition`, no answer holds the key or the key list, and the real `athena_expedition` plugin's
+    `expedition_status` when an athena checkout is present), `electron/athena/backend-approval-env.test.ts`.
+- **Pause Expedition access (slice 16).** A switch in Settings › Expedition's "Access" group
+  (`athena-expedition-pause`, words in `EXPEDITION_SETTINGS`), over `athena:expedition:pause` (`{ paused }`, preload
+  `expedition.pause(paused)`, renderer `pauseExpedition`). Main: `Expedition.setPaused`, `Expedition.paused` and
+  `Expedition.onPause(listener)` (`electron/athena/expedition.ts`), kept as `paused` in `$HERMES_HOME/athena/
+  expedition.json` (`readExpeditionPaused` / `writeExpeditionPaused`, `expedition-settings.ts`), so it holds after a
+  restart; removing the key or a refused mark keeps it, only the switch ends it. The window is told
+  `ExpeditionState.paused: true`, and the strip says "Paused".
+  - The Expedition socket's `admit` answers every request `paused` (`EXPEDITION_SOCKET_ERRORS.paused`), whatever its
+    operation, before it is looked up; turning the switch on answers the requests under way at once
+    (`HpcSocketServer.pause`, from the socket's own `onPause`). The agent's dialogs close on the same news: a later
+    slice's session or job dialog subscribes with `Expedition.onPause(now => now && closeDialogs())`.
+  - Runs on the workbench go on. Test connection, the status bar's read and every window channel are the user's,
+    so they still work while paused.
+  - Tests: `electron/athena/expedition-pause.test.ts` (every request refused with nothing sent, a request under way,
+    the listeners, the file and a restart, Test connection while paused, the channel off with the row and in a stock
+    build, the real plugin's words), `src/athena/managed/expedition-settings.test.tsx`;
+    `electron/athena/expedition-socket.test-helper.ts` installs main with the socket for the tests.
+- **The level (slice 15).** `electron/athena/expedition-level.ts`. The role's level is
+  `expeditionConfig(snapshot).level` (`expeditionLevelOf`; `read` for a section Athena refuses), read from the
+  verified snapshot at every request and call, so a config sync takes effect with no restart. `full` allows all,
+  `read` only what needs `read` (`expeditionLevelAllows`); what declares nothing needs `full`.
+  - Socket: each operation is an `ExpeditionSocketOp` (`HpcSocketOp` plus `level` and `tool`, the plugin's tool
+    name) in `expeditionSocketOps` (`electron/athena/expedition-socket.ts`); `status` is `read`. `HpcSocketServer`
+    gained `levelAllowed` / `onLevelRefused` and the word `level_not_allowed`, asked in `admit` after the row, the
+    pause, the model rule and the operation's name; the HPC's server passes none, so its answers are unchanged. A
+    later slice adds its operation with its level, e.g. `projects: { ...expeditionProjectsOp(expedition), level:
+    'read', tool: 'expedition_projects' }`.
+  - Window: each channel declares its level in `EXPEDITION_CHANNEL_LEVELS`; `expeditionWindowChannel` checks it
+    after its own checks and throws `ExpeditionLevelRefused`. Every channel so far is `read` (the key, Test
+    connection, the pause); a later slice's Stop, Restore or "Empty trash" channel is declared `full` there.
+  - A refusal answers `EXPEDITION_LEVEL_REFUSED_TEXT` ("An administrator sets what each role may do there") and is
+    written to `policy-decisions.jsonl` by `expeditionRefusalRecorder` (the HPC's `hpcRefusalRecorder` with
+    `surface: 'expedition'`), once per ten minutes for the same decision: `{"source": "desktop", "kind": "tool",
+    "id": "<expedition_* tool or athena:expedition:* channel>", "action": "refused", "mode": "enforce", "surface":
+    "expedition", "target": "level_not_allowed:<operation or ipc>"}`. Never the key, an argument or a path.
+  - athena's `athena_expedition` also leaves out of the model's tools those a `read` role cannot use (cosmetic).
+  - Tests: `electron/athena/expedition-level.test.ts` (a stand-in operation and a stand-in channel declared `full`,
+    under `read` and `full`, a config sync, the order of the checks, the record and its coalescing).
+- **Only an allowed model (slice 17).** F26's rule with its own list (`expedition.allowed_models`; left out, the
+  role's local models; empty, none). athena's plugin records each model request's route and refuses in its
+  `pre_tool_call` hook an Expedition tool whose request did not go to a listed model (athena
+  `athena_expedition/routes.py`, a byte-equal copy of `athena_hpc`'s, reading `$HERMES_HOME/athena/
+  expedition-models.json`), and every socket request carries the route the hook admitted (`route`, `{base_url,
+  model}`, as for the HPC). Main checks it again in `admit`, after the row and the pause and before the operation is
+  looked up: `expeditionRouteModel(route, {gatewayUrl, snapshot})` (`electron/athena/expedition-socket.ts`) is the
+  HPC's check, `routeModelOf` in `electron/athena/hpc-model-route.ts` (which `hpcRouteModel` now calls with the HPC's
+  list), over `expeditionConfig(snapshot).allowedModels`, the bridge forwards main holds and the Profile's gateway
+  address (`profileGatewayUrl`). A request with no route or a wrong one is answered `model_not_allowed`
+  (`EXPEDITION_SOCKET_ERRORS.model_not_allowed`, which names no model; the plugin says the same words), and so is the
+  hook's notice of a call it refused (`EXPEDITION_MODEL_REFUSED_OP`, `model_refused`). Each refusal is written by
+  `expeditionRefusalRecorder` under the agent's tool as `model_not_allowed:<operation>` (`model_not_allowed:call` for
+  the notice). Main has no window line or dialog for it yet.
+  - Tests: `electron/athena/expedition-model.test.ts` (the check, the socket's refusals, the order, the record);
+    `electron/athena/expedition-socket.test.ts` (the real plugin through its middleware and hook, with an allowed
+    gateway model, and a model that is not on the list). `installExpeditionSocketForTest` stands the rule aside
+    (`everyModel`) unless a test passes `checkModels`.
+
+- **The projects (slice 20).** The socket's `projects` operation (`electron/athena/expedition-projects.ts`, level
+  `read`, tool `expedition_projects`, no session): `GET /api/v2/projects` (`listProjects` on the closed list, with
+  `page_size`, `page_token` and `search_filter` `{"name": …}`), a page at a time, cut at
+  `EXPEDITION_PROJECTS_CAP` (50) projects and at most 5 pages; `truncated: true` when there was more. Each project is
+  `{id, name, owner, updated_at, permission}` and nothing else, `permission` being `write` (write or admin),
+  `operator` (only start and stop the jobs it has), `read` or `none` (`expeditionPermissionOf`).
+  - **`Expedition.call(call, {params, query, body})`** is how every tool of the agent reaches the workbench: the
+    configured workbench, the key Athena may send by itself (`usableKey`), main's limits, the closed list. Nothing is
+    sent with no workbench, no key or a refused key. Its end (`electron/athena/expedition-call.ts`) is the 2xx body or
+    one word: `not_configured`, `no_key`, `key_refused` (a 401 also marks the key refused, `markKeyRefused`),
+    `unreachable`, `not_permitted`, `not_found`, `workbench_error`. `expeditionOpCall` turns a request off the closed
+    list into the socket's `bad_request`.
+  - Tests: `electron/athena/expedition-projects.test.ts` (against the stand-in, and the real plugin's tool).
+- **The session (slice 21).** Before the agent works in a project, the user accepts its session in a dialog:
+  `electron/athena/expedition-agent-session.ts` (`ExpeditionAgentSessions`, `installAthenaExpeditionSessions`), the
+  twin of the HPC's without a shell. The values (`ExpeditionSessionValues`, `electron/athena/expedition-session-types.ts`)
+  are the project, the largest job (`cpu` in vCPU, `memory` in GiB, `gpu`) and the runtime its jobs use (or none).
+  - The agent proposes with `expedition_session` (the socket's `session`, level `read`); main reads what the dialog
+    offers (`electron/athena/expedition-session-options.ts`: the projects with the user's permission, the CPU and
+    memory profiles, the GPU profiles, the runtimes and the user's quota, from `getProject`, `listCpuProfiles`,
+    `listGpuProfiles`, `listRuntimes` and `listUsersQuota` on the closed list) and pushes the request on
+    `athena:expedition:session:changed`. **Only the window's answer accepts it** (`athena:expedition:session:answer`,
+    preload `window.athenaDesktop.expeditionSession`); no socket operation or argument can. The answer is checked
+    again against the options the dialog offered.
+  - One accepted session per chat, in memory (`sessions.session(chat)`), and the last values of each project, in
+    memory too, for the short "Same as last time" dialog (`sameAsLast`). The wait is 300 s, then `waiting`; a second
+    proposal joins the open dialog; `expedition_status` reports the chat's `session` and `session_dialog_open`.
+  - **The gates.** An operation that works in a project declares `session: 'read' | 'operate' | 'write'` on its
+    `ExpeditionSocketOp`; the socket puts it behind `expeditionSessionGate`: `{status: 'session_required'}` with no
+    accepted session for the chat, `{status: 'session_read_only', permission}` where the user's permission does not
+    allow it (`expeditionPermissionAllows`: a `read` project allows only `read`, an `operator` one not `write`), both
+    before it runs. It then gets the session as `call.session`. The level is asked first, in `admit`.
+  - The pause closes the open dialogs (`closeDialogs`, through `Expedition.onPause`); removing the key and row F28
+    going off end every session (`drop`).
+  - The dialog: `src/athena/managed/expedition-session-dialog.tsx` (`AthenaExpeditionSessionDialog`, words in
+    `EXPEDITION_SESSION_DIALOG`), mounted in `src/app/contrib/wiring.tsx`, store `src/athena/managed/expedition-session.ts`.
+    It names the models what the agent reads may go to (`expeditionReadSentence`,
+    `src/athena/managed/expedition-model-note.tsx`), shows the user's permission in the project, and offers the
+    workbench's profiles and runtimes in selects with the quota beside them. Its channels are declared `read` in
+    `EXPEDITION_CHANNEL_LEVELS`.
+  - Tests: `electron/athena/expedition-session.test.ts` (against the stand-in, with stand-in operations that declare
+    `session`), `src/athena/managed/expedition-session-dialog.test.tsx`.
+
+- **The files: list and read (slice 23).** The agent's `expedition_files` (athena `athena_expedition`, one tool with
+  actions, as `hpc_files`), in `electron/athena/expedition-files.ts` (`expeditionFilesOps`). Each action is its own
+  socket operation with its own level and session need: `files_list` and `files_read` are level `read`, session
+  `read`, tool `expedition_files`.
+  - **Only the session's project.** Main builds every request from the accepted session's project
+    (`call.session.values.projectId`) and a path relative to the project's folder (`/home/cdsw`):
+    `expeditionFilePath(given)` answers `{path}`, `{refused: 'outside_project'}` (absolute, `..` anywhere, `~`, a
+    drive; never worked out) or `{problem: 'bad_path'}` (a control character, `\ ? # % :`, too long). A request
+    that names another project than the session's (`project_id`) is refused `other_project`. `<project>/.athena`
+    is closed (`insideAthenaFolder`, `athena_folder`) and is listed with `closed: true`. A refusal answers
+    `{status: 'refused', code, message}` (`EXPEDITION_FILES_REFUSALS`) and is recorded as a policy decision under
+    `expedition_files` (`<code>:<action>`, never the path; `expeditionSocketOps(…, {onRefused})`). Nothing is sent
+    for any of these.
+  - **List** is one folder: `listFiles` (`GET /api/v2/projects/{project_id}/files/{path}`) or, for the project's
+    folder, `listRootFiles` (`…/files/`, the one way the specification leaves to name the root; the spike tries it).
+    Each item is `{name, path, kind, size, closed?}` (`expeditionFileItems`, which takes a path from the project's
+    folder or a bare name), sorted by path, at most `EXPEDITION_FILES_MAX_LIST_ITEMS` (500), `truncated` past it.
+  - **Read** is `downloadFile` (`POST …/files/{path}:download`, `answer: 'bytes'` on the closed list), made with
+    `expeditionDownload` (expedition-http.ts) through `Expedition.download` / `expeditionOpDownload`: the answer's
+    bytes are cut at `max_bytes` (default 64 KiB, at most 256 KiB, the HPC's numbers) while they arrive, never
+    refused for their size; the answer says `truncated` and the size the workbench announced (`content-length`).
+    The workbench gives no range, so a read starts at the file's start. A file that is not text is `binary` and not
+    returned (the HPC's `wholeText`).
+  - **The key is taken out** of what is read and of a listing's names by `Expedition.scrubber()`, the HPC's
+    `HpcScrubber` over `credential.key()` (a refused key too). At a cut, an end that could be the start of the key is
+    dropped. The stand-in now announces a download's size.
+  - Tests: `electron/athena/expedition-files.test.ts` (the path rules, each refusal with nothing sent, the cut, a
+    file holding the key, a binary file, level `read` in a read-only project, and the real plugin's tool),
+    `electron/athena/expedition-http.test.ts` (the download, the root's call).
+- **The files: write (slice 24).** `files_write` (level `full`, session `write`, tool `expedition_files`): at most
+  `EXPEDITION_FILES_MAX_WRITE_BYTES` (1 MiB, the HPC's) of text, sent with `uploadFile` (`POST
+  /api/v2/projects/{project_id}/files`), now on the closed list with `upload: 'path'` (one file as
+  `multipart/form-data`, the part's name its `path` in the project, checked against the `path` pattern and holding
+  no `"`; `expeditionRequest(…, { file: { content, path } })`; a file given to another call, or an upload without
+  one, is refused `bad_body` before anything is sent) and `answer: 'empty'` (its answer may have no body). The
+  specification does not say what an upload over a file does, so main lists the folder first: a folder at the path is
+  `is_folder`, and the answer says `created`. `.athena`, a path outside the project and another project are refused
+  as for a read; under level `read` the socket's `admit` refuses it, and in a project the user may only read the gate
+  answers `session_read_only`.
+  - **The card before an overwrite** is athena's plugin's `pre_tool_call` hook, as the HPC's ask-first cards
+    (`hpc-ask-first.ts`): before a write it asks main `files_ask` (`{action: 'write', path, chat}`; level `full`,
+    session `write`, declared `ask: true`, so a level refusal of it is not recorded: the write's is). Main lists the
+    folder (4 s at most) and answers `{status: 'ask', project_name}` for a file that exists, `go` for a new file or a
+    write that will be refused, and `unchecked` when the workbench did not say, for which the hook asks to be safe.
+    Its rule key is new for each call. **The card is not a boundary**: it is hermes's, main never hears of it, and
+    a request written to the socket, or hermes set to skip cards, writes with no card. The level, the session's
+    project and permission and `.athena` are what main enforces. A card cannot be closed from main: none is opened
+    while Expedition access is paused (the question is answered `paused`), and one left open when the pause is
+    turned on ends in a write the socket refuses.
+  - Tests: `electron/athena/expedition-files.test.ts` (a new file read back, the question and the overwrite, the
+    refusals with nothing sent, level `read` and a read-only project, and the real plugin: no card for a new file, a
+    refused card writes nothing, an accepted one replaces), `electron/athena/expedition-http.test.ts` (the upload).
+- **The files: delete to the trash and restore (slice 25, decision 8).** `files_delete` and `files_restore` (level
+  `full`, session `write`, tool `expedition_files`), as `hpc_files` has them.
+  - **Delete** moves the item to `<project>/.athena/trash/<time>-<random>/<name>` (`EXPEDITION_TRASH_FOLDER`; the
+    delete's folder is named by the HPC's `hpcTrashStamp`, now exported from `hpc-files.ts` with `HPC_TRASH_STAMP` and
+    `hpcTrashStampTime`). The trash record is the HPC's: `.athena-origin` (`EXPEDITION_TRASH_ORIGIN_FILE`) in the
+    delete's folder, the path the item was at in the project and a line's end (`expeditionTrashRecord`). Main looks
+    at the folder (`not_found` for nothing there), uploads the record (which makes the folder), then moves the item
+    with `renameFile` (`PATCH /api/v2/projects/{project_id}/files/{path}`, `{path: <new place>}`), now on the closed
+    list with `body: {path: 'path'}`: its body is exactly that field, checked against the `path` pattern, or the
+    request is refused `bad_body`. **The agent's delete never sends `DELETE`.** The user is asked first on a hermes
+    approval card each time: athena's hook asks `files_ask` with `action: 'delete'`, which answers `{status: 'ask',
+    kind, project_name}` for what is there, `go` for nothing; as for a write, the card is not a boundary. A move that
+    fails after the record was written leaves a folder with only its record.
+  - **Restore** takes `trash_path`, which must be an item of the trash (`expeditionTrashItemOf`: `.athena/trash/<a
+    delete's folder>/<name>`, not the record), and puts it back where its record says (`expeditionTrashOrigin`: read
+    with `downloadFile`, checked as any path the agent gives: in the project, not in `.athena`), never where the
+    request says. Main looks first and answers `exists` when something is at the place again: nothing is moved, the
+    item stays in the trash. `not_in_trash` for anything else. The record stays (Athena sends no delete), so the
+    folder then holds only its record.
+  - **Nothing empties the trash from the agent's side**: no socket operation does, the plugin has no such action,
+    and the closed list has no `DELETE` yet. Slice 26 adds the one `DELETE` (`…/files/{trash_path}`) for the user's
+    "Empty trash" in the window.
+  - Tests: `electron/athena/expedition-files.test.ts` (a file and a folder to the trash and back, the record, the
+    requests: a look, the record, a rename and never a delete; restore onto a path taken again; a record that leaves
+    the project; no operation empties the trash; level `read`; the real plugin: a refused card deletes nothing),
+    `electron/athena/expedition-http.test.ts` (the rename and its body).
+- **The Trash row of Settings › Expedition (slice 26, decision 8).** `src/athena/managed/expedition-trash.tsx`
+  (`ExpeditionTrashRow`, in "Access" once a key is saved; `ExpeditionTrashList` is the list itself, for the page's
+  Trash section in slice 36; `ExpeditionEmptyTrash` the button) over main's `electron/athena/expedition-trash.ts`
+  (`installAthenaExpeditionTrash`, `ExpeditionTrash`), names in `expedition-trash-types.ts`
+  (`EXPEDITION_TRASH_CHANNELS`: `athena:expedition:trash:list` (level `read`), `…:restore` and `…:empty` (level
+  `full`), declared in `EXPEDITION_CHANNEL_LEVELS`; the bridge is `window.athenaDesktop.expeditionTrash`).
+  - It covers the projects of the remembered sessions (`ExpeditionAgentSessions.projects()`: every project a session
+    was accepted in since the app started, newest first, at most 20). The plan's "default project" setting has no
+    slice that builds it, so it is not covered.
+  - `list`: newest first across the projects, at most 200 items (`more` past that); a delete's folder holding only
+    its record is skipped; paths pass the scrubber. Each item has an id main made (an HMAC of its project and place
+    with a secret of the run); main keeps what each id names (forgotten with the key and with row F28).
+  - `restore` takes such an id, never a place, and is the agent's own restore (`expeditionRestoreTrashItem`, now
+    shared from `expedition-files.ts` with `expeditionWhatIsAt`): back where the record says, never over something.
+  - `empty`: after one confirm in the window, one `DELETE` per entry right below a covered project's `.athena/trash/`
+    (`expeditionTrashEntry`), the closed list's `deleteTrashItem` (`DELETE /api/v2/projects/{project_id}/files/
+    {trash_path}`), the one delete Athena sends. No socket operation reaches it.
+  - Under level `read` the answer's `canChange` is false: no Restore and no "Empty trash" in the window, and main
+    refuses both, recorded as for every channel. It works while the agent is paused: it is the user's own act.
+  - Tests: `electron/athena/expedition-trash.test.ts`, `src/athena/managed/expedition-trash.test.tsx`,
+    `electron/athena/expedition-http.test.ts` (the delete), `electron/athena/expedition-level.test.ts`.
+- **The transfer (slice 27).** `electron/athena/expedition-transfer.ts` (`expeditionTransferOps`): socket operations
+  `transfer` and `transfer_ask` (level `full`, session `write`, tool `expedition_transfer`), the twin of
+  `hpc-transfer.ts`. One file, at most `EXPEDITION_TRANSFER_MAX_BYTES` (the HPC's 100 MB), between the chat's working
+  folder (`local_folder`, which the plugin reads from hermes) and the session's project.
+  - This computer: the HPC's `hpcLocalFile` and `hpcProtectedLocalFolders` (`outside_local_folder`,
+    `protected_local_path`, `local_folder_too_wide`). The project: `expeditionFilePath` (`outside_project`,
+    `other_project`) and `.athena` closed both ways (`athena_folder`).
+  - Over a file that exists the plugin's hook asks `transfer_ask` (in the project for an upload, on this computer for
+    a download) and shows a card; no `overwrite` argument. Only a plain file is replaced on this computer.
+  - Streamed: an upload's file is `ExpeditionStreamedFile` (`file.open`, exactly `file.size` bytes) in
+    `expedition-http.ts`; a download goes through `Expedition.downloadTo` / `expeditionDownloadTo` into
+    `<name>.athena-part-<random>`, cut at the limit, then linked or renamed into place. The limit is checked before any
+    byte: the measured file for an upload, the listing's size for a download.
+  - `expeditionSocketOps` takes `athenaDir` (the Profile is protected); without it there is no transfer operation.
+  - Tests: `electron/athena/expedition-transfer.test.ts` (round trip of 3 MB, the card's question, the refusals with
+    nothing sent, the limit both ways, level `read`, and the real plugin).
+- **The jobs (slice 28).** `electron/athena/expedition-jobs.ts` (`expeditionJobsOp`): socket operation `jobs` (level
+  `read`, no session, tool `expedition_jobs`), the twin of the HPC's `jobs`. Arguments `project_id` (needed now; slice
+  29's overview with no project fits beside it), `job_id`, and `run_id` with `job_id`; anything else is `bad_request`.
+  - Answers `listed` (the project's jobs, newest change first, at most `EXPEDITION_JOBS_MAX_JOBS`, the latest
+    `EXPEDITION_JOBS_LIST_RUNS` runs of the first `EXPEDITION_JOBS_WITH_RUNS`), `job` (one job and up to
+    `EXPEDITION_JOBS_JOB_RUNS` runs) or `run` (one run, with `output`), or a call's word.
+  - Only these fields (`ExpeditionWireJob`, `ExpeditionWireRun`): a job's id, name, script, `schedule` (`cron`,
+    `timezone`), `runs_after` (the parent job), `environment` (the names of the `environment` JSON text's keys, never a
+    value: `expeditionEnvironmentNames`) and `athena`; a run's id, `state`, `started_at` (`running_at`, else
+    `starting_at`), `ended_at`, and `failure` for a failed or timed-out run. Texts pass the scrubber.
+  - States: `EXPEDITION_RUN_STATES` maps the specification's `EngineStatus` (`ENGINE_TIMEDOUT` is `timed_out`;
+    anything else `unknown`); `EXPEDITION_FINISHED_STATES`, `expeditionRunState`.
+  - Failure reasons: from `GET /api/v2/workloads/executions` (newest end first, at most two pages of 100), the run
+    found by its id in `workload_execution_crn` (the spike checks that, slice 41). `expeditionFailureOf` answers
+    `{kind, sentence}` for `out_of_memory`, `quota`, `runtime_not_found` (`EXPEDITION_FAILURE_SENTENCES`), `timed_out`
+    with no call, `{kind: 'other', reason}` with the workbench's words (one line, 500 characters, scrubbed), or
+    `{kind: 'none'}`.
+  - Athena's jobs: their ids kept in `$HERMES_HOME/athena/expedition-jobs.json` (`electron/athena/expedition-kept-jobs.ts`:
+    `readExpeditionKeptJobs`, `keepExpeditionJob`, `expeditionJobIsAthenas`; mode 0600, newest first, 500 at most), as
+    the plan says (a job has no tag). Slice 30 keeps them on Submit; until then none is marked.
+  - Output: a run of a job Athena did not create answers `output: {status: 'none', why: 'not_athena'}`. For Athena's,
+    the hook `ExpeditionJobsOptions.output` (`ExpeditionRunOutputRequest`: the job, the kept record, the project, the
+    run) is asked; with no reader (until slice 46) `why: 'no_output'`. `expeditionOutputTail` (the key out first, then
+    the last `EXPEDITION_RUN_OUTPUT_BYTES`, 16 KiB, on a whole character) is ready for slice 46's reader; the socket
+    takes the reader as `ExpeditionSocketOpsOptions.runOutput`.
+  - Closed list: `listJobs`, `getJob`, `listJobRuns`, `getJobRun`, `listWorkloadExecutions`.
+  - Tests: `electron/athena/expedition-jobs.test.ts` (the fields, no value of an environment variable, the mark, each
+    failure, the output hook, the real plugin), `electron/athena/expedition-http.test.ts` (the pinned list).
+- **The overview (slice 29).** `jobs` with no `project_id` (and so no `job_id` or `run_id`) answers the overview
+  across the user's projects: `electron/athena/expedition-overview.ts`, class `ExpeditionOverview` (`read()`,
+  `forget()`), which main holds (`installAthenaExpeditionOverview`, in `main.ts`) and passes to the socket
+  (`InstallExpeditionSocketOptions.overview`); the Expedition page (slice 35) reads the same instance, so the agent and
+  the window share one read.
+  - One call for the jobs: `GET /api/v2/jobs` (closed list `listAllJobs`), one page of `EXPEDITION_OVERVIEW_PAGE` (200);
+    no walk of the projects. Of those, at most `EXPEDITION_OVERVIEW_MAX_JOBS` (50) are shown, taken in turn from each
+    project (the project changed last first), and the latest `EXPEDITION_OVERVIEW_RUNS` (3) runs of the first
+    `EXPEDITION_OVERVIEW_WITH_RUNS` (20) are read, then the failure reasons as `jobs` reads them (shared reader
+    `expeditionJobReader` in `expedition-jobs.ts`). At most 1 + 20 + 2 calls.
+  - Answer `overview` (`ExpeditionOverviewResult`): `jobs` (`ExpeditionWireJob` with `project_id`, `project_name`),
+    `projects`, `left_out` (projects of the page none of whose jobs is shown), `runs_not_read`, `more_jobs` (the
+    workbench has more jobs than the page), `truncated`, `summary` (`running`, `failed`, `succeeded`, `scheduled`),
+    `read_at`, `age_seconds`.
+  - Kept `EXPEDITION_OVERVIEW_KEEP_MS` (60 s): a read within it sends nothing; reads at the same time share one. A
+    failure is not kept; removing the key forgets it. Athena's jobs are marked from the kept ids at each read.
+  - Tests: `electron/athena/expedition-overview.test.ts` (one call, runs from two projects, the kept answer and its age,
+    the cap and what was left out, more than a page, the real plugin).
+- **Submit a job (slice 30).** `electron/athena/expedition-submit.ts`, class `ExpeditionSubmits`
+  (`installAthenaExpeditionSubmits`, in `main.ts`, passed to the socket as `submits`): socket operation `submit` (level
+  `full`, session `write`, tool `expedition_submit`), the twin of the HPC's `hpc_submit` (`hpc-jobs.ts`). Shared names
+  in `electron/athena/expedition-submit-types.ts`.
+  - Arguments: `script`, `reason` and the job's values `EXPEDITION_JOB_FIELDS` (`name`, `runtime`, `cpu`, `memory`,
+    `gpu`, `arguments`, `timeout` in minutes). Any other name answers `fields_refused` with the names (never dropped),
+    before any call (slices 31 to 33 added `schedule`, `timezone`, `runs_after`, `job_id` and `changes`).
+  - The script: `expeditionFilePath`, then a listing (`expeditionWhatIsAt`): `script_refused` with `outside_project`,
+    `athena_folder` or `not_a_file`, before any dialog. A proposal larger than the session's largest job is `invalid`
+    (`over_session`).
+  - The dialog (`src/athena/managed/expedition-submit-dialog.tsx`, `AthenaExpeditionSubmitDialog`, mounted in
+    `wiring.tsx` beside the session dialog; store `src/athena/managed/expedition-submit.ts`): the script, the project,
+    the reason, and each value editable from the workbench's own profiles and runtimes (read with
+    `readExpeditionSessionOptions`, as slice 21's dialog does), the session's largest job and the quota beside them,
+    and "Do not ask again in this chat for jobs of this size or smaller". Channels `EXPEDITION_SUBMIT_CHANNELS`
+    (`athena:expedition:submit:pending|answer`, push `…:changed`); levels `answer` `full`, `pending` `read`.
+  - Only the window's Submit creates the job (`ExpeditionSubmits.answer`), checked again with the options the dialog
+    offered; the job is created with the values the user approved. The request is built by `expeditionJobRequestBody`
+    from `EXPEDITION_JOB_REQUEST_FIELDS` (`name`, `script`, `cpu`, `memory`, `nvidia_gpu`, `runtime_identifier`,
+    `arguments`, `timeout` in seconds), which the closed list's `createJob` also holds (`fields`, a new
+    `ExpeditionCallSpec` property: the body may hold only those names, each a plain value); `createJobRun` takes an
+    empty body. Never `run_as`, `recipients`, `attachments` or `environment`.
+  - After Submit main keeps the job's id (`keepExpeditionJob`, `expedition-jobs.json`, 0600) and starts its run.
+    Answers `submitted` (`job_id`, `run_id`, `values`, `changed`, `asked`) or `run_not_started` (the job kept).
+  - "Do not ask again": in memory, by chat, for the same project and runtime and no larger (`expeditionJobWithin`);
+    forgotten when the key is removed or row F28 goes off. The pause closes the dialogs (the socket answers `paused`).
+  - Closed list: `createJob`, `createJobRun`.
+  - Tests: `electron/athena/expedition-submit.test.ts` (nothing before Submit, the user's values, the kept id, the
+    script and field refusals with no dialog, decline, time out, the pause, "Do not ask again", level `read`, no socket
+    approval, the real plugin), `src/athena/managed/expedition-submit-dialog.test.tsx`,
+    `electron/athena/expedition-http.test.ts`, `electron/athena/expedition-level.test.ts`.
+- **A run's output (slice 46).** `electron/athena/expedition-runs.ts`. The workbench has no call for a run's log, so on
+  Submit, for a runtime the wrapper serves (`expeditionWrapperKind` in `expedition-submit-types.ts`: a kernel that is
+  Python, a `.py` script started with the runtime's Python or a `.sh` script with `bash`), main uploads a Python
+  wrapper to `<project>/.athena/runs/<stamp>/athena-run.py` (`EXPEDITION_RUNS_FOLDER`, `expeditionRunsFolder`,
+  `expeditionWrapperPath`, `expeditionRunWrapper`; the stamp is the trash's) and creates the job with it as the script.
+  Main's own upload: the file tool refuses `.athena`, so the agent cannot write or delete there. A wrapper the
+  workbench will not take creates no job.
+  - The wrapper runs the user's script in the project's folder with the job's arguments, keeps standard output and
+    error in `<run id>.log` beside itself (`expeditionRunOutputPath`; the run id is `CDSW_ENGINE_ID`, which the spike
+    checks), passes them on to the run's console, and ends with the script's exit code, so a failing script leaves its
+    output and the run is reported failed. The stand-in's `finishRun` already writes `<script dir>/<run id>.log`: it is
+    unchanged.
+  - Old output files: the wrapper removes the oldest `.log` files of its folder before a run, keeping
+    `EXPEDITION_RUN_OUTPUTS_KEPT` (20). Main sends no delete for them (the closed list's only delete is the trash's).
+  - Reading: `expeditionRunOutputReader(expedition)` is the socket's `runOutput` (default in
+    `installAthenaExpeditionSocket`): it downloads `<run id>.log` (at most `EXPEDITION_RUN_OUTPUT_READ_BYTES`, 32 MiB)
+    into a sink that scrubs each chunk and keeps only the end, then answers the last 16 KiB on a whole character. A job
+    Athena created without the wrapper answers `why: 'no_wrapper'`; a run with no file yet `no_output`.
+  - `ExpeditionRuntime.kernel` (read by `runtimeOf`) decides it; the kept record gains `output: 'wrapper' | 'none'`;
+    `submit` answers `output: 'kept'` with `wrapper`, or `output: 'not_kept'`. The dialog names the user's script and
+    says Athena starts it through a wrapper, or that the output cannot be read (`athena-expedition-submit-output`),
+    following the runtime chosen.
+  - Tests: `electron/athena/expedition-runs.test.ts` (the wrapper run with the machine's Python: arguments, output,
+    exit code, bash, pruning; the upload before the job; a failed run's output with the key out, also across the cut;
+    no wrapper on R; `.athena/runs` closed to the file tool; the real plugin end to end).
+- **A schedule or a job to run after (slice 31).** `ExpeditionJobValues` gains `schedule` (a cron line, null for none),
+  `timezone` (always sent; `EXPEDITION_DEFAULT_TIMEZONE`, `America/Toronto`, unless the user changes it in the dialog:
+  the workbench's own default is Los Angeles) and `runs_after` (a job of the same project; the workbench's
+  `parent_id`). Checks in `expedition-submit-types.ts`: `checkExpeditionCron` (five fields of digits, `*`, ranges,
+  steps and lists), `checkExpeditionTimezone` (an IANA name `Intl` knows), and `checkExpeditionJobValues` refuses both
+  together (`both`) and a job to run after that is not one of `ExpeditionSubmitOptions.jobs` (`not_listed`).
+  - In words: `expeditionScheduleWords(cron)` (`every day at 02:00`, `every weekday (Monday to Friday) at 06:30`, `on
+    day 1 of every month at 04:00`, `every 15 minutes`; any other shape `on the cron schedule "…"`) and
+    `expeditionRepeatText(values, parentName)` (`every day at 02:00, America/Toronto time`, `after the job Load ends`,
+    null for a job that runs once). `submit` answers it as `repeats`.
+  - Before the dialog: a schedule and a job to run after together are `invalid` (`runs_after: 'both'`) with no call; a
+    job to run after that `getJob` does not find under the session's project (another project's, or none) is
+    `parent_refused` (`not_in_project`). The dialog offers the project's latest 50 jobs to run after
+    (`EXPEDITION_SUBMIT_MAX_JOB_CHOICES`, `listJobs`), with the one the agent named.
+  - The dialog's "When it runs" group: the schedule, the time zone, "Runs after" (the project's jobs by name), and a
+    line that says the job runs again by itself, without being asked, in words (`athena-expedition-submit-repeats`).
+  - "Do not ask again" never covers such a job (`expeditionJobRepeats`; `expeditionJobWithin` says no for one): the box
+    is not shown, and main ignores it for one.
+  - Closed list: `createJob.fields` gains `schedule`, `timezone`, `parent_id` (never `parent_job_id`), the same as
+    `EXPEDITION_JOB_REQUEST_FIELDS`.
+  - The overview (slice 29) is forgotten when a key is saved or replaced too (`Expedition.onSaved`), not only when it
+    is removed.
+  - Tests: `electron/athena/expedition-submit.test.ts` (the rules and the words; the schedule and time zone the user
+    approved; a parent named in the dialog; both, another project's parent; "Do not ask again"),
+    `src/athena/managed/expedition-submit-dialog.test.tsx`, `electron/athena/expedition-overview.test.ts`.
+- **Run a job again (slice 32).** `submit` with `job_id` (and no script) proposes a new run of that job of the
+  session's project; it takes the reason and the new run's sizes (`EXPEDITION_RUN_FIELDS`: `cpu`, `memory`, `gpu`)
+  and nothing else (`wrong_fields`, with the names). `ExpeditionSubmitRequest` gains `kind: 'run'` and `job`
+  (`ExpeditionSubmitJob`: `athena`, `current` values, `lastRun` `{id, state, endedAt}`, `name`, `script`).
+  - Whose a job is (`electron/athena/expedition-owner.ts`): `expeditionKeyUser` (the connection's user, else one
+    `validate_key`), `expeditionJobUser` (the job's `creator.username`, else its `owner.username`),
+    `expeditionRunUser` (the run's `creator.username`, else its job's). Another user's job answers `other_user`,
+    recorded as `other_user:job` under `expedition_submit` (surface `expedition`); a job that names nobody answers
+    `owner_unknown`. Both before any dialog.
+  - The job's values now: `expeditionJobCurrentValues(job, scrub)` (the timeout from seconds to whole minutes, never
+    the environment). Its last run: `expeditionJobReader(...).runsOf(project, job, 1)`.
+  - The dialog (`RunForm` in `expedition-submit-dialog.tsx`, `EXPEDITION_RUN_DIALOG`): the job, its script, its last
+    run's state, the project, the reason, and the sizes only; it says a run takes its job's sizes, so changed sizes
+    are saved to the job. For a job Athena did not create it says so (`athena-expedition-submit-not-athena`) and
+    always opens; "Do not ask again" covers new runs of Athena's own jobs that do not repeat, as for new jobs.
+  - On Submit (`ExpeditionSubmits.answer` takes only the sizes, `checkExpeditionRunSizes`): sizes that differ from
+    the job's are saved first with `updateJob` (those fields only), since the specification's `CreateJobRunRequest`
+    takes only `environment` and `arguments`; then `createJobRun` with an empty body. Answers `run_started` (`kind:
+    'run'`, `athena`, `resized`, `changed`, `run_id`, `values`, `repeats`, `output`) or `run_not_started`.
+  - Closed list: `updateJob` (`PATCH /api/v2/projects/{project_id}/jobs/{job_id}`, the specification's `UpdateJob`
+    whose path names `{job.id}`), with `fields` `cpu`, `memory`, `nvidia_gpu` for now.
+  - The stand-in: `addJob(project, fields, by)` and `startRun(job, fields, by)` name another user as the creator.
+  - Tests: `electron/athena/expedition-submit.test.ts` (whose; nothing before Submit, the sizes saved to the job, the
+    run; another user's job refused and recorded; a job Athena did not create always asks; wrong fields, another
+    project's job, over the session), `src/athena/managed/expedition-submit-dialog.test.tsx`.
+- **Change a job (slice 33).** `submit` with `job_id` and `changes` (any of `EXPEDITION_CHANGE_FIELDS`: `script` and
+  the job's values, the same short list a new job has) proposes a change to one of the user's own jobs of the
+  session's project (`ownJob`, as slice 32 confirms it). A name in `changes` off that list (`environment`, `run_as`,
+  `recipients`, `attachments`, …) is `fields_refused`; other arguments beside `changes` are `wrong_fields`. A value
+  taken away is `null` (a schedule, a job to run after, the timeout, the arguments). Before the dialog: both a
+  schedule and a job to run after (after the change) are `invalid` (`both`); a job to run after another project's
+  is `parent_refused`; a job after itself is `invalid`; a change that changes nothing is `no_changes`.
+  - The dialog (`SubmitForm` with `kind: 'change'`, `EXPEDITION_CHANGE_DIALOG`): the form with the new values, a
+    "Changes" table of each changed field's old and new value as the user edits (`expeditionJobChanges`,
+    `athena-expedition-submit-change-<field>`), the job's environment variables by name only, and, for a job Athena
+    did not create, that it may be a pipeline others rely on. A change always opens it: no card and no "Do not ask
+    again" (main ignores the box for a change). `ExpeditionSubmitJob.environment` holds names only.
+  - On Submit: `updateJob` with the fields that differ from the job's and no other (`expeditionJobChangeBody`: a
+    taken-away value empty, the timeout 0; a changed schedule carries its time zone). A job Athena runs through its
+    wrapper gets a new wrapper for a new script; on a runtime the wrapper does not serve it runs the script directly
+    (its kept output becomes `none`). Answers `changed` (`fields`, `changed` in the dialog, `values`, `repeats`).
+  - `checkExpeditionChangeValues`: a job with no runtime (an older engine) may keep none. The job's own runtime is
+    offered even when the workbench no longer lists it.
+  - The kept record gains `script` (the user's script path, slice 33), so a wrapped job's change shows and compares
+    the user's script, not the wrapper.
+  - Closed list: `updateJob.fields` is now the same list as `createJob`'s (`EXPEDITION_JOB_REQUEST_FIELDS`);
+    `EXPEDITION_SUBMIT_LATER` is gone.
+  - Spike (slice 41): the specification's `Job.timezone` is "Output only", so whether a PATCH can change a schedule's
+    time zone, and whether an empty `schedule` or `parent_id` takes one away, is for the spike to try.
+  - Tests: `electron/athena/expedition-submit.test.ts` (the body; nothing before Submit, old and new, the PATCH body;
+    always asks for a job Athena did not create; a new wrapper for Athena's job; refusals; a parent taken away),
+    `src/athena/managed/expedition-submit-dialog.test.tsx`.
+- **Stop a run (slice 34).** `electron/athena/expedition-cancel.ts`, `expeditionCancelOps(expedition, {athenaDir,
+  onRefused, log})`: socket operations `cancel` and `cancel_ask` (level `full`, tool `expedition_cancel`), the twins
+  of the HPC's `cancel` and `cancel_ask` (`hpc-job-list.ts`). **No session**, as `hpc_cancel` needs none: the run is
+  named by `project_id`, `job_id` and `run_id`, which `expedition_jobs` lists across the user's projects; the
+  workbench's own permission still applies (`not_permitted`).
+  - `cancel`: main confirms on the workbench whose the run is (`getJobRun` and `getJob`, `expeditionRunUser`: the
+    run's creator, else its job's) and refuses another user's run (`refused`, `code: 'other_user'`), recorded as
+    `other_user:run` under `expedition_cancel`; a run that names no user is `owner_unknown`; a run that ended is
+    `already_ended` with its state. Otherwise it sends the closed list's new `stopJobRun` (`POST
+    .../runs/{run_id}:stop`, an empty body) and answers `stopped` with `athena` (the job's id is kept) and the state.
+    Athena never deletes a job or a run.
+  - `cancel_ask`: `{project_id, job_id}` → `{athena}` from the kept ids, without the workbench: the plugin's hook
+    shows no card for a run of a job Athena created, and a card for any other run of the user's. The card is not a
+    boundary; main's rule is the user's runs only.
+  - Tests: `electron/athena/expedition-cancel.test.ts` (Athena's run with no card, another of the user's, another
+    user's refused and recorded, an ended run, bad arguments, level `read`, the real plugin's tool and hook),
+    `electron/athena/expedition-level.test.ts`, `electron/athena/expedition-http.test.ts`.
+- **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
+  (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
+  `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it
+  names "Expedition" and the project, and nothing else: no popover, no button, no action; a `Tip` gives the whole
+  name, never a native `title=`. A chat with an HPC session and an Expedition session shows both. Main lists the chats
+  that have a session, with their project's name (`ExpeditionAgentSessions.chats()`, `ExpeditionChatSession`), on
+  `athena:expedition:session:sessions` (level `read`) and pushes it on `athena:expedition:session:sessions-changed`
+  after each change (an Accept, the key removed, row F28 off); the renderer's copy is `$expeditionChatSessions`
+  (`connectExpeditionChatSessions`, `src/athena/managed/expedition-session.ts`).
+  - Tests: `src/athena/managed/expedition-session-label.test.tsx` (the app's `ChatBar`),
+    `electron/athena/expedition-session.test.ts`.
+- **The Expedition page (slice 35, design F).** `/expedition` (`EXPEDITION_PAGE_ROUTE`, entry `route:/expedition` on
+  row F28), a row "Expedition" right below HPC in the navigation (below Artifacts while the HPC page is not there),
+  registered as the HPC page is: `src/athena/managed/expedition-page.tsx` (`installExpeditionPage`, from `boot.ts`;
+  `ExpeditionPage`, `registerExpeditionPageSection`, area `athena.expeditionPage.sections`, each section given
+  `{ready, level}`). With row F28 off there is no row and the feature filter's route guard refuses the path. The header
+  follows `$expedition` (the state in words, the workbench's user and address, "Pause agent", "Expedition settings");
+  with no key it says so and the sections ask nothing. The status item's popover gains "Open Expedition".
+  - Sections (`src/athena/managed/expedition-jobs-section.tsx`, `installExpeditionJobsSections`): "What ran" (10), the
+    overview across projects; "Jobs and runs" (20), one project's jobs with their latest runs, each run with Output
+    (`ExpeditionRunOutputDialog`: the state, why it failed, the end of the wrapper's output file for a run of a job
+    Athena created, the key taken out by main, or why there is none) and Stop on a run that has not ended (asks once;
+    none under level `read`, `$expeditionLevel`).
+  - Main: `electron/athena/expedition-view.ts` (`installAthenaExpeditionView`): `athena:expedition:view:overview`
+    (`{refresh}`), `:jobs` (`{project_id}`), `:output` (`{project_id, job_id, run_id}`), all level `read`, and `:stop`
+    (level `full`): the socket's own `jobs` operation, `ExpeditionOverview` and `expeditionCancelOps`' stop, so the
+    fields, scrubbing and the "only the user's own runs" rule are the agent's; another user's run is refused and
+    recorded under the channel. No card; they work while the agent is paused; the output goes to the window only.
+    Preload `window.athenaDesktop.expeditionView.overview|jobs|output|stop`; renderer calls in
+    `src/athena/managed/expedition-view.ts`, with `useExpeditionPageReads` (once a minute while the page is open and
+    the window visible, and at once after a Stop, `$expeditionPageChanged`).
+  - The overview main keeps a minute is forgotten after a Stop from the page, and after the agent's `cancel` and
+    `submit` (`expeditionSocketOps` wraps them), so neither shows a stale state.
+  - Tests: `electron/athena/expedition-view.test.ts`, `src/athena/managed/expedition-page.test.tsx`,
+    `electron/athena/expedition-level.test.ts`.
+- **Agent sessions and Trash on the page (slice 36).** `src/athena/managed/expedition-sessions-section.tsx`
+  (`installExpeditionSessionsSections`, from `boot.ts`): "Agent sessions" (30) lists `$expeditionChatSessions` (slice
+  22's list) by the chat's title, with its project, "End" (asks once; `athena:expedition:view:end` `{chat}`, level
+  `read`, `ExpeditionAgentSessions.end`) and "Open chat"; "Trash" (40) is the settings row's own `ExpeditionTrashList`,
+  so both show the same items, with no Restore or "Empty trash" under level `read` (main's `canChange`, and main
+  refuses both). After End the chat's next request that needs a session is answered `session_required` with
+  `ended_by: 'user'`, once (`toldEnded` in `expeditionSessionGate`), which the plugin words as "the user ended this
+  chat's Expedition session … do not propose a session again unless they ask" (athena `SESSION_ENDED_BY_USER_TEXT`).
+  - Tests: `electron/athena/expedition-view-sessions.test.ts` (with the real plugin),
+    `src/athena/managed/expedition-sessions-section.test.tsx`.
+- **A chat that used Expedition stays on allowed models (slice 44, decision 17).** F26's second stage for the
+  workbench, by F26's own code, with the HPC's behaviour unchanged.
+  - Main: `electron/athena/expedition-chats.ts`. `ExpeditionChats` is F26's marks file (`AthenaMarkedChats` in
+    `hpc-cluster-chats.ts`, which `HpcClusterChats` now extends with its unchanged values) on
+    `$HERMES_HOME/athena/expedition-chats.json`, keyed by `expeditionChatKey` (sha256 of `athena-expedition-chat:` and
+    the chat's id, 32 hex; never the id). `installAthenaExpeditionChats` gives the socket its `chats`: an admitted
+    request that reaches the workbench marks its chat (`reachesWorkbench`: not a hook's question, not `forget_chat` or
+    `model_refused`, not `status` while not connected); the plugin's `forget_chat` (no route, level `read`) removes a
+    deleted chat's mark; a request refused for its model is pushed as `athena:expedition:view:model-refused`
+    `{chat}`. The window asks `athena:expedition:view:chats` (level `read`) and is pushed
+    `athena:expedition:view:chats-changed` (`EXPEDITION_VIEW_CHANNELS`, `expedition-view-types.ts`; preload
+    `window.athenaDesktop.expeditionView`).
+  - Renderer: `src/athena/managed/hpc-cluster-chat.ts` keeps `$expeditionChats` beside `$clusterChats`
+    (`connectExpeditionChats`, from `boot.ts`); `$activeClusterKey` is the allowed ids of the active chat's
+    environments (`markedEnvironmentOf`, `environmentAllowedIds`, `markedChatKeyOf`): Expedition's list, or the ids on
+    both lists for a chat that used both (none: the chat can be read, not continued). The pickers, the composer's
+    gate and the model switch of F26 slice 20 read it unchanged. F26's dialog (`hpc-model-dialog.tsx`) is reused with
+    Expedition's words (`EXPEDITION_MODEL_DIALOG`, `BOTH_MODEL_DIALOG`; `HpcModelDialogState.environment`), for a send
+    in such a chat and for main's refusal notice (`$expeditionRefusedChats`), while row F28 is on.
+  - The plugin's half is athena `athena_expedition/cluster_chats.py`, a byte-equal copy of `athena_hpc`'s.
+  - Tests: `electron/athena/expedition-chats.test.ts` (the file, the socket, the window's question, the real plugin's
+    hooks), `src/athena/managed/expedition-chat.test.tsx`; F26's own tests pass unedited.
+
+### Upstream files touched (F28)
+
+Keep the F28 diff to these, plus `src/athena/**` and `electron/athena/**`. `managed/diff-scope.test.ts` reads this
+table as well as the F02 and F14 ones.
+
+| File                                | Change                                                                                                                                                                                                                                                     |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/settings/index.tsx`        | The view `expedition` (`?tab=expedition`), Settings › Expedition: it is in `SETTINGS_VIEWS`, its page (`AthenaExpeditionSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`expeditionSettingsNavGroup`) follows "HPC cluster" (or "Model") while `useExpeditionSettingsListed` says Expedition is on, and `useExpeditionSettingsStockFallback` sends a stock build's `?tab=expedition` to the Settings home (F28 slice 10) |
+| `src/app/settings/types.ts`         | `SettingsView` gains `'expedition'` (F28 slice 10)                                                                                                                                                                                                         |
+| `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `expeditionPaletteEntries()`, the row that opens Settings › Expedition (`set-expedition`, `sp-expedition`) (F28 slice 10)                                                               |
+| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14); installs `installAthenaExpeditionSessions` (`electron/athena/expedition-agent-session.ts`), the session the agent proposes and only the window accepts, `athena:expedition:session:*`, row F28's, and passes it to the socket (F28 slice 21); installs `installAthenaExpeditionTrash` (`electron/athena/expedition-trash.ts`), the Trash row's channels, `athena:expedition:trash:*`, row F28's, over the same sessions (F28 slice 26); installs `installAthenaExpeditionOverview` (`electron/athena/expedition-overview.ts`), the overview across projects kept a minute, and passes it to the socket (F28 slice 29); installs `installAthenaExpeditionSubmits` (`electron/athena/expedition-submit.ts`), the job the agent proposes and only the window's Submit creates, `athena:expedition:submit:*`, row F28's, and passes it to the socket (F28 slice 30); passes the socket `installAthenaExpeditionChats` (`electron/athena/expedition-chats.ts`), the chats that used Expedition and `athena:expedition:view:chats`, row F28's (F28 slice 44); installs `installAthenaExpeditionView` (`electron/athena/expedition-view.ts`), the Expedition page's channels `athena:expedition:view:overview|jobs|output|stop`, row F28's, over the same overview (F28 slice 35), and gives it the sessions for `athena:expedition:view:end` (F28 slice 36); passes `installAthenaExpedition` the install stamp, so a build that is not a managed release started with dev overrides reaches the stand-in workbench (`electron/athena/expedition-dev.ts`, F28 slice 38) |
+| `src/app/contrib/wiring.tsx`        | Mounts `AthenaExpeditionSessionDialog` (`src/athena/managed/expedition-session-dialog.tsx`) beside the HPC dialogs: the session the agent proposes on the workbench, which only this dialog accepts (F28 slice 21); mounts `AthenaExpeditionSubmitDialog` (`src/athena/managed/expedition-submit-dialog.tsx`) beside it: the job the agent proposes, which only this dialog's Submit creates (F28 slice 30) |

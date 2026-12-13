@@ -46,6 +46,22 @@ describe('the environment the hermes backend is started with', () => {
     expect(athenaBackendParentEnv(started, null)).toBe(started)
   })
 
+  // F28 slice 14: the Expedition tools' cards are approval cards too.
+  test('with row F28 on and row F19 off, HERMES_YOLO_MODE is not handed on either', () => {
+    const expedition = (row: 'off' | 'on', variant: 'athena' | 'stock' = 'athena') => ({
+      config: { ...bundled, features: { ...(bundled.features as object), F19: 'off', F28: row } },
+      variant
+    })
+
+    expect(athenaBackendParentEnv(started, expedition('on'))).toEqual({
+      HERMES_HOME: '/home/u/.hermes',
+      PATH: '/usr/bin',
+      TERMINAL_CWD: '/home/u/work'
+    })
+    expect(athenaBackendParentEnv(started, expedition('off'))).toBe(started)
+    expect(athenaBackendParentEnv(started, expedition('on', 'stock'))).toBe(started)
+  })
+
   test('an environment without the variable is the same with the row on', () => {
     const { HERMES_YOLO_MODE: _yolo, ...clean } = started
 

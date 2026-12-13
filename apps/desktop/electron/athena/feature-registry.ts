@@ -673,6 +673,18 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'palette:set-backup-agent',
     'palette:sp-backup-agent'
   ]),
+  // F28: Expedition, the agent on the Cloudera AI Workbench with the user's own key. The row gates the Settings page
+  // "Expedition" (`settings:expedition`, slice 10), the form on it (`settings-control:expedition`), the
+  // `athena:expedition:*` channels, the Expedition page (`route:/expedition`), its status bar item and the socket the
+  // plugin speaks to. Off by default until the walk-through on the real workbench; an admin turns it on per role. It
+  // sits before F27 so that F27, F23, F19 and F20 stay the last rows.
+  row('F28', 'disable', 'Expedition', 'Expedition', [
+    'settings:expedition',
+    'settings-control:expedition',
+    ...ipc('athena:expedition:*'),
+    'route:/expedition',
+    'statusbar:athena-expedition'
+  ]),
   // F27: update Athena while it runs (app-update.ts). The row gates the hourly check, the update item in the status
   // bar, the Athena card in Settings › About (which then takes the place of S105's read-only card) and the
   // `athena:update:*` channels. On by default; an admin can turn it off per role, and the Desktop is then as it was:

@@ -288,9 +288,9 @@ const SETTINGS_ROWS = FEATURE_ROWS.filter(row => Number(row.id.slice(1).replace(
 let items: Item[] = []
 
 beforeAll(async () => {
-  // Settings › HPC cluster (row F19) is listed only while a config turns the HPC cluster on: capture the lists with
-  // one, under the allow-everything filter.
-  $clientConfig.set(snapshot({}))
+  // Settings › HPC cluster (row F19) and Settings › Expedition (row F28, off by default) are listed only while a
+  // config turns them on: capture the lists with one, under the allow-everything filter.
+  $clientConfig.set(snapshot({ F28: 'on' }))
   const groups = await renderSettings('tab=about')
   cleanup()
   const tabs = await paletteTabs()

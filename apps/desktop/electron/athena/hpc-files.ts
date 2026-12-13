@@ -895,3 +895,6 @@ export function hpcFilesOp(
     }
   }
 }
+
+// F28 slice 25: the Expedition trash names a delete's folder as this one does (expedition-files.ts).
+export { TRASH_STAMP as HPC_TRASH_STAMP, trashStamp as hpcTrashStamp, trashStampTime as hpcTrashStampTime }

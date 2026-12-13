@@ -21,6 +21,8 @@
 // - A request from a model the client config does not allow to use the HPC tools (F26, hpc-model-route.ts) is
 //   written with `id` the agent's tool and `target` `model_not_allowed:<operation>`. Never the model or the address.
 // - The deny list cannot be turned off, so `mode` is always `enforce`.
+// - The recorder is not the HPC's alone (F28 slice 15): `surface` names another tool set's refusals
+//   (`expedition`, expedition-level.ts), with the same line, the same coalescing and the same rule: never content.
 
 import path from 'node:path'
 
@@ -38,7 +40,7 @@ export interface HpcRecordedRefusal {
 export type HpcRefusedTool =
   'hpc_cancel' | 'hpc_files' | 'hpc_jobs' | 'hpc_run' | 'hpc_session' | 'hpc_status' | 'hpc_submit' | 'hpc_transfer'
 
-export type HpcRefusalRecorder = (tool: HpcRefusedTool, refusal: HpcRecordedRefusal) => void
+export type HpcRefusalRecorder<Tool extends string = HpcRefusedTool> = (tool: Tool, refusal: HpcRecordedRefusal) => void
 
 export interface HpcRefusalRecorderOptions {
   /** `$HERMES_HOME/athena`: the policy-decisions file lives here. */
@@ -47,6 +49,8 @@ export interface HpcRefusalRecorderOptions {
   coalesceMs?: number
   log?: (line: string) => void
   now?: () => number
+  /** The line's `surface` (default `hpc`; F28 slice 15: the Expedition tools record with `expedition`). */
+  surface?: string
 }
 
 const COALESCE_MS = 600_000
@@ -54,10 +58,13 @@ const COALESCE_MS = 600_000
 /** More decisions than are remembered for coalescing; past it the old ones are dropped. */
 const MAX_REMEMBERED = 500
 
-export function hpcRefusalRecorder(options: HpcRefusalRecorderOptions): HpcRefusalRecorder {
+export function hpcRefusalRecorder<Tool extends string = HpcRefusedTool>(
+  options: HpcRefusalRecorderOptions
+): HpcRefusalRecorder<Tool> {
   const now = options.now ?? Date.now
   const coalesceMs = options.coalesceMs ?? COALESCE_MS
   const written = new Map<string, number>()
+  const surface = options.surface ?? 'hpc'
 
   // The file's own writer, with its coalescing off: it would take two rules of one tool for the same decision.
   const decisions = new PolicyDecisionLog({
@@ -77,7 +84,7 @@ export function hpcRefusalRecorder(options: HpcRefusalRecorderOptions): HpcRefus
       return
     }
 
-    if (decisions.record({ action: 'refused', id: tool, kind: 'tool', mode: 'enforce', surface: 'hpc', target })) {
+    if (decisions.record({ action: 'refused', id: tool, kind: 'tool', mode: 'enforce', surface, target })) {
       written.set(key, at)
     }
 

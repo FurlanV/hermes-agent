@@ -24,6 +24,12 @@
 //   file that is there is left alone. Forgetting removes it whatever the row says.
 // - This is not upstream's "Encrypt saved secrets with the OS keychain" setting (row S87): that one covers
 //   upstream's own tokens, and nothing here reads or changes it.
+// - The store is not the HPC password's alone (F28 slice 06): `HpcSecretStore` takes the file name, the marker
+//   and what is held (`HpcCredentialFormat`: how a secret becomes the JSON text that is encrypted, and how that text
+//   is checked when it is read) as arguments. `HpcCredentialStore` is it with the HPC's format
+//   (`HPC_PASSWORD_FORMAT`: `hpc-credential.bin`, `AHPCCRED`, `{"username", "password"}`), so a file saved before
+//   is read as it was. The cipher, the envelope's version byte, the file mode, the write through a temporary file
+//   and the answer when there is no secret store are the same for every format.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -33,7 +39,7 @@ import { bridgePassword } from './hpc-bridge-user'
 
 export const HPC_CREDENTIAL_FILE = 'hpc-credential.bin'
 
-const MAGIC = Buffer.from('AHPCCRED', 'latin1')
+/** The version byte after the marker, the same for every format: the envelope's, not what it holds. */
 const VERSION = 1
 
 /** The backends of Electron's `safeStorage` on Linux that protect nothing: a fixed key, or one it cannot name. */
@@ -49,6 +55,29 @@ export interface HpcCredentialCipher {
   isAvailable: () => boolean
 }
 
+/**
+ * One kind of secret saved on this computer (F28 slice 06): its file, its marker, and what it holds. `Secret` is what
+ * is saved; `Query` is what reading it is given to check that the saved one is the one asked for (the HPC's: the user
+ * name), `void` when there is nothing to check.
+ */
+export interface HpcCredentialFormat<Secret, Query = void> {
+  /** In `$HERMES_HOME/athena` (`hpc-credential.bin`). */
+  file: string
+  /** The first bytes of the file, in latin1 (`AHPCCRED`). A file that does not start with them is not one of these. */
+  magic: string
+  /** The name in the log, after `[athena] ` (`hpc`). */
+  label: string
+  /** What the log calls the secret (`password`): "the saved password cannot be used". Never the secret itself. */
+  noun: string
+  /** What is encrypted: an object, written as JSON text. */
+  encode: (secret: Secret) => Record<string, unknown>
+  /**
+   * The secret in what was decrypted (`{}` when that was not an object), or why it cannot be used: a short reason for
+   * the log that says nothing of what the file held. An unusable file is removed.
+   */
+  decode: (held: Record<string, unknown>, query: Query) => { secret: Secret } | { unusable: string }
+}
+
 export interface HpcCredentialStoreOptions {
   /** `$HERMES_HOME/athena`. */
   athenaDir: string
@@ -58,6 +87,10 @@ export interface HpcCredentialStoreOptions {
   log?: (line: string) => void
 }
 
+export interface HpcSecretStoreOptions<Secret, Query = void> extends HpcCredentialStoreOptions {
+  format: HpcCredentialFormat<Secret, Query>
+}
+
 /** A word for an error that cannot carry what was being encrypted or written. */
 function errorWord(error: unknown): string {
   const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown }
@@ -65,15 +98,22 @@ function errorWord(error: unknown): string {
   return typeof code === 'string' ? code : typeof name === 'string' ? name : 'error'
 }
 
-export class HpcCredentialStore {
+/** A secret saved on this computer, in its own file, encrypted by the system's secret store. */
+export class HpcSecretStore<Secret, Query = void> {
   private readonly file: string
+  private readonly format: HpcCredentialFormat<Secret, Query>
+  private readonly label: string
   private readonly log: (line: string) => void
+  private readonly magic: Buffer
   /** A save found that the secret store cannot encrypt: nothing more is offered in this run. */
   private unavailable = false
 
-  constructor(private readonly options: HpcCredentialStoreOptions) {
-    this.file = path.join(options.athenaDir, HPC_CREDENTIAL_FILE)
+  constructor(private readonly options: HpcSecretStoreOptions<Secret, Query>) {
+    this.format = options.format
+    this.file = path.join(options.athenaDir, options.format.file)
+    this.label = `[athena] ${options.format.label}`
     this.log = options.log ?? (() => {})
+    this.magic = Buffer.from(options.format.magic, 'latin1')
   }
 
   /** What the dialog and the form are told; undefined while saving is not on (nothing of it shows then). */
@@ -87,28 +127,27 @@ export class HpcCredentialStore {
     return { canSave: reason === null, ...(reason ? { reason } : {}), saved: existsSync(this.file) }
   }
 
-  /**
-   * Save a password a login host has just accepted. Answers whether it was saved; when it was not, nothing was
-   * written and the password is where it was, in memory.
-   */
-  save(username: string, password: string): boolean {
+  /** Save a secret. Answers whether it was saved; when it was not, nothing was written. */
+  saveSecret(secret: Secret): boolean {
     if (!this.options.enabled() || this.blocked()) {
       return false
     }
 
+    const { noun } = this.format
+
     try {
       if (!this.options.cipher.isAvailable()) {
         this.unavailable = true
-        this.log("[athena] hpc: this computer's secret store cannot encrypt; the password was not saved")
+        this.log(`${this.label}: this computer's secret store cannot encrypt; the ${noun} was not saved`)
 
         return false
       }
 
-      const sealed = this.options.cipher.encrypt(JSON.stringify({ password, username }))
+      const sealed = this.options.cipher.encrypt(JSON.stringify(this.format.encode(secret)))
       const tmp = `${this.file}.${process.pid}.tmp`
 
       mkdirSync(this.options.athenaDir, { recursive: true })
-      writeFileSync(tmp, Buffer.concat([MAGIC, Buffer.from([VERSION]), sealed]), { mode: 0o600 })
+      writeFileSync(tmp, Buffer.concat([this.magic, Buffer.from([VERSION]), sealed]), { mode: 0o600 })
 
       try {
         chmodSync(tmp, 0o600)
@@ -120,17 +159,17 @@ export class HpcCredentialStore {
 
       return true
     } catch (error) {
-      this.log(`[athena] hpc: the password could not be saved (${errorWord(error)})`)
+      this.log(`${this.label}: the ${noun} could not be saved (${errorWord(error)})`)
 
       return false
     }
   }
 
   /**
-   * The saved password of this user name; null when there is none to use. A file that cannot be used is removed. One
-   * the secret store cannot open yet (the app is still starting, a keyring is locked) is left for later.
+   * The saved secret, when `query` accepts it; null when there is none to use. A file that cannot be used is removed.
+   * One the secret store cannot open yet (the app is still starting, a keyring is locked) is left for later.
    */
-  load(username: string): null | string {
+  loadSecret(query: Query): null | Secret {
     if (!this.options.enabled()) {
       return null
     }
@@ -151,24 +190,24 @@ export class HpcCredentialStore {
       return null
     }
 
-    const opened = this.open(data, username)
+    const opened = this.open(data, query)
 
     if ('unusable' in opened) {
-      this.log(`[athena] hpc: the saved password cannot be used (${opened.unusable}); removed`)
+      this.log(`${this.label}: the saved ${this.format.noun} cannot be used (${opened.unusable}); removed`)
       this.forget()
 
       return null
     }
 
-    return opened.password
+    return opened.secret
   }
 
-  /** Remove the saved password. */
+  /** Remove the saved secret. */
   forget(): void {
     try {
       rmSync(this.file, { force: true })
     } catch (error) {
-      this.log(`[athena] hpc: the saved password could not be removed (${errorWord(error)})`)
+      this.log(`${this.label}: the saved ${this.format.noun} could not be removed (${errorWord(error)})`)
     }
   }
 
@@ -180,32 +219,75 @@ export class HpcCredentialStore {
     return this.unavailable ? 'unavailable' : null
   }
 
-  private open(data: Buffer, username: string): { password: string } | { unusable: string } {
-    if (data.length <= MAGIC.length + 1 || !data.subarray(0, MAGIC.length).equals(MAGIC)) {
-      return { unusable: 'not a saved password' }
+  private open(data: Buffer, query: Query): { secret: Secret } | { unusable: string } {
+    const magic = this.magic
+
+    if (data.length <= magic.length + 1 || !data.subarray(0, magic.length).equals(magic)) {
+      return { unusable: `not a saved ${this.format.noun}` }
     }
 
-    if (data[MAGIC.length] !== VERSION) {
+    if (data[magic.length] !== VERSION) {
       return { unusable: 'another format version' }
     }
 
     let held: unknown
 
     try {
-      held = JSON.parse(this.options.cipher.decrypt(data.subarray(MAGIC.length + 1)))
+      held = JSON.parse(this.options.cipher.decrypt(data.subarray(magic.length + 1)))
     } catch {
       // Saved on another computer or by another user of this one, or damaged.
       return { unusable: 'not readable on this computer' }
     }
 
-    const { password, username: owner } = (held && typeof held === 'object' ? held : {}) as Record<string, unknown>
+    return this.format.decode((held && typeof held === 'object' ? held : {}) as Record<string, unknown>, query)
+  }
+}
+
+/** What the HPC saves: a user name and its password. */
+export interface HpcSavedPassword {
+  password: string
+  username: string
+}
+
+/**
+ * The HPC password's format, as F19 slice 15 wrote it: `hpc-credential.bin`, `AHPCCRED`, and the UTF-8 text
+ * `{"password": "<password>", "username": "<name>"}`. Read only for the user name it was saved for.
+ */
+export const HPC_PASSWORD_FORMAT: HpcCredentialFormat<HpcSavedPassword, string> = Object.freeze({
+  decode: (held: Record<string, unknown>, username: string) => {
+    const { password, username: owner } = held
     const usable = bridgePassword(password)
 
     if (usable === null) {
       return { unusable: 'not a saved password' }
     }
 
-    return owner === username ? { password: usable } : { unusable: 'saved for another user name' }
+    return owner === username ? { secret: { password: usable, username } } : { unusable: 'saved for another user name' }
+  },
+  encode: ({ password, username }: HpcSavedPassword) => ({ password, username }),
+  file: HPC_CREDENTIAL_FILE,
+  label: 'hpc',
+  magic: 'AHPCCRED',
+  noun: 'password'
+})
+
+/** The HPC password saved on this computer: `HpcSecretStore` with `HPC_PASSWORD_FORMAT`. */
+export class HpcCredentialStore extends HpcSecretStore<HpcSavedPassword, string> {
+  constructor(options: HpcCredentialStoreOptions) {
+    super({ ...options, format: HPC_PASSWORD_FORMAT })
+  }
+
+  /**
+   * Save a password a login host has just accepted. Answers whether it was saved; when it was not, nothing was
+   * written and the password is where it was, in memory.
+   */
+  save(username: string, password: string): boolean {
+    return this.saveSecret({ password, username })
+  }
+
+  /** The saved password of this user name; null when there is none to use (see `loadSecret`). */
+  load(username: string): null | string {
+    return this.loadSecret(username)?.password ?? null
   }
 }
 

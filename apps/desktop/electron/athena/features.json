@@ -1130,6 +1130,14 @@
       "config_keys": []
     },
     {
+      "id": "F28",
+      "mark": "disable",
+      "default": "off",
+      "area": "Expedition",
+      "title": "Expedition",
+      "config_keys": []
+    },
+    {
       "id": "F27",
       "mark": "keep",
       "default": "on",

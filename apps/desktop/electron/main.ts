@@ -74,6 +74,14 @@ import { runAppInstallerChecker } from './appinstaller-checker'
 import { installApplicationMenuAfterFirstWindow } from './application-menu-startup'
 import { installAthenaAppUpdate } from './athena/app-update'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
+import { installAthenaExpedition } from './athena/expedition'
+import { installAthenaExpeditionSessions } from './athena/expedition-agent-session'
+import { installAthenaExpeditionChats } from './athena/expedition-chats'
+import { installAthenaExpeditionOverview } from './athena/expedition-overview'
+import { installAthenaExpeditionSocket } from './athena/expedition-socket'
+import { installAthenaExpeditionSubmits } from './athena/expedition-submit'
+import { installAthenaExpeditionTrash } from './athena/expedition-trash'
+import { installAthenaExpeditionView } from './athena/expedition-view'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
 import { installAthenaHpcCluster } from './athena/hpc-cluster'
@@ -15058,6 +15066,98 @@ installAthenaHpcSocket({
       new Notification({ body: `Job ${jobId} ${state ? `ended: ${state}` : 'ended'}.`, title: 'HPC cluster' }).show()
     }
   }
+})
+
+// Athena (F28 slices 10 and 11): Settings › Expedition, the Cloudera AI Workbench the signed client config names, and
+// the user's key, encrypted with safeStorage into the Profile. Its channels (`athena:expedition:*`) are feature row
+// F28's. Slice 13: once the app is ready, one status read with a saved key, for the status bar.
+const athenaExpedition = installAthenaExpedition({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  app,
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  credentialCipher: electronCredentialCipher(app, safeStorage),
+  installStamp: INSTALL_STAMP,
+  ipcMain,
+  log: rememberLog
+})
+
+// Athena (F28 slice 21): the session the agent proposes in a project of the workbench, shown in the app's windows;
+// only an answer from one of them accepts it. Its channels (`athena:expedition:session:*`) are row F28's.
+const athenaExpeditionSessions = installAthenaExpeditionSessions({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  attention: () => hpcSessionAttention(app, BrowserWindow.getAllWindows()),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
+  ipcMain,
+  log: rememberLog
+})
+
+// Athena (F28 slice 30): a job the agent proposes on the workbench, shown in the app's windows; only the Submit of one
+// of them creates it. Its channels (`athena:expedition:submit:*`) are row F28's.
+const athenaExpeditionSubmits = installAthenaExpeditionSubmits({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  attention: () => hpcSessionAttention(app, BrowserWindow.getAllWindows()),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
+  ipcMain,
+  log: rememberLog
+})
+
+// Athena (F28 slice 29): the overview across the user's projects, kept a minute, shared by the agent's
+// `expedition_jobs` with no project and the Expedition page.
+const athenaExpeditionOverview = installAthenaExpeditionOverview({
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  expedition: athenaExpedition
+})
+
+// Athena (F28 slice 35): the Expedition page's channels (`athena:expedition:view:*`), row F28's: the overview it
+// shares with the agent, a project's jobs and runs, a run's output and its Stop. The user's own: they work while the
+// agent's access is paused.
+installAthenaExpeditionView({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
+  ipcMain,
+  log: rememberLog,
+  overview: athenaExpeditionOverview,
+  // F28 slice 36: End of a chat's session from the page.
+  sessions: athenaExpeditionSessions
+})
+
+// Athena (F28 slice 14): the second local socket, the one the `athena_expedition` hermes plugin reaches the workbench
+// through. Main listens only while feature row F28 is on, and names it in `$HERMES_HOME/athena/expedition-socket.json`.
+installAthenaExpeditionSocket({
+  app,
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  // F28 slice 44: a chat that used the workbench stays on models allowed for Expedition (`athena:expedition:view:*`).
+  chats: installAthenaExpeditionChats({
+    allWindows: () => BrowserWindow.getAllWindows(),
+    athenaDir: path.join(HERMES_HOME, 'athena'),
+    clientConfig: athenaClientConfig,
+    ipcMain
+  }),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
+  log: rememberLog,
+  overview: athenaExpeditionOverview,
+  sessions: athenaExpeditionSessions,
+  submits: athenaExpeditionSubmits
+})
+
+// Athena (F28 slice 26): the Trash row of Settings › Expedition, over the remembered sessions' projects. Its channels
+// (`athena:expedition:trash:*`) are row F28's; "Empty trash" is the one delete Athena sends.
+installAthenaExpeditionTrash({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
+  ipcMain,
+  log: rememberLog,
+  sessions: athenaExpeditionSessions
 })
 
 // Athena (F27 slices 04, 07 and 08): a running Athena asks the athena CLI every hour whether a newer build is served,

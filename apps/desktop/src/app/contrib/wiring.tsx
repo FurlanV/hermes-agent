@@ -13,6 +13,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
+import { AthenaExpeditionSessionDialog } from '@/athena/managed/expedition-session-dialog'
+import { AthenaExpeditionSubmitDialog } from '@/athena/managed/expedition-submit-dialog'
 import { isFeatureAllowed, useFeatureEntry } from '@/athena/managed/features'
 import { AthenaHpcJobDialog } from '@/athena/managed/hpc-job-dialog'
 import { AthenaHpcModelDialog } from '@/athena/managed/hpc-model-dialog'
@@ -1330,6 +1332,10 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       <AthenaHpcJobDialog />
       {/* Athena (F26 slice 23): a chat whose model may not use the HPC tools is offered the models that may. */}
       <AthenaHpcModelDialog />
+      {/* Athena (F28 slice 21): the session the agent proposes on the workbench; only this dialog accepts one. */}
+      <AthenaExpeditionSessionDialog />
+      {/* Athena (F28 slice 30): a job the agent proposes on the workbench; only this dialog's Submit creates it. */}
+      <AthenaExpeditionSubmitDialog />
       <ModelPickerOverlay
         gateway={gateway || undefined}
         onSelect={selectModel}

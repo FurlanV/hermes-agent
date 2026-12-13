@@ -69,6 +69,38 @@ const UPDATE_DOWNLOAD = 'athena:update:download'
 const UPDATE_CANCEL = 'athena:update:cancel'
 const UPDATE_APPLY = 'athena:update:apply'
 const UPDATE_CHANGED = 'athena:update:changed'
+// Mirrors EXPEDITION_CHANNELS in expedition-types.ts (F28: Settings › Expedition).
+const EXPEDITION_STATUS = 'athena:expedition:status'
+const EXPEDITION_SAVE = 'athena:expedition:save'
+const EXPEDITION_REMOVE = 'athena:expedition:remove'
+const EXPEDITION_TEST = 'athena:expedition:test'
+const EXPEDITION_PAUSE = 'athena:expedition:pause'
+const EXPEDITION_CHANGED = 'athena:expedition:changed'
+// Mirrors EXPEDITION_SESSION_CHANNELS in expedition-session-types.ts (F28 slice 21: the session the agent proposes).
+const EXPEDITION_SESSION_PENDING = 'athena:expedition:session:pending'
+const EXPEDITION_SESSION_ANSWER = 'athena:expedition:session:answer'
+const EXPEDITION_SESSION_CHANGED = 'athena:expedition:session:changed'
+const EXPEDITION_SESSION_SESSIONS = 'athena:expedition:session:sessions'
+const EXPEDITION_SESSION_SESSIONS_CHANGED = 'athena:expedition:session:sessions-changed'
+// Mirrors EXPEDITION_SUBMIT_CHANNELS in expedition-submit-types.ts (F28 slice 30: the job the agent proposes).
+const EXPEDITION_SUBMIT_PENDING = 'athena:expedition:submit:pending'
+const EXPEDITION_SUBMIT_ANSWER = 'athena:expedition:submit:answer'
+const EXPEDITION_SUBMIT_CHANGED = 'athena:expedition:submit:changed'
+// Mirrors EXPEDITION_TRASH_CHANNELS in expedition-trash-types.ts (F28 slice 26: the Trash row of Settings › Expedition).
+const EXPEDITION_TRASH_LIST = 'athena:expedition:trash:list'
+const EXPEDITION_TRASH_RESTORE = 'athena:expedition:trash:restore'
+const EXPEDITION_TRASH_EMPTY = 'athena:expedition:trash:empty'
+// Mirrors EXPEDITION_VIEW_CHANNELS in expedition-view-types.ts (F28 slice 44: the chats that used Expedition).
+const EXPEDITION_VIEW_CHATS = 'athena:expedition:view:chats'
+const EXPEDITION_VIEW_CHATS_CHANGED = 'athena:expedition:view:chats-changed'
+const EXPEDITION_VIEW_MODEL_REFUSED = 'athena:expedition:view:model-refused'
+// F28 slice 35: the Expedition page.
+const EXPEDITION_VIEW_OVERVIEW = 'athena:expedition:view:overview'
+const EXPEDITION_VIEW_JOBS = 'athena:expedition:view:jobs'
+const EXPEDITION_VIEW_OUTPUT = 'athena:expedition:view:output'
+const EXPEDITION_VIEW_STOP = 'athena:expedition:view:stop'
+// F28 slice 36: End of a chat's session from the page.
+const EXPEDITION_VIEW_END = 'athena:expedition:view:end'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -232,6 +264,116 @@ export function exposeAthenaBridge(): void {
       interrupt: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_INTERRUPT, { chat }),
       end: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_END, { chat }),
       edit: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_EDIT, { chat })
+    },
+    // F28 slices 10 and 11: Settings › Expedition, the workbench's address and the key. The calls reject while
+    // feature row F28 is off. `save` hands the key to main once: it is kept nowhere here, and never answered back.
+    expedition: {
+      status: () => ipcRenderer.invoke(EXPEDITION_STATUS),
+      save: (key: string) => ipcRenderer.invoke(EXPEDITION_SAVE, { key: String(key) }),
+      remove: () => ipcRenderer.invoke(EXPEDITION_REMOVE),
+      // Slice 12: Test connection, with the saved key or a typed one (saved only when the workbench takes it).
+      test: (key?: string) =>
+        typeof key === 'string' && key !== ''
+          ? ipcRenderer.invoke(EXPEDITION_TEST, { key })
+          : ipcRenderer.invoke(EXPEDITION_TEST),
+      // Slice 16: the "Pause Expedition access" switch.
+      pause: (paused: boolean) => ipcRenderer.invoke(EXPEDITION_PAUSE, { paused: paused === true }),
+      onChanged: (callback: (state: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_CHANGED, listener)
+        }
+      }
+    },
+    // F28 slice 21: the session the agent proposes for a chat on the workbench. `answer` is the user's Accept or
+    // Cancel in the dialog: the only way a session is accepted. The calls reject while feature row F28 is off.
+    expeditionSession: {
+      pending: () => ipcRenderer.invoke(EXPEDITION_SESSION_PENDING),
+      answer: (answer: unknown) => ipcRenderer.invoke(EXPEDITION_SESSION_ANSWER, answer),
+      onChanged: (callback: (requests: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_SESSION_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_SESSION_CHANGED, listener)
+        }
+      },
+      // Slice 22: the chats that have a session, with their project's name, for the label by the chat input.
+      sessions: () => ipcRenderer.invoke(EXPEDITION_SESSION_SESSIONS),
+      onSessionsChanged: (callback: (sessions: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_SESSION_SESSIONS_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_SESSION_SESSIONS_CHANGED, listener)
+        }
+      }
+    },
+    // F28 slice 30: a job the agent proposes on the workbench. `answer` is the user's Submit or Decline in the dialog:
+    // the only way a job is created. The calls reject while feature row F28 is off, and `answer` under level `read`.
+    expeditionSubmit: {
+      pending: () => ipcRenderer.invoke(EXPEDITION_SUBMIT_PENDING),
+      answer: (answer: unknown) => ipcRenderer.invoke(EXPEDITION_SUBMIT_ANSWER, answer),
+      onChanged: (callback: (requests: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_SUBMIT_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_SUBMIT_CHANGED, listener)
+        }
+      }
+    },
+    // F28 slice 26: the trash of the agent's deletes on the workbench, in Settings › Expedition. `restore` names an
+    // item by the id the list gave, never a place; `empty` is the user's own act, after the window's confirm. The
+    // calls reject while feature row F28 is off, and `restore` and `empty` under level `read`.
+    expeditionTrash: {
+      list: () => ipcRenderer.invoke(EXPEDITION_TRASH_LIST),
+      restore: (item: string) => ipcRenderer.invoke(EXPEDITION_TRASH_RESTORE, { item: String(item) }),
+      empty: () => ipcRenderer.invoke(EXPEDITION_TRASH_EMPTY)
+    },
+    // F28 slice 44: the chats that used Expedition, and following that list; a chat's Expedition request refused for
+    // its model, `{ chat }`. The calls reject while feature row F28 is off.
+    expeditionView: {
+      chats: (chats: readonly string[]) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_CHATS, { chats: Array.isArray(chats) ? chats.map(String) : [] }),
+      onChats: (callback: () => void) => {
+        const listener = () => callback()
+        ipcRenderer.on(EXPEDITION_VIEW_CHATS_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_VIEW_CHATS_CHANGED, listener)
+        }
+      },
+      onModelRefused: (callback: (refusal: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_VIEW_MODEL_REFUSED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_VIEW_MODEL_REFUSED, listener)
+        }
+      },
+      // Slice 35: the Expedition page. Each names a project, or one run by its three ids, and nothing else; `stop`
+      // rejects under level `read` too.
+      overview: (options?: { refresh?: boolean }) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_OVERVIEW, options?.refresh === true ? { refresh: true } : {}),
+      jobs: (projectId: string) => ipcRenderer.invoke(EXPEDITION_VIEW_JOBS, { project_id: String(projectId) }),
+      output: (run: { jobId: string; projectId: string; runId: string }) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_OUTPUT, {
+          job_id: String(run?.jobId),
+          project_id: String(run?.projectId),
+          run_id: String(run?.runId)
+        }),
+      stop: (run: { jobId: string; projectId: string; runId: string }) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_STOP, {
+          job_id: String(run?.jobId),
+          project_id: String(run?.projectId),
+          run_id: String(run?.runId)
+        }),
+      // Slice 36: end a chat's session. It carries the chat's id (null: the Profile's session) and nothing else.
+      end: (chat: null | string) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_END, { chat: typeof chat === 'string' ? chat : null })
     },
     // F27: update Athena while it runs. `check` is the user's "Check for updates". The calls reject while feature
     // row F27 is off.

@@ -5,8 +5,9 @@
 // that was started from a shell with that variable set would show none of them. Electron main therefore takes
 // the variable out of the environment it starts the backend with.
 //
-// - Only in an Athena build with feature row F19 on. In a stock build, and with the row off, the environment is
-//   handed on as it is: upstream's behaviour is kept, behind the flag.
+// - Only in an Athena build with feature row F19 or F28 on (F28 slice 14: the Expedition tools' cards are approval
+//   cards too). In a stock build, and with both rows off, the environment is handed on as it is: upstream's
+//   behaviour is kept, behind the flags.
 // - This covers the environment only. It does not cover a backend that was already running when the Desktop
 //   started (the Desktop attaches to it as it is), a `HERMES_YOLO_MODE` line in the Profile's own `.env`, which
 //   hermes loads by itself, or the two other settings that skip a card (`approvals.mode: off`, cron's approve
@@ -14,6 +15,7 @@
 // - The cards guard against the model's mistakes and are not a boundary; see hpc-ask-first.ts.
 
 import type { ClientConfigSnapshot } from './client-config-types'
+import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 
@@ -22,15 +24,21 @@ export const ATHENA_APPROVAL_BYPASS_ENV: readonly string[] = ['HERMES_YOLO_MODE'
 
 /**
  * The environment the hermes backend is started with, from the one main would hand on: without the variables that
- * skip approval cards, while row F19 is on in an Athena build. A new object; `env` is not changed. On Windows a
- * variable's name is matched whatever its case, as the system reads it.
+ * skip approval cards, while row F19 or row F28 is on in an Athena build. A new object; `env` is not changed. On
+ * Windows a variable's name is matched whatever its case, as the system reads it.
  */
 export function athenaBackendParentEnv<Env extends Record<string, string | undefined>>(
   env: Env,
   snapshot: null | Pick<ClientConfigSnapshot, 'config' | 'variant'>,
   platform: NodeJS.Platform = process.platform
 ): Env {
-  if (!snapshot || snapshot.variant === 'stock' || !featureStates(snapshot.config).flag(HPC_CLUSTER_FEATURE)) {
+  if (!snapshot || snapshot.variant === 'stock') {
+    return env
+  }
+
+  const rows = featureStates(snapshot.config)
+
+  if (!rows.flag(HPC_CLUSTER_FEATURE) && !rows.flag(EXPEDITION_FEATURE)) {
     return env
   }
 

@@ -7,8 +7,14 @@ import { describe, expect, test } from 'vitest'
 import { BUNDLED_CATALOG, catalogCards, worksBestWithLine } from './catalog'
 
 const ALL = Object.keys(BUNDLED_CATALOG.entries)
+
 // Gateway packages (stub-echo, EAGLE) are off by default and live in the catalog beside the built-ins.
-const BUILT_INS = Object.values(BUNDLED_CATALOG.entries).filter(entry => entry.category === 'built-in')
+// F28 slice 14: the Expedition plugin is experimental and off by default, so a new chat does not get its tool (as
+// athena's tests/client/test_built_in_switches.py leaves it out).
+const BUILT_INS = Object.values(BUNDLED_CATALOG.entries).filter(
+  entry => entry.category === 'built-in' && entry.id !== 'expedition'
+)
+
 const ROLES = ['researcher', 'clinician', 'trainee', 'admin']
 
 // The compose seed's tools section for every role (athena deploy/compose/dev/client-config.roles.yaml).
@@ -28,7 +34,8 @@ describe('built-in switches', () => {
     }
 
     const cards = catalogCards(config(SEED)).filter(card => card.entry.category === 'built-in')
-    expect(cards).toHaveLength(14)
+    // With the seed listing every entry on, the Expedition card is on too.
+    expect(cards).toHaveLength(15)
     expect(cards.filter(card => !card.on || card.managed)).toEqual([])
   })
 

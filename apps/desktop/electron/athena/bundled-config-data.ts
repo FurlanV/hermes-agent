@@ -33,6 +33,10 @@ export const BUNDLED_DEFAULT_CONFIG = {
     "min_version": null,
     "remote": false
   },
+  "expedition": {
+    "base_url": "https://research.apps.dap.sickkids.ca",
+    "level": "read"
+  },
   "features": {},
   "hpc": {
     "login_host": "slogin.ccm.sickkids.ca",
