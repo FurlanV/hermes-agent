@@ -948,7 +948,9 @@
       "kind": "plugin",
       "owner": "athena-team",
       "permissions": {
-        "data": [],
+        "data": [
+          "text the agent writes, to a file in the project of the chat's Expedition session on the workbench, as the user"
+        ],
         "executes_code": false,
         "filesystem": "none",
         "network": [
@@ -970,7 +972,7 @@
       "review": {
         "at": "2026-12-13",
         "by": "claude-code/implement-plan",
-        "notes": "F28 slice 14: one tool, expedition_status, with no arguments, which asks the Athena Desktop over its local Expedition socket whether the workbench is set up, whether the user's key is saved and accepted, and as which user, and answers not configured, no key, key refused, unreachable or connected (the user). It never opens a dialog. The key stays in the Desktop; the plugin holds none, no tool takes one and no answer carries one. With no Desktop running it says so. Experimental and off by default for every role, so it is on for none until an admin lists it for a role (tools.available and tools.experimental). F28 slice 20 adds expedition_projects, level read, no session: the projects the user can see on the workbench, cut at 50, each with its id, name, owner, last change and what the user may do in it, and nothing else of a project. F28 slice 21 adds expedition_session, level read: it proposes the chat's session (the project and the largest job: CPU, memory, GPU, and the runtime), which the Desktop shows in a dialog with the workbench's own profiles, runtimes and the user's quota; only the user's answer in the Athena window accepts it, and the tools that work in a project refuse until then. In a project the user may only read, the session is read-only. F28 slice 23 adds expedition_files, level read, actions list and read, in the session's project only: the Desktop builds every path from the accepted project and refuses one that leaves it, or another project's, before anything is sent; the project's .athena folder is closed to it; a read is cut at 256 KiB at most while it arrives, says so, and has the user's key taken out. Awaiting human review."
+        "notes": "F28 slice 14: one tool, expedition_status, with no arguments, which asks the Athena Desktop over its local Expedition socket whether the workbench is set up, whether the user's key is saved and accepted, and as which user, and answers not configured, no key, key refused, unreachable or connected (the user). It never opens a dialog. The key stays in the Desktop; the plugin holds none, no tool takes one and no answer carries one. With no Desktop running it says so. Experimental and off by default for every role, so it is on for none until an admin lists it for a role (tools.available and tools.experimental). F28 slice 20 adds expedition_projects, level read, no session: the projects the user can see on the workbench, cut at 50, each with its id, name, owner, last change and what the user may do in it, and nothing else of a project. F28 slice 21 adds expedition_session, level read: it proposes the chat's session (the project and the largest job: CPU, memory, GPU, and the runtime), which the Desktop shows in a dialog with the workbench's own profiles, runtimes and the user's quota; only the user's answer in the Athena window accepts it, and the tools that work in a project refuse until then. In a project the user may only read, the session is read-only. F28 slice 23 adds expedition_files, level read, actions list and read, in the session's project only: the Desktop builds every path from the accepted project and refuses one that leaves it, or another project's, before anything is sent; the project's .athena folder is closed to it; a read is cut at 256 KiB at most while it arrives, says so, and has the user's key taken out. F28 slice 24 adds the action write (level full, a project the user may write): at most 1 MiB of text, the multipart upload; the Desktop lists the folder first, and over a file that exists the plugin's hook shows an approval card first, which is a guard against mistakes and not a boundary; .athena is closed to it. Awaiting human review."
       },
       "roles": [
         "researcher",
@@ -978,7 +980,7 @@
         "trainee",
         "admin"
       ],
-      "sha256": "11dd1e5aaeb50b2e57a42dddd5a069b52ec66d3e2f804302c08c45b60c52d0df",
+      "sha256": "e6c25a68543a5335d2d8ba250450dbe042aa741a04ec978d2b6fbce2c6dc1a6d",
       "skill": {
         "path": "skills/expedition",
         "sha256": "0ece8b659d6957968a0e656b79c65e2be7eeac1d74481973dafaa47ecdae3e65"
