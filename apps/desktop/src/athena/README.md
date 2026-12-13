@@ -2868,6 +2868,35 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - The page says in three steps how to make a key on the workbench (for Athena alone, the audience "API", an expiry
     date) and opens the workbench's address (`openExternalLink`). Athena never makes, lists or deletes a key.
   - Tests: `electron/athena/expedition-credential.test.ts`, `src/athena/managed/expedition-settings.test.tsx`.
+- **Test connection (slice 12).** "Test connection" in the page's strip (`athena:expedition:test`, preload
+  `expedition.test(key?)`; `Expedition.test` in `electron/athena/expedition.ts`). One call,
+  `POST /api/v2/auth/validate_key` with `{"audience": "API"}` (`validateExpeditionKey`,
+  `electron/athena/expedition-connection.ts`), which answers `{valid, username, message}`: a valid key shows the user
+  the workbench named. It tests the saved key, or the key in the field, which main saves only when the workbench
+  takes it (the field is then cleared); a failed test saves nothing.
+  - **`electron/athena/expedition-http.ts`** is the one place that adds `authorization: Bearer <key>`
+    (`expeditionRequest(target, call, key, { body, limits })`). A caller names a call of `EXPEDITION_CALLS` (method
+    and fixed path; only `validateKey` so far, slice 45 makes it the closed list); the address is the workbench's
+    origin over https (`expeditionUrl`). No redirect is followed (`redirected`), a request has 30 s in all and an
+    answer a 1 MiB cap (`EXPEDITION_HTTP_LIMITS`), no proxy, a new connection each time. Failures are words only:
+    `unreachable`, `certificate`, `no_answer`, `redirected`, `not_json`, `too_large`.
+  - **Trust and address.** Main trusts the workbench as the system does: Node's default authorities plus the
+    system's store (`installSystemCaTrust`), and the address is `expeditionConfig(snapshot).baseUrl`, asked at each
+    test. Tests reach the stand-in through `installAthenaExpedition({ workbench: { baseUrl: standin.url, ca:
+    standin.ca }, httpLimits })`: its address has a port, which the config refuses, and its authority is a throwaway
+    one; the config must still name a workbench. Main never passes `workbench`, so a running Desktop cannot yet be
+    pointed at the stand-in (`dev/expedition-standin.ts`); that is left to the try-it guide (slice 38).
+  - The failure kinds (`ExpeditionTestFailure`), each with a fixed text (`EXPEDITION_TEST_FAILURES`,
+    `electron/athena/expedition-types.ts`): `not_configured`, `no_key`, `unreachable` and `not_a_workbench` (both
+    say the workbench is reached only from the hospital network or its VPN), `certificate`, `key_refused` (401, or
+    `valid: false`), `no_audience` (the workbench's message names the audience: make a key with the audience "API"),
+    `not_permitted` (403), `no_answer` (the limit passed) and `workbench_error` (another status, 5xx say).
+  - A test of the saved key that ends `key_refused` or `no_audience` keeps the key and marks it refused (decision
+    11); one that passes clears the mark. A timeout, an unreachable workbench, a certificate or a redirect never
+    marks it. No answer, push or log line carries the key; the log says `connection test: <word>`.
+  - The renderer's copy of the last test is `$expeditionTest` (`testExpedition`, `src/athena/managed/expedition.ts`).
+  - Tests: `electron/athena/expedition-connection.test.ts` (against the stand-in: every kind, the redirect to
+    another stand-in, a typed key, a 401 and a restart), `src/athena/managed/expedition-settings.test.tsx`.
 
 ### Upstream files touched (F28)
 

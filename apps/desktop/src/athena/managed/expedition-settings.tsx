@@ -1,5 +1,5 @@
 /**
- * Settings › Expedition (F28 slices 10 and 11): where a user connects Athena to the hospital's Cloudera AI Workbench
+ * Settings › Expedition (F28 slices 10, 11 and 12): where a user connects Athena to the hospital's Cloudera AI Workbench
  * with their own key. It is a Settings page of its own (expedition-settings-page.tsx).
  *
  * - At the top, under the title, what Expedition is. Then a strip with the state of the key and the workbench's
@@ -10,6 +10,9 @@
  *   and shows no part of the key (decision 13). Another key pasted and saved replaces it; "Remove key" deletes it.
  *   Where the computer has no secret store, the page says the key is kept only until Athena quits. Nothing goes to
  *   the clipboard or to local storage, and no store here holds the key: only the field, until it is saved.
+ * - "Test connection" (slice 12), in the strip: main makes one call to the workbench with the saved key, or with the
+ *   key in the field, which main saves only when the workbench takes it (the field is then cleared); a failed test
+ *   saves nothing. The page says in words how it ended (`EXPEDITION_TEST_FAILURES`), or the user the workbench named.
  * - How to make a key, in three steps: a key for Athena alone, with the audience "API" and an expiry date, on the
  *   workbench, which the page opens. Athena never makes, lists or deletes a key itself.
  * - Only what main's state says (`$expedition`).
@@ -29,16 +32,21 @@ import { Cloud } from '@/lib/icons'
 import {
   checkExpeditionKey,
   EXPEDITION_SETTINGS_ENTRY,
-  type ExpeditionKeyProblem
+  EXPEDITION_TEST_FAILURES,
+  type ExpeditionKeyProblem,
+  expeditionTestPassed
 } from '../../../electron/athena/expedition-types'
 
 import {
   $expedition,
   $expeditionOn,
+  $expeditionTest,
   connectExpedition,
   type ExpeditionState,
+  type ExpeditionTest,
   removeExpeditionKey,
-  saveExpeditionKey
+  saveExpeditionKey,
+  testExpedition
 } from './expedition'
 import { useFeatureEntry } from './features'
 import { HpcFieldGroup } from './hpc-field'
@@ -82,6 +90,10 @@ export const EXPEDITION_SETTINGS = {
     'Copy the key, paste it above and press Save key.'
   ],
   stepsAfter: 'To stop a key working before its expiry date, delete it on the workbench.',
+  test: 'Test connection',
+  testFailed: 'Athena could not run the test. Try again.',
+  testTyped: 'Tests the key in the field. It is saved if the workbench takes it.',
+  testing: 'Testing…',
   title: 'Expedition'
 } as const
 
@@ -116,35 +128,92 @@ const STRIP: Readonly<Record<StripStatus, readonly ['muted' | 'success' | 'warn'
 const CAPTION =
   'text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)'
 
-/** The strip at the top: the key's state in a word and a sentence, and the workbench's address. */
-function ExpeditionStatusStrip({ state }: { state: ExpeditionState }) {
+/** What the page says of how the last test ended. */
+function testText(test: ExpeditionTest): null | string {
+  switch (test.outcome) {
+    case undefined:
+      return null
+
+    case 'passed':
+      return expeditionTestPassed(test.username ?? '')
+
+    case 'error':
+      return EXPEDITION_SETTINGS.testFailed
+
+    default:
+      return EXPEDITION_TEST_FAILURES[test.outcome]
+  }
+}
+
+/**
+ * The strip at the top: the key's state in a word and a sentence, the workbench's address, "Test connection" beside
+ * them, and what the last test said.
+ */
+function ExpeditionStatusStrip({
+  onTest,
+  state,
+  testable,
+  typed
+}: {
+  onTest: () => void
+  state: ExpeditionState
+  testable: boolean
+  typed: boolean
+}) {
   const status = stripStatus(state)
   const [tone, word, sentence] = STRIP[status]
+  const test = useStore($expeditionTest)
+  const said = testText(test)
 
   return (
     <div
       className="@container grid gap-3 rounded-lg border border-(--ui-stroke-tertiary) bg-(--ui-bg-quinary) p-4"
       data-testid="athena-expedition-status"
     >
-      <div className="grid min-w-0 gap-1">
-        <p
-          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--conversation-text-font-size)] text-foreground"
-          data-athena-expedition-status={status}
-          data-testid="athena-expedition-status-line"
-          role="status"
-        >
-          <Pill tone={tone}>{word}</Pill>
-          <span className="min-w-0">{sentence}</span>
-        </p>
-        {state.baseUrl !== null ? (
-          <>
-            <p className={CAPTION} data-testid="athena-expedition-address">
-              {EXPEDITION_SETTINGS.address(state.baseUrl)}
-            </p>
-            <p className={CAPTION}>{EXPEDITION_SETTINGS.addressHint}</p>
-          </>
-        ) : null}
+      <div className="grid gap-3 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-start">
+        <div className="grid min-w-0 gap-1">
+          <p
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--conversation-text-font-size)] text-foreground"
+            data-athena-expedition-status={status}
+            data-testid="athena-expedition-status-line"
+            role="status"
+          >
+            <Pill tone={tone}>{word}</Pill>
+            <span className="min-w-0">{sentence}</span>
+          </p>
+          {state.baseUrl !== null ? (
+            <>
+              <p className={CAPTION} data-testid="athena-expedition-address">
+                {EXPEDITION_SETTINGS.address(state.baseUrl)}
+              </p>
+              <p className={CAPTION}>{EXPEDITION_SETTINGS.addressHint}</p>
+            </>
+          ) : null}
+        </div>
+        <div className="grid justify-items-start gap-1 @lg:justify-items-end">
+          <Button
+            data-testid="athena-expedition-test"
+            disabled={test.running || !testable}
+            onClick={onTest}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {test.running ? EXPEDITION_SETTINGS.testing : EXPEDITION_SETTINGS.test}
+          </Button>
+          {typed && testable ? <p className={CAPTION}>{EXPEDITION_SETTINGS.testTyped}</p> : null}
+        </div>
       </div>
+      {said ? (
+        <p
+          className={test.outcome === 'passed' ? 'text-xs text-foreground' : 'text-xs text-destructive'}
+          data-athena-expedition-test={test.outcome}
+          data-testid="athena-expedition-test-result"
+          role={test.outcome === 'passed' ? 'status' : 'alert'}
+        >
+          {said}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -158,10 +227,22 @@ interface Note {
  * The key: a password field, "Save key", and "Remove key" while one is saved. The field holds what the user typed
  * until it is saved, and nothing after: main never sends the key back.
  */
-function ExpeditionKeyForm({ state }: { state: ExpeditionState }) {
+function ExpeditionKeyForm({
+  onProblem,
+  onValue,
+  problem,
+  state,
+  value
+}: {
+  onProblem: (problem: ExpeditionKeyProblem | null) => void
+  onValue: (value: string) => void
+  problem: ExpeditionKeyProblem | null
+  state: ExpeditionState
+  value: string
+}) {
   const id = useId()
-  const [value, setValue] = useState('')
-  const [problem, setProblem] = useState<ExpeditionKeyProblem | null>(null)
+  const setValue = onValue
+  const setProblem = onProblem
   const [note, setNote] = useState<Note | null>(null)
   const [busy, setBusy] = useState(false)
   const { canSave, saved } = state.key
@@ -317,11 +398,41 @@ export function AthenaExpeditionSettings() {
   const on = useStore($expeditionOn)
   const listed = useFeatureEntry(EXPEDITION_SETTINGS_ENTRY)
   const state = useStore($expedition)
+  // The field, kept here: Test connection tests what it holds, and forgets it once main saved it.
+  const [value, setValue] = useState('')
+  const [problem, setProblem] = useState<ExpeditionKeyProblem | null>(null)
 
   useEffect(() => connectExpedition(), [])
 
   if (!on || !listed || !state) {
     return null
+  }
+
+  const typed = value.trim() !== ''
+
+  const runTest = async () => {
+    if (typed) {
+      const checked = checkExpeditionKey(value)
+
+      if ('problem' in checked) {
+        setProblem(checked.problem)
+
+        return
+      }
+
+      const result = await testExpedition(checked.key)
+
+      if (result && !result.ok && 'problem' in result) {
+        setProblem(result.problem)
+      } else if (result?.ok) {
+        // Main saved it: the field forgets it.
+        setValue('')
+      }
+
+      return
+    }
+
+    await testExpedition()
   }
 
   return (
@@ -330,9 +441,14 @@ export function AthenaExpeditionSettings() {
         <SectionHeading icon={Cloud} page title={EXPEDITION_SETTINGS.title} />
         <p className="max-w-prose text-xs text-muted-foreground">{EXPEDITION_SETTINGS.intro}</p>
       </div>
-      <ExpeditionStatusStrip state={state} />
+      <ExpeditionStatusStrip
+        onTest={() => void runTest()}
+        state={state}
+        testable={state.baseUrl !== null && (typed || state.key.saved)}
+        typed={typed}
+      />
       <HpcFieldGroup data-testid="athena-expedition-group-key" title={EXPEDITION_SETTINGS.groupKey}>
-        <ExpeditionKeyForm state={state} />
+        <ExpeditionKeyForm onProblem={setProblem} onValue={setValue} problem={problem} state={state} value={value} />
       </HpcFieldGroup>
       <HpcFieldGroup data-testid="athena-expedition-group-steps" title={EXPEDITION_SETTINGS.groupSteps}>
         <ExpeditionKeySteps baseUrl={state.baseUrl} />

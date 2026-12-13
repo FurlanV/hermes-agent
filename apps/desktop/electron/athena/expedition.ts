@@ -1,4 +1,5 @@
-// Athena Expedition in Electron main (F28 slices 10 and 11): what Settings › Expedition shows, and the user's key.
+// Athena Expedition in Electron main (F28 slices 10, 11 and 12): what Settings › Expedition shows, the user's key,
+// and Test connection.
 //
 // - The workbench's address is the signed client config's (`expedition.base_url`, expedition-config.ts), read each
 //   time it is asked for, so a config sync takes effect with no restart. The user cannot change it: a typed address
@@ -6,8 +7,19 @@
 // - The key (slice 11, expedition-credential.ts) is saved when it is entered (`athena:expedition:save`), with no tick
 //   box, and removed with `athena:expedition:remove`. The window is told `{saved, canSave, reason, refused}`, never
 //   the key nor any part of it: no answer and no push carries it, and no log line names it.
-// - Over guarded IPC (`athena:expedition:status|save|remove`, pushed on `athena:expedition:changed`). The channels are feature row
-//   F28's: they are not registered while the row is off, and each call asks the row again. Only the main frame of
+// - Test connection (slice 12, `athena:expedition:test`): one call, `POST /api/v2/auth/validate_key`
+//   (expedition-connection.ts, sent by expedition-http.ts, the one place that adds the key to a request), with the
+//   saved key or one the user typed. A typed key is saved only when the workbench takes it: a failed test saves
+//   nothing. A test of the saved key that the workbench refuses (`key_refused`, `no_audience`) keeps the key and
+//   marks it refused (F28 decision 11), so Athena does not send it by itself again; one that passes clears the mark.
+//   A timeout, a name that does not resolve or any other failure never marks it. The answer is a stable word with a
+//   fixed text on the page (`EXPEDITION_TEST_FAILURES`), or the user name the workbench answered; no answer and no
+//   log line carries the key.
+// - The workbench is trusted as the system trusts it. Tests reach the stand-in (expedition-standin.ts) through
+//   `workbench` (its address, which has a port the config refuses, and its authority); main never sets it.
+// - Over guarded IPC (`athena:expedition:status|save|remove|test`, pushed on `athena:expedition:changed`). The
+//   channels are feature row F28's: they are not registered while the row is off, and each call asks the row again.
+//   Only the main frame of
 //   one of the app's own windows may call them, and never in a stock build (`expeditionWindowChannel`, the twin of
 //   the HPC's `hpcWindowChannel`).
 
@@ -16,13 +28,17 @@ import type { BrowserWindow, IpcMain } from 'electron'
 import type { AthenaClientConfig } from './client-config'
 import type { ClientConfigSnapshot } from './client-config-types'
 import { expeditionConfig } from './expedition-config'
+import { validateExpeditionKey } from './expedition-connection'
 import { ExpeditionCredential } from './expedition-credential'
+import type { ExpeditionHttpLimits, ExpeditionTarget } from './expedition-http'
 import {
   checkExpeditionKey,
   EXPEDITION_CHANNELS,
   EXPEDITION_FEATURE,
   type ExpeditionSaveResult,
-  type ExpeditionState
+  type ExpeditionState,
+  type ExpeditionTestFailure,
+  type ExpeditionTestResult
 } from './expedition-types'
 import { featureStates } from './feature-registry'
 import type { HpcCredentialCipher } from './hpc-credential'
@@ -40,13 +56,29 @@ export interface ExpeditionOptions {
   onChange?: (state: ExpeditionState) => void
   /** The current client-config snapshot (null before there is one: the bundled default's section is read then). */
   snapshot: () => null | Pick<ClientConfigSnapshot, 'config'>
+  /** Tests only: the limits of a request to the workbench (expedition-http.ts), shorter than 30 s. */
+  httpLimits?: Partial<ExpeditionHttpLimits>
+  /**
+   * Tests only: the stand-in workbench in place of the config's address (its own has a port, which the config refuses),
+   * and its authority in place of the system's. Main never sets it: there the config's address and the system's trust
+   * are the only ones. The config must still name a workbench: with none Expedition is not configured.
+   */
+  workbench?: ExpeditionTarget
 }
+
+/** What the workbench answers of a key that is not the user's to use: kept and marked refused (decision 11). */
+const REFUSING: ReadonlySet<ExpeditionTestFailure> = new Set(['key_refused', 'no_audience'])
 
 export class Expedition {
   /** Who is told when the key is removed (`onRemoved`). */
   private readonly removedListeners = new Set<() => void>()
+  private readonly log: (line: string) => void
+  /** The connection test that is running (a second request gets its answer). */
+  private testing: null | Promise<ExpeditionTestResult> = null
 
-  constructor(private readonly options: ExpeditionOptions) {}
+  constructor(private readonly options: ExpeditionOptions) {
+    this.log = options.log ?? (() => {})
+  }
 
   /** The user's key on this computer. Only main reads it. */
   get credential(): ExpeditionCredential {
@@ -76,6 +108,82 @@ export class Expedition {
     this.options.credential.save(checked.key)
 
     return { ok: true, state: this.changed() }
+  }
+
+  /**
+   * Test connection with the saved key, or with `{ key }`, one the user typed. Answers the user the workbench named,
+   * why the test failed, or what is wrong with the typed key. A second request while one runs gets its answer.
+   */
+  test(input?: unknown): Promise<ExpeditionTestResult> {
+    this.testing ??= this.runTest(input).finally(() => {
+      this.testing = null
+    })
+
+    return this.testing
+  }
+
+  /** Where a request goes under the current config: null when Expedition is not configured. */
+  target(): ExpeditionTarget | null {
+    const baseUrl = this.baseUrl()
+
+    return baseUrl === null ? null : (this.options.workbench ?? { baseUrl })
+  }
+
+  private async runTest(input: unknown): Promise<ExpeditionTestResult> {
+    const raw = (input as { key?: unknown } | null | undefined)?.key
+    let typed: null | string = null
+
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      const checked = checkExpeditionKey(raw)
+
+      if ('problem' in checked) {
+        return { ok: false, problem: checked.problem, state: this.state() }
+      }
+
+      typed = checked.key
+    }
+
+    const outcome = await this.check(typed)
+
+    if ('username' in outcome) {
+      // A typed key is saved now that the workbench took it; the saved one is good again.
+      if (typed === null) {
+        this.options.credential.clearRefused()
+      } else {
+        this.options.credential.save(typed)
+      }
+    } else if (typed === null && REFUSING.has(outcome.failure)) {
+      this.options.credential.markRefused()
+    }
+
+    this.log(`[athena] expedition: connection test: ${'failure' in outcome ? outcome.failure : 'passed'}`)
+    const state = this.changed()
+
+    return 'failure' in outcome
+      ? { failure: outcome.failure, ok: false, state }
+      : { ok: true, state, username: outcome.username }
+  }
+
+  private async check(typed: null | string): Promise<{ failure: ExpeditionTestFailure } | { username: string }> {
+    const target = this.target()
+
+    if (target === null) {
+      return { failure: 'not_configured' }
+    }
+
+    // The user asked for this test, so a key marked refused is sent too: it is how the mark is cleared.
+    const key = typed ?? this.options.credential.key()
+
+    if (key === null) {
+      return { failure: 'no_key' }
+    }
+
+    try {
+      return await validateExpeditionKey(target, key, this.options.httpLimits)
+    } catch {
+      // An address that is not https: the config's never is.
+      return { failure: 'not_configured' }
+    }
   }
 
   /** Remove the key: the file and the key in memory. Whatever was agreed with the key is over (`onRemoved`). */
@@ -149,6 +257,10 @@ export interface InstallExpeditionOptions {
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   /** What encrypts the key on this computer: Electron's `safeStorage` (`electronCredentialCipher`). */
   credentialCipher: HpcCredentialCipher
+  /** Tests only (see `ExpeditionOptions.httpLimits`). */
+  httpLimits?: Partial<ExpeditionHttpLimits>
+  /** Tests only: the stand-in workbench and its authority (see `ExpeditionOptions.workbench`). Main never sets it. */
+  workbench?: ExpeditionTarget
   ipcMain: Pick<IpcMain, 'handle'>
   log: (line: string) => void
 }
@@ -171,13 +283,15 @@ export function installAthenaExpedition(options: InstallExpeditionOptions): Expe
       enabled: rowOn,
       log: options.log
     }),
+    httpLimits: options.httpLimits,
     log: options.log,
     onChange: state => {
       for (const win of live()) {
         win.webContents.send(EXPEDITION_CHANNELS.changed, state)
       }
     },
-    snapshot: () => options.clientConfig()?.snapshot() ?? null
+    snapshot: () => options.clientConfig()?.snapshot() ?? null,
+    workbench: options.workbench
   })
 
   // The channels are row F28's, so the IPC guard registers them only while the row lets it (policy-seams.ts).
@@ -196,6 +310,11 @@ export function installAthenaExpedition(options: InstallExpeditionOptions): Expe
   options.ipcMain.handle(
     EXPEDITION_CHANNELS.remove,
     guarded(EXPEDITION_CHANNELS.remove, () => expedition.remove())
+  )
+  options.ipcMain.handle(
+    EXPEDITION_CHANNELS.test,
+    // With a typed key (`{ key }`), handed to main once: saved only when the workbench takes it, never echoed back.
+    guarded(EXPEDITION_CHANNELS.test, payload => expedition.test(payload))
   )
 
   return expedition

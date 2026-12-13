@@ -1,5 +1,5 @@
-// Athena Expedition (F28 slices 10 and 11): Settings › Expedition as main and the renderer both see it, and the rule a
-// key must pass. No runtime imports, so the renderer and the sandboxed preload can use these. Main is the authority:
+// Athena Expedition (F28 slices 10, 11 and 12): Settings › Expedition as main and the renderer both see it, the rule a
+// key must pass, and how the connection test ended. No runtime imports, so the renderer and the sandboxed preload can use these. Main is the authority:
 // the form checks with the same rule only to say sooner what main would refuse.
 
 import type { HpcSaveBlocked } from './hpc-bridge-types'
@@ -21,7 +21,12 @@ export const EXPEDITION_CHANNELS = Object.freeze({
   remove: 'athena:expedition:remove',
   /** renderer → main: `{ key }`, save the key the user entered (slice 11). Never answered back. */
   save: 'athena:expedition:save',
-  status: 'athena:expedition:status'
+  status: 'athena:expedition:status',
+  /**
+   * renderer → main: Test connection (slice 12), with the saved key, or with `{ key }`, one the user typed and has not
+   * saved: it is saved only when the workbench takes it.
+   */
+  test: 'athena:expedition:test'
 } as const)
 
 /** The longest key main takes. A workbench key is far shorter; this only bounds what is held and encrypted. */
@@ -77,6 +82,59 @@ export interface ExpeditionState {
   key: ExpeditionKeyState
 }
 
+/**
+ * Why the connection test failed, as a stable word (slice 12): `not_configured` (the config names no workbench
+ * Athena can use), `no_key` (none saved and none typed), `unreachable` (a name that does not resolve, a refused or cut
+ * connection: off the hospital network or its VPN), `certificate` (the workbench's certificate is not trusted here),
+ * `key_refused` (401, or the workbench says the key is not valid), `no_audience` (the key is not for the API),
+ * `not_permitted` (403), `not_a_workbench` (a redirect, a page that is not JSON, an answer that is not the workbench's
+ * API), `no_answer` (no answer within the limit) and `workbench_error` (the workbench answered with another error).
+ */
+export type ExpeditionTestFailure =
+  | 'certificate'
+  | 'key_refused'
+  | 'no_answer'
+  | 'no_audience'
+  | 'no_key'
+  | 'not_a_workbench'
+  | 'not_configured'
+  | 'not_permitted'
+  | 'unreachable'
+  | 'workbench_error'
+
+/** Where the workbench can be reached from, said with every failure that may mean the laptop is not there. */
+export const EXPEDITION_NETWORK_SENTENCE = 'The workbench is reached only from the hospital network or its VPN.'
+
+/** What the page says of each failure. Fixed texts: nothing the workbench answered is shown. */
+export const EXPEDITION_TEST_FAILURES: Readonly<Record<ExpeditionTestFailure, string>> = {
+  certificate:
+    "The workbench's certificate is not one this computer trusts, so Athena did not send the key. Contact your administrator.",
+  key_refused:
+    'The workbench refused this key. It may have expired or been deleted there: make a new key and save it here.',
+  no_answer: 'The workbench did not answer in time. Try again later.',
+  no_audience:
+    'This key is not for the workbench API. Make a new key for Athena with the audience "API", and save it here.',
+  no_key: 'Paste your key first.',
+  not_a_workbench: `What answered is not the workbench: a sign-in page or another site. ${EXPEDITION_NETWORK_SENTENCE} Check your connection and try again.`,
+  not_configured: 'Expedition is not set up: your administrator has not named a workbench Athena can use.',
+  not_permitted: 'The workbench took the key but does not let it do this (403). Ask the workbench administrators.',
+  unreachable: `Athena could not reach the workbench. ${EXPEDITION_NETWORK_SENTENCE} Check your connection and try again.`,
+  workbench_error: 'The workbench answered with an error. Try again later.'
+}
+
+/** What the page says when the test passed, with the user name the workbench answered. */
+export const expeditionTestPassed = (username: string): string =>
+  username ? `Connected to the workbench as ${username}.` : 'Connected to the workbench.'
+
+/**
+ * How the connection test ended (slice 12): the user the workbench named, or why it failed, or what is wrong with a
+ * typed key. Never the key.
+ */
+export type ExpeditionTestResult =
+  | { failure: ExpeditionTestFailure; ok: false; state: ExpeditionState }
+  | { ok: false; problem: ExpeditionKeyProblem; state: ExpeditionState }
+  | { ok: true; state: ExpeditionState; username: string }
+
 export type ExpeditionSaveResult = { ok: false; problem: ExpeditionKeyProblem } | { ok: true; state: ExpeditionState }
 
 /** `window.athenaDesktop.expedition`. The calls reject while row F28 is off, in a stock build and outside Electron. */
@@ -87,4 +145,9 @@ export interface AthenaExpeditionApi {
   /** Save the key the user entered. It is handed to main once and never answered back. */
   save: (key: string) => Promise<ExpeditionSaveResult>
   status: () => Promise<ExpeditionState>
+  /**
+   * Test connection: one call to the workbench with the saved key, or with a typed one, which is saved only when the
+   * workbench takes it. A test of the saved key also clears or sets its refused mark.
+   */
+  test: (key?: string) => Promise<ExpeditionTestResult>
 }

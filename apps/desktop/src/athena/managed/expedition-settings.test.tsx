@@ -3,19 +3,24 @@
 // page says "Saved", with no part of the key (decision 13). Another key replaces it; "Remove key" deletes it. Where
 // the computer has no secret store the page says the key is kept until Athena quits. A refused key is marked so. The
 // page says in three steps how to make a key (the audience "API", an expiry date) and opens the workbench.
-// Main is a stand-in (`window.athenaDesktop.expedition`); electron/athena/expedition-credential.test.ts covers main.
+// Slice 12: "Test connection" asks main, with the saved key or the one in the field (saved by main only when the
+// workbench takes it, and the field is then cleared), and says in words how it ended, or the user the workbench named.
+// Main is a stand-in (`window.athenaDesktop.expedition`); electron/athena/expedition-credential.test.ts and
+// expedition-connection.test.ts cover main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
   type AthenaExpeditionApi,
   checkExpeditionKey,
+  EXPEDITION_TEST_FAILURES,
   type ExpeditionKeyState,
-  type ExpeditionState
+  type ExpeditionState,
+  type ExpeditionTestFailure
 } from '../../../electron/athena/expedition-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
-import { $expedition } from './expedition'
+import { $expedition, $expeditionTest } from './expedition'
 import { AthenaExpeditionSettings, EXPEDITION_KEY_PROBLEMS, EXPEDITION_SETTINGS } from './expedition-settings'
 import { installFeaturePolicy } from './feature-policy'
 import { LUNA, managedSnapshot } from './managed-models-fixture'
@@ -31,7 +36,11 @@ interface FakeMain {
   /** Every key the window handed over. */
   keys: string[]
   openExternal: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>
+  /** What main's next connection tests answer, in order (then: passed). */
+  outcomes: (ExpeditionTestFailure | 'passed')[]
   state: () => ExpeditionState
+  /** Every typed key a test carried (`null`: the saved key). */
+  tested: (null | string)[]
 }
 
 let main: FakeMain
@@ -61,13 +70,35 @@ function fakeMain(
 
         return { ok: true as const, state: fake.state() }
       }),
-      status: vi.fn(async () => fake.state())
+      status: vi.fn(async () => fake.state()),
+      test: vi.fn(async (key?: string) => {
+        fake.tested.push(key ?? null)
+        const outcome = fake.outcomes.shift() ?? 'passed'
+
+        if (outcome === 'passed') {
+          if (key !== undefined) {
+            fake.keys.push(key)
+          }
+
+          fake.key = { canSave: fake.key.canSave, saved: true }
+
+          return { ok: true as const, state: fake.state(), username: 'researcher1' }
+        }
+
+        if (key === undefined && (outcome === 'key_refused' || outcome === 'no_audience')) {
+          fake.key = { ...fake.key, refused: true }
+        }
+
+        return { failure: outcome, ok: false as const, state: fake.state() }
+      })
     },
     baseUrl,
     key,
     keys: [],
     openExternal: vi.fn(async () => {}),
-    state: () => ({ baseUrl: fake.baseUrl, key: fake.key })
+    outcomes: [],
+    state: () => ({ baseUrl: fake.baseUrl, key: fake.key }),
+    tested: []
   }
 
   return fake
@@ -127,6 +158,7 @@ afterEach(() => {
   offPolicy()
   $clientConfig.set(null)
   $expedition.set(null)
+  $expeditionTest.set({ running: false })
   delete (window as { athenaDesktop?: unknown }).athenaDesktop
   delete (window as { hermesDesktop?: unknown }).hermesDesktop
 })
@@ -262,6 +294,97 @@ describe('making a key', () => {
 
     expect(screen.getByTestId('athena-expedition-steps')).toBeTruthy()
     expect(screen.queryByTestId('athena-expedition-open-workbench')).toBeNull()
+  })
+})
+
+describe('Test connection', () => {
+  const testButton = () => screen.getByTestId('athena-expedition-test') as HTMLButtonElement
+  const result = () => screen.findByTestId('athena-expedition-test-result')
+
+  test('with the saved key: a valid key shows the user the workbench named', async () => {
+    await renderPage(fakeMain({ canSave: true, saved: true }))
+
+    fireEvent.click(testButton())
+
+    expect((await result()).textContent).toBe('Connected to the workbench as researcher1.')
+    expect(main.tested).toEqual([null])
+  })
+
+  test('each failure says its own words; a refused key is marked refused', async () => {
+    const fake = fakeMain({ canSave: true, saved: true })
+    fake.outcomes = ['unreachable', 'no_audience']
+    await renderPage(fake)
+
+    fireEvent.click(testButton())
+    await waitFor(async () => expect((await result()).textContent).toBe(EXPEDITION_TEST_FAILURES.unreachable))
+    expect((await result()).textContent).toContain('only from the hospital network or its VPN')
+    expect(statusLine().getAttribute('data-athena-expedition-status')).toBe('saved')
+
+    fireEvent.click(testButton())
+    await waitFor(async () => expect((await result()).textContent).toBe(EXPEDITION_TEST_FAILURES.no_audience))
+    expect(statusLine().getAttribute('data-athena-expedition-status')).toBe('refused')
+  })
+
+  test('with a key in the field: it is tested before it is saved, and the field is cleared once main took it', async () => {
+    await renderPage()
+
+    expect(testButton().disabled).toBe(true)
+    type(KEY)
+    expect(testButton().disabled).toBe(false)
+    expect(screen.getByTestId('athena-expedition-status').textContent).toContain(EXPEDITION_SETTINGS.testTyped)
+
+    fireEvent.click(testButton())
+
+    await waitFor(async () => expect((await result()).getAttribute('data-athena-expedition-test')).toBe('passed'))
+    expect(main.tested).toEqual([KEY])
+    expect(main.api.save).not.toHaveBeenCalled()
+    expect(input().value).toBe('')
+    expect(statusLine().getAttribute('data-athena-expedition-status')).toBe('saved')
+    holdsNoPiece(KEY)
+  })
+
+  test('a typed key the workbench refuses stays in the field, and nothing is saved', async () => {
+    const fake = fakeMain()
+    fake.outcomes = ['key_refused']
+    await renderPage(fake)
+
+    type(KEY)
+    fireEvent.click(testButton())
+
+    await waitFor(async () => expect((await result()).textContent).toBe(EXPEDITION_TEST_FAILURES.key_refused))
+    expect(main.keys).toEqual([])
+    expect(input().value).toBe(KEY)
+    expect(statusLine().getAttribute('data-athena-expedition-status')).toBe('no-key')
+  })
+
+  test('a typed text that is not a key is named, and nothing is sent', async () => {
+    await renderPage(fakeMain({ canSave: true, saved: true }))
+
+    type('two words')
+    fireEvent.click(testButton())
+
+    expect((await screen.findByTestId('athena-expedition-key-problem')).textContent).toBe(
+      EXPEDITION_KEY_PROBLEMS.invalid
+    )
+    expect(main.api.test).not.toHaveBeenCalled()
+  })
+
+  test('there is nothing to test with no key and none typed, or with no workbench named', async () => {
+    await renderPage()
+    expect(testButton().disabled).toBe(true)
+    cleanup()
+
+    await renderPage(fakeMain({ canSave: true, saved: true }, null))
+    expect(testButton().disabled).toBe(true)
+  })
+
+  test('when main does not answer the page says the test could not run', async () => {
+    const fake = fakeMain({ canSave: true, saved: true })
+    fake.api.test.mockRejectedValueOnce(new Error('main is gone'))
+    await renderPage(fake)
+
+    fireEvent.click(testButton())
+    await waitFor(async () => expect((await result()).textContent).toBe(EXPEDITION_SETTINGS.testFailed))
   })
 })
 

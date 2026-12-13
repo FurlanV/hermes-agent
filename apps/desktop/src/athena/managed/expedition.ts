@@ -1,5 +1,5 @@
 /**
- * Expedition in the renderer (F28 slices 10 and 11).
+ * Expedition in the renderer (F28 slices 10, 11 and 12).
  *
  * - `$expedition` is the renderer's copy of what main holds (`window.athenaDesktop.expedition`,
  *   electron/athena/expedition-types.ts): the workbench's address from the signed client config, and whether a key
@@ -7,6 +7,9 @@
  *   off, in a stock build and outside Electron. No store here ever holds the key.
  * - The key (slice 11) goes from the form to main once (`saveExpeditionKey`) and is kept nowhere here. Main answers
  *   only whether one is saved, whether it can be saved on this computer, and whether the workbench refused it.
+ * - "Test connection" (slice 12) asks main to make one call to the workbench (`testExpedition`), with the saved key or
+ *   one the user typed, which main saves only when the workbench takes it. `$expeditionTest` says how the last test
+ *   ended: a stable word and, when it passed, the user name the workbench answered. Never the key.
  */
 
 import { atom, computed } from 'nanostores'
@@ -15,7 +18,9 @@ import {
   type AthenaExpeditionApi,
   EXPEDITION_FEATURE,
   type ExpeditionSaveResult,
-  type ExpeditionState
+  type ExpeditionState,
+  type ExpeditionTestFailure,
+  type ExpeditionTestResult
 } from '../../../electron/athena/expedition-types'
 import { featureStates } from '../../../electron/athena/feature-registry'
 
@@ -30,6 +35,16 @@ export const $expedition = atom<ExpeditionState | null>(null)
 export const $expeditionOn = computed($clientConfig, snapshot =>
   Boolean(snapshot && snapshot.variant !== 'stock' && featureStates(snapshot.config).flag(EXPEDITION_FEATURE))
 )
+
+/** The connection test as the page shows it: running, or how the last one ended (`error`: main did not answer). */
+export interface ExpeditionTest {
+  outcome?: 'error' | 'passed' | ExpeditionTestFailure
+  running: boolean
+  /** The user name the workbench answered, when the test passed. */
+  username?: string
+}
+
+export const $expeditionTest = atom<ExpeditionTest>({ running: false })
 
 const expeditionApi = (): AthenaExpeditionApi | undefined =>
   typeof window === 'undefined'
@@ -63,6 +78,8 @@ export async function saveExpeditionKey(key: string): Promise<ExpeditionSaveResu
     const result = await expeditionApi()?.save(key)
 
     if (result?.ok) {
+      // What the last test said was about the key as it was.
+      $expeditionTest.set({ running: false })
       setState(result.state)
     }
 
@@ -76,11 +93,45 @@ export async function saveExpeditionKey(key: string): Promise<ExpeditionSaveResu
 export async function removeExpeditionKey(): Promise<boolean> {
   try {
     const state = await expeditionApi()?.remove()
+    $expeditionTest.set({ running: false })
     setState(state)
 
     return isState(state)
   } catch {
     return false
+  }
+}
+
+/**
+ * Test the connection, with the saved key or with `key`, one the user typed: main saves it only when the workbench
+ * takes it. The key goes to main once and is not kept here. Answers what main said; null when main did not answer.
+ */
+export async function testExpedition(key?: string): Promise<ExpeditionTestResult | null> {
+  const api = expeditionApi()
+
+  if (!api) {
+    return null
+  }
+
+  $expeditionTest.set({ running: true })
+
+  try {
+    const result = await (key === undefined ? api.test() : api.test(key))
+
+    setState(result.state)
+    $expeditionTest.set(
+      result.ok
+        ? { outcome: 'passed', running: false, username: result.username }
+        : 'failure' in result
+          ? { outcome: result.failure, running: false }
+          : { running: false }
+    )
+
+    return result
+  } catch {
+    $expeditionTest.set({ outcome: 'error', running: false })
+
+    return null
   }
 }
 
@@ -101,6 +152,7 @@ export function connectExpedition(): () => void {
       refresh(api)
     } else {
       $expedition.set(null)
+      $expeditionTest.set({ running: false })
     }
   })
 

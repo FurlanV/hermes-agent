@@ -73,6 +73,7 @@ const UPDATE_CHANGED = 'athena:update:changed'
 const EXPEDITION_STATUS = 'athena:expedition:status'
 const EXPEDITION_SAVE = 'athena:expedition:save'
 const EXPEDITION_REMOVE = 'athena:expedition:remove'
+const EXPEDITION_TEST = 'athena:expedition:test'
 const EXPEDITION_CHANGED = 'athena:expedition:changed'
 
 export function exposeAthenaBridge(): void {
@@ -244,6 +245,11 @@ export function exposeAthenaBridge(): void {
       status: () => ipcRenderer.invoke(EXPEDITION_STATUS),
       save: (key: string) => ipcRenderer.invoke(EXPEDITION_SAVE, { key: String(key) }),
       remove: () => ipcRenderer.invoke(EXPEDITION_REMOVE),
+      // Slice 12: Test connection, with the saved key or a typed one (saved only when the workbench takes it).
+      test: (key?: string) =>
+        typeof key === 'string' && key !== ''
+          ? ipcRenderer.invoke(EXPEDITION_TEST, { key })
+          : ipcRenderer.invoke(EXPEDITION_TEST),
       onChanged: (callback: (state: unknown) => void) => {
         const listener = (_event: unknown, next: unknown) => callback(next)
         ipcRenderer.on(EXPEDITION_CHANGED, listener)
