@@ -24,7 +24,7 @@ import {
   type StandinCertificates,
   startExpeditionStandin
 } from './expedition-standin'
-import { EXPEDITION_JOB_REQUEST_FIELDS, EXPEDITION_SUBMIT_LATER, expeditionJobRequestBody } from './expedition-submit'
+import { EXPEDITION_JOB_REQUEST_FIELDS, expeditionJobChangeBody, expeditionJobRequestBody } from './expedition-submit'
 import {
   checkExpeditionCron,
   checkExpeditionJobValues,
@@ -462,12 +462,11 @@ describe('`submit` over the socket, against the stand-in', () => {
       expect(result.fields.sort()).toEqual(Object.keys(extra).sort())
     }
 
-    // The names later slices take are told so, and nothing is done.
-    for (const name of EXPEDITION_SUBMIT_LATER) {
-      expect(
-        (await app.ask('submit', { chat: 'chat-1', reason: 'r', script: 'scripts/hello.py', [name]: 'x' }))!.result
-      ).toEqual({ fields: [name], status: 'not_offered' })
-    }
+    // Slice 33: changes go with a job's id only, and a script never with them.
+    expect(
+      (await app.ask('submit', { changes: { cpu: 2 }, chat: 'chat-1', reason: 'r', script: 'scripts/hello.py' }))!
+        .result
+    ).toEqual({ fields: ['script'], status: 'wrong_fields' })
 
     expect(shown(app)).toEqual([])
     expect(standin.requests.slice(sentBefore)).toEqual([])
@@ -984,6 +983,236 @@ describe('run a job again (slice 32)', () => {
   })
 })
 
+describe('change a job behind the dialog (slice 33)', () => {
+  const SECRET_VALUE = 'not-a-real-db-password-33'
+
+  test('the request holds the changed fields and no other, from the same short list as a new job', () => {
+    expect([...EXPEDITION_CALLS.updateJob.fields]).toEqual([...EXPEDITION_JOB_REQUEST_FIELDS])
+
+    const after: ExpeditionJobValues = {
+      arguments: '',
+      cpu: 2,
+      gpu: 0,
+      memory: 16,
+      name: 'Nightly',
+      runtime: PYTHON,
+      timeout: null,
+      ...ONCE,
+      schedule: '0 3 * * *'
+    }
+
+    expect(expeditionJobChangeBody(after, ['memory'], null)).toEqual({ memory: 16 })
+    // A changed schedule carries its time zone; a script is sent when it changes.
+    expect(expeditionJobChangeBody(after, ['script', 'schedule'], 'scripts/new.py')).toEqual({
+      schedule: '0 3 * * *',
+      script: 'scripts/new.py',
+      timezone: 'America/Toronto'
+    })
+    // What is taken away is sent empty, or 0 for the timeout.
+    expect(
+      expeditionJobChangeBody({ ...after, schedule: null }, ['schedule', 'timeout', 'arguments', 'runs_after'], null)
+    ).toEqual({ arguments: '', parent_id: '', schedule: '', timeout: 0 })
+    expect(expeditionJobChangeBody({ ...after, timeout: 30 }, ['timeout', 'gpu', 'runtime'], null)).toEqual({
+      nvidia_gpu: 0,
+      runtime_identifier: PYTHON,
+      timeout: 1800
+    })
+  })
+
+  test('nothing changes until Submit; the dialog shows each changed field`s old and new value', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+
+    standin.writeFile(projectId, 'scripts/count_v2.py', 'print(2)\n')
+
+    const mine = standin.addJob(projectId, {
+      cpu: 1,
+      environment: { DB_PASSWORD: SECRET_VALUE, REGION: 'ca' },
+      memory: 2,
+      name: 'Nightly counts',
+      runtime_identifier: PYTHON,
+      schedule: '0 2 * * *',
+      script: 'scripts/hello.py',
+      timezone: 'America/Toronto'
+    })
+
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    const { answer, request } = await propose(app, {
+      changes: { memory: 8, schedule: '0 3 * * *', script: 'scripts/count_v2.py' },
+      job_id: mine.id,
+      reason: 'Use the new script, an hour later, with more memory.'
+    })
+
+    // Old and new, side by side: the job's values now, and the values after the change.
+    expect(request).toMatchObject({
+      job: { athena: false, current: { memory: 2, schedule: '0 2 * * *' }, id: mine.id, script: 'scripts/hello.py' },
+      kind: 'change',
+      script: 'scripts/count_v2.py',
+      values: { memory: 8, schedule: '0 3 * * *', timezone: 'America/Toronto' }
+    })
+    // Environment variables by name only.
+    expect(request.job!.environment).toEqual(['DB_PASSWORD', 'REGION'])
+    expect(JSON.stringify(app.sent)).not.toContain(SECRET_VALUE)
+
+    // Nothing changed on the workbench while the dialog waits.
+    expect(standin.requests.filter(r => r.method === 'PATCH')).toEqual([])
+    expect(standin.job(mine.id)).toMatchObject({ memory: 2, schedule: '0 2 * * *', script: 'scripts/hello.py' })
+
+    expect(submit(app, request, request.values)).toEqual({ ok: true })
+
+    const result = (await answer)!.result as Record<string, unknown>
+
+    expect(result).toMatchObject({
+      athena: false,
+      fields: ['script', 'memory', 'schedule'],
+      job_id: mine.id,
+      repeats: 'every day at 03:00, America/Toronto time',
+      status: 'changed'
+    })
+
+    const patches = standin.requests.filter(r => r.method === 'PATCH')
+
+    expect(patches).toHaveLength(1)
+    expect(JSON.parse(patches[0]!.body!)).toEqual({
+      memory: 8,
+      schedule: '0 3 * * *',
+      script: 'scripts/count_v2.py',
+      timezone: 'America/Toronto'
+    })
+    expect(standin.job(mine.id)).toMatchObject({ memory: 8, schedule: '0 3 * * *', script: 'scripts/count_v2.py' })
+    // The environment was not touched, and its values went nowhere.
+    expect(JSON.parse(standin.job(mine.id)!.environment)).toEqual({ DB_PASSWORD: SECRET_VALUE, REGION: 'ca' })
+    expect(JSON.stringify([app.sent, app.log, result])).not.toContain(SECRET_VALUE)
+    expect(standin.runList(mine.id)).toEqual([])
+  })
+
+  test('a change to a job Athena did not create opens the dialog every time; Decline changes nothing', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const mine = standin.addJob(projectId, { cpu: 1, memory: 2, name: 'Load', script: 'scripts/hello.py' })
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    // "Do not ask again" ticked on a small new job.
+    const small = await propose(app, { cpu: 4, memory: 16, script: 'scripts/hello.py' })
+
+    submit(app, small.request, small.request.values, true)
+    await small.answer
+
+    for (const memory of [8, 4]) {
+      const change = await propose(app, { changes: { memory }, job_id: mine.id })
+
+      expect(change.request).toMatchObject({ job: { athena: false }, kind: 'change', values: { memory } })
+      submit(app, change.request, change.request.values, true)
+      expect((await change.answer)!.result).toMatchObject({ fields: ['memory'], status: 'changed' })
+    }
+
+    const declined = await propose(app, { changes: { cpu: 2 }, job_id: mine.id })
+
+    app.invoke(EXPEDITION_SUBMIT_CHANNELS.answer, { action: 'decline', id: declined.request.id })
+    expect((await declined.answer)!.result).toEqual({ status: 'declined' })
+    expect(standin.job(mine.id)).toMatchObject({ cpu: 1, memory: 4 })
+  })
+
+  test('a change to Athena`s own job asks too, and a new script gets a new wrapper', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+
+    standin.writeFile(projectId, 'scripts/count_v2.py', 'print(2)\n')
+
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    const first = await propose(app, { script: 'scripts/hello.py' })
+
+    submit(app, first.request, first.request.values, true)
+
+    const made = (await first.answer)!.result as { job_id: string; wrapper: string }
+
+    const change = await propose(app, { changes: { script: 'scripts/count_v2.py' }, job_id: made.job_id })
+
+    // The dialog names the user's script, not the wrapper the workbench lists.
+    expect(change.request).toMatchObject({
+      job: { athena: true, script: 'scripts/hello.py' },
+      script: 'scripts/count_v2.py'
+    })
+    submit(app, change.request, change.request.values)
+    expect((await change.answer)!.result).toMatchObject({ fields: ['script'], script: 'scripts/count_v2.py' })
+
+    const job = standin.job(made.job_id)!
+
+    expect(job.script).toMatch(/^\.athena\/runs\/[^/]+\/athena-run\.py$/)
+    expect(job.script).not.toBe(made.wrapper)
+    expect(standin.readFile(projectId, job.script)!.toString()).toContain('scripts/count_v2.py')
+    expect(readExpeditionKeptJobs(athenaDir)).toMatchObject([
+      { id: made.job_id, output: 'wrapper', script: 'scripts/count_v2.py' }
+    ])
+  })
+
+  test('the environment, who it runs as, another user`s job, both a schedule and a parent, or no change: refused', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const load = standin.addJob(projectId, { name: 'Load', script: 'scripts/hello.py' })
+    const after = standin.addJob(projectId, { name: 'After', parent_id: load.id, script: 'scripts/hello.py' })
+    const theirs = standin.addJob(projectId, { name: 'Theirs', script: 'scripts/hello.py' }, COLLEAGUE)
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    const ask = (args: Record<string, unknown>) =>
+      app.ask('submit', { chat: 'chat-1', reason: 'r', ...args }).then(reply => reply!.result)
+
+    for (const changes of [
+      { environment: { DB_PASSWORD: 'x' } },
+      { run_as: 3 },
+      { recipients: ['boss@example.invalid'] },
+      { attachments: ['a.csv'], memory: 4 }
+    ]) {
+      expect(await ask({ changes, job_id: load.id }), JSON.stringify(changes)).toMatchObject({
+        status: 'fields_refused'
+      })
+    }
+
+    expect(await ask({ changes: { memory: 4 }, job_id: theirs.id })).toEqual({
+      job_id: theirs.id,
+      status: 'other_user'
+    })
+    expect(await ask({ changes: { schedule: '0 2 * * *' }, job_id: after.id })).toEqual({
+      problems: { runs_after: 'both' },
+      status: 'invalid'
+    })
+    expect(await ask({ changes: { runs_after: after.id }, job_id: after.id })).toEqual({
+      problems: { runs_after: 'invalid' },
+      status: 'invalid'
+    })
+    expect(await ask({ changes: { name: 'Load' }, job_id: load.id })).toEqual({ job_id: load.id, status: 'no_changes' })
+    expect(await ask({ changes: {}, job_id: load.id })).toEqual({ job_id: load.id, status: 'no_changes' })
+    expect(await ask({ changes: { memory: 4 }, cpu: 2, job_id: load.id })).toEqual({
+      fields: ['cpu'],
+      status: 'wrong_fields'
+    })
+    expect(shown(app)).toEqual([])
+    expect(standin.requests.filter(r => r.method === 'PATCH')).toEqual([])
+
+    // Moving a dependent job to a schedule: the parent taken away in the same change.
+    const move = await propose(app, { changes: { runs_after: null, schedule: '0 2 * * *' }, job_id: after.id })
+
+    submit(app, move.request, move.request.values)
+    expect((await move.answer)!.result).toMatchObject({ fields: ['schedule', 'runs_after'], status: 'changed' })
+    expect(JSON.parse(standin.requests.find(r => r.method === 'PATCH')!.body!)).toEqual({
+      parent_id: '',
+      schedule: '0 2 * * *',
+      timezone: 'America/Toronto'
+    })
+    expect(standin.job(after.id)).toMatchObject({ parent_id: '', schedule: '0 2 * * *', type: 'cron' })
+  })
+})
+
 // The real other half, when an athena checkout with its venv is present: the plugin's own `expedition_submit`, called
 // as hermes calls it (the route, the model rule's hook, then the tool), against the socket of this build. The tool
 // waits in Python while the window answers.
@@ -1002,6 +1231,9 @@ const pluginSchedules = realPlugin && readFileSync(pluginTools, 'utf8').includes
 
 /** Slice 32 on: the plugin runs a job again. */
 const pluginRunsAgain = realPlugin && readFileSync(pluginTools, 'utf8').includes('def run_again_answer')
+
+/** Slice 33 on: the plugin changes a job. */
+const pluginChanges = realPlugin && readFileSync(pluginTools, 'utf8').includes('def changes_request')
 
 const GATEWAY_URL = 'https://athena-app-01.internal.example/v1'
 
@@ -1187,6 +1419,63 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin',
       expect(answer.message).toContain('Athena saved the new memory to the job first')
       expect(standin.runList(mine.id)).toHaveLength(1)
       expect(standin.job(mine.id)).toMatchObject({ memory: 8 })
+    }
+  )
+
+  test.skipIf(!pluginChanges)(
+    'slice 33: a change through the plugin shows old and new, changes nothing until Submit, then only those fields',
+    async () => {
+      const standin = await standinWith()
+      const projectId = pipelines(standin)
+
+      const mine = standin.addJob(projectId, {
+        cpu: 1,
+        environment: { DB_PASSWORD: 'not-a-real-db-password-33r' },
+        memory: 2,
+        name: 'Load',
+        script: 'scripts/hello.py'
+      })
+
+      const app = await start(standin, { checkModels: true, config: allowed, waitMs: 10_000 })
+      const session = tool('expedition_session', { cpu: 4, memory: 16, project_id: projectId, runtime: PYTHON })
+
+      await vi.waitFor(
+        () => expect(lastPush<ExpeditionSessionRequest>(app, EXPEDITION_SESSION_CHANNELS.changed)).toHaveLength(1),
+        { timeout: 10_000 }
+      )
+
+      const open = lastPush<ExpeditionSessionRequest>(app, EXPEDITION_SESSION_CHANNELS.changed)[0]!
+
+      app.invoke(EXPEDITION_SESSION_CHANNELS.answer, { action: 'accept', id: open.id, values: open.values })
+      await session
+
+      expect(
+        await tool('expedition_submit', { changes: { environment: { A: 'b' } }, job_id: mine.id, reason: 'r' })
+      ).toMatchObject({ status: 'fields_refused' })
+
+      const proposed = tool('expedition_submit', {
+        changes: { memory: 8, schedule: '0 2 * * *' },
+        job_id: mine.id,
+        reason: 'Every night, with more memory.'
+      })
+
+      await vi.waitFor(() => expect(shown(app)).toHaveLength(1), { timeout: 10_000 })
+      expect(standin.requests.filter(r => r.method === 'PATCH')).toEqual([])
+
+      const request = shown(app)[0]!
+
+      expect(request).toMatchObject({ job: { current: { memory: 2, schedule: null } }, kind: 'change' })
+      submit(app, request, request.values)
+
+      const answer = await proposed
+
+      expect(answer).toMatchObject({ fields: ['memory', 'schedule'], job_id: mine.id, status: 'changed' })
+      expect(JSON.parse(standin.requests.find(r => r.method === 'PATCH')!.body!)).toEqual({
+        memory: 8,
+        schedule: '0 2 * * *',
+        timezone: 'America/Toronto'
+      })
+      expect(JSON.stringify(answer)).not.toContain('not-a-real-db-password-33r')
     }
   )
 })

@@ -20,6 +20,7 @@ import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } fro
 import { $expeditionSubmitRequests } from './expedition-submit'
 import {
   AthenaExpeditionSubmitDialog,
+  EXPEDITION_CHANGE_DIALOG,
   EXPEDITION_RUN_DIALOG,
   EXPEDITION_SUBMIT_DIALOG,
   EXPEDITION_SUBMIT_PROBLEMS
@@ -442,6 +443,62 @@ describe('the Expedition job dialog', () => {
       EXPEDITION_RUN_DIALOG.alsoRepeats('every day at 02:00, America/Toronto time')
     )
     expect(screen.queryByTestId('athena-expedition-submit-dont-ask')).toBeNull()
+  })
+
+  test('slice 33: a change shows each changed field`s old and new value, environment names only, no "Do not ask"', async () => {
+    const current = { ...VALUES, memory: 2, schedule: '0 2 * * *' }
+
+    const change: ExpeditionSubmitRequest = {
+      ...request('r1', { ...current, memory: 8, schedule: '0 3 * * *' }),
+      job: {
+        athena: false,
+        current,
+        environment: ['DB_PASSWORD', 'REGION'],
+        id: 'job1-aaaa',
+        lastRun: null,
+        name: 'Monthly counts',
+        script: 'scripts/count.py'
+      },
+      kind: 'change',
+      script: 'scripts/count_v2.py'
+    }
+
+    const main = fakeMain([change])
+
+    open(main)
+
+    const dialog = await shown()
+    const row = (name: string) => screen.getByTestId(`athena-expedition-submit-change-${name}`)
+    const cells = (name: string) => [...row(name).querySelectorAll('dd')].map(cell => cell.textContent)
+
+    expect(dialog.textContent).toContain(EXPEDITION_CHANGE_DIALOG.title)
+    expect(dialog.textContent).toContain(EXPEDITION_CHANGE_DIALOG.intro('Monthly counts', 'Pipelines'))
+    expect(screen.getByTestId('athena-expedition-submit-not-athena').textContent).toBe(
+      EXPEDITION_CHANGE_DIALOG.notAthena
+    )
+    expect(cells('script')).toEqual(['scripts/count.py', 'scripts/count_v2.py'])
+    expect(cells('memory')).toEqual(['2 GiB', '8 GiB'])
+    expect(cells('schedule')).toEqual(['0 2 * * * (every day at 02:00)', '0 3 * * * (every day at 03:00)'])
+    expect(screen.queryByTestId('athena-expedition-submit-change-cpu')).toBeNull()
+    // Environment variables by name only; no field for them.
+    expect(screen.getByTestId('athena-expedition-submit-environment').textContent).toBe(
+      EXPEDITION_CHANGE_DIALOG.environment('DB_PASSWORD, REGION')
+    )
+    expect(window.document.querySelector('[name*="environment"]')).toBeNull()
+    expect(screen.queryByTestId('athena-expedition-submit-dont-ask')).toBeNull()
+
+    // The table follows the user's edits: back to 2 GiB is no change of memory; 2 vCPU is one of CPU.
+    choose('size', '2|8')
+    expect(cells('cpu')).toEqual(['1 vCPU', '2 vCPU'])
+    choose('size', '1|2')
+    expect(screen.queryByTestId('athena-expedition-submit-change-memory')).toBeNull()
+    submit()
+    await gone()
+    expect(main.answers[0]).toMatchObject({
+      action: 'submit',
+      dontAskAgain: false,
+      values: { cpu: 1, memory: 2, schedule: '0 3 * * *' }
+    })
   })
 
   test('with row F28 off nothing is asked and nothing shows', async () => {

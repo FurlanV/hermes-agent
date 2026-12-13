@@ -9,8 +9,9 @@
 //   the Expedition page (slice 35) does too, and `expedition_cancel` (slice 34) stops a run of such a job with no card.
 // - Slice 30 (`expedition_submit`) keeps the id of each job the window's Submit creates (`keepExpeditionJob`). No
 //   earlier slice creates a job, so the file is absent until then and no job is marked.
-// - The newest first, at most `EXPEDITION_JOBS_KEPT`. It holds ids and times, and (slice 46) whether the job keeps its
-//   output, never a script, a name or an output.
+// - The newest first, at most `EXPEDITION_JOBS_KEPT`. It holds ids and times, (slice 46) whether the job keeps its
+//   output and (slice 33) the path of the user's script the job runs, which the workbench lists as Athena's wrapper
+//   for a job that keeps its output. Never a script's content, a name or an output.
 
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -30,6 +31,11 @@ export interface ExpeditionKeptJob {
   output?: 'none' | 'wrapper'
   /** When it was kept (ISO). */
   keptAt: string
+  /**
+   * Slice 33: the path in the project of the user's script the job runs (through the wrapper when `output` is
+   * `wrapper`). Left out by earlier builds.
+   */
+  script?: string
   /** The project it is in: an id is the job's only within its project. */
   projectId: string
 }

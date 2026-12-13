@@ -3243,8 +3243,7 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   in `electron/athena/expedition-submit-types.ts`.
   - Arguments: `script`, `reason` and the job's values `EXPEDITION_JOB_FIELDS` (`name`, `runtime`, `cpu`, `memory`,
     `gpu`, `arguments`, `timeout` in minutes). Any other name answers `fields_refused` with the names (never dropped),
-    before any call; the names later slices take (`EXPEDITION_SUBMIT_LATER`) answer `not_offered` (slice 31 took
-    `schedule`, `timezone` and `runs_after`, slice 32 `job_id`).
+    before any call (slices 31 to 33 added `schedule`, `timezone`, `runs_after`, `job_id` and `changes`).
   - The script: `expeditionFilePath`, then a listing (`expeditionWhatIsAt`): `script_refused` with `outside_project`,
     `athena_folder` or `not_a_file`, before any dialog. A proposal larger than the session's largest job is `invalid`
     (`over_session`).
@@ -3344,6 +3343,33 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-submit.test.ts` (whose; nothing before Submit, the sizes saved to the job, the
     run; another user's job refused and recorded; a job Athena did not create always asks; wrong fields, another
     project's job, over the session), `src/athena/managed/expedition-submit-dialog.test.tsx`.
+- **Change a job (slice 33).** `submit` with `job_id` and `changes` (any of `EXPEDITION_CHANGE_FIELDS`: `script` and
+  the job's values, the same short list a new job has) proposes a change to one of the user's own jobs of the
+  session's project (`ownJob`, as slice 32 confirms it). A name in `changes` off that list (`environment`, `run_as`,
+  `recipients`, `attachments`, …) is `fields_refused`; other arguments beside `changes` are `wrong_fields`. A value
+  taken away is `null` (a schedule, a job to run after, the timeout, the arguments). Before the dialog: both a
+  schedule and a job to run after (after the change) are `invalid` (`both`); a job to run after another project's
+  is `parent_refused`; a job after itself is `invalid`; a change that changes nothing is `no_changes`.
+  - The dialog (`SubmitForm` with `kind: 'change'`, `EXPEDITION_CHANGE_DIALOG`): the form with the new values, a
+    "Changes" table of each changed field's old and new value as the user edits (`expeditionJobChanges`,
+    `athena-expedition-submit-change-<field>`), the job's environment variables by name only, and, for a job Athena
+    did not create, that it may be a pipeline others rely on. A change always opens it: no card and no "Do not ask
+    again" (main ignores the box for a change). `ExpeditionSubmitJob.environment` holds names only.
+  - On Submit: `updateJob` with the fields that differ from the job's and no other (`expeditionJobChangeBody`: a
+    taken-away value empty, the timeout 0; a changed schedule carries its time zone). A job Athena runs through its
+    wrapper gets a new wrapper for a new script; on a runtime the wrapper does not serve it runs the script directly
+    (its kept output becomes `none`). Answers `changed` (`fields`, `changed` in the dialog, `values`, `repeats`).
+  - `checkExpeditionChangeValues`: a job with no runtime (an older engine) may keep none. The job's own runtime is
+    offered even when the workbench no longer lists it.
+  - The kept record gains `script` (the user's script path, slice 33), so a wrapped job's change shows and compares
+    the user's script, not the wrapper.
+  - Closed list: `updateJob.fields` is now the same list as `createJob`'s (`EXPEDITION_JOB_REQUEST_FIELDS`);
+    `EXPEDITION_SUBMIT_LATER` is gone.
+  - Spike (slice 41): the specification's `Job.timezone` is "Output only", so whether a PATCH can change a schedule's
+    time zone, and whether an empty `schedule` or `parent_id` takes one away, is for the spike to try.
+  - Tests: `electron/athena/expedition-submit.test.ts` (the body; nothing before Submit, old and new, the PATCH body;
+    always asks for a job Athena did not create; a new wrapper for Athena's job; refusals; a parent taken away),
+    `src/athena/managed/expedition-submit-dialog.test.tsx`.
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

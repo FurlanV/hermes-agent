@@ -14,8 +14,9 @@
 //   so.
 // - Slice 32: a request may be to run a job of the project again (`kind: 'run'`, `job`): the dialog shows the job, its
 //   last run's state and the new run's values, of which the user may change the sizes (`EXPEDITION_RUN_FIELDS`).
-//   Slice 33 adds changing a job; the name it will take is kept out of the proposal for now (expedition-submit.ts
-//   `EXPEDITION_SUBMIT_LATER`): a proposal that names it is told so, not run.
+// - Slice 33: a request may be to change a job of the project (`kind: 'change'`, `job`): the dialog shows the old and
+//   the new value of each changed field (`expeditionJobChanges`), the job's environment variables by name only, and
+//   nothing changes until Submit.
 
 import type { ExpeditionRuntime, ExpeditionSessionOptions } from './expedition-session-types'
 
@@ -93,8 +94,28 @@ export type ExpeditionSubmitOptions = Pick<
   jobs?: ExpeditionJobChoice[]
 }
 
-/** What a request asks: a new job (slice 30), or a new run of a job of the project (slice 32). */
-export type ExpeditionSubmitKind = 'create' | 'run'
+/** What a request asks: a new job (slice 30), a new run of a job of the project (slice 32), or a change to one (33). */
+export type ExpeditionSubmitKind = 'change' | 'create' | 'run'
+
+/**
+ * Slice 33: what a change to a job may name: its script and its values, the same short list a new job has. Never who
+ * it runs as, who is mailed, attachments or its environment variables.
+ */
+export const EXPEDITION_CHANGE_FIELDS: readonly ('script' | ExpeditionJobField)[] = ['script', ...EXPEDITION_JOB_FIELDS]
+
+/**
+ * Slice 33: the fields a change makes to a job, in the dialog's order: each value of `after` that is not `before`'s,
+ * and the script when it is another.
+ */
+export function expeditionJobChanges(
+  before: ExpeditionJobValues,
+  after: ExpeditionJobValues,
+  scripts: { after: string; before: string }
+): ('script' | ExpeditionJobField)[] {
+  return EXPEDITION_CHANGE_FIELDS.filter(field =>
+    field === 'script' ? scripts.after !== scripts.before : before[field] !== after[field]
+  )
+}
 
 /** Slice 32: the values of a job the user may change for a new run of it: its sizes. */
 export const EXPEDITION_RUN_FIELDS = Object.freeze(['cpu', 'memory', 'gpu'] as const)
@@ -106,10 +127,15 @@ export interface ExpeditionSubmitJob {
   /** Its values on the workbench now: what a new run takes, but the sizes the user changes. */
   current: ExpeditionJobValues
   id: string
+  /** Slice 33: its environment variables' names, never their values; left out where not read. */
+  environment?: string[]
   /** Its latest run, with the state in the agent's word (`failed`, `succeeded`, …); null for none. */
   lastRun: null | { endedAt: null | string; id: string; state: string }
   name: string
-  /** Its script on the workbench (Athena's wrapper, for a job Athena runs through it). */
+  /**
+   * Its script: for a new run, the one on the workbench (Athena's wrapper, for a job Athena runs through it); for a
+   * change (slice 33), the user's script when Athena kept it, else the workbench's.
+   */
   script: string
 }
 
@@ -119,7 +145,7 @@ export interface ExpeditionSubmitRequest {
   id: string
   /** Slice 32: what it asks; left out, a new job. */
   kind?: ExpeditionSubmitKind
-  /** Slice 32: the job a new run is of. */
+  /** Slice 32: the job a new run is of; slice 33: the job a change is to, with its values before it. */
   job?: ExpeditionSubmitJob
   options: ExpeditionSubmitOptions
   projectId: string

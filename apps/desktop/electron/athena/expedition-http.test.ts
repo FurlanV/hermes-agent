@@ -105,7 +105,19 @@ describe('the closed list', () => {
       },
       renameFile: { body: { path: 'path' }, method: 'PATCH', path: '/api/v2/projects/{project_id}/files/{path}' },
       updateJob: {
-        fields: ['cpu', 'memory', 'nvidia_gpu'],
+        fields: [
+          'name',
+          'script',
+          'cpu',
+          'memory',
+          'nvidia_gpu',
+          'runtime_identifier',
+          'arguments',
+          'timeout',
+          'schedule',
+          'timezone',
+          'parent_id'
+        ],
         method: 'PATCH',
         path: '/api/v2/projects/{project_id}/jobs/{job_id}'
       },

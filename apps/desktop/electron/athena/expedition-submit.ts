@@ -8,8 +8,7 @@
 //
 // 1. **Only the fields on the list.** A proposal names the script, the reason and the job's values, and nothing else.
 //    One that names any other field (`run_as`, `recipients`, `attachments`, `environment`, …) is refused
-//    (`fields_refused`, with the names), not dropped in silence, and no dialog opens. The names slices 32 and 33 will
-//    take (a job to run again, changes: `EXPEDITION_SUBMIT_LATER`) answer `not_offered`.
+//    (`fields_refused`, with the names), not dropped in silence, and no dialog opens.
 // 1b. Slice 31: a job may run on a schedule (`schedule`, a cron line, with its `timezone`) or after another job of the
 //    project (`runs_after`), never both: a proposal with both is refused (`invalid`, `both`) before any call, and one
 //    whose job to run after is not a job of the session's project (another project's, or none) is refused
@@ -24,6 +23,14 @@
 //    opens. On Submit, sizes the user changed are saved to the job first (`updateJob`, only those fields): the
 //    workbench's `CreateJobRunRequest` takes no sizes, a run takes its job's, so the job's later runs take them too,
 //    as the dialog says. Then the run starts (`createJobRun`, empty body).
+// 1d. Slice 33: with a job's id and `changes` (any of the script and the job's values: `EXPEDITION_CHANGE_FIELDS`),
+//    the proposal is a change to that job, the user's own (as for 1c). A name in `changes` off that list is refused
+//    (`fields_refused`): never `run_as`, `recipients`, `attachments` or the environment. A change to a job Athena did
+//    not create may be someone's pipeline: it always opens the dialog, which shows each changed field's old and new
+//    value, and the job's environment variables by name only; no card and no "Do not ask again" covers a change.
+//    Nothing changes until Submit; then main sends `updateJob` (`PATCH .../jobs/{job_id}`) with the fields that
+//    differ from the job's and no other (`expeditionJobChangeBody`); a changed schedule carries its time zone. A job
+//    Athena runs through its wrapper gets a new wrapper for a new script.
 // 2. The chat must have an accepted session in a project the user may write (the socket's gate). The script must be a
 //    file inside that project (`expeditionFilePath`, then a listing of its folder), never in `.athena`; one that leaves
 //    the project, or is not a file, is refused (`script_refused`) before any dialog.
@@ -67,7 +74,7 @@ import { type ExpeditionAcceptedSession, expeditionChatOf, type ExpeditionSocket
 import { type ExpeditionCallFailure, expeditionOpCall, isRecord } from './expedition-call'
 import { expeditionFilePath, expeditionWhatIsAt, insideAthenaFolder } from './expedition-files'
 import { EXPEDITION_PARAMETERS } from './expedition-http'
-import { expeditionJobReader } from './expedition-jobs'
+import { expeditionEnvironmentNames, expeditionJobReader } from './expedition-jobs'
 import { type ExpeditionKeptJob, keepExpeditionJob, readExpeditionKeptJobs } from './expedition-kept-jobs'
 import { expeditionRefusalRecorder, type ExpeditionRefusedId } from './expedition-level'
 import { expeditionJobUser, expeditionKeyUser } from './expedition-owner'
@@ -77,10 +84,12 @@ import type { ExpeditionRuntime } from './expedition-session-types'
 import {
   checkExpeditionJobValues,
   checkExpeditionRunSizes,
+  EXPEDITION_CHANGE_FIELDS,
   EXPEDITION_DEFAULT_TIMEZONE,
   EXPEDITION_JOB_FIELDS,
   EXPEDITION_RUN_FIELDS,
   EXPEDITION_SUBMIT_CHANNELS,
+  expeditionJobChanges,
   type ExpeditionJobChoice,
   type ExpeditionJobField,
   expeditionJobRepeats,
@@ -168,18 +177,66 @@ export function expeditionJobRequestBody(
 
 /**
  * Everything a `submit` request may carry: the chat, the script, the reason and a job's values; slice 32: a job's id,
- * to run that job again.
+ * to run that job again; slice 33: with `changes`, to change it.
  */
-const ARGUMENTS: readonly string[] = ['chat', 'script', 'reason', 'job_id', ...EXPEDITION_JOB_FIELDS]
+const ARGUMENTS: readonly string[] = ['chat', 'script', 'reason', 'job_id', 'changes', ...EXPEDITION_JOB_FIELDS]
 
 /** Slice 32: everything a request to run a job again may carry: the job, the reason, and the new run's sizes. */
 const RUN_ARGUMENTS: readonly string[] = ['chat', 'reason', 'job_id', ...EXPEDITION_RUN_FIELDS]
 
+/** Slice 33: everything a request to change a job may carry: the job, the reason and the changes. */
+const CHANGE_ARGUMENTS: readonly string[] = ['chat', 'reason', 'job_id', 'changes']
+
+/** The PATCH names of a job's values (the specification's `Job`), as `expeditionJobRequestBody` sends them. */
+const REQUEST_NAMES: Readonly<Record<'script' | ExpeditionJobField, ExpeditionJobRequestField>> = {
+  arguments: 'arguments',
+  cpu: 'cpu',
+  gpu: 'nvidia_gpu',
+  memory: 'memory',
+  name: 'name',
+  runs_after: 'parent_id',
+  runtime: 'runtime_identifier',
+  schedule: 'schedule',
+  script: 'script',
+  timeout: 'timeout',
+  timezone: 'timezone'
+}
+
 /**
- * The name slice 33 will take: the changes to a job. Not built yet: a proposal that names it is told so
- * (`not_offered`), and nothing is done.
+ * Slice 33: what main sends to change a job: the fields of `fields` (those that differ from the job's) and no other,
+ * on the same short list as a new job (`EXPEDITION_JOB_REQUEST_FIELDS`, the closed list's `updateJob.fields`). A
+ * value taken away is sent empty (a schedule, a job to run after, the arguments) or 0 (the timeout), as the
+ * specification's `Job` has no way to say none. A changed schedule always carries its time zone. `script`: the path
+ * the job is to run, when it changes.
  */
-export const EXPEDITION_SUBMIT_LATER: readonly string[] = ['changes']
+export function expeditionJobChangeBody(
+  after: ExpeditionJobValues,
+  fields: readonly ('script' | ExpeditionJobField)[],
+  script: null | string
+): Partial<Record<ExpeditionJobRequestField, number | string>> {
+  const body: Partial<Record<ExpeditionJobRequestField, number | string>> = {}
+
+  for (const field of fields) {
+    if (field === 'script') {
+      if (script !== null) {
+        body.script = script
+      }
+
+      continue
+    }
+
+    const value = after[field]
+
+    body[REQUEST_NAMES[field]] =
+      field === 'timeout' ? (value === null ? 0 : (value as number) * 60) : value === null ? '' : value
+  }
+
+  if (fields.includes('schedule') && after.schedule !== null) {
+    body.timezone = after.timezone
+  }
+
+  return body
+}
 
 /** The most jobs of the project the dialog offers to run after (slice 31): the latest changed. */
 export const EXPEDITION_SUBMIT_MAX_JOB_CHOICES = 50
@@ -265,7 +322,25 @@ export type ExpeditionSubmitResult =
       status: 'run_not_started'
       values: ExpeditionWireJobValues
     } & ExpeditionSubmitOutput)
-  | { fields: string[]; status: 'fields_refused' | 'not_offered' | 'wrong_fields' }
+  /** Slice 33: the job was changed, with the fields in `fields` and no other. */
+  | {
+      asked: true
+      athena: boolean
+      /** The values the user changed in the dialog. */
+      changed: string[]
+      /** The fields changed on the job. */
+      fields: string[]
+      job_id: string
+      project_id: string
+      repeats: null | string
+      /** The user's script the job runs after the change. */
+      script: string
+      status: 'changed'
+      values: ExpeditionWireJobValues
+    }
+  /** Slice 33: the change changes nothing: nothing was shown or sent. */
+  | { job_id: string; status: 'no_changes' }
+  | { fields: string[]; status: 'fields_refused' | 'wrong_fields' }
   /** Slice 32: the job is another user's (recorded), or Athena cannot tell whose it is. Nothing was done. */
   | { job_id: string; status: 'other_user' | 'owner_unknown' }
   | { problem: ExpeditionScriptProblem; script: string; status: 'script_refused' }
@@ -286,6 +361,8 @@ interface Open extends ExpeditionSubmitRequest {
 interface Proposal {
   chat: null | string
   given: { [Field in ExpeditionJobField]?: number | string }
+  /** Slice 33: the changes to the job `jobId`; null for a new job or a new run. */
+  changes: null | Partial<Record<'script' | ExpeditionJobField, null | number | string>>
   /** Slice 32: the job to run again; null for a new job. */
   jobId: null | string
   reason: string
@@ -370,6 +447,21 @@ export function expeditionJobCurrentValues(
   }
 }
 
+/**
+ * Slice 33: a changed job's values, checked as a new job's are, but a job that has no runtime (one of the workbench's
+ * older engines) may keep none.
+ */
+export function checkExpeditionChangeValues(
+  input: unknown,
+  options: ExpeditionSubmitOptions,
+  current: Pick<ExpeditionJobValues, 'runtime'>
+): ReturnType<typeof checkExpeditionJobValues> {
+  const runtime = isRecord(input) ? input.runtime : undefined
+  const none = runtime === undefined || runtime === null || runtime === ''
+
+  return checkExpeditionJobValues(input, none && current.runtime === null ? { ...options, runtimes: [] } : options)
+}
+
 export class ExpeditionSubmits {
   private readonly log: (line: string) => void
   private readonly timings: ExpeditionSubmitTimings
@@ -438,9 +530,12 @@ export class ExpeditionSubmits {
     }
 
     // Slice 32: a new run takes the job's values but the sizes, which are all the user may change.
-    const checked = request.job
-      ? this.runValues(given.values, request.job, request.options)
-      : checkExpeditionJobValues(given.values, request.options)
+    const checked =
+      request.kind === 'run' && request.job
+        ? this.runValues(given.values, request.job, request.options)
+        : request.kind === 'change' && request.job
+          ? checkExpeditionChangeValues(given.values, request.options, request.job.current)
+          : checkExpeditionJobValues(given.values, request.options)
 
     if ('problems' in checked) {
       return { ok: false, problems: checked.problems }
@@ -457,8 +552,12 @@ export class ExpeditionSubmits {
 
     // Slice 31: "Do not ask again" never covers a job that runs again by itself; ticked on one, it allows nothing.
     // Slice 32: nor a job Athena did not create.
+    // Slice 33: nor a change to a job, ever.
     const dontAskAgain =
-      given.dontAskAgain === true && !expeditionJobRepeats(checked.values) && (!request.job || request.job.athena)
+      given.dontAskAgain === true &&
+      request.kind !== 'change' &&
+      !expeditionJobRepeats(checked.values) &&
+      (!request.job || request.job.athena)
 
     if (dontAskAgain) {
       this.allowed.set(request.key, { projectId: request.projectId, values: checked.values })
@@ -503,8 +602,14 @@ export class ExpeditionSubmits {
   /** What a request proposes; the names it may not carry; or the refusal of arguments that are not a proposal. */
   private readArgs(args: Record<string, unknown>): ExpeditionSubmitResult | Proposal {
     const names = Object.keys(args)
-    const later = names.filter(name => EXPEDITION_SUBMIT_LATER.includes(name))
-    const others = names.filter(name => !ARGUMENTS.includes(name) && !EXPEDITION_SUBMIT_LATER.includes(name))
+    const changes = args.changes
+    // Slice 33: a name in `changes` off the list is refused as a name of the request is.
+    const changeNames = isRecord(changes) ? Object.keys(changes) : []
+
+    const others = [
+      ...names.filter(name => !ARGUMENTS.includes(name)),
+      ...changeNames.filter(name => !(EXPEDITION_CHANGE_FIELDS as readonly string[]).includes(name))
+    ]
 
     // Refused, never dropped: the agent is told which names, so it knows nothing was done with them.
     if (others.length > 0) {
@@ -513,15 +618,12 @@ export class ExpeditionSubmits {
       return { fields: shown.length > 0 ? shown : ['(a field Athena does not take)'], status: 'fields_refused' }
     }
 
-    if (later.length > 0) {
-      return { fields: later, status: 'not_offered' }
-    }
-
     const { chat = null, job_id: jobId = null, reason, script } = args
 
     // Slice 32: a new run of a job takes the job, the reason and the run's sizes; any other value is the job's own.
-    if (jobId !== null) {
-      const extra = names.filter(name => !RUN_ARGUMENTS.includes(name))
+    // Slice 33: a change takes the job, the reason and the changes.
+    if (jobId !== null || changes !== undefined) {
+      const extra = names.filter(name => !(changes === undefined ? RUN_ARGUMENTS : CHANGE_ARGUMENTS).includes(name))
 
       if (extra.length > 0) {
         return { fields: extra, status: 'wrong_fields' }
@@ -531,6 +633,7 @@ export class ExpeditionSubmits {
     let usable =
       (chat === null || (typeof chat === 'string' && chat.length <= 256)) &&
       (jobId === null ? typeof script === 'string' && script.length <= 8192 : ID(jobId)) &&
+      (changes === undefined || (jobId !== null && isRecord(changes))) &&
       typeof reason === 'string' &&
       reason.length <= 4 * EXPEDITION_SUBMIT_MAX_REASON_CHARS
 
@@ -546,11 +649,22 @@ export class ExpeditionSubmits {
       }
     }
 
+    const changed: NonNullable<Proposal['changes']> = {}
+
+    for (const [field, value] of Object.entries(isRecord(changes) ? changes : {})) {
+      if (value === null || (typeof value === 'string' ? value.length <= 8192 : Number.isFinite(value))) {
+        changed[field as 'script' | ExpeditionJobField] = value as null | number | string
+      } else {
+        usable = false
+      }
+    }
+
     if (!usable) {
       throw new HpcSocketError('bad_request')
     }
 
     return {
+      changes: isRecord(changes) ? changed : null,
       chat: expeditionChatOf(args),
       given,
       jobId: jobId as null | string,
@@ -716,37 +830,19 @@ export class ExpeditionSubmits {
     return { jobs: choices.slice(0, EXPEDITION_SUBMIT_MAX_JOB_CHOICES + 1) }
   }
 
-  /** Slice 32: a new run's values: the job's own, with the sizes given; or what is wrong with the sizes. */
-  private runValues(
-    input: unknown,
-    job: Pick<ExpeditionSubmitJob, 'current'>,
-    options: Pick<ExpeditionSubmitOptions, 'gpuProfiles'>
-  ): { problems: Record<string, string> } | { values: ExpeditionJobValues } {
-    const given = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
-    const pick = (field: 'cpu' | 'gpu' | 'memory') => given[field] ?? job.current[field]
-    const checked = checkExpeditionRunSizes({ cpu: pick('cpu'), gpu: pick('gpu'), memory: pick('memory') }, options)
-
-    return 'problems' in checked ? checked : { values: { ...job.current, ...checked.sizes } }
-  }
-
   /**
-   * Slice 32: propose a new run of the job `jobId` of the session's project: the user's own job only, confirmed on the
-   * workbench; the dialog always opens for a job Athena did not create.
+   * Slices 32 and 33: the job `jobId` of the project, once main confirmed on the workbench that it is the key's user's
+   * own (expedition-owner.ts), with what Athena kept of it; or the refusal: another user's job (recorded), one whose
+   * user the workbench does not name, or the call's failure.
    */
-  private async again(
-    proposal: Proposal,
-    jobId: string,
-    session: ExpeditionAcceptedSession,
-    call: ExpeditionSocketCall
-  ): Promise<ExpeditionSubmitResult> {
+  private async ownJob(
+    projectId: string,
+    jobId: string
+  ): Promise<
+    | Extract<ExpeditionSubmitResult, { status: string }>
+    | { body: Record<string, unknown>; kept: ExpeditionKeptJob | undefined; user: { username: string } }
+  > {
     const { expedition } = this.options
-    const projectId = session.values.projectId
-    const reason = this.reasonProblem(proposal.reason)
-
-    if (reason) {
-      return { problems: { reason }, status: 'invalid' }
-    }
-
     const user = await expeditionKeyUser(expedition)
 
     if ('failure' in user) {
@@ -780,8 +876,317 @@ export class ExpeditionSubmits {
       entry => entry.id === jobId && entry.projectId === projectId
     )
 
+    return { body: found.body, kept, user }
+  }
+
+  /**
+   * Slice 33: propose a change to the job `jobId` of the session's project, the user's own: the dialog always opens,
+   * with each changed field's old and new value; nothing changes until Submit.
+   */
+  private async change(
+    proposal: Proposal,
+    jobId: string,
+    changes: NonNullable<Proposal['changes']>,
+    session: ExpeditionAcceptedSession,
+    call: ExpeditionSocketCall
+  ): Promise<ExpeditionSubmitResult> {
+    const { expedition } = this.options
+    const projectId = session.values.projectId
+    const reason = this.reasonProblem(proposal.reason)
+
+    if (reason) {
+      return { problems: { reason }, status: 'invalid' }
+    }
+
+    if (Object.keys(changes).length === 0) {
+      return { job_id: jobId, status: 'no_changes' }
+    }
+
+    if (changes.runs_after === jobId) {
+      return { problems: { runs_after: 'invalid' }, status: 'invalid' }
+    }
+
+    const own = await this.ownJob(projectId, jobId)
+
+    if ('status' in own) {
+      return own
+    }
+
+    const { body, kept, user } = own
     const scrub = (value: string) => expedition.scrubber().text(value)
-    const current = expeditionJobCurrentValues(found.body, scrub)
+    const current = expeditionJobCurrentValues(body, scrub)
+    // The user's script, when Athena kept it (the workbench lists its wrapper for a job that keeps its output).
+    const before = kept?.script ?? scrub(text(body.script) ?? '')
+
+    // A value taken away is none: a schedule, a job to run after, a timeout; the arguments are empty.
+    const merged: Record<string, unknown> = { ...current }
+
+    for (const field of EXPEDITION_JOB_FIELDS) {
+      if (Object.hasOwn(changes, field)) {
+        merged[field] = changes[field] === null && field === 'arguments' ? '' : changes[field]
+      }
+    }
+
+    // A schedule and a job to run after together are refused before the dialog, as for a new job.
+    if (!emptyValue(merged.schedule) && !emptyValue(merged.runs_after)) {
+      return { problems: { runs_after: 'both' }, status: 'invalid' }
+    }
+
+    let script = before
+
+    if (Object.hasOwn(changes, 'script')) {
+      const checked = typeof changes.script === 'string' ? await this.script(changes.script, projectId) : null
+
+      if (checked === null) {
+        return { problems: { script: 'invalid' }, status: 'invalid' }
+      }
+
+      if (!('path' in checked)) {
+        return checked
+      }
+
+      script = checked.path
+    }
+
+    const parent = Object.hasOwn(changes, 'runs_after') && changes.runs_after !== current.runs_after
+
+    const jobs = await this.jobChoices(
+      projectId,
+      parent ? (changes.runs_after ?? undefined) : (current.runs_after ?? undefined)
+    )
+
+    if ('status' in jobs) {
+      return jobs
+    }
+
+    const read = await readExpeditionSessionOptions(expedition, projectId, user.username)
+
+    if ('failure' in read) {
+      return { status: read.failure }
+    }
+
+    const { cpuProfiles, gpuProfiles, quota, runtimes } = read.options
+
+    // The job's own runtime stays a choice, offered or not; a job runs after another job, never after itself.
+    const options: ExpeditionSubmitOptions = {
+      cpuProfiles,
+      gpuProfiles,
+      jobs: jobs.jobs.filter(choice => choice.id !== jobId),
+      quota,
+      runtimes:
+        current.runtime === null || runtimes.some(runtime => runtime.id === current.runtime)
+          ? runtimes
+          : [...runtimes, { id: current.runtime, label: current.runtime }]
+    }
+
+    const checked = checkExpeditionChangeValues(merged, options, current)
+    const problems: Record<string, string> = 'problems' in checked ? { ...checked.problems } : {}
+
+    if ('values' in checked) {
+      for (const field of ['name', 'arguments'] as const) {
+        if (scrub(checked.values[field]) !== checked.values[field]) {
+          problems[field] = 'invalid'
+        }
+      }
+
+      // The agent proposes sizes within the session's largest job; the user may go further.
+      for (const field of EXPEDITION_RUN_FIELDS) {
+        if (Object.hasOwn(changes, field) && checked.values[field] > session.values[field]) {
+          problems[field] = 'over_session'
+        }
+      }
+    }
+
+    if ('problems' in checked || Object.keys(problems).length > 0) {
+      return { problems, status: 'invalid' }
+    }
+
+    if (expeditionJobChanges(current, checked.values, { after: script, before }).length === 0) {
+      return { job_id: jobId, status: 'no_changes' }
+    }
+
+    if (expedition.paused) {
+      throw new HpcSocketError('paused')
+    }
+
+    const job: ExpeditionSubmitJob = {
+      athena: kept !== undefined,
+      current,
+      environment: expeditionEnvironmentNames(body.environment).map(scrub),
+      id: jobId,
+      lastRun: null,
+      name: current.name,
+      script: before
+    }
+
+    // No card and no "Do not ask again": a change always asks.
+    const request = this.ask(proposal.chat ?? PROFILE, {
+      job,
+      kind: 'change',
+      options,
+      projectId,
+      projectName: session.projectName,
+      reason: proposal.reason,
+      script,
+      session: { cpu: session.values.cpu, gpu: session.values.gpu, memory: session.values.memory },
+      values: checked.values
+    })
+
+    if ('status' in request) {
+      return request
+    }
+
+    const settled = await this.wait(request, call.signal)
+
+    if ('status' in settled) {
+      return settled
+    }
+
+    return this.applyChange(
+      projectId,
+      job,
+      kept,
+      { proposed: checked.values, runtimes: options.runtimes, script },
+      settled.values
+    )
+  }
+
+  /**
+   * Slice 33: change the job with the values the user approved: the fields that differ from the job's, and no other.
+   * A job Athena runs through its wrapper gets a new wrapper for a new script on a runtime the wrapper serves, and runs
+   * the script directly on any other (its output is then no longer kept).
+   */
+  private async applyChange(
+    projectId: string,
+    job: ExpeditionSubmitJob,
+    kept: ExpeditionKeptJob | undefined,
+    proposal: { proposed: ExpeditionJobValues; runtimes: readonly ExpeditionRuntime[]; script: string },
+    values: ExpeditionJobValues
+  ): Promise<ExpeditionSubmitResult> {
+    const fields = expeditionJobChanges(job.current, values, { after: proposal.script, before: job.script })
+
+    if (fields.length === 0) {
+      return { job_id: job.id, status: 'no_changes' }
+    }
+
+    const kind = expeditionWrapperKind(
+      proposal.runtimes.find(runtime => runtime.id === values.runtime),
+      proposal.script
+    )
+
+    const wrapped = kept?.output === 'wrapper'
+    let send: null | string = fields.includes('script') ? proposal.script : null
+    let output = kept?.output
+    const sent = [...fields]
+
+    if (wrapped && (fields.includes('script') || fields.includes('runtime'))) {
+      if (kind && fields.includes('script')) {
+        // A new script: a new wrapper for it, as a new job has.
+        const folder = expeditionRunsFolder(hpcTrashStamp(new Date()))
+        const wrapper = expeditionWrapperPath(folder)
+
+        const written = await expeditionOpCall(this.options.expedition, 'uploadFile', {
+          file: { content: Buffer.from(expeditionRunWrapper(proposal.script, kind, folder), 'utf8'), path: wrapper },
+          params: { project_id: projectId }
+        })
+
+        if ('failure' in written) {
+          return { status: written.failure }
+        }
+
+        send = wrapper
+      } else if (!kind) {
+        // A runtime the wrapper does not serve: the job runs the user's script directly, which Athena must know.
+        if (!kept?.script && !fields.includes('script')) {
+          return { problems: { script: 'required' }, status: 'invalid' }
+        }
+
+        send = proposal.script
+        output = 'none'
+
+        if (!sent.includes('script')) {
+          sent.unshift('script')
+        }
+      }
+    }
+
+    const patched = await expeditionOpCall(this.options.expedition, 'updateJob', {
+      body: expeditionJobChangeBody(values, sent, send),
+      params: { job_id: job.id, project_id: projectId }
+    })
+
+    if ('failure' in patched) {
+      this.log(`[athena] expedition job: ${job.id} was not changed (${patched.failure})`)
+
+      return { status: patched.failure }
+    }
+
+    if (kept) {
+      try {
+        keepExpeditionJob(this.options.athenaDir, { ...kept, output, script: proposal.script })
+      } catch (error) {
+        this.log(
+          `[athena] expedition job: ${job.id} not kept: ${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    }
+
+    this.log(`[athena] expedition job: changed ${job.id} (${fields.join(', ')})`)
+
+    return {
+      asked: true,
+      athena: job.athena,
+      changed: EXPEDITION_JOB_FIELDS.filter(field => !sameExpeditionJobField(values, proposal.proposed, field)),
+      fields,
+      job_id: job.id,
+      project_id: projectId,
+      repeats: expeditionRepeatText(values),
+      script: proposal.script,
+      status: 'changed',
+      values: wire(values)
+    }
+  }
+
+  /** Slice 32: a new run's values: the job's own, with the sizes given; or what is wrong with the sizes. */
+  private runValues(
+    input: unknown,
+    job: Pick<ExpeditionSubmitJob, 'current'>,
+    options: Pick<ExpeditionSubmitOptions, 'gpuProfiles'>
+  ): { problems: Record<string, string> } | { values: ExpeditionJobValues } {
+    const given = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+    const pick = (field: 'cpu' | 'gpu' | 'memory') => given[field] ?? job.current[field]
+    const checked = checkExpeditionRunSizes({ cpu: pick('cpu'), gpu: pick('gpu'), memory: pick('memory') }, options)
+
+    return 'problems' in checked ? checked : { values: { ...job.current, ...checked.sizes } }
+  }
+
+  /**
+   * Slice 32: propose a new run of the job `jobId` of the session's project: the user's own job only, confirmed on the
+   * workbench; the dialog always opens for a job Athena did not create.
+   */
+  private async again(
+    proposal: Proposal,
+    jobId: string,
+    session: ExpeditionAcceptedSession,
+    call: ExpeditionSocketCall
+  ): Promise<ExpeditionSubmitResult> {
+    const { expedition } = this.options
+    const projectId = session.values.projectId
+    const reason = this.reasonProblem(proposal.reason)
+
+    if (reason) {
+      return { problems: { reason }, status: 'invalid' }
+    }
+
+    const own = await this.ownJob(projectId, jobId)
+
+    if ('status' in own) {
+      return own
+    }
+
+    const { body, kept, user } = own
+    const scrub = (value: string) => expedition.scrubber().text(value)
+    const current = expeditionJobCurrentValues(body, scrub)
 
     const [runs, read] = await Promise.all([
       expeditionJobReader(expedition).runsOf(projectId, jobId, 1),
@@ -823,7 +1228,7 @@ export class ExpeditionSubmits {
       id: jobId,
       lastRun: last ? { endedAt: last.ended_at, id: last.id, state: last.state } : null,
       name: current.name,
-      script: scrub(text(found.body.script) ?? '')
+      script: scrub(text(body.script) ?? '')
     }
 
     const key = proposal.chat ?? PROFILE
@@ -949,9 +1354,11 @@ export class ExpeditionSubmits {
       return { status: 'session_required' }
     }
 
-    // Slice 32: a new run of a job of the project.
+    // Slice 33: a change to a job of the project; slice 32: a new run of one.
     if (proposal.jobId !== null) {
-      return this.again(proposal, proposal.jobId, session, call)
+      return proposal.changes
+        ? this.change(proposal, proposal.jobId, proposal.changes, session, call)
+        : this.again(proposal, proposal.jobId, session, call)
     }
 
     const projectId = session.values.projectId
@@ -1139,7 +1546,9 @@ export class ExpeditionSubmits {
         id,
         keptAt: new Date().toISOString(),
         output: output.output === 'kept' ? 'wrapper' : 'none',
-        projectId: job.projectId
+        projectId: job.projectId,
+        // Slice 33: the user's script, which the workbench lists as the wrapper for a job that keeps its output.
+        script: job.script
       })
     } catch (error) {
       this.log(`[athena] expedition job: ${id} not kept: ${error instanceof Error ? error.message : String(error)}`)

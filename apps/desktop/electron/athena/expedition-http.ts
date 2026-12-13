@@ -235,13 +235,27 @@ export const EXPEDITION_CALLS = Object.freeze({
     path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs'
   }),
   /**
-   * Change a job of a project (slice 32), only after the user pressed Submit in the Athena window: the specification's
-   * `UpdateJob`, `PATCH .../jobs/{job.id}` with a `Job` holding the fields to change. Slice 32 sends only a job's
-   * sizes, the ones the user changed for a new run of it (the workbench's `CreateJobRunRequest` takes none: a run
-   * takes its job's). Never `run_as`, `recipients`, `attachments`, `environment` or any other field.
+   * Change a job of a project (slices 32 and 33), only after the user pressed Submit in the Athena window: the
+   * specification's `UpdateJob`, `PATCH .../jobs/{job.id}` with a `Job` holding the fields to change, from the same
+   * short list as a new job (expedition-submit.ts `expeditionJobChangeBody`, `EXPEDITION_JOB_REQUEST_FIELDS`). Slice 32
+   * sends a job's sizes the user changed for a new run of it (the workbench's `CreateJobRunRequest` takes none: a run
+   * takes its job's); slice 33 the fields of a change. Never `run_as`, `recipients`, `attachments`, `environment` or
+   * any other field. Never a delete: Athena never deletes a job.
    */
   updateJob: Object.freeze({
-    fields: Object.freeze(['cpu', 'memory', 'nvidia_gpu']),
+    fields: Object.freeze([
+      'name',
+      'script',
+      'cpu',
+      'memory',
+      'nvidia_gpu',
+      'runtime_identifier',
+      'arguments',
+      'timeout',
+      'schedule',
+      'timezone',
+      'parent_id'
+    ]),
     method: 'PATCH',
     path: '/api/v2/projects/{project_id}/jobs/{job_id}'
   }),

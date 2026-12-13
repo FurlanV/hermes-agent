@@ -23,6 +23,10 @@
  * - Slice 32: a request to run a job of the project again (`kind: 'run'`) shows the job, its last run's state and the
  *   new run's values, of which only the sizes can change: a run takes its job's sizes, so changed sizes are saved to
  *   the job, as it says. For a job Athena did not create it says so, and "Do not ask again" is not offered.
+ * - Slice 33: a change to a job of the project (`kind: 'change'`) is the same form, with a "Changes" table above it
+ *   that shows each changed field's old and new value as the user edits, the job's environment variables by name only
+ *   (never a value; Athena does not change them), and, for a job Athena did not create, that it may be a pipeline
+ *   others rely on. "Do not ask again" is never offered for a change. Nothing changes until Submit.
  * - It shows one request at a time, the oldest first, and says how many more are waiting.
  * - The dialog checks with main's own rules (`checkExpeditionJobValues`) only to say sooner what main would refuse.
  *   Nothing here is a credential, and the dialog has no key field. It looks like the HPC's job dialog (hpc-field.tsx).
@@ -43,18 +47,23 @@ import {
 } from '@/components/ui/dialog'
 
 import { expeditionMaxGpu } from '../../../electron/athena/expedition-session-types'
+import type { EXPEDITION_CHANGE_FIELDS } from '../../../electron/athena/expedition-submit-types'
 import {
   checkExpeditionCron,
   checkExpeditionJobValues,
   checkExpeditionRunSizes,
   EXPEDITION_DEFAULT_TIMEZONE,
+  expeditionJobChanges,
   type ExpeditionJobField,
   type ExpeditionJobProblem,
   type ExpeditionJobProblems,
   expeditionJobRepeats,
   expeditionJobSizeText,
+  type ExpeditionJobValues,
   expeditionOutputKept,
-  expeditionRepeatText
+  expeditionRepeatText,
+  expeditionScheduleWords,
+  type ExpeditionSubmitOptions
 } from '../../../electron/athena/expedition-submit-types'
 
 import { EXPEDITION_SESSION_DIALOG, SessionSelect } from './expedition-session-dialog'
@@ -112,6 +121,74 @@ export const EXPEDITION_SUBMIT_DIALOG = {
   timezoneHint: 'The time zone the schedule runs in, such as America/Toronto.',
   title: 'Run a job on the workbench'
 } as const
+
+/** Slice 33: what the dialog says for a change to a job of the project. */
+export const EXPEDITION_CHANGE_DIALOG = {
+  changes: 'Changes',
+  environment: (names: string) =>
+    `Environment variables, by name only: ${names}. Athena does not show their values and does not change them.`,
+  field: {
+    arguments: 'Arguments',
+    cpu: 'CPU',
+    gpu: 'GPUs',
+    memory: 'Memory',
+    name: 'Name',
+    runs_after: 'Runs after',
+    runtime: 'Runtime',
+    schedule: 'Schedule',
+    script: 'Script',
+    timeout: 'Timeout',
+    timezone: 'Time zone'
+  },
+  intro: (job: string, project: string) => `Athena wants to change the job ${job}, in the project ${project}.`,
+  introNote: 'Each change shows its old and new value. Nothing changes on the workbench until you press Submit.',
+  noChanges: 'As it is now, this changes nothing.',
+  none: 'none',
+  notAthena:
+    'Athena did not create this job: it may be a pipeline others rely on, and a change applies to all its later runs. Check each change.',
+  title: 'Change a job on the workbench'
+} as const
+
+type ChangeField = (typeof EXPEDITION_CHANGE_FIELDS)[number]
+
+/** A value of a job in words, for the changes table. */
+function changeText(
+  field: ChangeField,
+  value: ExpeditionJobValues[keyof ExpeditionJobValues] | string,
+  options: ExpeditionSubmitOptions
+): string {
+  if (value === null || value === '') {
+    return EXPEDITION_CHANGE_DIALOG.none
+  }
+
+  switch (field) {
+    case 'cpu':
+      return `${value} vCPU`
+
+    case 'memory':
+      return `${value} GiB`
+
+    case 'gpu':
+      return value === 0 ? 'no GPU' : `${value} GPU${value === 1 ? '' : 's'}`
+
+    case 'timeout':
+      return `${value} min`
+
+    case 'runtime':
+      return options.runtimes.find(runtime => runtime.id === value)?.label ?? String(value)
+
+    case 'runs_after':
+      return options.jobs?.find(job => job.id === value)?.name ?? String(value)
+    case 'schedule': {
+      const cron = checkExpeditionCron(value)
+
+      return cron ? `${cron} (${expeditionScheduleWords(cron)})` : String(value)
+    }
+
+    default:
+      return String(value)
+  }
+}
 
 /** Slice 32: what the dialog says for a new run of a job of the project. */
 export const EXPEDITION_RUN_DIALOG = {
@@ -262,9 +339,10 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
 
     // The values as the user left them: main checks them again and creates the job with them.
     // "Do not ask again" never covers a job that runs again by itself (slice 31): the box is not shown for one.
+    // Nor a change to a job (slice 33): the box is not shown for one.
     const result = await answerExpeditionSubmit({
       action: 'submit',
-      dontAskAgain: dontAskAgain && !repeating,
+      dontAskAgain: dontAskAgain && !repeating && request.kind !== 'change',
       id: request.id,
       values
     })
@@ -310,7 +388,30 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
   const proposedSize = sizeKey(request.values.cpu, request.values.memory)
   const otherSize = !options.cpuProfiles.some(profile => sizeKey(profile.cpu, profile.memory) === proposedSize)
 
+  // Slice 33: a change shows each changed field's old and new value, from the values as the user leaves them.
+  const changing = request.kind === 'change' && request.job ? request.job : null
+  const typed = checkExpeditionJobValues(values)
+  const after = 'values' in typed ? typed.values : request.values
+
+  const changes = changing
+    ? expeditionJobChanges(changing.current, after, { after: request.script, before: changing.script }).map(name => ({
+        after: changeText(name, name === 'script' ? request.script : after[name], options),
+        before: changeText(name, name === 'script' ? changing.script : changing.current[name], options),
+        name
+      }))
+    : []
+
   const facts = [
+    ...(changing
+      ? [
+          {
+            label: EXPEDITION_RUN_DIALOG.job,
+            mono: false,
+            testId: 'athena-expedition-submit-job',
+            value: EXPEDITION_RUN_DIALOG.jobName(changing.name, changing.id)
+          }
+        ]
+      : []),
     {
       label: EXPEDITION_SUBMIT_DIALOG.script,
       mono: true,
@@ -340,10 +441,14 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
       ref={form}
     >
       <DialogHeader className="px-5 pb-4 pr-10 pt-4">
-        <DialogTitle>{EXPEDITION_SUBMIT_DIALOG.title}</DialogTitle>
+        <DialogTitle>{changing ? EXPEDITION_CHANGE_DIALOG.title : EXPEDITION_SUBMIT_DIALOG.title}</DialogTitle>
         <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
-          {EXPEDITION_SUBMIT_DIALOG.intro(request.projectName)}
-          <span className="block text-(--ui-text-tertiary)">{EXPEDITION_SUBMIT_DIALOG.introNote}</span>
+          {changing
+            ? EXPEDITION_CHANGE_DIALOG.intro(changing.name, request.projectName)
+            : EXPEDITION_SUBMIT_DIALOG.intro(request.projectName)}
+          <span className="block text-(--ui-text-tertiary)">
+            {changing ? EXPEDITION_CHANGE_DIALOG.introNote : EXPEDITION_SUBMIT_DIALOG.introNote}
+          </span>
         </DialogDescription>
       </DialogHeader>
       <div
@@ -370,13 +475,63 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
             </div>
           ))}
         </dl>
-        <p
-          className="max-w-prose text-xs text-(--ui-text-secondary)"
-          data-athena-output={kept ? 'kept' : 'not_kept'}
-          data-testid="athena-expedition-submit-output"
-        >
-          {kept ? EXPEDITION_SUBMIT_DIALOG.outputKept(request.script) : EXPEDITION_SUBMIT_DIALOG.outputNotKept}
-        </p>
+        {changing ? (
+          <>
+            {changing.athena ? null : (
+              <p
+                className="max-w-prose text-xs text-(--ui-text-secondary)"
+                data-testid="athena-expedition-submit-not-athena"
+              >
+                {EXPEDITION_CHANGE_DIALOG.notAthena}
+              </p>
+            )}
+            <div className="grid gap-1" data-testid="athena-expedition-submit-changes">
+              <p className="text-xs font-medium text-foreground">{EXPEDITION_CHANGE_DIALOG.changes}</p>
+              {changes.length === 0 ? (
+                <p className="text-xs text-(--ui-text-secondary)">{EXPEDITION_CHANGE_DIALOG.noChanges}</p>
+              ) : (
+                <dl className="grid">
+                  {changes.map(row => (
+                    <div
+                      className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1fr)]"
+                      data-testid={`athena-expedition-submit-change-${row.name}`}
+                      key={row.name}
+                    >
+                      <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
+                        {EXPEDITION_CHANGE_DIALOG.field[row.name]}
+                      </dt>
+                      <dd
+                        className="min-w-0 break-all text-xs text-(--ui-text-secondary) line-through"
+                        data-athena-change="old"
+                      >
+                        {row.before}
+                      </dd>
+                      <dd className="min-w-0 break-all text-xs text-foreground" data-athena-change="new">
+                        {row.after}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+            {changing.environment && changing.environment.length > 0 ? (
+              <p
+                className="max-w-prose text-xs text-(--ui-text-secondary)"
+                data-testid="athena-expedition-submit-environment"
+              >
+                {EXPEDITION_CHANGE_DIALOG.environment(changing.environment.join(', '))}
+              </p>
+            ) : null}
+          </>
+        ) : (
+          <p
+            className="max-w-prose text-xs text-(--ui-text-secondary)"
+            data-athena-output={kept ? 'kept' : 'not_kept'}
+            data-testid="athena-expedition-submit-output"
+          >
+            {kept ? EXPEDITION_SUBMIT_DIALOG.outputKept(request.script) : EXPEDITION_SUBMIT_DIALOG.outputNotKept}
+          </p>
+        )}
         <HpcFieldGroup title={EXPEDITION_SUBMIT_DIALOG.groupJob}>
           <HpcField
             {...field('name')}
@@ -513,7 +668,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
             {repeats ? EXPEDITION_SUBMIT_DIALOG.repeats(repeats) : EXPEDITION_SUBMIT_DIALOG.once}
           </p>
         </HpcFieldGroup>
-        {repeating ? null : (
+        {repeating || changing ? null : (
           <label className="flex items-start gap-2 text-xs text-foreground">
             <Checkbox
               checked={dontAskAgain}
