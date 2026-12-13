@@ -80,7 +80,7 @@ const HPC_STATE: HpcClusterState = {
   signedIn: false
 }
 
-let mainState: ExpeditionState = { baseUrl: ADDRESS, key: { saved: false } }
+let mainState: ExpeditionState = { baseUrl: ADDRESS, key: { canSave: true, saved: false } }
 
 const snapshot = (
   options: { f19?: 'off' | 'on'; f28?: 'off' | 'on'; variant?: 'stock' } = { f28: 'on' }
@@ -166,7 +166,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   offPolicy = installFeaturePolicy()
-  mainState = { baseUrl: ADDRESS, key: { saved: false } }
+  mainState = { baseUrl: ADDRESS, key: { canSave: true, saved: false } }
   ;(window as { athenaDesktop?: unknown }).athenaDesktop = {
     expedition: { onChanged: () => () => {}, status: async () => mainState },
     hpcCluster: { onChanged: () => () => {}, status: async () => HPC_STATE }
@@ -233,7 +233,7 @@ describe('Settings › Expedition, a page of its own', () => {
   })
 
   test('a config whose section Athena refuses: the page says Expedition is not set up, with no address', async () => {
-    mainState = { baseUrl: null, key: { saved: false } }
+    mainState = { baseUrl: null, key: { canSave: true, saved: false } }
     setClientConfigSnapshot(snapshot())
     await renderSettings('tab=expedition')
 

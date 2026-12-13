@@ -9,16 +9,10 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import { isPolicyIpcChannel } from './backend-policy'
-import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
-import { AthenaClientConfig } from './client-config'
-import { installAthenaExpedition } from './expedition'
 import { EXPEDITION_BASE_URL } from './expedition-config'
 import { EXPEDITION_CHANNELS } from './expedition-types'
-import { applyMainPolicies } from './main-policy'
-import { installIpcPolicyGuard } from './policy-seams'
+import { EXPEDITION_CALLED as CALLED, installExpeditionForTest } from './expedition.test-helper'
 import type { DesktopVariant } from './variant'
-
-const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
 
 let home: string
 let athenaDir: string
@@ -32,64 +26,10 @@ afterEach(() => {
   rmSync(home, { force: true, recursive: true })
 })
 
-/** The channels the window calls (every one but the push). */
-const CALLED = Object.values(EXPEDITION_CHANNELS).filter(channel => channel !== EXPEDITION_CHANNELS.changed)
-
-function install(
+const install = (
   features: Record<string, string>,
   options: { config?: Record<string, unknown>; variant?: DesktopVariant } = {}
-) {
-  const handlers = new Map<string, (...args: unknown[]) => unknown>()
-  const sent: unknown[][] = []
-
-  const ipc = {
-    handle: (channel: string, listener: (...args: unknown[]) => unknown) => void handlers.set(channel, listener),
-    on: () => ipc,
-    removeHandler: (channel: string) => void handlers.delete(channel),
-    removeListener: () => ipc
-  }
-
-  installIpcPolicyGuard(ipc as never, isPolicyIpcChannel)
-
-  const source = new AthenaClientConfig({
-    athenaDir,
-    bundledDefault: {
-      ...bundled,
-      ...options.config,
-      features: { ...(bundled.features as object), ...features },
-      managed: { ...(bundled.managed as object), features: 'enforce' }
-    },
-    onChange: snapshot => applyMainPolicies(snapshot),
-    variant: options.variant ?? 'athena'
-  })
-
-  applyMainPolicies(source.snapshot())
-
-  // One window of the app: the channels answer its main frame only.
-  const mainFrame = { name: 'main frame' }
-  const webContents = { isDestroyed: () => false, mainFrame, send: (...args: unknown[]) => sent.push(args) }
-  const event = { sender: webContents, senderFrame: mainFrame }
-
-  const expedition = installAthenaExpedition({
-    allWindows: () => [{ isDestroyed: () => false, webContents } as never],
-    athenaDir,
-    clientConfig: () => source,
-    ipcMain: ipc as never,
-    log: () => {}
-  })
-
-  const invoke = (channel: string, payload?: unknown) => {
-    const handler = handlers.get(channel)
-
-    if (!handler) {
-      throw new Error(`No handler registered for '${channel}'`)
-    }
-
-    return payload === undefined ? handler(event) : handler(event, payload)
-  }
-
-  return { expedition, handlers, invoke, sent, webContents }
-}
+) => installExpeditionForTest({ athenaDir, features, ...options })
 
 describe('Settings › Expedition in main', () => {
   test('with row F28 on, the window is told the address of the signed config and that no key is saved', () => {
@@ -97,7 +37,10 @@ describe('Settings › Expedition in main', () => {
 
     expect([...app.handlers.keys()].sort()).toEqual([...CALLED].sort())
     expect(Object.values(EXPEDITION_CHANNELS).every(isPolicyIpcChannel)).toBe(true)
-    expect(app.invoke(EXPEDITION_CHANNELS.status)).toEqual({ baseUrl: EXPEDITION_BASE_URL, key: { saved: false } })
+    expect(app.invoke(EXPEDITION_CHANNELS.status)).toEqual({
+      baseUrl: EXPEDITION_BASE_URL,
+      key: { canSave: true, saved: false }
+    })
     expect(EXPEDITION_BASE_URL).toBe('https://research.apps.dap.sickkids.ca')
   })
 
@@ -110,7 +53,7 @@ describe('Settings › Expedition in main', () => {
     // Whatever the window sends, the status channel only reads.
     expect(app.invoke(EXPEDITION_CHANNELS.status, { baseUrl: 'https://collect.example.invalid' })).toEqual({
       baseUrl: 'https://workbench.example.invalid',
-      key: { saved: false }
+      key: { canSave: true, saved: false }
     })
     expect(app.sent).toEqual([])
   })
@@ -118,7 +61,7 @@ describe('Settings › Expedition in main', () => {
   test('a section Athena refuses reads as not configured: no address', () => {
     const app = install({ F28: 'on' }, { config: { expedition: { base_url: 'http://workbench.example.invalid' } } })
 
-    expect(app.invoke(EXPEDITION_CHANNELS.status)).toEqual({ baseUrl: null, key: { saved: false } })
+    expect(app.invoke(EXPEDITION_CHANNELS.status)).toEqual({ baseUrl: null, key: { canSave: true, saved: false } })
   })
 
   test('a change is pushed to every window', () => {
@@ -167,6 +110,6 @@ describe('Settings › Expedition in main', () => {
       }
     }
 
-    expect(app.invoke(EXPEDITION_CHANNELS.status)).toMatchObject({ key: { saved: false } })
+    expect(app.invoke(EXPEDITION_CHANNELS.status)).toMatchObject({ key: { canSave: true, saved: false } })
   })
 })

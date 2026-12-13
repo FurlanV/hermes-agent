@@ -2843,7 +2843,31 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - The renderer's copy is `$expedition` (`src/athena/managed/expedition.ts`), asked again after each config change
     while the row is on, null while it is off.
   - Tests: `electron/athena/expedition.test.ts`, `src/athena/managed/expedition-settings-page.test.tsx`,
-    `electron/athena/feature-registry-f28.test.ts`.
+    `electron/athena/feature-registry-f28.test.ts`. `electron/athena/expedition.test-helper.ts` installs main for
+    the tests (a stand-in `ipcMain` behind the real IPC guard, one app window, a test cipher).
+- **The key (slice 11).** A password field and "Save key" on Settings › Expedition. The key is saved when it is
+  entered, with no tick box (decision 14): `athena:expedition:save` (`{ key }`, preload `expedition.save(key)`) hands
+  it to main once; main checks it (`checkExpeditionKey`, `expedition-types.ts`: one line of visible ASCII, at most
+  4096 characters, trimmed) and encrypts it with `safeStorage` (`electronCredentialCipher`) into
+  `$HERMES_HOME/athena/expedition-credential.bin` (`AEXPCRED`, version 1, `{"key"}`; mode 0600, through a temporary
+  file), with the HPC's store (`HpcSecretStore` and `EXPEDITION_KEY_FORMAT` in
+  `electron/athena/expedition-credential.ts`, class `ExpeditionCredential`). The field is cleared after a save.
+  - The window is told `key: {saved, canSave, reason, refused}` (`ExpeditionKeyState`) and never the key nor any part
+    of it; the page says "Saved" (decision 13). No log line names it.
+  - With no secret store (`no_secret_store`, or `unavailable` once a save found it so) nothing is written: the key is
+    held in memory until Athena quits, and the page says so. A key that could not be written removes the one saved
+    before.
+  - Another key overwrites the file. "Remove key" (`athena:expedition:remove`) deletes the file, forgets the key in
+    memory and tells `Expedition.onRemoved` listeners (the agent's sessions, a later slice).
+  - A refused key is kept and marked refused (decision 11): `ExpeditionCredential.markRefused`, kept as
+    `keyRefused` in `$HERMES_HOME/athena/expedition.json` (`expedition-settings.ts`, no secret) so it holds after a
+    restart. `usableKey()` is null while it is refused: what Athena sends by itself; `key()` is what the user's own
+    test sends. Saving or removing a key forgets the mark.
+  - Saving and reading are row F28's, in the Athena build: with the row off nothing is saved or read, and a file
+    that is there is left alone.
+  - The page says in three steps how to make a key on the workbench (for Athena alone, the audience "API", an expiry
+    date) and opens the workbench's address (`openExternalLink`). Athena never makes, lists or deletes a key.
+  - Tests: `electron/athena/expedition-credential.test.ts`, `src/athena/managed/expedition-settings.test.tsx`.
 
 ### Upstream files touched (F28)
 
@@ -2855,4 +2879,4 @@ table as well as the F02 and F14 ones.
 | `src/app/settings/index.tsx`        | The view `expedition` (`?tab=expedition`), Settings › Expedition: it is in `SETTINGS_VIEWS`, its page (`AthenaExpeditionSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`expeditionSettingsNavGroup`) follows "HPC cluster" (or "Model") while `useExpeditionSettingsListed` says Expedition is on, and `useExpeditionSettingsStockFallback` sends a stock build's `?tab=expedition` to the Settings home (F28 slice 10) |
 | `src/app/settings/types.ts`         | `SettingsView` gains `'expedition'` (F28 slice 10)                                                                                                                                                                                                         |
 | `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `expeditionPaletteEntries()`, the row that opens Settings › Expedition (`set-expedition`, `sp-expedition`) (F28 slice 10)                                                               |
-| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10)                                                                                                    |
+| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11)               |

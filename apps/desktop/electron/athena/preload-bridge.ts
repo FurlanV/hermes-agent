@@ -71,6 +71,8 @@ const UPDATE_APPLY = 'athena:update:apply'
 const UPDATE_CHANGED = 'athena:update:changed'
 // Mirrors EXPEDITION_CHANNELS in expedition-types.ts (F28: Settings › Expedition).
 const EXPEDITION_STATUS = 'athena:expedition:status'
+const EXPEDITION_SAVE = 'athena:expedition:save'
+const EXPEDITION_REMOVE = 'athena:expedition:remove'
 const EXPEDITION_CHANGED = 'athena:expedition:changed'
 
 export function exposeAthenaBridge(): void {
@@ -236,10 +238,12 @@ export function exposeAthenaBridge(): void {
       end: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_END, { chat }),
       edit: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_EDIT, { chat })
     },
-    // F28 slice 10: Settings › Expedition, the workbench's address and whether a key is saved. The calls reject
-    // while feature row F28 is off.
+    // F28 slices 10 and 11: Settings › Expedition, the workbench's address and the key. The calls reject while
+    // feature row F28 is off. `save` hands the key to main once: it is kept nowhere here, and never answered back.
     expedition: {
       status: () => ipcRenderer.invoke(EXPEDITION_STATUS),
+      save: (key: string) => ipcRenderer.invoke(EXPEDITION_SAVE, { key: String(key) }),
+      remove: () => ipcRenderer.invoke(EXPEDITION_REMOVE),
       onChanged: (callback: (state: unknown) => void) => {
         const listener = (_event: unknown, next: unknown) => callback(next)
         ipcRenderer.on(EXPEDITION_CHANGED, listener)

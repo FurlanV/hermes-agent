@@ -15061,12 +15061,14 @@ installAthenaHpcSocket({
   }
 })
 
-// Athena (F28 slice 10): Settings › Expedition, the Cloudera AI Workbench the signed client config names. Its channels
-// (`athena:expedition:*`) are feature row F28's.
+// Athena (F28 slices 10 and 11): Settings › Expedition, the Cloudera AI Workbench the signed client config names, and
+// the user's key, encrypted with safeStorage into the Profile. Its channels (`athena:expedition:*`) are feature row
+// F28's.
 installAthenaExpedition({
   allWindows: () => BrowserWindow.getAllWindows(),
   athenaDir: path.join(HERMES_HOME, 'athena'),
   clientConfig: athenaClientConfig,
+  credentialCipher: electronCredentialCipher(app, safeStorage),
   ipcMain,
   log: rememberLog
 })
