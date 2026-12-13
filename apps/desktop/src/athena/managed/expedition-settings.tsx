@@ -1,5 +1,5 @@
 /**
- * Settings › Expedition (F28 slices 10, 11, 12, 16 and 47): where a user connects Athena to the hospital's Cloudera AI Workbench
+ * Settings › Expedition (F28 slices 10, 11, 12, 16, 26 and 47): where a user connects Athena to the hospital's Cloudera AI Workbench
  * with their own key. It is a Settings page of its own (expedition-settings-page.tsx).
  *
  * - At the top, under the title, what Expedition is. Then a strip with the state of the key and the workbench's
@@ -21,6 +21,9 @@
  * - "Pause Expedition access" (slice 16), in "Access": one switch that stops the agent's Expedition tools at once.
  *   Main does the stopping and keeps the switch over a restart; the row says what the pause leaves alone, and the
  *   strip says "Paused" while it is on.
+ * - "Trash" (slice 26), in "Access" once a key is saved: the trash of the agent's deletes in the remembered sessions'
+ *   projects, with Restore per item and "Empty trash" behind one confirm; neither under level `read`
+ *   (expedition-trash.tsx).
  * - Only what main's state says (`$expedition`).
  *
  * Nothing shows while feature row F28 is off, or in a stock build.
@@ -57,6 +60,7 @@ import {
   testExpedition
 } from './expedition'
 import { EXPEDITION_EXPIRY, expeditionExpirySentence } from './expedition-expiry'
+import { ExpeditionTrashRow } from './expedition-trash'
 import { useFeatureEntry } from './features'
 import { HpcFieldGroup } from './hpc-field'
 
@@ -542,6 +546,7 @@ export function AthenaExpeditionSettings() {
         title={EXPEDITION_SETTINGS.groupAccess}
       >
         <ExpeditionPauseRow paused={state.paused === true} />
+        {state.key.saved ? <ExpeditionTrashRow state={state} /> : null}
       </HpcFieldGroup>
       <HpcFieldGroup data-testid="athena-expedition-group-steps" title={EXPEDITION_SETTINGS.groupSteps}>
         <ExpeditionKeySteps baseUrl={state.baseUrl} />

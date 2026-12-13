@@ -25,6 +25,7 @@
 import type { ClientConfigSnapshot } from './client-config-types'
 import { EXPEDITION_DEFAULT_LEVEL, expeditionConfig, type ExpeditionLevel } from './expedition-config'
 import { EXPEDITION_SESSION_CHANNELS } from './expedition-session-types'
+import { EXPEDITION_TRASH_CHANNELS } from './expedition-trash-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { hpcRefusalRecorder, type HpcRefusalRecorder, type HpcRefusalRecorderOptions } from './hpc-refusal-record'
 
@@ -50,7 +51,12 @@ export const EXPEDITION_CHANNEL_LEVELS: Readonly<Record<string, ExpeditionLevel>
   [EXPEDITION_SESSION_CHANNELS.answer]: 'read',
   [EXPEDITION_SESSION_CHANNELS.pending]: 'read',
   // Slice 22: the chats that have a session, for the label by the chat input.
-  [EXPEDITION_SESSION_CHANNELS.sessions]: 'read'
+  [EXPEDITION_SESSION_CHANNELS.sessions]: 'read',
+  // Slice 26: the Trash row of Settings › Expedition. Listing only reads; Restore and "Empty trash" change the
+  // workbench, so they need `full`.
+  [EXPEDITION_TRASH_CHANNELS.empty]: 'full',
+  [EXPEDITION_TRASH_CHANNELS.list]: 'read',
+  [EXPEDITION_TRASH_CHANNELS.restore]: 'full'
 })
 
 /** Whether a role at `level` may do what needs `needs`: `full` may do all, `read` only what needs `read`. */

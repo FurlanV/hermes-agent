@@ -166,6 +166,18 @@ export const EXPEDITION_CALLS = Object.freeze({
     body: Object.freeze({ path: 'path' }),
     method: 'PATCH',
     path: '/api/v2/projects/{project_id}/files/{path}'
+  }),
+  /**
+   * The one delete Athena sends (slice 26, decision 8): "Empty trash", the user's own act in the window, which removes
+   * one delete's folder of a project's trash for good. Its value is a `trash_path`, which must start with
+   * `.athena/trash/` and name something below it; no other call may take one, and no operation of the agent's socket
+   * sends this. Main builds the path itself from the trash's own listing (expedition-trash.ts). The specification's
+   * answer is an empty object.
+   */
+  deleteTrashItem: Object.freeze({
+    answer: 'empty',
+    method: 'DELETE',
+    path: '/api/v2/projects/{project_id}/files/{trash_path}'
   })
 } as const satisfies Record<string, ExpeditionCallSpec>)
 

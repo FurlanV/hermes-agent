@@ -217,6 +217,8 @@ export class ExpeditionAgentSessions {
   private readonly asking = new Map<string, Promise<ExpeditionSessionResult | Open>>()
   /** The values last accepted in each project, by its id. In memory only. */
   private readonly last = new Map<string, ExpeditionSessionValues>()
+  /** The name of each project a session was accepted in, by its id (slice 26: the trash row). In memory only. */
+  private readonly names = new Map<string, string>()
   /** Told when the accepted sessions changed. */
   private readonly viewers = new Set<() => void>()
 
@@ -246,6 +248,15 @@ export class ExpeditionAgentSessions {
   /** Every accepted session, for the window. */
   accepted(): ExpeditionAcceptedSession[] {
     return [...this.sessions.values()]
+  }
+
+  /**
+   * The projects of the remembered sessions (slice 26): each project a session was accepted in since the app started,
+   * newest first, whether or not the session is still there (removing the key ends the sessions, not what they were
+   * in). What the Trash row of Settings › Expedition covers. In memory only, as the sessions are.
+   */
+  projects(): { id: string; name: string }[] {
+    return [...this.names].reverse().map(([id, name]) => ({ id, name }))
   }
 
   /** The chats that have an accepted session, with their project's name: what the label by the chat input shows. */
@@ -318,6 +329,9 @@ export class ExpeditionAgentSessions {
     this.sessions.set(request.key, accepted)
     // The next chat in this project is offered the same again.
     this.last.set(checked.values.projectId, checked.values)
+    // Newest last in the map, so `projects` lists it first.
+    this.names.delete(checked.values.projectId)
+    this.names.set(checked.values.projectId, project.name)
     this.log('[athena] expedition session: accepted in the Athena window')
     this.close(request, {
       accepted,

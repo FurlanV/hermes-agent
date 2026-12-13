@@ -317,6 +317,119 @@ export function expeditionTrashOrigin(record: Buffer): null | string {
   return checked && 'path' in checked && checked.path !== '' && !insideAthenaFolder(checked.path) ? checked.path : null
 }
 
+type FilesExpedition = Pick<Expedition, 'call' | 'download' | 'scrubber'>
+
+/**
+ * What is at `path` in a project now, from a listing of its folder: a file (with its size, when the workbench says
+ * it), a folder or nothing (a folder that is not there holds nothing), or why the workbench did not say. A request
+ * Athena refused to build is `bad_request` for the socket (expedition-call.ts).
+ */
+export async function expeditionWhatIsAt(
+  expedition: Pick<Expedition, 'call'>,
+  path: string,
+  projectId: string,
+  limits: { timeoutMs?: number } = {}
+): Promise<{ failure: ExpeditionCallFailure } | { kind: 'file' | 'folder' | null; size: null | number }> {
+  const folder = parentOf(path)
+
+  const answer =
+    folder === ''
+      ? await expeditionOpCall(expedition, 'listRootFiles', { limits, params: { project_id: projectId } })
+      : await expeditionOpCall(expedition, 'listFiles', { limits, params: { path: folder, project_id: projectId } })
+
+  if ('failure' in answer) {
+    return answer.failure === 'not_found' ? { kind: null, size: null } : answer
+  }
+
+  const items = expeditionFileItems(answer.body, folder)
+
+  if (!items) {
+    return { failure: 'workbench_error' }
+  }
+
+  const item = items.find(entry => entry.path === path)
+
+  return { kind: item?.kind ?? null, size: item?.size ?? null }
+}
+
+/** Move an item of a project to another place in it: the closed list's rename. */
+const moveItem = (expedition: Pick<Expedition, 'call'>, from: string, to: string, projectId: string) =>
+  expeditionOpCall(expedition, 'renameFile', { body: { path: to }, params: { path: from, project_id: projectId } })
+
+/**
+ * Put an item of a project's trash back where its record says (slice 25), never where the request says: `trashPath`
+ * must be `.athena/trash/<a delete's folder>/<name>` (checked like any path the agent gives), the record is read and
+ * checked as a path the tool takes, and nothing is moved over something that is there again (`exists`). Shared by
+ * the agent's `files_restore` and the window's Restore (slice 26, expedition-trash.ts).
+ */
+export async function expeditionRestoreTrashItem(
+  expedition: FilesExpedition,
+  projectId: string,
+  given: string
+): Promise<ExpeditionFilesResult> {
+  const checked = expeditionFilePath(given)
+
+  if ('refused' in checked) {
+    return { code: checked.refused, message: EXPEDITION_FILES_REFUSALS[checked.refused], status: 'refused' }
+  }
+
+  if ('problem' in checked || checked.path === '') {
+    return { status: 'bad_path' }
+  }
+
+  // Only an item of the trash, named as a delete names it; the place is the record's, never the request's.
+  const item = expeditionTrashItemOf(checked.path)
+  const trashPath = checked.path
+
+  if (!item) {
+    return { path: trashPath, status: 'not_in_trash' }
+  }
+
+  const record = await expeditionOpDownload(expedition, 'downloadFile', {
+    limits: { maxBytes: ORIGIN_MAX_BYTES },
+    params: { path: item.record, project_id: projectId }
+  })
+
+  if ('failure' in record) {
+    return { path: trashPath, status: record.failure === 'not_found' ? 'not_in_trash' : record.failure }
+  }
+
+  const origin = record.truncated ? null : expeditionTrashOrigin(record.bytes)
+
+  if (!origin) {
+    return { path: trashPath, status: 'not_in_trash' }
+  }
+
+  const inTrash = await expeditionWhatIsAt(expedition, trashPath, projectId)
+
+  if ('failure' in inTrash) {
+    return { path: trashPath, status: inTrash.failure }
+  }
+
+  if (!inTrash.kind) {
+    return { path: trashPath, status: 'not_in_trash' }
+  }
+
+  // Never over something: what is at the place again stays, and the item stays in the trash.
+  const there = await expeditionWhatIsAt(expedition, origin, projectId)
+
+  if ('failure' in there) {
+    return { path: origin, status: there.failure }
+  }
+
+  if (there.kind) {
+    return { path: origin, status: 'exists' }
+  }
+
+  const moved = await moveItem(expedition, trashPath, origin, projectId)
+
+  if ('failure' in moved) {
+    return { path: origin, status: moved.failure }
+  }
+
+  return { path: origin, status: 'restored', trash_path: trashPath }
+}
+
 /** What every file request may carry, and what each action adds. */
 const ARGUMENTS: Readonly<Record<'ask' | ExpeditionFilesAction, readonly string[]>> = {
   ask: ['action', 'chat', 'path', 'project_id'],
@@ -384,7 +497,7 @@ export interface ExpeditionFilesOptions {
 
 /** The file operations over `expedition`, each an `HpcSocketOp` that the socket puts behind the session's gate. */
 export function expeditionFilesOps(
-  expedition: Pick<Expedition, 'call' | 'download' | 'scrubber'>,
+  expedition: FilesExpedition,
   options: ExpeditionFilesOptions = {}
 ): Record<'ask' | ExpeditionFilesAction, HpcSocketOp & { run: ExpeditionFilesRun }> {
   /** A refusal, told to `onRefused`; not for the hook's question (`quiet`): the call it asks about tells its own. */
@@ -467,34 +580,8 @@ export function expeditionFilesOps(
     }
   }
 
-  /**
-   * What is at `path` now, from a listing of its folder: a file, a folder or nothing (a folder that is not there holds
-   * nothing), or why the workbench did not say.
-   */
-  const what = async (
-    path: string,
-    projectId: string,
-    limits: { timeoutMs?: number } = {}
-  ): Promise<{ failure: ExpeditionCallFailure } | { kind: 'file' | 'folder' | null }> => {
-    const folder = parentOf(path)
-
-    const answer =
-      folder === ''
-        ? await expeditionOpCall(expedition, 'listRootFiles', { limits, params: { project_id: projectId } })
-        : await expeditionOpCall(expedition, 'listFiles', { limits, params: { path: folder, project_id: projectId } })
-
-    if ('failure' in answer) {
-      return answer.failure === 'not_found' ? { kind: null } : answer
-    }
-
-    const items = expeditionFileItems(answer.body, folder)
-
-    if (!items) {
-      return { failure: 'workbench_error' }
-    }
-
-    return { kind: items.find(item => item.path === path)?.kind ?? null }
-  }
+  const what = (path: string, projectId: string, limits: { timeoutMs?: number } = {}) =>
+    expeditionWhatIsAt(expedition, path, projectId, limits)
 
   const write = async (path: string, projectId: string, content: Buffer): Promise<ExpeditionFilesResult> => {
     if (content.length > EXPEDITION_FILES_MAX_WRITE_BYTES) {
@@ -555,9 +642,7 @@ export function expeditionFilesOps(
 
   const now = options.now ?? (() => new Date())
 
-  /** Move an item of the project to another place in it: the closed list's rename. */
-  const move = (from: string, to: string, projectId: string) =>
-    expeditionOpCall(expedition, 'renameFile', { body: { path: to }, params: { path: from, project_id: projectId } })
+  const move = (from: string, to: string, projectId: string) => moveItem(expedition, from, to, projectId)
 
   const remove = async (path: string, projectId: string): Promise<ExpeditionFilesResult> => {
     const there = await what(path, projectId)
@@ -606,67 +691,14 @@ export function expeditionFilesOps(
       return refused('other_project', 'restore')
     }
 
-    const checked = expeditionFilePath(request.trashPath)
+    const restored = await expeditionRestoreTrashItem(expedition, projectId, request.trashPath)
 
-    if ('refused' in checked) {
-      return refused(checked.refused, 'restore')
+    // A refusal of the path's rules is told, as the other actions' are.
+    if (restored.status === 'refused') {
+      return refused(restored.code, 'restore')
     }
 
-    if ('problem' in checked || checked.path === '') {
-      return { status: 'bad_path' }
-    }
-
-    // Only an item of the trash, named as a delete names it; the place is the record's, never the request's.
-    const item = expeditionTrashItemOf(checked.path)
-    const trashPath = checked.path
-
-    if (!item) {
-      return { path: trashPath, status: 'not_in_trash' }
-    }
-
-    const record = await expeditionOpDownload(expedition, 'downloadFile', {
-      limits: { maxBytes: ORIGIN_MAX_BYTES },
-      params: { path: item.record, project_id: projectId }
-    })
-
-    if ('failure' in record) {
-      return { path: trashPath, status: record.failure === 'not_found' ? 'not_in_trash' : record.failure }
-    }
-
-    const origin = record.truncated ? null : expeditionTrashOrigin(record.bytes)
-
-    if (!origin) {
-      return { path: trashPath, status: 'not_in_trash' }
-    }
-
-    const inTrash = await what(trashPath, projectId)
-
-    if ('failure' in inTrash) {
-      return { path: trashPath, status: inTrash.failure }
-    }
-
-    if (!inTrash.kind) {
-      return { path: trashPath, status: 'not_in_trash' }
-    }
-
-    // Never over something: what is at the place again stays, and the item stays in the trash.
-    const there = await what(origin, projectId)
-
-    if ('failure' in there) {
-      return { path: origin, status: there.failure }
-    }
-
-    if (there.kind) {
-      return { path: origin, status: 'exists' }
-    }
-
-    const moved = await move(trashPath, origin, projectId)
-
-    if ('failure' in moved) {
-      return { path: origin, status: moved.failure }
-    }
-
-    return { path: origin, status: 'restored', trash_path: trashPath }
+    return restored
   }
 
   const read = async (path: string, projectId: string, maxBytes: number): Promise<ExpeditionFilesResult> => {

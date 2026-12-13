@@ -77,6 +77,7 @@ import { athenaClientConfig, installAthenaClientConfig } from './athena/client-c
 import { installAthenaExpedition } from './athena/expedition'
 import { installAthenaExpeditionSessions } from './athena/expedition-agent-session'
 import { installAthenaExpeditionSocket } from './athena/expedition-socket'
+import { installAthenaExpeditionTrash } from './athena/expedition-trash'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
 import { installAthenaHpcCluster } from './athena/hpc-cluster'
@@ -15095,6 +15096,18 @@ installAthenaExpeditionSocket({
   athenaDir: path.join(HERMES_HOME, 'athena'),
   clientConfig: athenaClientConfig,
   expedition: athenaExpedition,
+  log: rememberLog,
+  sessions: athenaExpeditionSessions
+})
+
+// Athena (F28 slice 26): the Trash row of Settings › Expedition, over the remembered sessions' projects. Its channels
+// (`athena:expedition:trash:*`) are row F28's; "Empty trash" is the one delete Athena sends.
+installAthenaExpeditionTrash({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
+  ipcMain,
   log: rememberLog,
   sessions: athenaExpeditionSessions
 })

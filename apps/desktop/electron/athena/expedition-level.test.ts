@@ -29,6 +29,7 @@ import {
   type StandinCertificates,
   startExpeditionStandin
 } from './expedition-standin'
+import { EXPEDITION_TRASH_CHANNELS } from './expedition-trash-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { EXPEDITION_CALLED } from './expedition.test-helper'
 import { type TestCipher, testCipher } from './hpc-cluster.test-helper'
@@ -159,16 +160,25 @@ describe('the level', () => {
     })
   })
 
-  test('every window channel declares its level, and all of them so far need `read`', () => {
+  test('every window channel declares its level: only Restore and "Empty trash" (slice 26) need `full`', () => {
     expect(Object.keys(EXPEDITION_CHANNEL_LEVELS).sort()).toEqual(
       [
         ...EXPEDITION_CALLED,
         EXPEDITION_SESSION_CHANNELS.answer,
         EXPEDITION_SESSION_CHANNELS.pending,
-        EXPEDITION_SESSION_CHANNELS.sessions
+        EXPEDITION_SESSION_CHANNELS.sessions,
+        EXPEDITION_TRASH_CHANNELS.empty,
+        EXPEDITION_TRASH_CHANNELS.list,
+        EXPEDITION_TRASH_CHANNELS.restore
       ].sort()
     )
-    expect(new Set(Object.values(EXPEDITION_CHANNEL_LEVELS))).toEqual(new Set(['read']))
+    expect(
+      Object.entries(EXPEDITION_CHANNEL_LEVELS)
+        .filter(([, level]) => level === 'full')
+        .map(([channel]) => channel)
+        .sort()
+    ).toEqual([EXPEDITION_TRASH_CHANNELS.empty, EXPEDITION_TRASH_CHANNELS.restore])
+    expect(new Set(Object.values(EXPEDITION_CHANNEL_LEVELS))).toEqual(new Set(['read', 'full']))
   })
 })
 

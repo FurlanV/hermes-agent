@@ -82,6 +82,10 @@ const EXPEDITION_SESSION_ANSWER = 'athena:expedition:session:answer'
 const EXPEDITION_SESSION_CHANGED = 'athena:expedition:session:changed'
 const EXPEDITION_SESSION_SESSIONS = 'athena:expedition:session:sessions'
 const EXPEDITION_SESSION_SESSIONS_CHANGED = 'athena:expedition:session:sessions-changed'
+// Mirrors EXPEDITION_TRASH_CHANNELS in expedition-trash-types.ts (F28 slice 26: the Trash row of Settings › Expedition).
+const EXPEDITION_TRASH_LIST = 'athena:expedition:trash:list'
+const EXPEDITION_TRASH_RESTORE = 'athena:expedition:trash:restore'
+const EXPEDITION_TRASH_EMPTY = 'athena:expedition:trash:empty'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -291,6 +295,14 @@ export function exposeAthenaBridge(): void {
           ipcRenderer.removeListener(EXPEDITION_SESSION_SESSIONS_CHANGED, listener)
         }
       }
+    },
+    // F28 slice 26: the trash of the agent's deletes on the workbench, in Settings › Expedition. `restore` names an
+    // item by the id the list gave, never a place; `empty` is the user's own act, after the window's confirm. The
+    // calls reject while feature row F28 is off, and `restore` and `empty` under level `read`.
+    expeditionTrash: {
+      list: () => ipcRenderer.invoke(EXPEDITION_TRASH_LIST),
+      restore: (item: string) => ipcRenderer.invoke(EXPEDITION_TRASH_RESTORE, { item: String(item) }),
+      empty: () => ipcRenderer.invoke(EXPEDITION_TRASH_EMPTY)
     },
     // F27: update Athena while it runs. `check` is the user's "Check for updates". The calls reject while feature
     // row F27 is off.

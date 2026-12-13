@@ -56,6 +56,7 @@ const calls = (): { method: string; name: string; path: string }[] =>
 describe('the closed list', () => {
   test('is exactly these calls: a new one changes this test', () => {
     expect(EXPEDITION_CALLS).toEqual({
+      deleteTrashItem: { answer: 'empty', method: 'DELETE', path: '/api/v2/projects/{project_id}/files/{trash_path}' },
       downloadFile: { answer: 'bytes', method: 'POST', path: '/api/v2/projects/{project_id}/files/{path}:download' },
       listFiles: { method: 'GET', path: '/api/v2/projects/{project_id}/files/{path}' },
       listRootFiles: { method: 'GET', path: '/api/v2/projects/{project_id}/files/' },
@@ -540,6 +541,66 @@ describe('a rename (slice 25): a move inside a project, its new place checked li
         JSON.stringify(body)
       ).toBe('bad_body')
     }
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(workbench.requests).toEqual([])
+  })
+})
+
+describe('the trash delete (slice 26): the one DELETE, only for a path under `.athena/trash/`', () => {
+  test('removes one delete`s folder of the trash for good', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const [pipelines] = workbench.projectList()
+
+    workbench.writeFile(pipelines!.id, '.athena/trash/20261213T040000Z-abcdef/hello.py', 'x')
+    workbench.writeFile(pipelines!.id, '.athena/trash/20261213T040000Z-abcdef/.athena-origin', 'scripts/hello.py\n')
+
+    expect(
+      await expeditionRequest(target, 'deleteTrashItem', KEY, {
+        params: { project_id: pipelines!.id, trash_path: '.athena/trash/20261213T040000Z-abcdef' }
+      })
+    ).toMatchObject({ status: 200 })
+    expect(workbench.paths(pipelines!.id).filter(item => item.startsWith('.athena/trash/2'))).toEqual([])
+    expect(workbench.requests.at(-1)).toMatchObject({
+      method: 'DELETE',
+      path: `/api/v2/projects/${pipelines!.id}/files/.athena/trash/20261213T040000Z-abcdef`
+    })
+  })
+
+  test('any other path, the trash itself or a way out of it is refused before anything is sent', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+
+    for (const trash of [
+      'scripts/hello.py',
+      '.athena',
+      '.athena/trash',
+      '.athena/trash/',
+      '.athena/runs/x.log',
+      '.athena/trash/../../scripts',
+      '.athena/trash/a/../../b',
+      '/.athena/trash/a',
+      'x/.athena/trash/a',
+      '.athena/trash/a?b',
+      '.athena/trash/a:b'
+    ]) {
+      expect(
+        refusal(() =>
+          expeditionRequest(target, 'deleteTrashItem', KEY, { params: { project_id: 'p1', trash_path: trash } })
+        ),
+        trash
+      ).toBe('bad_parameter')
+    }
+
+    // A path value under the name every other file call takes is not the delete's.
+    expect(
+      refusal(() =>
+        expeditionRequest(target, 'deleteTrashItem', KEY, {
+          params: { path: '.athena/trash/a', project_id: 'p1' } as never
+        })
+      )
+    ).toBe('bad_parameter')
 
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(workbench.requests).toEqual([])
