@@ -20,6 +20,9 @@
 // A request with no route (an older plugin, a program that is not the plugin) is refused, and so is anything this
 // cannot read. The route's `provider` is never asked for: hermes names it differently on different paths (F26
 // slice 01).
+//
+// The Expedition socket (F28 slice 17) checks its requests by the same rule with its own list
+// (`expedition.allowed_models`): `routeModelOf` takes the allowed ids, and `hpcRouteModel` is it with the HPC's.
 
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -70,10 +73,16 @@ interface AllowedEntry {
   server: string
 }
 
-/** The allowed models of a snapshot, each with the name a request names it by and, for a bridge model, its server. */
-function allowedEntries(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): AllowedEntry[] {
+/**
+ * The models of a snapshot whose ids are `allowedIds`, each with the name a request names it by and, for a bridge
+ * model, its server.
+ */
+function allowedEntries(
+  snapshot: null | Pick<ClientConfigSnapshot, 'config'>,
+  allowedIds: readonly string[]
+): AllowedEntry[] {
   const config = snapshot?.config
-  const ids = new Set(hpcAllowedModelIds(snapshot))
+  const ids = new Set(allowedIds)
   const models = isRecord(config) && isRecord(config.models) ? config.models : {}
   const listed: unknown[] = Array.isArray(models.allowed) ? models.allowed : []
   const local = isRecord(config) && isRecord(config.local_models) ? config.local_models : {}
@@ -103,8 +112,20 @@ function allowedEntries(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): 
   return out
 }
 
-/** The id of the allowed model `route` is a request to, or null. */
+/** The id of the model allowed for the HPC tools that `route` is a request to, or null. */
 export function hpcRouteModel(route: HpcModelRoute | null, state: HpcModelRouteState): null | string {
+  return routeModelOf(route, state, hpcAllowedModelIds(state.snapshot))
+}
+
+/**
+ * The id of the model among `allowedIds` (ids of `models.allowed`, resolved by a section's rule) that `route` is a
+ * request to, or null: `hpcRouteModel`'s rule for any list (F28 slice 17: `expedition.allowed_models`).
+ */
+export function routeModelOf(
+  route: HpcModelRoute | null,
+  state: HpcModelRouteState,
+  allowedIds: readonly string[]
+): null | string {
   if (!route) {
     return null
   }
@@ -120,7 +141,7 @@ export function hpcRouteModel(route: HpcModelRoute | null, state: HpcModelRouteS
   const ports = bridgePorts(state.snapshot?.hpcBridge)
   const gateway = state.gatewayUrl ? normalizeUrl(state.gatewayUrl) : null
 
-  for (const entry of allowedEntries(state.snapshot)) {
+  for (const entry of allowedEntries(state.snapshot, allowedIds)) {
     if (entry.model !== route.model) {
       continue
     }

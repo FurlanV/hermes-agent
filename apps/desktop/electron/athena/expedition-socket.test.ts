@@ -8,7 +8,7 @@
 // (expedition-standin.ts). The protocol's other half is the Node helper (hpc-socket.test-helper.ts) and, when an
 // athena checkout is present, the real plugin.
 import { execFile } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 
@@ -67,6 +67,8 @@ async function standinWith(options: ExpeditionStandinOptions = {}): Promise<Expe
 }
 
 interface Start {
+  /** Slice 17: main's own model check (default: stood aside, as for the tests of other rules). */
+  checkModels?: boolean
   config?: Record<string, unknown>
   features?: Record<string, string>
 }
@@ -80,6 +82,7 @@ async function start(baseUrl: string, options: Start = {}) {
     athenaDir,
     baseUrl,
     ca: certificates.ca,
+    checkModels: options.checkModels,
     cipher,
     config: options.config,
     features: options.features
@@ -396,24 +399,59 @@ describe('the word main`s state says by itself', () => {
 // The real other half, when an athena checkout with its venv is present (ATHENA_REPO, else the usual path): the
 // `athena_expedition` plugin's own `expedition_status` tool, run by athena's Python against the socket of this build,
 // to show the two implementations speak one protocol. The plugin is stdlib only, so nothing of athena is installed.
+//
+// Slice 17: the model rule is on both sides, as in the app. The config lists a gateway model for Expedition and the
+// Profile names the gateway's address; the plugin's `expedition-models.json` says the same (as `athena config apply`
+// writes it). Each call goes as hermes makes it: the model request's route through the plugin's `llm_request`
+// middleware, its `pre_tool_call` hook, then the tool, which sends main the route the hook admitted.
 const athenaRepo = process.env.ATHENA_REPO ?? path.join(homedir(), 'Documents/Projects/sickkids/athena')
 const athenaPython = path.join(athenaRepo, '.venv', 'bin', 'python')
 const pluginSource = path.join(athenaRepo, 'client', 'athena_expedition', 'src')
 const realPlugin = existsSync(athenaPython) && existsSync(path.join(pluginSource, 'athena_expedition', 'client.py'))
 
+const GATEWAY_URL = 'https://athena-app-01.internal.example/v1'
+
+/** A config that allows the gateway model `gpt-6-luna` for Expedition. */
+const allowedModelConfig = {
+  expedition: { allowed_models: ['gpt-6-luna'] },
+  models: { allowed: [{ id: 'gpt-6-luna', label: 'Luna' }], default: 'gpt-6-luna' }
+}
+
+/** The plugin's call, as hermes makes it: the route, the hook (whose refusal is printed instead), then the tool. */
+const HERMES_CALL = [
+  'import json, sys',
+  'sys.path.insert(0, sys.argv[1])',
+  'from athena_expedition import tools',
+  'tools.llm_request(api_request_id="r1", base_url=sys.argv[2], model=sys.argv[3], session_id="chat-1")',
+  'blocked = tools.pre_tool_call(tool_name="expedition_status", args={}, session_id="chat-1", api_request_id="r1")',
+  'print(json.dumps(blocked) if blocked else tools.expedition_status({}, session_id="chat-1"))'
+].join('\n')
+
 describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin', () => {
-  /** `expedition_status` as hermes would call it, in a Python that sees this test's Profile and nothing of the user's. */
-  const expeditionStatus = (): Promise<Record<string, unknown>> =>
+  beforeEach(() => {
+    const profile = path.join(home, 'hermes')
+    mkdirSync(path.join(profile, 'athena'), { recursive: true })
+    writeFileSync(path.join(profile, 'config.yaml'), `providers:\n  athena-gateway:\n    base_url: ${GATEWAY_URL}\n`)
+    writeFileSync(
+      path.join(profile, 'athena', 'expedition-models.json'),
+      JSON.stringify({
+        config_version: 1,
+        delegation_allowed: true,
+        models: [{ base_url: GATEWAY_URL, id: 'gpt-6-luna', kind: 'gateway', model: 'gpt-6-luna' }],
+        version: 1
+      })
+    )
+  })
+
+  /**
+   * `expedition_status` as hermes would call it, from a request to `model` at `baseUrl` (the allowed gateway model by
+   * default), in a Python that sees this test's Profile and nothing of the user's.
+   */
+  const expeditionStatus = (baseUrl = GATEWAY_URL, model = 'gpt-6-luna'): Promise<Record<string, unknown>> =>
     new Promise((resolve, reject) => {
       execFile(
         athenaPython,
-        [
-          '-I',
-          '-B',
-          '-c',
-          'import sys; sys.path.insert(0, sys.argv[1]); from athena_expedition import tools; print(tools.expedition_status({}, session_id="chat-1"))',
-          pluginSource
-        ],
+        ['-I', '-B', '-c', HERMES_CALL, pluginSource, baseUrl, model],
         { env: { HERMES_HOME: path.join(home, 'hermes'), HOME: home, PATH: '/usr/bin:/bin' }, timeout: 20_000 },
         (error, stdout) => (error ? reject(error) : resolve(JSON.parse(stdout) as Record<string, unknown>))
       )
@@ -421,7 +459,7 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin',
 
   test('`expedition_status` reports each state the Desktop is in, and that the Desktop is closed', async () => {
     const standin = await standinWith()
-    const app = await start(standin.url)
+    const app = await start(standin.url, { checkModels: true, config: allowedModelConfig })
     const answers: unknown[] = []
 
     const asked = async () => {
@@ -464,7 +502,7 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin',
 
   test('`expedition_status` says unreachable as the plugin words it', async () => {
     const port = await freePort()
-    const app = await start(`https://127.0.0.1:${port}`)
+    const app = await start(`https://127.0.0.1:${port}`, { checkModels: true, config: allowedModelConfig })
 
     expect(app.invoke(EXPEDITION_CHANNELS.save, { key: KEY })).toMatchObject({ ok: true })
     expect(await expeditionStatus()).toMatchObject({
@@ -473,5 +511,23 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin',
       message: expect.stringContaining('hospital network or its VPN'),
       status: 'unreachable'
     })
+  })
+
+  test('a model that is not on the list is refused by the plugin, and the same request without the plugin by main', async () => {
+    const standin = await standinWith()
+    const app = await start(standin.url, { checkModels: true, config: allowedModelConfig })
+
+    // The plugin's hook refuses a call from another model before the tool runs, and tells main, which records it.
+    const blocked = await expeditionStatus('https://elsewhere.example/v1', 'gpt-6-sol')
+
+    expect(blocked).toEqual({ action: 'block', message: EXPEDITION_SOCKET_ERRORS.model_not_allowed })
+    expect(JSON.stringify(blocked)).not.toMatch(/gpt-6/)
+
+    // The same request written straight to the socket, with no route or another model's: refused in main.
+    expect(await app.ask('status', { chat: 'chat-1' })).toMatchObject({ error: 'model_not_allowed', ok: false })
+    expect(
+      await app.ask('status', { chat: 'chat-1' }, { route: { base_url: GATEWAY_URL, model: 'gpt-6-sol' } })
+    ).toMatchObject({ error: 'model_not_allowed', ok: false })
+    expect(app.log.filter(line => line.includes('refused a request'))).toEqual([])
   })
 })

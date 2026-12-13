@@ -2962,7 +2962,7 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   `\\.\pipe\athena-expedition-<16 hex>`, the plugin's `PIPE_PREFIX`), its own texts (`EXPEDITION_SOCKET_ERRORS`)
   and label `expedition socket`. The protocol is the HPC's; athena's `client/athena_expedition` speaks the other
   half. Main listens and writes the pointer file only while row F28 is on in an Athena build, and stops when it goes
-  off and when the app quits; `admit` asks the row for every request (`unavailable`). No model rule yet (slice 17).
+  off and when the app quits; `admit` asks the row for every request (`unavailable`). The model rule is slice 17's.
   - Its operation `status` (`electron/athena/expedition-status-op.ts`, `expeditionStatusOp`) answers `{status,
     username?}` with one of five words (`EXPEDITION_STATUS_WORDS`), from `Expedition.state()` in this order:
     `not_configured` (`baseUrl` null), `no_key` (no key held), `key_refused` (`key.refused`: a 401 or a key without
@@ -3014,6 +3014,24 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - athena's `athena_expedition` also leaves out of the model's tools those a `read` role cannot use (cosmetic).
   - Tests: `electron/athena/expedition-level.test.ts` (a stand-in operation and a stand-in channel declared `full`,
     under `read` and `full`, a config sync, the order of the checks, the record and its coalescing).
+- **Only an allowed model (slice 17).** F26's rule with its own list (`expedition.allowed_models`; left out, the
+  role's local models; empty, none). athena's plugin records each model request's route and refuses in its
+  `pre_tool_call` hook an Expedition tool whose request did not go to a listed model (athena
+  `athena_expedition/routes.py`, a byte-equal copy of `athena_hpc`'s, reading `$HERMES_HOME/athena/
+  expedition-models.json`), and every socket request carries the route the hook admitted (`route`, `{base_url,
+  model}`, as for the HPC). Main checks it again in `admit`, after the row and the pause and before the operation is
+  looked up: `expeditionRouteModel(route, {gatewayUrl, snapshot})` (`electron/athena/expedition-socket.ts`) is the
+  HPC's check, `routeModelOf` in `electron/athena/hpc-model-route.ts` (which `hpcRouteModel` now calls with the HPC's
+  list), over `expeditionConfig(snapshot).allowedModels`, the bridge forwards main holds and the Profile's gateway
+  address (`profileGatewayUrl`). A request with no route or a wrong one is answered `model_not_allowed`
+  (`EXPEDITION_SOCKET_ERRORS.model_not_allowed`, which names no model; the plugin says the same words), and so is the
+  hook's notice of a call it refused (`EXPEDITION_MODEL_REFUSED_OP`, `model_refused`). Each refusal is written by
+  `expeditionRefusalRecorder` under the agent's tool as `model_not_allowed:<operation>` (`model_not_allowed:call` for
+  the notice). Main has no window line or dialog for it yet.
+  - Tests: `electron/athena/expedition-model.test.ts` (the check, the socket's refusals, the order, the record);
+    `electron/athena/expedition-socket.test.ts` (the real plugin through its middleware and hook, with an allowed
+    gateway model, and a model that is not on the list). `installExpeditionSocketForTest` stands the rule aside
+    (`everyModel`) unless a test passes `checkModels`.
 
 ### Upstream files touched (F28)
 

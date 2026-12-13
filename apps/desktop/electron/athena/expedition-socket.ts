@@ -21,8 +21,16 @@
 //   `admit` refuses one the verified config's level does not allow (`level_not_allowed`, with
 //   `EXPEDITION_LEVEL_REFUSED_TEXT`), after the row, the pause and the operation's name, and the refusal is written
 //   to `policy-decisions.jsonl` with surface `expedition` (expedition-level.ts). The level is read for every request,
-//   so a config sync that changes it takes effect at once. The model rule (slice 17) is not here yet: every model's
-//   request is admitted.
+//   so a config sync that changes it takes effect at once.
+// - The model rule (slice 17, F26's with its own list): every request carries the route the plugin's hook admitted
+//   (`HpcSocketRequest.route`: the address and the model of the model request that asked for it). `admit` refuses
+//   it, after the pause and before the operation is looked up, unless the route is a model the verified config allows
+//   for Expedition (`expeditionConfig(...).allowedModels`: `expedition.allowed_models`, or the role's local models when
+//   it is left out), by the HPC's own check (hpc-model-route.ts `routeModelOf`, with the bridge forwards main holds
+//   and the Profile's gateway address). A request with no route or a wrong one (a program that is not the plugin) is
+//   refused `model_not_allowed`, and so is the plugin's own notice of a call its hook refused (`model_refused`). Each
+//   refusal is recorded with surface `expedition` as `model_not_allowed:<op>` (`call` for the notice), under the
+//   agent's tool.
 //
 // To add an operation (a later slice): write it as an `HpcSocketOp`, and add it to `expeditionSocketOps` with its
 // `level` (`read` for what only reads, `full` for what writes, submits or stops) and its `tool` (the plugin's tool
@@ -30,6 +38,7 @@
 
 import type { AthenaClientConfig } from './client-config'
 import type { Expedition } from './expedition'
+import { expeditionConfig } from './expedition-config'
 import {
   EXPEDITION_LEVEL_REFUSED_TEXT,
   type ExpeditionLevel,
@@ -40,8 +49,9 @@ import {
 import { expeditionStatusOp } from './expedition-status-op'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
+import { type HpcModelRoute, type HpcModelRouteState, profileGatewayUrl, routeModelOf } from './hpc-model-route'
 import { HpcSocketServer, type HpcSocketTimings } from './hpc-socket'
-import type { HpcSocketErrorTexts, HpcSocketFiles, HpcSocketOp } from './hpc-socket-types'
+import type { HpcSocketErrorTexts, HpcSocketFiles, HpcSocketOp, HpcSocketRequest } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
 
 /** The Expedition socket's files: `expedition-socket.json` and `expedition.sock`, and the stem of the others. */
@@ -86,6 +96,17 @@ export function expeditionSocketOps(expedition: InstallExpeditionSocketOptions['
   }
 }
 
+/** The notice the plugin's hook sends when it refuses a call (athena `MODEL_REFUSED_OP`); no operation runs. */
+export const EXPEDITION_MODEL_REFUSED_OP = 'model_refused'
+
+/**
+ * The id of the model allowed for Expedition that `route` is a request to, or null (slice 17): the HPC's check
+ * (`routeModelOf`) with the verified config's `expedition.allowed_models`. A section Athena refuses allows none.
+ */
+export function expeditionRouteModel(route: HpcModelRoute | null, state: HpcModelRouteState): null | string {
+  return routeModelOf(route, state, expeditionConfig(state.snapshot)?.allowedModels ?? [])
+}
+
 export interface InstallExpeditionSocketOptions {
   /** `on('will-quit')`: the socket and its pointer file go with the app. */
   app: { on: (event: 'will-quit', listener: () => void) => unknown }
@@ -95,6 +116,12 @@ export interface InstallExpeditionSocketOptions {
   /** Expedition in main (`installAthenaExpedition`): the key, the workbench, the connection and the pause. */
   expedition: Pick<Expedition, 'onPause' | 'paused' | 'readConnection' | 'state'>
   log: (line: string) => void
+  /**
+   * Whether the model that asked for a request may use Expedition (slice 17). Default: the route the request carries
+   * is a model the verified config allows (`expeditionRouteModel`). Tests of other rules stand it aside with
+   * `everyModel` (hpc-socket.test-helper.ts); main never passes it.
+   */
+  modelAllowed?: (request: HpcSocketRequest) => boolean
   /**
    * Tests only: operations added to `expeditionSocketOps`'s (a stand-in operation declared `full`, before a later
    * slice adds a real one). Main never passes it.
@@ -119,6 +146,24 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
   const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
   const opOf = (name: string): ExpeditionSocketOp | undefined => (Object.hasOwn(ops, name) ? ops[name] : undefined)
 
+  // Slice 17: only a model the verified config allows for Expedition, read anew for every request.
+  const modelAllowed =
+    options.modelAllowed ??
+    ((request: HpcSocketRequest) =>
+      expeditionRouteModel(request.route, {
+        gatewayUrl: profileGatewayUrl(options.athenaDir),
+        snapshot: options.clientConfig()?.snapshot() ?? null
+      }) !== null)
+
+  // The agent's tool a refused request is recorded under: the one the hook's notice names, if it is one of ours, or
+  // the operation's (asked before the operation is known, so an unknown one is `expedition_status`'s).
+  const toolOf = (request: HpcSocketRequest): ExpeditionSocketOp['tool'] => {
+    const named = request.op === EXPEDITION_MODEL_REFUSED_OP ? request.args.tool : undefined
+    const known = Object.values(ops).find(op => op.tool === named)
+
+    return known?.tool ?? opOf(request.op)?.tool ?? 'expedition_status'
+  }
+
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
     enabled,
@@ -128,6 +173,12 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
     levelAllowed: request =>
       expeditionLevelAllows(expeditionLevelOf(options.clientConfig()?.snapshot() ?? null), opOf(request.op)?.level),
     log: options.log,
+    modelAllowed,
+    onModelRefused: request =>
+      recordRefusal(toolOf(request), {
+        code: 'model_not_allowed',
+        subject: request.op === EXPEDITION_MODEL_REFUSED_OP ? 'call' : request.op
+      }),
     // The operation was found before the level is asked: it names the tool.
     onLevelRefused: request =>
       recordRefusal(opOf(request.op)?.tool ?? 'expedition_status', { code: 'level_not_allowed', subject: request.op }),

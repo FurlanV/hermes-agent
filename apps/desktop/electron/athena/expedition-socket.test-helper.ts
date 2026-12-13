@@ -1,7 +1,8 @@
 // The Expedition socket in main for the tests (F28 slices 14 to 16): `installExpeditionForTest` (expedition.test-helper.ts)
 // with `installAthenaExpeditionSocket` over the same `Expedition` and client config, reaching the stand-in workbench
 // (expedition-standin.ts) at the address and with the authority a test gives. The plugin's half of the protocol is
-// hpc-socket.test-helper.ts.
+// hpc-socket.test-helper.ts. The model rule (slice 17) is stood aside (`everyModel`), as the HPC's tests of other
+// rules do, unless a test asks for main's own check (`checkModels`).
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import path from 'node:path'
@@ -11,7 +12,7 @@ import { expect, vi } from 'vitest'
 import { EXPEDITION_SOCKET_FILES, type ExpeditionSocketOps, installAthenaExpeditionSocket } from './expedition-socket'
 import { type ExpeditionTestApp, type ExpeditionTestOptions, installExpeditionForTest } from './expedition.test-helper'
 import type { HpcSocketServer } from './hpc-socket'
-import { type Pointer, request } from './hpc-socket.test-helper'
+import { everyModel, type Pointer, request } from './hpc-socket.test-helper'
 import { applyMainPolicies } from './main-policy'
 
 /** Short socket timings, so a test does not wait for the app's. */
@@ -26,6 +27,11 @@ export interface ExpeditionSocketTestOptions extends Omit<ExpeditionTestOptions,
   features?: Record<string, string>
   /** Stand-in operations added to the socket's (slice 15: one declared `full`). */
   socketOps?: ExpeditionSocketOps
+  /**
+   * Slice 17: check each request's route against the verified config, as main does. Default: off (`everyModel`), for
+   * the tests of other rules, whose requests carry no route.
+   */
+  checkModels?: boolean
 }
 
 export interface ExpeditionSocketTestApp extends ExpeditionTestApp {
@@ -36,8 +42,15 @@ export interface ExpeditionSocketTestApp extends ExpeditionTestApp {
   /** The app quits: the socket stops and its pointer file goes. */
   quit: () => void
   server: HpcSocketServer
-  /** One request over the socket, as the plugin sends it: the result line (null when there was none). */
-  ask: (op: string, args?: Record<string, unknown>) => Promise<null | Record<string, unknown>>
+  /**
+   * One request over the socket, as the plugin sends it: the result line (null when there was none). `extra` adds
+   * fields to the request (slice 17: its `route`).
+   */
+  ask: (
+    op: string,
+    args?: Record<string, unknown>,
+    extra?: Record<string, unknown>
+  ) => Promise<null | Record<string, unknown>>
 }
 
 /** Main with Expedition and its socket, as in the app. Resolves once the socket listens (with row F28 on). */
@@ -46,7 +59,7 @@ export async function installExpeditionSocketForTest(
 ): Promise<ExpeditionSocketTestApp> {
   const features = options.features ?? { F28: 'on' }
 
-  const { socketOps, ...rest } = options
+  const { checkModels, socketOps, ...rest } = options
 
   const app = installExpeditionForTest({
     ...rest,
@@ -67,6 +80,7 @@ export async function installExpeditionSocketForTest(
     clientConfig: () => app.clientConfig,
     expedition: app.expedition,
     log: line => app.log.push(line),
+    modelAllowed: checkModels ? undefined : everyModel,
     ops: socketOps,
     timings: EXPEDITION_SOCKET_FAST
   })
@@ -81,7 +95,7 @@ export async function installExpeditionSocketForTest(
 
   return {
     ...app,
-    ask: async (op, args = {}) => (await request(pointer(), op, args)).result,
+    ask: async (op, args = {}, extra = {}) => (await request(pointer(), op, args, undefined, extra)).result,
     policiesChanged: () => applyMainPolicies(app.clientConfig.snapshot()),
     pointer,
     quit: () => quits.splice(0).forEach(quit => quit()),
