@@ -20,6 +20,8 @@ export const EXPEDITION_CALLED = Object.values(EXPEDITION_CHANNELS).filter(
 )
 
 export interface ExpeditionTestApp {
+  /** The client-config source main reads (slice 14: the socket is installed over it too). */
+  clientConfig: AthenaClientConfig
   expedition: Expedition
   handlers: Map<string, (...args: unknown[]) => unknown>
   /** Call a channel from the window's main frame. */
@@ -95,5 +97,5 @@ export function installExpeditionForTest(options: ExpeditionTestOptions): Expedi
     return payload === undefined ? handler(event) : handler(event, payload)
   }
 
-  return { expedition, handlers, invoke, log, sent, webContents }
+  return { clientConfig: source, expedition, handlers, invoke, log, sent, webContents }
 }

@@ -11,6 +11,9 @@
 //   last step repeated), until it is connected, refused, the key goes, or there is no key or workbench to read with.
 // - The user's own Test connection (expedition.ts) tells this what it found (`record`): its answer stands for a read.
 //   Saving or removing a key forgets what was known (`forget`), and a read that was running or waiting is dropped.
+// - The agent's `expedition_status` (slice 14, expedition-status-op.ts) asks for a read now (`readNow`) when nothing is
+//   known or the last read failed: a read that is running is waited for, and one that waits for its backoff is made
+//   at once.
 // - Only the state is kept and told (`ExpeditionConnection`): never the key, and nothing the workbench said but the
 //   user name. One log line per read, with a word.
 
@@ -58,6 +61,8 @@ export class ExpeditionStatus {
   /** Raised by each `forget`, `record` and `stop`: a read started before answers into nothing. */
   private generation = 0
   private timer: null | ReturnType<typeof setTimeout> = null
+  /** The read that runs now (`readNow` waits for it). */
+  private reading: null | Promise<void> = null
   private readonly backoffMs: readonly number[]
   private readonly log: (line: string) => void
 
@@ -77,7 +82,27 @@ export class ExpeditionStatus {
   }
 
   /** Make one read now, if there is a key to read with and a workbench to read from. */
-  async read(): Promise<void> {
+  read(): Promise<void> {
+    const reading = this.readOnce().finally(() => {
+      if (this.reading === reading) {
+        this.reading = null
+      }
+    })
+
+    this.reading = reading
+
+    return reading
+  }
+
+  /**
+   * The read that runs now, or a new one (slice 14: the agent's `expedition_status` asks for one when nothing is
+   * known yet or the last read failed). A read that is running is waited for, not started again.
+   */
+  readNow(): Promise<void> {
+    return this.reading ?? this.read()
+  }
+
+  private async readOnce(): Promise<void> {
     this.cancelRetry()
     const target = this.options.target()
     const key = this.options.key()

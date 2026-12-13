@@ -2955,6 +2955,27 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
     reading them), credentials, applications, models and experiments.
   - Tests: `electron/athena/expedition-http.test.ts` (the pinned list, the rules, refusals with nothing sent to the
     stand-in, every pattern).
+- **The Expedition socket and `expedition_status` (slice 14).** `electron/athena/expedition-socket.ts`
+  (`installAthenaExpeditionSocket`, from `electron/main.ts`) is a second `HpcSocketServer` (slice 05), with its own
+  files (`EXPEDITION_SOCKET_FILES`: `$HERMES_HOME/athena/expedition-socket.json`, `expedition.sock`, stem
+  `expedition`, so the short path is `expedition-<12 hex>.sock` and the Windows pipe
+  `\\.\pipe\athena-expedition-<16 hex>`, the plugin's `PIPE_PREFIX`), its own texts (`EXPEDITION_SOCKET_ERRORS`)
+  and label `expedition socket`. The protocol is the HPC's; athena's `client/athena_expedition` speaks the other
+  half. Main listens and writes the pointer file only while row F28 is on in an Athena build, and stops when it goes
+  off and when the app quits; `admit` asks the row for every request (`unavailable`). No model rule yet (slice 17).
+  - Its operation `status` (`electron/athena/expedition-status-op.ts`, `expeditionStatusOp`) answers `{status,
+    username?}` with one of five words (`EXPEDITION_STATUS_WORDS`), from `Expedition.state()` in this order:
+    `not_configured` (`baseUrl` null), `no_key` (no key held), `key_refused` (`key.refused`: a 401 or a key without
+    the audience "API"), `connected` (`connection.state` `connected`, with its user name when the workbench gave
+    one), and `unreachable` for every other end of a read (off the VPN, a certificate, no answer, not the workbench,
+    a 403, a 5xx). Connected answers from what main knows; with nothing known yet, a read under way or a failed last
+    read, it makes one status read now (`Expedition.readConnection`, `ExpeditionStatus.readNow`: a running read is
+    waited for, a backoff skipped), the status bar's own read, then answers. The answer is built field by field:
+    never the key, never `expiring` or anything else of the key list. It opens no dialog.
+  - While row F19 or F28 is on, `HERMES_YOLO_MODE` is not handed to the backend (`backend-approval-env.ts`).
+  - Tests: `electron/athena/expedition-socket.test.ts` (row off, each word against the stand-in through the real
+    `Expedition`, no answer holds the key or the key list, and the real `athena_expedition` plugin's
+    `expedition_status` when an athena checkout is present), `electron/athena/backend-approval-env.test.ts`.
 
 ### Upstream files touched (F28)
 
@@ -2966,4 +2987,4 @@ table as well as the F02 and F14 ones.
 | `src/app/settings/index.tsx`        | The view `expedition` (`?tab=expedition`), Settings › Expedition: it is in `SETTINGS_VIEWS`, its page (`AthenaExpeditionSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`expeditionSettingsNavGroup`) follows "HPC cluster" (or "Model") while `useExpeditionSettingsListed` says Expedition is on, and `useExpeditionSettingsStockFallback` sends a stock build's `?tab=expedition` to the Settings home (F28 slice 10) |
 | `src/app/settings/types.ts`         | `SettingsView` gains `'expedition'` (F28 slice 10)                                                                                                                                                                                                         |
 | `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `expeditionPaletteEntries()`, the row that opens Settings › Expedition (`set-expedition`, `sp-expedition`) (F28 slice 10)                                                               |
-| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13) |
+| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14) |

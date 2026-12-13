@@ -150,6 +150,15 @@ export class Expedition {
   }
 
   /**
+   * A status read now, for the agent's `expedition_status` (slice 14): the read that is running is waited for, and
+   * one that waits for its backoff is made at once. Nothing is sent with no usable key or no workbench. Answers when
+   * it ended; `state().connection` says what it found.
+   */
+  readConnection(): Promise<void> {
+    return this.status.readNow()
+  }
+
+  /**
    * Save the key the window sent (`{ key }`), or answer what is wrong with it. Saved when it is entered: nothing is
    * sent to the workbench. Another key overwrites the one saved. The answer never carries the key.
    */

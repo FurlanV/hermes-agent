@@ -75,6 +75,7 @@ import { installApplicationMenuAfterFirstWindow } from './application-menu-start
 import { installAthenaAppUpdate } from './athena/app-update'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
 import { installAthenaExpedition } from './athena/expedition'
+import { installAthenaExpeditionSocket } from './athena/expedition-socket'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
 import { installAthenaHpcCluster } from './athena/hpc-cluster'
@@ -15064,13 +15065,23 @@ installAthenaHpcSocket({
 // Athena (F28 slices 10 and 11): Settings › Expedition, the Cloudera AI Workbench the signed client config names, and
 // the user's key, encrypted with safeStorage into the Profile. Its channels (`athena:expedition:*`) are feature row
 // F28's. Slice 13: once the app is ready, one status read with a saved key, for the status bar.
-installAthenaExpedition({
+const athenaExpedition = installAthenaExpedition({
   allWindows: () => BrowserWindow.getAllWindows(),
   app,
   athenaDir: path.join(HERMES_HOME, 'athena'),
   clientConfig: athenaClientConfig,
   credentialCipher: electronCredentialCipher(app, safeStorage),
   ipcMain,
+  log: rememberLog
+})
+
+// Athena (F28 slice 14): the second local socket, the one the `athena_expedition` hermes plugin reaches the workbench
+// through. Main listens only while feature row F28 is on, and names it in `$HERMES_HOME/athena/expedition-socket.json`.
+installAthenaExpeditionSocket({
+  app,
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
   log: rememberLog
 })
 
