@@ -2,6 +2,12 @@ import { useStore } from '@nanostores/react'
 import { type ComponentType, useCallback, useEffect, useMemo, useRef } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 
+import {
+  AthenaExpeditionSettingsPage,
+  expeditionSettingsNavGroup,
+  useExpeditionSettingsListed,
+  useExpeditionSettingsStockFallback
+} from '@/athena/managed/expedition-settings-page'
 import { useFeatureEntry, useFeatureFilter } from '@/athena/managed/features'
 import {
   AthenaHpcSettingsPage,
@@ -101,7 +107,9 @@ const SETTINGS_VIEWS: readonly SettingsViewId[] = [
   'plugins',
   'about',
   // Athena (F19 slice 45): Settings › HPC cluster.
-  'hpc'
+  'hpc',
+  // Athena (F28 slice 10): Settings › Expedition.
+  'expedition'
 ]
 
 // Pages that take nothing but the resolved sub-page.
@@ -111,6 +119,7 @@ const SUBPAGE_VIEWS: Partial<Record<SettingsViewId, ComponentType<{ subpage?: st
   // 'connections' renders the unified page too so the frame before the alias
   // redirect lands doesn't flash the fallback view.
   connections: GatewaySettings,
+  expedition: AthenaExpeditionSettingsPage,
   gateway: GatewaySettings,
   hpc: AthenaHpcSettingsPage,
   keybinds: KeybindSettings,
@@ -274,6 +283,9 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
   const featureFilter = useFeatureFilter()
   // Athena (F19 slice 45): the "HPC cluster" entry, listed after "Model" while the HPC cluster is on.
   const hpcListed = useHpcSettingsListed()
+  // Athena (F28 slice 10): the "Expedition" entry, listed after "HPC cluster" (after "Model" while that is not
+  // listed) while Expedition is on.
+  const expeditionListed = useExpeditionSettingsListed()
 
   const registeredNavGroups: OverlayNavGroup[] = useMemo(
     () =>
@@ -305,8 +317,14 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
               ]
             }
 
-            if (s.id === 'model' && hpcListed) {
-              return [entry, hpcSettingsNavGroup(activeView === 'hpc', () => setActiveView('hpc'))]
+            if (s.id === 'model' && (hpcListed || expeditionListed)) {
+              return [
+                entry,
+                ...(hpcListed ? [hpcSettingsNavGroup(activeView === 'hpc', () => setActiveView('hpc'))] : []),
+                ...(expeditionListed
+                  ? [expeditionSettingsNavGroup(activeView === 'expedition', () => setActiveView('expedition'))]
+                  : [])
+              ]
             }
 
             return [entry]
@@ -494,6 +512,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
       activeView,
       billingView,
       canViewPlans,
+      expeditionListed,
       featureFilter,
       hpcListed,
       keysView,
@@ -522,6 +541,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
 
   useSettingsRouteGuard({ filter: featureFilter, navGroups, openHome: openSettingsHome, search })
   useHpcSettingsStockFallback(activeView === 'hpc', openSettingsHome)
+  useExpeditionSettingsStockFallback(activeView === 'expedition', openSettingsHome)
 
   const activeGroup = navGroups.find(group => group.active)
   const activeChild = activeGroup?.children?.find(child => child.active)

@@ -2816,3 +2816,43 @@ when the user asks, and restarts to install it when the user says so. Before F27
   the app's environment (`updateLauncherCommand`, win32). It is detached and hidden, so it outlives the app, and the
   launcher logs by itself. Not run on a Windows PC yet (F27 slice 11).
 
+## Expedition (F28)
+
+The agent on the hospital's Cloudera AI Workbench ("Expedition"), with the user's own workbench key, modelled on the
+HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.md`.
+
+- **Feature row `F28`** (`disable`, area "Expedition", before F27): entries `settings:expedition`,
+  `settings-control:expedition`, `ipc:athena:expedition:*`, `route:/expedition` and `statusbar:athena-expedition`.
+  Off by default until the walk-through on the real workbench. `features.json` does not carry a row's entries, so
+  adding `settings:expedition` (slice 10) did not change it.
+- **The workbench's address** (slice 08): `electron/athena/expedition-config.ts`, `expeditionConfig(snapshot)`, from
+  the signed client config's `expedition` section, read each time it is asked for. The user cannot change it.
+- **Settings › Expedition (slice 10).** The view `expedition` (`/settings?tab=expedition`), listed in the sidebar
+  after "HPC cluster" (after "Model" while the HPC cluster is off), `src/athena/managed/expedition-settings-page.tsx`.
+  Its entry is `settings:expedition` on row `F28`, so with the row off the sidebar, the route guard, the command
+  palette (`set-expedition`, `sp-expedition`), the settings search and the deep links leave it out. A stock build
+  has no filter, so the sidebar entry and the palette row also ask `$expeditionOn`, and a `?tab=expedition` link
+  lands on the Settings home there. The page (`src/athena/managed/expedition-settings.tsx`, words in
+  `EXPEDITION_SETTINGS`) shows the workbench's address, read-only, and whether a key is saved; "Not set up" when the
+  config's section is one Athena refuses.
+  - Main: `electron/athena/expedition.ts` (`Expedition`, `installAthenaExpedition`), over
+    `athena:expedition:status`, pushed on `athena:expedition:changed` (`EXPEDITION_CHANNELS`,
+    `electron/athena/expedition-types.ts`); preload `window.athenaDesktop.expedition`. Each channel is behind
+    `expeditionWindowChannel`, the twin of the HPC's `hpcWindowChannel`: an Athena build, row F28 on, and a sender
+    that is the main frame of one of the app's windows.
+  - The renderer's copy is `$expedition` (`src/athena/managed/expedition.ts`), asked again after each config change
+    while the row is on, null while it is off.
+  - Tests: `electron/athena/expedition.test.ts`, `src/athena/managed/expedition-settings-page.test.tsx`,
+    `electron/athena/feature-registry-f28.test.ts`.
+
+### Upstream files touched (F28)
+
+Keep the F28 diff to these, plus `src/athena/**` and `electron/athena/**`. `managed/diff-scope.test.ts` reads this
+table as well as the F02 and F14 ones.
+
+| File                                | Change                                                                                                                                                                                                                                                     |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/settings/index.tsx`        | The view `expedition` (`?tab=expedition`), Settings › Expedition: it is in `SETTINGS_VIEWS`, its page (`AthenaExpeditionSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`expeditionSettingsNavGroup`) follows "HPC cluster" (or "Model") while `useExpeditionSettingsListed` says Expedition is on, and `useExpeditionSettingsStockFallback` sends a stock build's `?tab=expedition` to the Settings home (F28 slice 10) |
+| `src/app/settings/types.ts`         | `SettingsView` gains `'expedition'` (F28 slice 10)                                                                                                                                                                                                         |
+| `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `expeditionPaletteEntries()`, the row that opens Settings › Expedition (`set-expedition`, `sp-expedition`) (F28 slice 10)                                                               |
+| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10)                                                                                                    |

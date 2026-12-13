@@ -69,6 +69,9 @@ const UPDATE_DOWNLOAD = 'athena:update:download'
 const UPDATE_CANCEL = 'athena:update:cancel'
 const UPDATE_APPLY = 'athena:update:apply'
 const UPDATE_CHANGED = 'athena:update:changed'
+// Mirrors EXPEDITION_CHANNELS in expedition-types.ts (F28: Settings › Expedition).
+const EXPEDITION_STATUS = 'athena:expedition:status'
+const EXPEDITION_CHANGED = 'athena:expedition:changed'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -232,6 +235,19 @@ export function exposeAthenaBridge(): void {
       interrupt: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_INTERRUPT, { chat }),
       end: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_END, { chat }),
       edit: (chat: null | string) => ipcRenderer.invoke(HPC_VIEW_EDIT, { chat })
+    },
+    // F28 slice 10: Settings › Expedition, the workbench's address and whether a key is saved. The calls reject
+    // while feature row F28 is off.
+    expedition: {
+      status: () => ipcRenderer.invoke(EXPEDITION_STATUS),
+      onChanged: (callback: (state: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_CHANGED, listener)
+        }
+      }
     },
     // F27: update Athena while it runs. `check` is the user's "Check for updates". The calls reject while feature
     // row F27 is off.

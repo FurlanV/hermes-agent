@@ -74,6 +74,7 @@ import { runAppInstallerChecker } from './appinstaller-checker'
 import { installApplicationMenuAfterFirstWindow } from './application-menu-startup'
 import { installAthenaAppUpdate } from './athena/app-update'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
+import { installAthenaExpedition } from './athena/expedition'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
 import { installAthenaHpcCluster } from './athena/hpc-cluster'
@@ -15058,6 +15059,16 @@ installAthenaHpcSocket({
       new Notification({ body: `Job ${jobId} ${state ? `ended: ${state}` : 'ended'}.`, title: 'HPC cluster' }).show()
     }
   }
+})
+
+// Athena (F28 slice 10): Settings › Expedition, the Cloudera AI Workbench the signed client config names. Its channels
+// (`athena:expedition:*`) are feature row F28's.
+installAthenaExpedition({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  clientConfig: athenaClientConfig,
+  ipcMain,
+  log: rememberLog
 })
 
 // Athena (F27 slices 04, 07 and 08): a running Athena asks the athena CLI every hour whether a newer build is served,

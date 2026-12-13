@@ -1,7 +1,7 @@
 // F28: the feature row of Expedition, the agent on the Cloudera AI Workbench. It is in the registry just before F27
 // (F27, F23, F19 and F20 stay the last rows), off by default until the walk-through, and an admin's flag turns it on.
-// Its entries are the form on the Settings page, the `athena:expedition:*` channels, the Expedition page and its
-// status bar item. No other row's entry follows it.
+// Its entries are the Settings page (slice 10) and the form on it, the `athena:expedition:*` channels, the Expedition
+// page and its status bar item. No other row's entry follows it.
 import { describe, expect, test } from 'vitest'
 
 import {
@@ -12,8 +12,8 @@ import {
   rowsForEntry
 } from './feature-registry'
 
-// `settings:expedition` joins with the Settings page (slice 10).
 const ENTRIES = [
+  'settings:expedition',
   'settings-control:expedition',
   'ipc:athena:expedition:*',
   'route:/expedition',
@@ -46,6 +46,7 @@ describe('feature row F28, Expedition', () => {
 
   test('its entries follow the row, and only this row', () => {
     const concrete = [
+      'settings:expedition',
       'settings-control:expedition',
       'ipc:athena:expedition:status',
       'ipc:athena:expedition:view:jobs',

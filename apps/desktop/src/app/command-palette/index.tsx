@@ -15,6 +15,7 @@ import {
 } from '@/app/floating-hud'
 import { SESSION_IMPORT_ROUTE } from '@/app/routes'
 import { allowedPaletteGroups } from '@/athena/managed/entry-points'
+import { EXPEDITION_SETTINGS_HREF, expeditionPaletteEntries } from '@/athena/managed/expedition-settings-page'
 import { useFeatureFilter } from '@/athena/managed/features'
 import { HPC_SETTINGS_HREF, hpcPaletteEntries } from '@/athena/managed/hpc-settings-page'
 import { isSettingsPageAllowed, isSettingsTabAllowed } from '@/athena/managed/settings-entries'
@@ -1040,7 +1041,13 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
           })),
           ...backupPaletteEntries(t).map(entry => ({ ...entry, id: `set-${entry.id}`, run: go(BACKUP_SETTINGS_HREF) })),
           // Athena (F19 slice 45): Settings › HPC cluster.
-          ...hpcPaletteEntries().map(entry => ({ ...entry, id: `set-${entry.id}`, run: go(HPC_SETTINGS_HREF) }))
+          ...hpcPaletteEntries().map(entry => ({ ...entry, id: `set-${entry.id}`, run: go(HPC_SETTINGS_HREF) })),
+          // Athena (F28 slice 10): Settings › Expedition.
+          ...expeditionPaletteEntries().map(entry => ({
+            ...entry,
+            id: `set-${entry.id}`,
+            run: go(EXPEDITION_SETTINGS_HREF)
+          }))
         ]
       }
     ]
@@ -1358,7 +1365,12 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
             run: go(settingsTab(entry.tab))
           })),
           ...backupPaletteEntries(t).map(entry => ({ ...entry, id: `sp-${entry.id}`, run: go(BACKUP_SETTINGS_HREF) })),
-          ...hpcPaletteEntries().map(entry => ({ ...entry, id: `sp-${entry.id}`, run: go(HPC_SETTINGS_HREF) }))
+          ...hpcPaletteEntries().map(entry => ({ ...entry, id: `sp-${entry.id}`, run: go(HPC_SETTINGS_HREF) })),
+          ...expeditionPaletteEntries().map(entry => ({
+            ...entry,
+            id: `sp-${entry.id}`,
+            run: go(EXPEDITION_SETTINGS_HREF)
+          }))
         ]
       }
     ]
