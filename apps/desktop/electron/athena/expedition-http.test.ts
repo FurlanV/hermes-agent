@@ -56,6 +56,12 @@ const calls = (): { method: string; name: string; path: string }[] =>
 describe('the closed list', () => {
   test('is exactly these calls: a new one changes this test', () => {
     expect(EXPEDITION_CALLS).toEqual({
+      createJob: {
+        fields: ['name', 'script', 'cpu', 'memory', 'nvidia_gpu', 'runtime_identifier', 'arguments', 'timeout'],
+        method: 'POST',
+        path: '/api/v2/projects/{project_id}/jobs'
+      },
+      createJobRun: { fields: [], method: 'POST', path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs' },
       deleteTrashItem: { answer: 'empty', method: 'DELETE', path: '/api/v2/projects/{project_id}/files/{trash_path}' },
       downloadFile: { answer: 'bytes', method: 'POST', path: '/api/v2/projects/{project_id}/files/{path}:download' },
       listFiles: { method: 'GET', path: '/api/v2/projects/{project_id}/files/{path}' },
@@ -154,6 +160,19 @@ describe('the closed list', () => {
 
       if (/\/(runtimes|cpuprofiles|nodelabels)\b/.test(path)) {
         expect(method, name).toBe('GET')
+      }
+    }
+  })
+
+  test('no call`s body can carry who a job runs as, who is mailed, what is attached, or environment variables', () => {
+    const never = ['run_as', 'recipients', 'attachments', 'environment', 'kernel', 'parent_job_id']
+
+    for (const [name, spec] of Object.entries(EXPEDITION_CALLS) as [string, { body?: object; fields?: string[] }][]) {
+      for (const field of [...(spec.fields ?? []), ...Object.keys(spec.body ?? {})]) {
+        expect(
+          never.some(word => field.includes(word)) || /recipients|^success_|^failure_/.test(field),
+          `${name}.${field}`
+        ).toBe(false)
       }
     }
   })
@@ -556,6 +575,82 @@ describe('a rename (slice 25): a move inside a project, its new place checked li
     ]) {
       expect(
         refusal(() => expeditionRequest(target, 'renameFile', KEY, { body, params })),
+        JSON.stringify(body)
+      ).toBe('bad_body')
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(workbench.requests).toEqual([])
+  })
+})
+
+describe('a job and its run (slice 30): a body of the listed plain fields only', () => {
+  test('creates a job with the listed fields and starts its run with an empty body', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const [pipelines] = workbench.projectList()
+
+    const body = {
+      arguments: '--month 2026-11',
+      cpu: 2,
+      memory: 8,
+      name: 'Counts',
+      nvidia_gpu: 0,
+      runtime_identifier: 'docker.repository.example.invalid/cml/python:1',
+      script: 'scripts/hello.py',
+      timeout: 600
+    }
+
+    const created = await expeditionRequest(target, 'createJob', KEY, { body, params: { project_id: pipelines!.id } })
+
+    expect(created).toMatchObject({ body: { name: 'Counts', script: 'scripts/hello.py' }, status: 200 })
+
+    const jobId = (created as { body: { id: string } }).body.id
+
+    const run = await expeditionRequest(target, 'createJobRun', KEY, {
+      body: {},
+      params: { job_id: jobId, project_id: pipelines!.id }
+    })
+
+    expect(run).toMatchObject({ body: { job_id: jobId, status: 'ENGINE_SCHEDULING' }, status: 200 })
+    expect(workbench.requests.map(request => [request.method, request.body])).toEqual([
+      ['POST', JSON.stringify(body)],
+      ['POST', '{}']
+    ])
+  })
+
+  test('who a job runs as, a recipient, an attachment, environment variables or any other field: refused, nothing sent', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+    const good = { name: 'Counts', script: 'run.py' }
+
+    for (const body of [
+      undefined,
+      null,
+      [],
+      'x',
+      { ...good, run_as: 7 },
+      { ...good, recipients: [{ email: 'boss@example.invalid' }] },
+      { ...good, attachments: ['report.csv'] },
+      { ...good, environment: { DB_PASSWORD: 'x' } },
+      { ...good, success_recipients: 'boss@example.invalid' },
+      { ...good, kernel: 'python3' },
+      { ...good, schedule: '0 2 * * *' },
+      { ...good, name: { inside: 'an object' } },
+      { ...good, arguments: ['a', 'list'] },
+      { ...good, cpu: Number.NaN }
+    ]) {
+      expect(
+        refusal(() => expeditionRequest(target, 'createJob', KEY, { body, params: { project_id: 'p1' } })),
+        JSON.stringify(body)
+      ).toBe('bad_body')
+    }
+
+    for (const body of [undefined, { environment: { A: 'b' } }, { arguments: '--again' }]) {
+      expect(
+        refusal(() =>
+          expeditionRequest(target, 'createJobRun', KEY, { body, params: { job_id: 'j1', project_id: 'p1' } })
+        ),
         JSON.stringify(body)
       ).toBe('bad_body')
     }

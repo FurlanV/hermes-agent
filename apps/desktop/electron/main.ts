@@ -78,6 +78,7 @@ import { installAthenaExpedition } from './athena/expedition'
 import { installAthenaExpeditionSessions } from './athena/expedition-agent-session'
 import { installAthenaExpeditionOverview } from './athena/expedition-overview'
 import { installAthenaExpeditionSocket } from './athena/expedition-socket'
+import { installAthenaExpeditionSubmits } from './athena/expedition-submit'
 import { installAthenaExpeditionTrash } from './athena/expedition-trash'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
@@ -15090,6 +15091,18 @@ const athenaExpeditionSessions = installAthenaExpeditionSessions({
   log: rememberLog
 })
 
+// Athena (F28 slice 30): a job the agent proposes on the workbench, shown in the app's windows; only the Submit of one
+// of them creates it. Its channels (`athena:expedition:submit:*`) are row F28's.
+const athenaExpeditionSubmits = installAthenaExpeditionSubmits({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  attention: () => hpcSessionAttention(app, BrowserWindow.getAllWindows()),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
+  ipcMain,
+  log: rememberLog
+})
+
 // Athena (F28 slice 29): the overview across the user's projects, kept a minute, shared by the agent's
 // `expedition_jobs` with no project and the Expedition page.
 const athenaExpeditionOverview = installAthenaExpeditionOverview({
@@ -15106,7 +15119,8 @@ installAthenaExpeditionSocket({
   expedition: athenaExpedition,
   log: rememberLog,
   overview: athenaExpeditionOverview,
-  sessions: athenaExpeditionSessions
+  sessions: athenaExpeditionSessions,
+  submits: athenaExpeditionSubmits
 })
 
 // Athena (F28 slice 26): the Trash row of Settings › Expedition, over the remembered sessions' projects. Its channels

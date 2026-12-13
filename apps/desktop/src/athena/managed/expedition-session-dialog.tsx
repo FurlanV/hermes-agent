@@ -145,8 +145,12 @@ export const EXPEDITION_SESSION_PROBLEMS: Readonly<
   }
 }
 
-/** A select of the dialog: the label above, a problem directly under it, then the hint (hpc-field.tsx's layout). */
-function SessionSelect({
+/**
+ * A select of the dialog: the label above, a problem directly under it, then the hint (hpc-field.tsx's layout). The
+ * job dialog (slice 30, expedition-submit-dialog.tsx) uses it too: a problem's test id is the field's name with
+ * `-problem-` after its dialog's part (`athena-expedition-session-problem-projectId`).
+ */
+export function SessionSelect({
   children,
   disabled,
   hint,
@@ -194,7 +198,7 @@ function SessionSelect({
       {problem ? (
         <p
           className="text-xs leading-4 text-destructive"
-          data-testid={`athena-expedition-session-problem-${name.replace('athena-expedition-session-', '')}`}
+          data-testid={name.replace(/^(athena-expedition-[a-z]+)-/, '$1-problem-')}
           id={`${id}-problem`}
           role="alert"
         >

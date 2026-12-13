@@ -82,6 +82,10 @@ const EXPEDITION_SESSION_ANSWER = 'athena:expedition:session:answer'
 const EXPEDITION_SESSION_CHANGED = 'athena:expedition:session:changed'
 const EXPEDITION_SESSION_SESSIONS = 'athena:expedition:session:sessions'
 const EXPEDITION_SESSION_SESSIONS_CHANGED = 'athena:expedition:session:sessions-changed'
+// Mirrors EXPEDITION_SUBMIT_CHANNELS in expedition-submit-types.ts (F28 slice 30: the job the agent proposes).
+const EXPEDITION_SUBMIT_PENDING = 'athena:expedition:submit:pending'
+const EXPEDITION_SUBMIT_ANSWER = 'athena:expedition:submit:answer'
+const EXPEDITION_SUBMIT_CHANGED = 'athena:expedition:submit:changed'
 // Mirrors EXPEDITION_TRASH_CHANNELS in expedition-trash-types.ts (F28 slice 26: the Trash row of Settings › Expedition).
 const EXPEDITION_TRASH_LIST = 'athena:expedition:trash:list'
 const EXPEDITION_TRASH_RESTORE = 'athena:expedition:trash:restore'
@@ -293,6 +297,20 @@ export function exposeAthenaBridge(): void {
 
         return () => {
           ipcRenderer.removeListener(EXPEDITION_SESSION_SESSIONS_CHANGED, listener)
+        }
+      }
+    },
+    // F28 slice 30: a job the agent proposes on the workbench. `answer` is the user's Submit or Decline in the dialog:
+    // the only way a job is created. The calls reject while feature row F28 is off, and `answer` under level `read`.
+    expeditionSubmit: {
+      pending: () => ipcRenderer.invoke(EXPEDITION_SUBMIT_PENDING),
+      answer: (answer: unknown) => ipcRenderer.invoke(EXPEDITION_SUBMIT_ANSWER, answer),
+      onChanged: (callback: (requests: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_SUBMIT_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_SUBMIT_CHANGED, listener)
         }
       }
     },

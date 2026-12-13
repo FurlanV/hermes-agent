@@ -27,7 +27,9 @@
 //   between the chat's working folder and the session's project, and `transfer_ask`, the hook's question before it;
 //   refusals recorded under `expedition_transfer`), and `jobs` (slice 28, expedition-jobs.ts, level `read`, no
 //   session: a project's jobs and runs, Athena's marked, a failed run's reason, environment variables by name; with
-//   no project, slice 29's overview across the user's projects, expedition-overview.ts). An
+//   no project, slice 29's overview across the user's projects, expedition-overview.ts), and `submit` (slice 30,
+//   expedition-submit.ts, level `full`, session `write`: a new job and its first run, created only by the user's
+//   Submit in the Athena window, from a short list of fields). An
 //   operation that works in a project declares `session` (what the user's permission there must allow): it answers
 //   `session_required` until the chat has an accepted session, and `session_read_only` where the permission does not
 //   allow it, before any call.
@@ -71,6 +73,7 @@ import { ExpeditionOverview } from './expedition-overview'
 import { expeditionProjectsOp } from './expedition-projects'
 import type { ExpeditionSessionNeed } from './expedition-session-types'
 import { expeditionStatusOp } from './expedition-status-op'
+import type { ExpeditionSubmits } from './expedition-submit'
 import { expeditionTransferOps, type ExpeditionTransferOptions } from './expedition-transfer'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
@@ -140,6 +143,11 @@ export interface ExpeditionSocketOpsOptions {
    * page shares it. Without it (tests of other rules) the operations make their own.
    */
   overview?: ExpeditionOverview
+  /**
+   * Slice 30: the jobs the agent proposes (`installAthenaExpeditionSubmits`): the `submit` operation. Without it
+   * (tests of other rules) there is none.
+   */
+  submits?: Pick<ExpeditionSubmits, 'op'>
   /** Slice 46: the end of a run's output for `jobs` (expedition-jobs.ts `ExpeditionJobsOptions.output`). */
   runOutput?: ExpeditionJobsOptions['output']
   onRefused?: (tool: ExpeditionSocketOp['tool'], refusal: { code: string; subject: string }) => void
@@ -210,6 +218,11 @@ export function expeditionSocketOps(
             tool: 'expedition_jobs'
           }
         }
+      : {}),
+    // Slice 30: propose a new job and its first run; only the user's Submit in the Athena window creates it. Level
+    // `full`, in a project the session lets the agent write.
+    ...(options.submits
+      ? { submit: { ...options.submits.op(), level: 'full', session: 'write', tool: 'expedition_submit' } }
       : {})
   }
 }
@@ -250,6 +263,8 @@ export interface InstallExpeditionSocketOptions {
   ops?: ExpeditionSocketOps
   /** Slice 29: the overview main holds (`installAthenaExpeditionOverview`), shared with the Expedition page. */
   overview?: ExpeditionOverview
+  /** Slice 30: the jobs the agent proposes, created only by the window's Submit (`installAthenaExpeditionSubmits`). */
+  submits?: ExpeditionSubmits
   /**
    * The agents' sessions (slice 21, `installAthenaExpeditionSessions`): the `session` operation, and the gate of every
    * operation that declares `session`. Without it (tests of other rules) such an operation answers `session_required`.
@@ -278,6 +293,7 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
       athenaDir: options.athenaDir,
       onRefused: recordRefusal,
       overview: options.overview,
+      submits: options.submits,
       transfer: options.transfer
     }),
     ...options.ops

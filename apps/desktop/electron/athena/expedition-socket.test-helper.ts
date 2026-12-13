@@ -21,6 +21,11 @@ import {
   type ExpeditionSocketOpsOptions,
   installAthenaExpeditionSocket
 } from './expedition-socket'
+import {
+  type ExpeditionSubmits,
+  type ExpeditionSubmitTimings,
+  installAthenaExpeditionSubmits
+} from './expedition-submit'
 import { type ExpeditionTestApp, type ExpeditionTestOptions, installExpeditionForTest } from './expedition.test-helper'
 import type { HpcSocketServer } from './hpc-socket'
 import { everyModel, type Pointer, request } from './hpc-socket.test-helper'
@@ -49,6 +54,8 @@ export interface ExpeditionSocketTestOptions extends Omit<ExpeditionTestOptions,
   hasWindow?: boolean
   /** Slice 27: the transfer's limits (a smaller largest file). */
   transfer?: ExpeditionSocketOpsOptions['transfer']
+  /** Slice 30: the job dialog's timings (a short wait for the user's answer). */
+  submitTimings?: Partial<ExpeditionSubmitTimings>
   /** Slice 29: makes the overview the socket shares (one with a test clock); default: the socket's own. */
   overview?: (expedition: ExpeditionTestApp['expedition']) => ExpeditionOverview
 }
@@ -63,6 +70,8 @@ export interface ExpeditionSocketTestApp extends ExpeditionTestApp {
   server: HpcSocketServer
   /** The agents' sessions (slice 21), installed as in the app over the same `Expedition` and window. */
   sessions: ExpeditionAgentSessions
+  /** The jobs the agent proposes (slice 30), installed as in the app over the same `Expedition` and window. */
+  submits: ExpeditionSubmits
   /**
    * One request over the socket, as the plugin sends it: the result line (null when there was none). `extra` adds
    * fields to the request (slice 17: its `route`).
@@ -80,7 +89,7 @@ export async function installExpeditionSocketForTest(
 ): Promise<ExpeditionSocketTestApp> {
   const features = options.features ?? { F28: 'on' }
 
-  const { checkModels, hasWindow, overview, sessionTimings, socketOps, transfer, ...rest } = options
+  const { checkModels, hasWindow, overview, sessionTimings, socketOps, submitTimings, transfer, ...rest } = options
 
   const app = installExpeditionForTest({
     ...rest,
@@ -105,6 +114,16 @@ export async function installExpeditionSocketForTest(
     timings: sessionTimings
   })
 
+  const submits = installAthenaExpeditionSubmits({
+    allWindows: () => (hasWindow === false ? [] : app.allWindows()),
+    athenaDir: options.athenaDir,
+    clientConfig: () => app.clientConfig,
+    expedition: app.expedition,
+    ipcMain: app.ipcMain,
+    log: line => app.log.push(line),
+    timings: submitTimings
+  })
+
   const server = installAthenaExpeditionSocket({
     app: { on: (_event, listener) => quits.push(listener) },
     athenaDir: options.athenaDir,
@@ -115,6 +134,7 @@ export async function installExpeditionSocketForTest(
     ops: socketOps,
     overview: overview?.(app.expedition),
     sessions,
+    submits,
     timings: EXPEDITION_SOCKET_FAST,
     transfer
   })
@@ -134,7 +154,8 @@ export async function installExpeditionSocketForTest(
     pointer,
     quit: () => quits.splice(0).forEach(quit => quit()),
     server,
-    sessions
+    sessions,
+    submits
   }
 }
 

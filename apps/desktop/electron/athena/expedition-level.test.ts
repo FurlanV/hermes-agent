@@ -29,6 +29,7 @@ import {
   type StandinCertificates,
   startExpeditionStandin
 } from './expedition-standin'
+import { EXPEDITION_SUBMIT_CHANNELS } from './expedition-submit-types'
 import { EXPEDITION_TRASH_CHANNELS } from './expedition-trash-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { EXPEDITION_CALLED } from './expedition.test-helper'
@@ -150,9 +151,11 @@ describe('the level', () => {
         state: () => ({ baseUrl: null, key: { canSave: true, saved: false } })
       },
       null,
-      { athenaDir: '/nonexistent/athena' }
+      // Slice 30: the job dialogs' operation, as main installs it.
+      { athenaDir: '/nonexistent/athena', submits: { op: () => ({ deadlineMs: 1000, run: async () => ({}) }) } }
     )
 
+    expect(ops.submit?.session).toBe('write')
     expect(Object.fromEntries(Object.entries(ops).map(([name, op]) => [name, [op.level, op.tool]]))).toEqual({
       files_ask: ['full', 'expedition_files'],
       files_delete: ['full', 'expedition_files'],
@@ -163,18 +166,21 @@ describe('the level', () => {
       jobs: ['read', 'expedition_jobs'],
       projects: ['read', 'expedition_projects'],
       status: ['read', 'expedition_status'],
+      submit: ['full', 'expedition_submit'],
       transfer: ['full', 'expedition_transfer'],
       transfer_ask: ['full', 'expedition_transfer']
     })
   })
 
-  test('every window channel declares its level: only Restore and "Empty trash" (slice 26) need `full`', () => {
+  test('every window channel declares its level: only Restore, "Empty trash" (slice 26) and Submit (slice 30) need `full`', () => {
     expect(Object.keys(EXPEDITION_CHANNEL_LEVELS).sort()).toEqual(
       [
         ...EXPEDITION_CALLED,
         EXPEDITION_SESSION_CHANNELS.answer,
         EXPEDITION_SESSION_CHANNELS.pending,
         EXPEDITION_SESSION_CHANNELS.sessions,
+        EXPEDITION_SUBMIT_CHANNELS.answer,
+        EXPEDITION_SUBMIT_CHANNELS.pending,
         EXPEDITION_TRASH_CHANNELS.empty,
         EXPEDITION_TRASH_CHANNELS.list,
         EXPEDITION_TRASH_CHANNELS.restore
@@ -185,7 +191,9 @@ describe('the level', () => {
         .filter(([, level]) => level === 'full')
         .map(([channel]) => channel)
         .sort()
-    ).toEqual([EXPEDITION_TRASH_CHANNELS.empty, EXPEDITION_TRASH_CHANNELS.restore])
+    ).toEqual(
+      [EXPEDITION_SUBMIT_CHANNELS.answer, EXPEDITION_TRASH_CHANNELS.empty, EXPEDITION_TRASH_CHANNELS.restore].sort()
+    )
     expect(new Set(Object.values(EXPEDITION_CHANNEL_LEVELS))).toEqual(new Set(['read', 'full']))
   })
 })

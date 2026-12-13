@@ -3237,6 +3237,38 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
     failure is not kept; removing the key forgets it. Athena's jobs are marked from the kept ids at each read.
   - Tests: `electron/athena/expedition-overview.test.ts` (one call, runs from two projects, the kept answer and its age,
     the cap and what was left out, more than a page, the real plugin).
+- **Submit a job (slice 30).** `electron/athena/expedition-submit.ts`, class `ExpeditionSubmits`
+  (`installAthenaExpeditionSubmits`, in `main.ts`, passed to the socket as `submits`): socket operation `submit` (level
+  `full`, session `write`, tool `expedition_submit`), the twin of the HPC's `hpc_submit` (`hpc-jobs.ts`). Shared names
+  in `electron/athena/expedition-submit-types.ts`.
+  - Arguments: `script`, `reason` and the job's values `EXPEDITION_JOB_FIELDS` (`name`, `runtime`, `cpu`, `memory`,
+    `gpu`, `arguments`, `timeout` in minutes). Any other name answers `fields_refused` with the names (never dropped),
+    before any call; the names slices 31 to 33 take (`EXPEDITION_SUBMIT_LATER`: `schedule`, `timezone`, `runs_after`,
+    `job_id`, `changes`) answer `not_offered`.
+  - The script: `expeditionFilePath`, then a listing (`expeditionWhatIsAt`): `script_refused` with `outside_project`,
+    `athena_folder` or `not_a_file`, before any dialog. A proposal larger than the session's largest job is `invalid`
+    (`over_session`).
+  - The dialog (`src/athena/managed/expedition-submit-dialog.tsx`, `AthenaExpeditionSubmitDialog`, mounted in
+    `wiring.tsx` beside the session dialog; store `src/athena/managed/expedition-submit.ts`): the script, the project,
+    the reason, and each value editable from the workbench's own profiles and runtimes (read with
+    `readExpeditionSessionOptions`, as slice 21's dialog does), the session's largest job and the quota beside them,
+    and "Do not ask again in this chat for jobs of this size or smaller". Channels `EXPEDITION_SUBMIT_CHANNELS`
+    (`athena:expedition:submit:pending|answer`, push `…:changed`); levels `answer` `full`, `pending` `read`.
+  - Only the window's Submit creates the job (`ExpeditionSubmits.answer`), checked again with the options the dialog
+    offered; the job is created with the values the user approved. The request is built by `expeditionJobRequestBody`
+    from `EXPEDITION_JOB_REQUEST_FIELDS` (`name`, `script`, `cpu`, `memory`, `nvidia_gpu`, `runtime_identifier`,
+    `arguments`, `timeout` in seconds), which the closed list's `createJob` also holds (`fields`, a new
+    `ExpeditionCallSpec` property: the body may hold only those names, each a plain value); `createJobRun` takes an
+    empty body. Never `run_as`, `recipients`, `attachments` or `environment`.
+  - After Submit main keeps the job's id (`keepExpeditionJob`, `expedition-jobs.json`, 0600) and starts its run.
+    Answers `submitted` (`job_id`, `run_id`, `values`, `changed`, `asked`) or `run_not_started` (the job kept).
+  - "Do not ask again": in memory, by chat, for the same project and runtime and no larger (`expeditionJobWithin`);
+    forgotten when the key is removed or row F28 goes off. The pause closes the dialogs (the socket answers `paused`).
+  - Closed list: `createJob`, `createJobRun`.
+  - Tests: `electron/athena/expedition-submit.test.ts` (nothing before Submit, the user's values, the kept id, the
+    script and field refusals with no dialog, decline, time out, the pause, "Do not ask again", level `read`, no socket
+    approval, the real plugin), `src/athena/managed/expedition-submit-dialog.test.tsx`,
+    `electron/athena/expedition-http.test.ts`, `electron/athena/expedition-level.test.ts`.
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it
@@ -3259,5 +3291,5 @@ table as well as the F02 and F14 ones.
 | `src/app/settings/index.tsx`        | The view `expedition` (`?tab=expedition`), Settings › Expedition: it is in `SETTINGS_VIEWS`, its page (`AthenaExpeditionSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`expeditionSettingsNavGroup`) follows "HPC cluster" (or "Model") while `useExpeditionSettingsListed` says Expedition is on, and `useExpeditionSettingsStockFallback` sends a stock build's `?tab=expedition` to the Settings home (F28 slice 10) |
 | `src/app/settings/types.ts`         | `SettingsView` gains `'expedition'` (F28 slice 10)                                                                                                                                                                                                         |
 | `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `expeditionPaletteEntries()`, the row that opens Settings › Expedition (`set-expedition`, `sp-expedition`) (F28 slice 10)                                                               |
-| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14); installs `installAthenaExpeditionSessions` (`electron/athena/expedition-agent-session.ts`), the session the agent proposes and only the window accepts, `athena:expedition:session:*`, row F28's, and passes it to the socket (F28 slice 21); installs `installAthenaExpeditionTrash` (`electron/athena/expedition-trash.ts`), the Trash row's channels, `athena:expedition:trash:*`, row F28's, over the same sessions (F28 slice 26); installs `installAthenaExpeditionOverview` (`electron/athena/expedition-overview.ts`), the overview across projects kept a minute, and passes it to the socket (F28 slice 29) |
-| `src/app/contrib/wiring.tsx`        | Mounts `AthenaExpeditionSessionDialog` (`src/athena/managed/expedition-session-dialog.tsx`) beside the HPC dialogs: the session the agent proposes on the workbench, which only this dialog accepts (F28 slice 21) |
+| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14); installs `installAthenaExpeditionSessions` (`electron/athena/expedition-agent-session.ts`), the session the agent proposes and only the window accepts, `athena:expedition:session:*`, row F28's, and passes it to the socket (F28 slice 21); installs `installAthenaExpeditionTrash` (`electron/athena/expedition-trash.ts`), the Trash row's channels, `athena:expedition:trash:*`, row F28's, over the same sessions (F28 slice 26); installs `installAthenaExpeditionOverview` (`electron/athena/expedition-overview.ts`), the overview across projects kept a minute, and passes it to the socket (F28 slice 29); installs `installAthenaExpeditionSubmits` (`electron/athena/expedition-submit.ts`), the job the agent proposes and only the window's Submit creates, `athena:expedition:submit:*`, row F28's, and passes it to the socket (F28 slice 30) |
+| `src/app/contrib/wiring.tsx`        | Mounts `AthenaExpeditionSessionDialog` (`src/athena/managed/expedition-session-dialog.tsx`) beside the HPC dialogs: the session the agent proposes on the workbench, which only this dialog accepts (F28 slice 21); mounts `AthenaExpeditionSubmitDialog` (`src/athena/managed/expedition-submit-dialog.tsx`) beside it: the job the agent proposes, which only this dialog's Submit creates (F28 slice 30) |

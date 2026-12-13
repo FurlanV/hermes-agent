@@ -34,6 +34,9 @@
 // `expeditionDownload`, never `expeditionRequest`: its answer is read up to the cap and cut there while it arrives
 // (`truncated`), never refused for its size and never parsed.
 //
+// A call whose JSON body is a record of plain values (`fields`, F28 slice 30: a job's creation) takes only the names
+// it lists, each a string, a number or a boolean.
+//
 // An upload (`upload`, F28 slice 24) sends one file as `multipart/form-data`, the part's name being the place in the
 // project: that name is a value like a path's, checked against its parameter's pattern before anything is sent, and
 // a call that is not an upload takes no file (`bad_body`). Its answer may be empty (`answer: 'empty'`). A call whose
@@ -69,6 +72,12 @@ export interface ExpeditionCallSpec {
    * checked against its pattern as a value in the path is (a rename's new `path`). Anything else is `bad_body`.
    */
   readonly body?: Readonly<Record<string, ExpeditionParameter>>
+  /**
+   * F28 slice 30: the JSON body is an object that holds only these names, any of them left out, each a string, a
+   * number or a boolean: never an object or a list, so nothing the list does not name rides inside one (a job's
+   * `environment`, its `recipients`). Such a call takes a body; anything else is `bad_body`.
+   */
+  readonly fields?: readonly string[]
   /**
    * F28 slice 24: the body is one file, sent as `multipart/form-data`, whose part's name is a value of this
    * parameter (the place in the project), checked against its pattern as a value in the path is. Such a call takes
@@ -191,6 +200,35 @@ export const EXPEDITION_CALLS = Object.freeze({
     method: 'GET',
     path: '/api/v2/jobs',
     query: Object.freeze(['page_size', 'page_token', 'search_filter'])
+  }),
+  /**
+   * Create a job in a project (slice 30, `expedition_submit`), only after the user pressed Submit in the Athena
+   * window: a `CreateJobRequest` with these fields and no other (expedition-submit.ts `expeditionJobRequestBody`).
+   * Never `run_as`, `recipients`, `attachments`, `environment` or any other field: the body is refused here before
+   * anything is sent. Answers the `Job`, whose id main keeps.
+   */
+  createJob: Object.freeze({
+    fields: Object.freeze([
+      'name',
+      'script',
+      'cpu',
+      'memory',
+      'nvidia_gpu',
+      'runtime_identifier',
+      'arguments',
+      'timeout'
+    ]),
+    method: 'POST',
+    path: '/api/v2/projects/{project_id}/jobs'
+  }),
+  /**
+   * Start a run of a job (slice 30): the first run of a job the user's Submit created. Its `CreateJobRunRequest` body
+   * is empty: never `environment`, and the arguments are the job's. Answers the `JobRun`.
+   */
+  createJobRun: Object.freeze({
+    fields: Object.freeze([]),
+    method: 'POST',
+    path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs'
   }),
   /** One job of a project (slice 28): a `Job`, of which main passes on what `listJobs` does. */
   getJob: Object.freeze({ method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}' }),
@@ -805,6 +843,28 @@ function requestBody(
   if (spec.upload === undefined) {
     if (file !== undefined) {
       throw new ExpeditionCallRefused('bad_body')
+    }
+
+    if (spec.fields !== undefined) {
+      const allowed = spec.fields
+      const body = options.body as Record<string, unknown> | undefined
+
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.entries(body).some(
+          ([name, value]) =>
+            !allowed.includes(name) ||
+            !(
+              typeof value === 'string' ||
+              typeof value === 'boolean' ||
+              (typeof value === 'number' && Number.isFinite(value))
+            )
+        )
+      ) {
+        throw new ExpeditionCallRefused('bad_body')
+      }
     }
 
     if (spec.body !== undefined) {
