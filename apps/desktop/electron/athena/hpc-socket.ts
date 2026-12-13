@@ -23,6 +23,9 @@
 // - The socket is feature row F19's: main listens only while the row is on in an Athena build
 //   (`installAthenaHpcSocket`), and stops, removing the pointer file, when the row goes off and when the app quits.
 // - The log names the listen path, a refused request and errors; never the token, a proof, or a request's arguments.
+// - The server is not the HPC's alone (F28 slice 05): its files (`HpcSocketOptions.files`), its error texts
+//   (`errors`) and its name in the log (`label`) are options, with the HPC's as the defaults, and its operations and
+//   checks were options already. A second server with its own pointer file can listen beside the HPC's.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
@@ -58,11 +61,14 @@ import {
 } from './hpc-socket-endpoint'
 import {
   HPC_SOCKET_ERRORS,
+  HPC_SOCKET_FILES,
   HPC_SOCKET_MAX_DEADLINE_MS,
   HPC_SOCKET_MAX_LINE_BYTES,
   HPC_SOCKET_VERSION,
   HpcSocketError,
   type HpcSocketErrorCode,
+  type HpcSocketErrorTexts,
+  type HpcSocketFiles,
   type HpcSocketOp,
   type HpcSocketOps,
   type HpcSocketRequest
@@ -100,6 +106,12 @@ export interface HpcSocketOptions {
   athenaDir: string
   /** Whether feature row F19 lets a request run now. Asked for every request. */
   enabled: () => boolean
+  /** What a refused request is told, by its word (default: the HPC's texts, `HPC_SOCKET_ERRORS`). */
+  errors?: HpcSocketErrorTexts
+  /** The names of the socket and its pointer file (default: the HPC's, `hpc.sock` and `hpc-socket.json`). */
+  files?: HpcSocketFiles
+  /** The server's name in the log, after `[athena] ` (default: `hpc socket`). */
+  label?: string
   log?: (line: string) => void
   /** The operations, by the name a request gives (`op`). */
   ops: HpcSocketOps
@@ -195,6 +207,9 @@ function listen(server: Server, endpoint: HpcSocketEndpoint): Promise<void> {
 }
 
 export class HpcSocketServer {
+  private readonly errors: HpcSocketErrorTexts
+  private readonly files: HpcSocketFiles
+  private readonly label: string
   private readonly log: (line: string) => void
   private readonly timings: HpcSocketTimings
   private readonly connections = new Set<Socket>()
@@ -210,6 +225,9 @@ export class HpcSocketServer {
   private token: null | string = null
 
   constructor(private readonly options: HpcSocketOptions) {
+    this.errors = options.errors ?? HPC_SOCKET_ERRORS
+    this.files = options.files ?? HPC_SOCKET_FILES
+    this.label = `[athena] ${options.label ?? 'hpc socket'}`
     this.log = options.log ?? (() => {})
     this.timings = { ...HPC_SOCKET_TIMINGS, ...options.timings }
   }
@@ -249,10 +267,10 @@ export class HpcSocketServer {
       // A Profile nothing of Athena's was saved in yet.
       mkdirSync(this.options.athenaDir, { recursive: true })
 
-      const endpoint = chooseHpcSocketEndpoint(this.options)
+      const endpoint = chooseHpcSocketEndpoint({ ...this.options, files: this.files })
 
       if (endpoint.transport === 'unix' && !(await clearStaleSocket(endpoint.path, this.timings.probeMs))) {
-        this.log(`[athena] hpc socket: not listening: ${endpoint.path} is in use (another Athena is running?)`)
+        this.log(`${this.label}: not listening: ${endpoint.path} is in use (another Athena is running?)`)
 
         return
       }
@@ -274,26 +292,30 @@ export class HpcSocketServer {
 
       this.server = server
       this.token = token
-      server.on('error', error => this.log(`[athena] hpc socket: ${error.message}`))
+      server.on('error', error => this.log(`${this.label}: ${error.message}`))
       // Written last: a plugin that finds the file finds a listener.
-      writeHpcSocketPointer(this.options.athenaDir, {
-        path: endpoint.path,
-        pid: process.pid,
-        token,
-        transport: endpoint.transport,
-        v: HPC_SOCKET_VERSION
-      })
-      this.log(`[athena] hpc socket: listening on ${endpoint.path}`)
+      writeHpcSocketPointer(
+        this.options.athenaDir,
+        {
+          path: endpoint.path,
+          pid: process.pid,
+          token,
+          transport: endpoint.transport,
+          v: HPC_SOCKET_VERSION
+        },
+        this.files.pointer
+      )
+      this.log(`${this.label}: listening on ${endpoint.path}`)
     } catch (error) {
       this.close()
       server.close()
-      this.log(`[athena] hpc socket: not listening: ${error instanceof Error ? error.message : String(error)}`)
+      this.log(`${this.label}: not listening: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
   private close(): void {
     if (this.token) {
-      removeHpcSocketPointer(this.options.athenaDir, this.token)
+      removeHpcSocketPointer(this.options.athenaDir, this.token, this.files.pointer)
     }
 
     // Closing the server removes the socket file.
@@ -400,7 +422,7 @@ export class HpcSocketServer {
     try {
       this.options.onAdmitted?.(request)
     } catch (error) {
-      this.log(`[athena] hpc socket: could not mark a chat that used the cluster (${String(error)})`)
+      this.log(`${this.label}: could not mark a chat that used the cluster (${String(error)})`)
     }
 
     return this.options.ops[request.op]!
@@ -412,11 +434,11 @@ export class HpcSocketServer {
 
     const refuse = (code: HpcSocketErrorCode) =>
       socket.end(
-        `${JSON.stringify({ error: code, id, message: HPC_SOCKET_ERRORS[code], ok: false, type: 'result' })}\n`
+        `${JSON.stringify({ error: code, id, message: this.errors[code], ok: false, type: 'result' })}\n`
       )
 
     if (!sameProof(message.proof, proof)) {
-      this.log('[athena] hpc socket: refused a request that did not prove it read the pointer file')
+      this.log(`${this.label}: refused a request that did not prove it read the pointer file`)
       refuse('unauthorized')
 
       return
@@ -467,7 +489,7 @@ export class HpcSocketServer {
       }
 
       if (!(error instanceof HpcSocketError)) {
-        this.log(`[athena] hpc socket: ${request.op} failed: ${error instanceof Error ? error.message : String(error)}`)
+        this.log(`${this.label}: ${request.op} failed: ${error instanceof Error ? error.message : String(error)}`)
       }
 
       refuse(error instanceof HpcSocketError ? error.code : 'failed')
@@ -747,6 +769,9 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
     enabled,
+    errors: HPC_SOCKET_ERRORS,
+    files: HPC_SOCKET_FILES,
+    label: 'hpc socket',
     log: options.log,
     modelAllowed,
     onAdmitted,

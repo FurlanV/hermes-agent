@@ -31,6 +31,29 @@ export const HPC_SOCKET_POINTER_FILE = 'hpc-socket.json'
 /** In `$HERMES_HOME/athena`: the Unix socket, when that path is short enough to bind. */
 export const HPC_SOCKET_FILE = 'hpc.sock'
 
+/**
+ * The names of one socket server's files (F28 slice 05: a second server, with its own pointer file, can listen beside
+ * the HPC's). The protocol, the handshake and the limits are the same for every server; only these names differ.
+ */
+export interface HpcSocketFiles {
+  /** In `$HERMES_HOME/athena`: the pointer file the plugin reads (`hpc-socket.json`). */
+  pointer: string
+  /** In `$HERMES_HOME/athena`: the Unix socket, when that path is short enough (`hpc.sock`). */
+  socket: string
+  /**
+   * The word in the other names (`hpc`): the short socket path `<stem>-<12 hex>.sock`, when the Profile's path is too
+   * long, and the Windows named pipe `athena-<stem>-<16 hex>`.
+   */
+  stem: string
+}
+
+/** The HPC socket's files: `hpc-socket.json` and `hpc.sock`. */
+export const HPC_SOCKET_FILES: HpcSocketFiles = Object.freeze({
+  pointer: HPC_SOCKET_POINTER_FILE,
+  socket: HPC_SOCKET_FILE,
+  stem: 'hpc'
+})
+
 export const HPC_SOCKET_MAX_LINE_BYTES = 8 * 1024 * 1024
 
 /**
@@ -77,8 +100,11 @@ export type HpcSocketErrorCode =
   | 'unavailable'
   | 'unknown_op'
 
+/** A text for each word: what a server tells its plugin (F28 slice 05: each server has its own). */
+export type HpcSocketErrorTexts = Readonly<Record<HpcSocketErrorCode, string>>
+
 /** What the plugin is told with each word. Fixed texts: nothing of the request or of an exception is in them. */
-export const HPC_SOCKET_ERRORS: Readonly<Record<HpcSocketErrorCode, string>> = {
+export const HPC_SOCKET_ERRORS: HpcSocketErrorTexts = {
   bad_request: 'Athena could not read this HPC request.',
   failed: 'Athena could not carry out this HPC request.',
   // The same text as the plugin's own refusal (athena `constants.MODEL_NOT_ALLOWED_TEXT`): it names no model.
