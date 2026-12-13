@@ -28,6 +28,7 @@ import { EXPEDITION_SESSION_CHANNELS } from './expedition-session-types'
 import { EXPEDITION_SUBMIT_CHANNELS } from './expedition-submit-types'
 import { EXPEDITION_TRASH_CHANNELS } from './expedition-trash-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
+import { EXPEDITION_VIEW_CHANNELS } from './expedition-view-types'
 import { hpcRefusalRecorder, type HpcRefusalRecorder, type HpcRefusalRecorderOptions } from './hpc-refusal-record'
 
 export type { ExpeditionLevel }
@@ -61,7 +62,9 @@ export const EXPEDITION_CHANNEL_LEVELS: Readonly<Record<string, ExpeditionLevel>
   // Slice 30: the job dialog. Its Submit creates a job and starts a run on the workbench, so it needs `full`; the
   // list of open requests only reads.
   [EXPEDITION_SUBMIT_CHANNELS.answer]: 'full',
-  [EXPEDITION_SUBMIT_CHANNELS.pending]: 'read'
+  [EXPEDITION_SUBMIT_CHANNELS.pending]: 'read',
+  // Slice 44: which of the window's chats used Expedition, for their model pickers. Names only.
+  [EXPEDITION_VIEW_CHANNELS.chats]: 'read'
 })
 
 /** Whether a role at `level` may do what needs `needs`: `full` may do all, `read` only what needs `read`. */

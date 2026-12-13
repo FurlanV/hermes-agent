@@ -3398,6 +3398,28 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   (`connectExpeditionChatSessions`, `src/athena/managed/expedition-session.ts`).
   - Tests: `src/athena/managed/expedition-session-label.test.tsx` (the app's `ChatBar`),
     `electron/athena/expedition-session.test.ts`.
+- **A chat that used Expedition stays on allowed models (slice 44, decision 17).** F26's second stage for the
+  workbench, by F26's own code, with the HPC's behaviour unchanged.
+  - Main: `electron/athena/expedition-chats.ts`. `ExpeditionChats` is F26's marks file (`AthenaMarkedChats` in
+    `hpc-cluster-chats.ts`, which `HpcClusterChats` now extends with its unchanged values) on
+    `$HERMES_HOME/athena/expedition-chats.json`, keyed by `expeditionChatKey` (sha256 of `athena-expedition-chat:` and
+    the chat's id, 32 hex; never the id). `installAthenaExpeditionChats` gives the socket its `chats`: an admitted
+    request that reaches the workbench marks its chat (`reachesWorkbench`: not a hook's question, not `forget_chat` or
+    `model_refused`, not `status` while not connected); the plugin's `forget_chat` (no route, level `read`) removes a
+    deleted chat's mark; a request refused for its model is pushed as `athena:expedition:view:model-refused`
+    `{chat}`. The window asks `athena:expedition:view:chats` (level `read`) and is pushed
+    `athena:expedition:view:chats-changed` (`EXPEDITION_VIEW_CHANNELS`, `expedition-view-types.ts`; preload
+    `window.athenaDesktop.expeditionView`).
+  - Renderer: `src/athena/managed/hpc-cluster-chat.ts` keeps `$expeditionChats` beside `$clusterChats`
+    (`connectExpeditionChats`, from `boot.ts`); `$activeClusterKey` is the allowed ids of the active chat's
+    environments (`markedEnvironmentOf`, `environmentAllowedIds`, `markedChatKeyOf`): Expedition's list, or the ids on
+    both lists for a chat that used both (none: the chat can be read, not continued). The pickers, the composer's
+    gate and the model switch of F26 slice 20 read it unchanged. F26's dialog (`hpc-model-dialog.tsx`) is reused with
+    Expedition's words (`EXPEDITION_MODEL_DIALOG`, `BOTH_MODEL_DIALOG`; `HpcModelDialogState.environment`), for a send
+    in such a chat and for main's refusal notice (`$expeditionRefusedChats`), while row F28 is on.
+  - The plugin's half is athena `athena_expedition/cluster_chats.py`, a byte-equal copy of `athena_hpc`'s.
+  - Tests: `electron/athena/expedition-chats.test.ts` (the file, the socket, the window's question, the real plugin's
+    hooks), `src/athena/managed/expedition-chat.test.tsx`; F26's own tests pass unedited.
 
 ### Upstream files touched (F28)
 
@@ -3409,5 +3431,5 @@ table as well as the F02 and F14 ones.
 | `src/app/settings/index.tsx`        | The view `expedition` (`?tab=expedition`), Settings › Expedition: it is in `SETTINGS_VIEWS`, its page (`AthenaExpeditionSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`expeditionSettingsNavGroup`) follows "HPC cluster" (or "Model") while `useExpeditionSettingsListed` says Expedition is on, and `useExpeditionSettingsStockFallback` sends a stock build's `?tab=expedition` to the Settings home (F28 slice 10) |
 | `src/app/settings/types.ts`         | `SettingsView` gains `'expedition'` (F28 slice 10)                                                                                                                                                                                                         |
 | `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `expeditionPaletteEntries()`, the row that opens Settings › Expedition (`set-expedition`, `sp-expedition`) (F28 slice 10)                                                               |
-| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14); installs `installAthenaExpeditionSessions` (`electron/athena/expedition-agent-session.ts`), the session the agent proposes and only the window accepts, `athena:expedition:session:*`, row F28's, and passes it to the socket (F28 slice 21); installs `installAthenaExpeditionTrash` (`electron/athena/expedition-trash.ts`), the Trash row's channels, `athena:expedition:trash:*`, row F28's, over the same sessions (F28 slice 26); installs `installAthenaExpeditionOverview` (`electron/athena/expedition-overview.ts`), the overview across projects kept a minute, and passes it to the socket (F28 slice 29); installs `installAthenaExpeditionSubmits` (`electron/athena/expedition-submit.ts`), the job the agent proposes and only the window's Submit creates, `athena:expedition:submit:*`, row F28's, and passes it to the socket (F28 slice 30) |
+| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14); installs `installAthenaExpeditionSessions` (`electron/athena/expedition-agent-session.ts`), the session the agent proposes and only the window accepts, `athena:expedition:session:*`, row F28's, and passes it to the socket (F28 slice 21); installs `installAthenaExpeditionTrash` (`electron/athena/expedition-trash.ts`), the Trash row's channels, `athena:expedition:trash:*`, row F28's, over the same sessions (F28 slice 26); installs `installAthenaExpeditionOverview` (`electron/athena/expedition-overview.ts`), the overview across projects kept a minute, and passes it to the socket (F28 slice 29); installs `installAthenaExpeditionSubmits` (`electron/athena/expedition-submit.ts`), the job the agent proposes and only the window's Submit creates, `athena:expedition:submit:*`, row F28's, and passes it to the socket (F28 slice 30); passes the socket `installAthenaExpeditionChats` (`electron/athena/expedition-chats.ts`), the chats that used Expedition and `athena:expedition:view:chats`, row F28's (F28 slice 44) |
 | `src/app/contrib/wiring.tsx`        | Mounts `AthenaExpeditionSessionDialog` (`src/athena/managed/expedition-session-dialog.tsx`) beside the HPC dialogs: the session the agent proposes on the workbench, which only this dialog accepts (F28 slice 21); mounts `AthenaExpeditionSubmitDialog` (`src/athena/managed/expedition-submit-dialog.tsx`) beside it: the job the agent proposes, which only this dialog's Submit creates (F28 slice 30) |

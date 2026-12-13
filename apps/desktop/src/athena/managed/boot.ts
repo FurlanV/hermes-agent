@@ -15,7 +15,7 @@ import { installExpeditionSessionLabel } from './expedition-session-label'
 import { installExpeditionStatusItem } from './expedition-status-item'
 import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
-import { connectHpcClusterChats } from './hpc-cluster-chat'
+import { connectExpeditionChats, connectHpcClusterChats } from './hpc-cluster-chat'
 import { installHpcConnectOffers } from './hpc-connect-offers'
 import { installHpcJobsView } from './hpc-jobs-section'
 import { connectHpcModelRefusals } from './hpc-model-dialog'
@@ -58,6 +58,9 @@ connectHpcClusterChats()
 installExpeditionStatusItem()
 // F28 slice 22: the label by the chat input of a chat that has an Expedition session, while row F28 is on.
 installExpeditionSessionLabel()
+// F28 slice 44: which open chats used Expedition (they continue only on models allowed for it; the dialog of F26
+// says so, as connectHpcModelRefusals takes Expedition's refusals too).
+connectExpeditionChats()
 // F27 slices 05 and 06: main's update state, for the update item in the status bar and the card in About.
 connectAppUpdate()
 installAppUpdateStatusItem()

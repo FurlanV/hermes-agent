@@ -14,6 +14,7 @@ import {
   type ExpeditionAgentSessionTimings,
   installAthenaExpeditionSessions
 } from './expedition-agent-session'
+import { type ExpeditionChatMarks, installAthenaExpeditionChats } from './expedition-chats'
 import type { ExpeditionOverview } from './expedition-overview'
 import {
   EXPEDITION_SOCKET_FILES,
@@ -68,6 +69,8 @@ export interface ExpeditionSocketTestApp extends ExpeditionTestApp {
   /** The app quits: the socket stops and its pointer file goes. */
   quit: () => void
   server: HpcSocketServer
+  /** Slice 44: the chats that used Expedition, installed as in the app over the same window. */
+  chats: ExpeditionChatMarks
   /** The agents' sessions (slice 21), installed as in the app over the same `Expedition` and window. */
   sessions: ExpeditionAgentSessions
   /** The jobs the agent proposes (slice 30), installed as in the app over the same `Expedition` and window. */
@@ -124,9 +127,17 @@ export async function installExpeditionSocketForTest(
     timings: submitTimings
   })
 
+  const chats = installAthenaExpeditionChats({
+    allWindows: () => (hasWindow === false ? [] : app.allWindows()),
+    athenaDir: options.athenaDir,
+    clientConfig: () => app.clientConfig,
+    ipcMain: app.ipcMain
+  })
+
   const server = installAthenaExpeditionSocket({
     app: { on: (_event, listener) => quits.push(listener) },
     athenaDir: options.athenaDir,
+    chats,
     clientConfig: () => app.clientConfig,
     expedition: app.expedition,
     log: line => app.log.push(line),
@@ -150,6 +161,7 @@ export async function installExpeditionSocketForTest(
   return {
     ...app,
     ask: async (op, args = {}, extra = {}) => (await request(pointer(), op, args, undefined, extra)).result,
+    chats,
     policiesChanged: () => applyMainPolicies(app.clientConfig.snapshot()),
     pointer,
     quit: () => quits.splice(0).forEach(quit => quit()),

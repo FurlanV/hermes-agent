@@ -32,6 +32,7 @@ import {
 import { EXPEDITION_SUBMIT_CHANNELS } from './expedition-submit-types'
 import { EXPEDITION_TRASH_CHANNELS } from './expedition-trash-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
+import { EXPEDITION_VIEW_CHANNELS } from './expedition-view-types'
 import { EXPEDITION_CALLED } from './expedition.test-helper'
 import { type TestCipher, testCipher } from './hpc-cluster.test-helper'
 import { HpcScrubber } from './hpc-scrub'
@@ -187,7 +188,9 @@ describe('the level', () => {
         EXPEDITION_SUBMIT_CHANNELS.pending,
         EXPEDITION_TRASH_CHANNELS.empty,
         EXPEDITION_TRASH_CHANNELS.list,
-        EXPEDITION_TRASH_CHANNELS.restore
+        EXPEDITION_TRASH_CHANNELS.restore,
+        // Slice 44: which chats used Expedition.
+        EXPEDITION_VIEW_CHANNELS.chats
       ].sort()
     )
     expect(

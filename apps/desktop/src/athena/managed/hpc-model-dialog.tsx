@@ -18,6 +18,12 @@
  *
  * Mounted once per window (src/app/contrib/wiring.tsx). It renders nothing unless F20's view is on in the Athena
  * build. This is for the user: the block is the plugin's and main's.
+ *
+ * **Expedition** (F28 slice 44) reuses it, with its own sentences (`EXPEDITION_MODEL_DIALOG`): main's notice that an
+ * Expedition call of a chat was refused for its model (`expeditionView.onModelRefused`, kept in
+ * `$expeditionRefusedChats`), and a send in a chat that used Expedition on a model not allowed there. A chat that used
+ * both the cluster and the workbench is offered only the models on both lists (`BOTH_MODEL_DIALOG`). For Expedition
+ * the dialog is there while row F28 is on; for a chat that used both, while either view is.
  */
 
 import { useStore } from '@nanostores/react'
@@ -37,11 +43,20 @@ import {
 import { $activeSessionId, $currentModel } from '@/store/session'
 import { $sessionStates } from '@/store/session-states'
 
-import { hpcAllowedModelIds } from '../../../electron/athena/hpc-allowed-models'
+import type { AthenaExpeditionViewApi } from '../../../electron/athena/expedition-view-types'
 import type { AthenaHpcViewApi } from '../../../electron/athena/hpc-view-types'
 import type { ManagedModelEntry, ManagedModels } from '../../../electron/athena/model-policy'
 
 import { $clientConfig } from './client-config'
+import { $expeditionOn } from './expedition'
+import {
+  $activeClusterKey,
+  activeMarkedEnvironment,
+  clusterAllowed,
+  environmentAllowedIds,
+  markedChatKeyOf,
+  type MarkedEnvironment
+} from './hpc-cluster-chat'
 import { $hpcViewOn } from './hpc-connection'
 import { $managedModels, enforcedModels } from './model-policy'
 
@@ -61,9 +76,35 @@ export const HPC_MODEL_DIALOG = {
   title: 'HPC tools not available with this model'
 } as const
 
+/** F28 slice 44: the dialog's words for Expedition. The buttons, the combobox and the busy line are the HPC's. */
+export const EXPEDITION_MODEL_DIALOG = {
+  clusterChat: 'This chat used Expedition, so it continues only on a model allowed for Expedition.',
+  noModel:
+    'No model allowed for Expedition is available, so this chat can be read but not continued. Ask your administrator.',
+  refused:
+    'This model is not permitted to use the Expedition tools, and nothing was sent to the workbench. Please switch this chat to a model allowed to use Expedition, then try again.',
+  title: 'Expedition tools not available with this model'
+} as const
+
+/** F28 slice 44: the dialog's words for a chat that used both the HPC cluster and Expedition. */
+export const BOTH_MODEL_DIALOG = {
+  clusterChat: 'This chat used the HPC cluster and Expedition, so it continues only on a model allowed for both.',
+  noModel:
+    'No model allowed for both the HPC cluster and Expedition is available, so this chat can be read but not continued. Ask your administrator.',
+  refused:
+    'This model is not permitted to use the HPC or Expedition tools, and nothing was sent. Please switch this chat to a model allowed for both, then try again.',
+  title: 'HPC and Expedition tools not available with this model'
+} as const
+
+/** The words of the dialog for an environment (the HPC's own for `hpc`). */
+const dialogWords = (environment: MarkedEnvironment) =>
+  environment === 'expedition' ? EXPEDITION_MODEL_DIALOG : environment === 'both' ? BOTH_MODEL_DIALOG : HPC_MODEL_DIALOG
+
 export type HpcModelDialogReason = 'clusterChat' | 'refused'
 
 export interface HpcModelDialogState {
+  /** F28 slice 44: whose rule it is about (default `hpc`): the HPC cluster's, Expedition's, or both for a chat that used both. */
+  environment?: MarkedEnvironment
   reason: HpcModelDialogReason
   /** The runtime id of the chat's session, for the pick; null for the primary composer without one. */
   sessionId: null | string
@@ -74,6 +115,32 @@ export const $hpcModelDialog = atom<HpcModelDialogState | null>(null)
 
 /** The chats (hermes's stored ids) whose HPC call main refused for their model, until their dialog was shown. */
 export const $hpcRefusedChats = atom<ReadonlySet<string>>(new Set())
+
+/** F28 slice 44: the chats whose Expedition call main refused for their model, until their dialog was shown. */
+export const $expeditionRefusedChats = atom<ReadonlySet<string>>(new Set())
+
+/** Whether the dialog is in this build for an environment: the HPC's with F20's view, Expedition's with row F28. */
+const dialogOn = (environment: MarkedEnvironment): boolean =>
+  environment === 'hpc'
+    ? $hpcViewOn.get()
+    : environment === 'expedition'
+      ? $expeditionOn.get()
+      : $hpcViewOn.get() || $expeditionOn.get()
+
+/**
+ * The config ids the dialog offers: for a refusal, the environment's list; for a send in a marked chat, the chat's own
+ * (`$activeClusterKey`). A refusal in a chat marked for the other environment too keeps only the ids on both lists.
+ */
+export function dialogAllowedIds(state: HpcModelDialogState, sessionStored: null | string): string[] {
+  if (state.reason === 'clusterChat') {
+    return [...(clusterAllowed($activeClusterKey.get()) ?? environmentAllowedIds(state.environment ?? 'hpc'))]
+  }
+
+  const own = environmentAllowedIds(state.environment ?? 'hpc')
+  const marked = clusterAllowed(markedChatKeyOf(sessionStored))
+
+  return marked ? own.filter(id => marked.includes(id)) : own
+}
 
 /** Chats whose dialog was shown for the turn that is still running: its further refusals open nothing. */
 const shownThisTurn = new Set<string>()
@@ -112,14 +179,23 @@ function onAllowedModel(models: ManagedModels | null, allowedIds: readonly strin
 const storedOf = (sessionId: null | string): null | string =>
   sessionId ? ($sessionStates.get()[sessionId]?.storedSessionId ?? sessionId) : null
 
-/** Open the dialog for the open chat (the composer's gate, model-switch.tsx). False: the dialog is not in this build. */
+/**
+ * Open the dialog for the open chat (the composer's gate, model-switch.tsx). False: the dialog is not in this build.
+ * F28 slice 44: for a chat that used Expedition, or both, with their words.
+ */
 export function openHpcModelDialog(reason: HpcModelDialogReason): boolean {
-  if (!$hpcViewOn.get()) {
+  const environment = (reason === 'clusterChat' ? activeMarkedEnvironment() : null) ?? 'hpc'
+
+  if (!dialogOn(environment)) {
     return false
   }
 
   if (!$hpcModelDialog.get()) {
-    $hpcModelDialog.set({ reason, sessionId: $activeSessionId.get() })
+    $hpcModelDialog.set(
+      environment === 'hpc'
+        ? { reason, sessionId: $activeSessionId.get() }
+        : { environment, reason, sessionId: $activeSessionId.get() }
+    )
   }
 
   return true
@@ -146,17 +222,33 @@ function showRefusalOfOpenChat(): void {
   }
 
   const chat = storedOf(active)
-  const refused = $hpcRefusedChats.get()
+  // F28 slice 44: an HPC refusal is told where F20's view is on, an Expedition one where row F28 is.
+  const hpc = Boolean(chat && $hpcRefusedChats.get().has(chat) && $hpcViewOn.get())
+  const expedition = Boolean(chat && $expeditionRefusedChats.get().has(chat) && $expeditionOn.get())
 
-  if (!chat || !refused.has(chat) || !$hpcViewOn.get()) {
+  if (!chat || (!hpc && !expedition)) {
     return
   }
 
-  const rest = new Set(refused)
-  rest.delete(chat)
-  $hpcRefusedChats.set(rest)
+  for (const [told, store] of [
+    [hpc, $hpcRefusedChats],
+    [expedition, $expeditionRefusedChats]
+  ] as const) {
+    if (told) {
+      const rest = new Set(store.get())
+      rest.delete(chat)
+      store.set(rest)
+    }
+  }
 
-  const allowed = hpcAllowedModelIds($clientConfig.get())
+  const environment: MarkedEnvironment = hpc && expedition ? 'both' : hpc ? 'hpc' : 'expedition'
+
+  const state: HpcModelDialogState =
+    environment === 'hpc'
+      ? { reason: 'refused', sessionId: active }
+      : { environment, reason: 'refused', sessionId: active }
+
+  const allowed = dialogAllowedIds(state, chat)
 
   // The user already moved the chat to an allowed model: there is nothing left to say.
   if (onAllowedModel(enforcedModels($managedModels.get()), allowed, $currentModel.get())) {
@@ -168,7 +260,7 @@ function showRefusalOfOpenChat(): void {
   }
 
   if (!$hpcModelDialog.get()) {
-    $hpcModelDialog.set({ reason: 'refused', sessionId: active })
+    $hpcModelDialog.set(state)
   }
 }
 
@@ -185,33 +277,44 @@ export function setHpcModelDialogSelector(select: null | Select): void {
 
 // ── Following main ──────────────────────────────────────────────────────────
 
-const viewApi = (): AthenaHpcViewApi | undefined =>
+const desktop = (): undefined | { expeditionView?: AthenaExpeditionViewApi; hpcView?: AthenaHpcViewApi } =>
   typeof window === 'undefined'
     ? undefined
-    : (window as { athenaDesktop?: { hpcView?: AthenaHpcViewApi } }).athenaDesktop?.hpcView
+    : (window as { athenaDesktop?: { expeditionView?: AthenaExpeditionViewApi; hpcView?: AthenaHpcViewApi } })
+        .athenaDesktop
 
-/** Take main's notices of refused chats, and show the open chat's. Called once at boot; a no-op outside Electron. */
+/** Keep each chat main says was refused in `store`, until its dialog was shown. */
+const keepRefusal = (store: typeof $hpcRefusedChats) => (refusal: unknown) => {
+  const chat = refusal && typeof refusal === 'object' ? (refusal as { chat?: unknown }).chat : null
+
+  if (typeof chat !== 'string' || !chat || shownThisTurn.has(chat) || store.get().has(chat)) {
+    return
+  }
+
+  store.set(new Set([...store.get(), chat]))
+}
+
+/**
+ * Take main's notices of refused chats, and show the open chat's. Called once at boot; a no-op outside Electron.
+ * F28 slice 44: Expedition's notices too.
+ */
 export function connectHpcModelRefusals(): () => void {
-  const api = viewApi()
+  const hpc = desktop()?.hpcView
+  const expedition = desktop()?.expeditionView
 
-  if (!api?.onModelRefused) {
+  if (!hpc?.onModelRefused && !expedition?.onModelRefused) {
     return () => {}
   }
 
   const offs = [
-    api.onModelRefused(refusal => {
-      const chat = refusal && typeof refusal === 'object' ? (refusal as { chat?: unknown }).chat : null
-
-      if (typeof chat !== 'string' || !chat || shownThisTurn.has(chat) || $hpcRefusedChats.get().has(chat)) {
-        return
-      }
-
-      $hpcRefusedChats.set(new Set([...$hpcRefusedChats.get(), chat]))
-    }),
+    hpc?.onModelRefused ? hpc.onModelRefused(keepRefusal($hpcRefusedChats)) : () => {},
+    expedition?.onModelRefused ? expedition.onModelRefused(keepRefusal($expeditionRefusedChats)) : () => {},
     $hpcRefusedChats.listen(showRefusalOfOpenChat),
+    $expeditionRefusedChats.listen(showRefusalOfOpenChat),
     $activeSessionId.listen(showRefusalOfOpenChat),
     $sessionStates.listen(showRefusalOfOpenChat),
-    $hpcViewOn.listen(showRefusalOfOpenChat)
+    $hpcViewOn.listen(showRefusalOfOpenChat),
+    $expeditionOn.listen(showRefusalOfOpenChat)
   ]
 
   return () => offs.forEach(off => off())
@@ -221,16 +324,20 @@ export function connectHpcModelRefusals(): () => void {
 export function resetHpcModelDialog(): void {
   shownThisTurn.clear()
   $hpcRefusedChats.set(new Set())
+  $expeditionRefusedChats.set(new Set())
   $hpcModelDialog.set(null)
 }
 
 // ── The dialog ──────────────────────────────────────────────────────────────
 
 function ModelChoice({ state }: { state: HpcModelDialogState }) {
-  const snapshot = useStore($clientConfig)
+  // The config and the marks: the allowed ids are read from them (`dialogAllowedIds`).
+  useStore($clientConfig)
+  useStore($activeClusterKey)
   const managed = useStore($managedModels)
   const states = useStore($sessionStates)
-  const options = hpcModelOptions(enforcedModels(managed), hpcAllowedModelIds(snapshot))
+  const options = hpcModelOptions(enforcedModels(managed), dialogAllowedIds(state, storedOf(state.sessionId)))
+  const words = dialogWords(state.environment ?? 'hpc')
   const [picked, setPicked] = useState('')
   const [switching, setSwitching] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -272,9 +379,9 @@ function ModelChoice({ state }: { state: HpcModelDialogState }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{HPC_MODEL_DIALOG.title}</DialogTitle>
+        <DialogTitle>{words.title}</DialogTitle>
         <DialogDescription data-testid="athena-hpc-model-dialog-text">
-          {state.reason === 'clusterChat' ? HPC_MODEL_DIALOG.clusterChat : HPC_MODEL_DIALOG.refused}
+          {state.reason === 'clusterChat' ? words.clusterChat : words.refused}
         </DialogDescription>
       </DialogHeader>
       {options.length ? (
@@ -295,7 +402,7 @@ function ModelChoice({ state }: { state: HpcModelDialogState }) {
         </div>
       ) : (
         <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-model-dialog-none">
-          {HPC_MODEL_DIALOG.noModel}
+          {words.noModel}
         </p>
       )}
       {busy && options.length ? (
@@ -322,7 +429,10 @@ function ModelChoice({ state }: { state: HpcModelDialogState }) {
 
 /** Mounted once per window (src/app/contrib/wiring.tsx). Renders nothing until a chat has something to say. */
 export function AthenaHpcModelDialog() {
-  const on = useStore($hpcViewOn)
+  // F28 slice 44: Expedition's refusals and chats use it too, while row F28 is on.
+  const hpcOn = useStore($hpcViewOn)
+  const expeditionOn = useStore($expeditionOn)
+  const on = hpcOn || expeditionOn
   const state = useStore($hpcModelDialog)
 
   // A refusal that arrived before the window had a chat open is looked at once the dialog is there to show it.

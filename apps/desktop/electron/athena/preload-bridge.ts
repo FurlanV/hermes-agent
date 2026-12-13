@@ -90,6 +90,10 @@ const EXPEDITION_SUBMIT_CHANGED = 'athena:expedition:submit:changed'
 const EXPEDITION_TRASH_LIST = 'athena:expedition:trash:list'
 const EXPEDITION_TRASH_RESTORE = 'athena:expedition:trash:restore'
 const EXPEDITION_TRASH_EMPTY = 'athena:expedition:trash:empty'
+// Mirrors EXPEDITION_VIEW_CHANNELS in expedition-view-types.ts (F28 slice 44: the chats that used Expedition).
+const EXPEDITION_VIEW_CHATS = 'athena:expedition:view:chats'
+const EXPEDITION_VIEW_CHATS_CHANGED = 'athena:expedition:view:chats-changed'
+const EXPEDITION_VIEW_MODEL_REFUSED = 'athena:expedition:view:model-refused'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -321,6 +325,28 @@ export function exposeAthenaBridge(): void {
       list: () => ipcRenderer.invoke(EXPEDITION_TRASH_LIST),
       restore: (item: string) => ipcRenderer.invoke(EXPEDITION_TRASH_RESTORE, { item: String(item) }),
       empty: () => ipcRenderer.invoke(EXPEDITION_TRASH_EMPTY)
+    },
+    // F28 slice 44: the chats that used Expedition, and following that list; a chat's Expedition request refused for
+    // its model, `{ chat }`. The calls reject while feature row F28 is off.
+    expeditionView: {
+      chats: (chats: readonly string[]) =>
+        ipcRenderer.invoke(EXPEDITION_VIEW_CHATS, { chats: Array.isArray(chats) ? chats.map(String) : [] }),
+      onChats: (callback: () => void) => {
+        const listener = () => callback()
+        ipcRenderer.on(EXPEDITION_VIEW_CHATS_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_VIEW_CHATS_CHANGED, listener)
+        }
+      },
+      onModelRefused: (callback: (refusal: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_VIEW_MODEL_REFUSED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_VIEW_MODEL_REFUSED, listener)
+        }
+      }
     },
     // F27: update Athena while it runs. `check` is the user's "Check for updates". The calls reject while feature
     // row F27 is off.

@@ -16,6 +16,9 @@
 // It is never removed by time. Deleting the chat removes it: the plugin tells main (`forget_chat`, from hermes's
 // `on_session_delete`). The file holds chat keys only, at most `MAX_CLUSTER_CHATS` (the oldest drop first). The agent
 // cannot write it: the guard refuses writes into the Profile's `athena` folder.
+//
+// F28 slice 44: Expedition marks a chat the same way, in its own file (expedition-chats.ts). The file's code is this
+// one (`AthenaMarkedChats`), given the file's name and the key's prefix; the HPC's values are unchanged.
 
 import { createHash } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -31,22 +34,32 @@ const NOT_THE_CLUSTER = new Set(['ask_first', 'cancel_ask', 'forget_chat', 'mode
 const chatId = (value: unknown): null | string =>
   typeof value === 'string' && value.length > 0 && value.length <= 256 ? value : null
 
+/** The key a marks file keeps of a chat: the first 32 hex of sha256 of `<prefix>` and the chat's id. */
+export const markedChatKey = (prefix: string, chat: string): string =>
+  createHash('sha256').update(`${prefix}${chat}`).digest('hex').slice(0, 32)
+
 /** What the file keeps of a chat: a hash of its id (athena's `cluster_chat_key`). */
-export const hpcClusterChatKey = (chat: string): string =>
-  createHash('sha256').update(`athena-hpc-cluster-chat:${chat}`).digest('hex').slice(0, 32)
+export const hpcClusterChatKey = (chat: string): string => markedChatKey('athena-hpc-cluster-chat:', chat)
 
 const KEY = /^[0-9a-f]{32}$/
 
-export class HpcClusterChats {
+/**
+ * A file of marked chats in the Profile's `athena` folder (F26 slice 16; shared with Expedition, F28 slice 44,
+ * expedition-chats.ts): the keys of the chats, oldest first, never their ids. `file` names it, `key` makes a chat's key.
+ */
+export class AthenaMarkedChats {
   private chats: string[] | null = null
 
-  constructor(private readonly athenaDir: string) {}
+  constructor(
+    private readonly athenaDir: string,
+    private readonly marks: { file: string; key: (chat: string) => string }
+  ) {}
 
   get file(): string {
-    return path.join(this.athenaDir, HPC_CLUSTER_CHATS_FILE)
+    return path.join(this.athenaDir, this.marks.file)
   }
 
-  /** The keys of the cluster chats, oldest first. */
+  /** The keys of the marked chats, oldest first. */
   list(): readonly string[] {
     if (this.chats === null) {
       this.chats = this.read()
@@ -58,10 +71,10 @@ export class HpcClusterChats {
   has(chat: null | string): boolean {
     const id = chatId(chat)
 
-    return id !== null && this.list().includes(hpcClusterChatKey(id))
+    return id !== null && this.list().includes(this.marks.key(id))
   }
 
-  /** Which of `chats` (hermes's ids) are cluster chats. */
+  /** Which of `chats` (hermes's ids) are marked. */
   which(chats: unknown): string[] {
     return Array.isArray(chats) ? chats.filter((chat): chat is string => this.has(chatId(chat))) : []
   }
@@ -74,7 +87,7 @@ export class HpcClusterChats {
       return false
     }
 
-    this.write([...this.list(), hpcClusterChatKey(id)].slice(-MAX_CLUSTER_CHATS))
+    this.write([...this.list(), this.marks.key(id)].slice(-MAX_CLUSTER_CHATS))
 
     return true
   }
@@ -87,19 +100,11 @@ export class HpcClusterChats {
       return false
     }
 
-    const key = hpcClusterChatKey(id)
+    const key = this.marks.key(id)
 
     this.write(this.list().filter(candidate => candidate !== key))
 
     return true
-  }
-
-  /**
-   * Whether an admitted request makes its chat a cluster chat: an operation that reaches the cluster, with a chat.
-   * `signedIn`: whether main is signed in to the cluster now (a `status` before that reads nothing of it).
-   */
-  static reachesCluster(op: string, signedIn: boolean): boolean {
-    return !NOT_THE_CLUSTER.has(op) && (op !== 'status' || signedIn)
   }
 
   private read(): string[] {
@@ -122,5 +127,20 @@ export class HpcClusterChats {
     chmodSync(tmp, 0o600)
     renameSync(tmp, this.file)
     this.chats = chats
+  }
+}
+
+/** The chats that used the HPC cluster (`hpc-cluster-chats.json`). */
+export class HpcClusterChats extends AthenaMarkedChats {
+  constructor(athenaDir: string) {
+    super(athenaDir, { file: HPC_CLUSTER_CHATS_FILE, key: hpcClusterChatKey })
+  }
+
+  /**
+   * Whether an admitted request makes its chat a cluster chat: an operation that reaches the cluster, with a chat.
+   * `signedIn`: whether main is signed in to the cluster now (a `status` before that reads nothing of it).
+   */
+  static reachesCluster(op: string, signedIn: boolean): boolean {
+    return !NOT_THE_CLUSTER.has(op) && (op !== 'status' || signedIn)
   }
 }

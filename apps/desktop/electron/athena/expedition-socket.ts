@@ -50,6 +50,10 @@
 //   refused `model_not_allowed`, and so is the plugin's own notice of a call its hook refused (`model_refused`). Each
 //   refusal is recorded with surface `expedition` as `model_not_allowed:<op>` (`call` for the notice), under the
 //   agent's tool.
+// - A chat that used Expedition stays on allowed models (slice 44, decision 17; expedition-chats.ts): an admitted
+//   request that reaches the workbench marks its chat in `expedition-chats.json` (a hash of its id), the plugin's
+//   `forget_chat` removes the mark of a deleted chat (it reaches nothing: no model check, level `read`), and a request
+//   refused for its model is told to the windows, which open the model dialog.
 //
 // To add an operation (a later slice): write it as an `HpcSocketOp`, and add it to `expeditionSocketOps` with its
 // `level` (`read` for what only reads, `full` for what writes, submits or stops) and its `tool` (the plugin's tool
@@ -63,6 +67,7 @@ import {
   type ExpeditionSocketCall
 } from './expedition-agent-session'
 import { expeditionCancelOps } from './expedition-cancel'
+import type { ExpeditionChatMarks } from './expedition-chats'
 import { expeditionConfig } from './expedition-config'
 import { expeditionFilesOps } from './expedition-files'
 import { expeditionJobsOp, type ExpeditionJobsOptions } from './expedition-jobs'
@@ -252,6 +257,9 @@ export function expeditionSocketOps(
 /** The notice the plugin's hook sends when it refuses a call (athena `MODEL_REFUSED_OP`); no operation runs. */
 export const EXPEDITION_MODEL_REFUSED_OP = 'model_refused'
 
+/** The notice the plugin sends when hermes deletes a chat (athena `FORGET_CHAT_OP`, slice 44): its mark goes. */
+export const EXPEDITION_FORGET_CHAT_OP = 'forget_chat'
+
 /**
  * The id of the model allowed for Expedition that `route` is a request to, or null (slice 17): the HPC's check
  * (`routeModelOf`) with the verified config's `expedition.allowed_models`. A section Athena refuses allows none.
@@ -264,6 +272,12 @@ export interface InstallExpeditionSocketOptions {
   /** `on('will-quit')`: the socket and its pointer file go with the app. */
   app: { on: (event: 'will-quit', listener: () => void) => unknown }
   athenaDir: string
+  /**
+   * Slice 44: the chats that used Expedition (`installAthenaExpeditionChats`, expedition-chats.ts). An admitted request
+   * that reaches the workbench marks its chat; `forget_chat` removes a deleted chat's mark; a request refused for its
+   * model is told to the windows. Without it (tests of other rules) nothing is marked and there is no `forget_chat`.
+   */
+  chats?: ExpeditionChatMarks
   /** The running client-config source: its snapshot says whether row F28 is on. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   /** Expedition in main (`installAthenaExpedition`): the key, the workbench, the connection and the pause. */
@@ -325,6 +339,18 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
       submits: options.submits,
       transfer: options.transfer
     }),
+    // Slice 44: a deleted chat is no Expedition chat any more: the plugin tells main from hermes's on_session_delete.
+    // It names the chat and nothing else, and reaches nothing, so any role and any model's chat may send it.
+    ...(options.chats
+      ? {
+          forget_chat: {
+            deadlineMs: 5000,
+            level: 'read',
+            run: async (args: Record<string, unknown>) => ({ forgotten: options.chats!.forget(args.chat) }),
+            tool: 'expedition_status'
+          } satisfies ExpeditionSocketOp
+        }
+      : {}),
     ...options.ops
   }
 
@@ -338,10 +364,12 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
 
   const opOf = (name: string): ExpeditionSocketOp | undefined => (Object.hasOwn(ops, name) ? ops[name] : undefined)
 
-  // Slice 17: only a model the verified config allows for Expedition, read anew for every request.
+  // Slice 17: only a model the verified config allows for Expedition, read anew for every request. Slice 44:
+  // `forget_chat` only removes a deleted chat's mark: it reaches nothing, so any model's chat may send it.
   const modelAllowed =
     options.modelAllowed ??
     ((request: HpcSocketRequest) =>
+      request.op === EXPEDITION_FORGET_CHAT_OP ||
       expeditionRouteModel(request.route, {
         gatewayUrl: profileGatewayUrl(options.athenaDir),
         snapshot: options.clientConfig()?.snapshot() ?? null
@@ -366,11 +394,20 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
       expeditionLevelAllows(expeditionLevelOf(options.clientConfig()?.snapshot() ?? null), opOf(request.op)?.level),
     log: options.log,
     modelAllowed,
-    onModelRefused: request =>
+    // Slice 44: an admitted request that reaches the workbench marks its chat (expedition-chats.ts).
+    onAdmitted: request =>
+      options.chats?.admitted(request, {
+        ask: Boolean(opOf(request.op)?.ask),
+        connected: options.expedition.state().connection?.state === 'connected'
+      }),
+    onModelRefused: request => {
       recordRefusal(toolOf(request), {
         code: 'model_not_allowed',
         subject: request.op === EXPEDITION_MODEL_REFUSED_OP ? 'call' : request.op
-      }),
+      })
+      // Slice 44: the windows open the model dialog for that chat (hpc-model-dialog.tsx).
+      options.chats?.modelRefused(request)
+    },
     // The operation was found before the level is asked: it names the tool. The hook's question is not recorded: the
     // call it asks about is refused, and recorded, in its turn.
     onLevelRefused: request => {

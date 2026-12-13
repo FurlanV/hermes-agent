@@ -76,6 +76,7 @@ import { installAthenaAppUpdate } from './athena/app-update'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
 import { installAthenaExpedition } from './athena/expedition'
 import { installAthenaExpeditionSessions } from './athena/expedition-agent-session'
+import { installAthenaExpeditionChats } from './athena/expedition-chats'
 import { installAthenaExpeditionOverview } from './athena/expedition-overview'
 import { installAthenaExpeditionSocket } from './athena/expedition-socket'
 import { installAthenaExpeditionSubmits } from './athena/expedition-submit'
@@ -15115,6 +15116,13 @@ const athenaExpeditionOverview = installAthenaExpeditionOverview({
 installAthenaExpeditionSocket({
   app,
   athenaDir: path.join(HERMES_HOME, 'athena'),
+  // F28 slice 44: a chat that used the workbench stays on models allowed for Expedition (`athena:expedition:view:*`).
+  chats: installAthenaExpeditionChats({
+    allWindows: () => BrowserWindow.getAllWindows(),
+    athenaDir: path.join(HERMES_HOME, 'athena'),
+    clientConfig: athenaClientConfig,
+    ipcMain
+  }),
   clientConfig: athenaClientConfig,
   expedition: athenaExpedition,
   log: rememberLog,

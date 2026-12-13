@@ -43,11 +43,15 @@ import { notify } from '@/store/notifications'
 import { $activeSessionId, $currentModel, $currentProvider } from '@/store/session'
 import { $sessionStates } from '@/store/session-states'
 
-import { hpcAllowedModelIds } from '../../../electron/athena/hpc-allowed-models'
 import { findModelEntry, type ManagedModels } from '../../../electron/athena/model-policy'
 
-import { $clientConfig } from './client-config'
-import { $clusterChats, clusterAllowed, clusterChatBlocked, storedChatOf } from './hpc-cluster-chat'
+import {
+  activeMarkedEnvironment,
+  clusterAllowed,
+  clusterChatBlocked,
+  markedChatKeyOf,
+  storedChatOf
+} from './hpc-cluster-chat'
 import { HPC_CONNECT_OFFER, hpcOfferForChat, useHpcComposerOffer } from './hpc-connect-offers'
 import { connectToHpc } from './hpc-connection'
 import { openHpcModelDialog, setHpcModelDialogSelector } from './hpc-model-dialog'
@@ -62,6 +66,13 @@ export const NO_MODEL_MESSAGE = 'No model available. Contact your administrator.
  */
 export const CLUSTER_CHAT_MESSAGE =
   'This chat used the HPC cluster. Switch to a model allowed for the HPC cluster to continue.'
+
+/** F28 slice 44: the same, for a chat that used Expedition, and for one that used both. */
+export const EXPEDITION_CHAT_MESSAGE =
+  'This chat used Expedition. Switch to a model allowed for Expedition to continue.'
+
+export const BOTH_CHAT_MESSAGE =
+  'This chat used the HPC cluster and Expedition. Switch to a model allowed for both to continue.'
 
 /** The key of the primary composer while it has no live session. */
 const DRAFT = 'draft'
@@ -80,16 +91,14 @@ export const $noModelAvailable = computed(
 )
 
 /** The model a session moves to: the role default when users may pick it, else the first listed model. */
-/** The model a chat that used the HPC cluster moves to: the first listed model allowed for it, or none. */
+/** The model a chat that used the HPC cluster (or Expedition) moves to: the first listed model allowed for it, or none. */
 export function clusterTarget(models: ManagedModels, allowed: readonly string[]): null | string {
   return models.visible.find(entry => allowed.includes(entry.configId))?.id ?? null
 }
 
-/** The cluster-chat key of an open session (`$activeClusterKey` for the active one; '' for others not marked). */
+/** The marked-chat key of an open session (`$activeClusterKey` for the active one; '' for others not marked). */
 function clusterKeyOf(sessionId: null | string | undefined): string {
-  const stored = storedChatOf(sessionId ?? null)
-
-  return stored && $clusterChats.get().has(stored) ? hpcAllowedModelIds($clientConfig.get()).join('\n') || '\n' : ''
+  return markedChatKeyOf(storedChatOf(sessionId ?? null))
 }
 
 export function switchTarget(models: ManagedModels): null | string {
@@ -197,7 +206,8 @@ export function reconcileModelSessions(select: SelectModel): void {
 
   for (const session of openSessions()) {
     const model = session.model.trim()
-    // F26 slice 20: a chat that used the HPC cluster moves only to a model allowed for it, or not at all.
+    // F26 slice 20: a chat that used the HPC cluster moves only to a model allowed for it, or not at all (F28 slice
+    // 44: the same for Expedition, and a model on both lists for a chat that used both).
     const allowed = clusterAllowed(clusterKeyOf(session.sessionId))
     const target = allowed ? clusterTarget(models, allowed) : roleTarget
     // The provider that serves the target, read from its entry (never a constant: F05 slice 02).
@@ -281,10 +291,20 @@ const middleware: ComposerMiddleware = {
     }
 
     // F26 slices 20 and 24: a chat that used the HPC cluster sends only on a model allowed for it. The dialog says
-    // so and offers those models; the draft stays in the input for the user to send again.
+    // so and offers those models; the draft stays in the input for the user to send again. F28 slice 44: the same for
+    // a chat that used Expedition, or both (a model on both lists).
     if (clusterChatBlocked(enforcedModels(), $currentModel.get())) {
       if (!openHpcModelDialog('clusterChat')) {
-        notify({ id: 'athena-cluster-chat', kind: 'warning', message: CLUSTER_CHAT_MESSAGE })
+        const environment = activeMarkedEnvironment()
+
+        const message =
+          environment === 'expedition'
+            ? EXPEDITION_CHAT_MESSAGE
+            : environment === 'both'
+              ? BOTH_CHAT_MESSAGE
+              : CLUSTER_CHAT_MESSAGE
+
+        notify({ id: 'athena-cluster-chat', kind: 'warning', message })
       }
 
       return null
