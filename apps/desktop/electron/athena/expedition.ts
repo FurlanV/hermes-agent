@@ -18,7 +18,9 @@
 // - The connection (slice 13, expedition-status.ts): once the app is ready, main makes one status read with the saved
 //   key (`readAtLaunch`); with none, or one marked refused, nothing is sent. A refused read marks the key; an
 //   unreachable workbench is read again on a backoff. A Test connection of the saved key stands for a read; saving or
-//   removing a key forgets what was known. The state carries it as `connection` (never the key).
+//   removing a key forgets what was known. The state carries it as `connection` (never the key). Whoever keeps what
+//   was read with a key (slice 29's overview) is told when a key is saved or replaced (`onSaved`, slice 31) and when
+//   it is removed (`onRemoved`).
 // - Before a key expires (slice 47, expedition-key-expiry.ts): once a day while connected, main reads the user's key
 //   list and tells the window, as `expiring`, the comment and expiry date of each key that expires within 14 days.
 //   Nothing else of the list leaves main, and it is for the window only: never for the agent.
@@ -123,6 +125,8 @@ export interface ExpeditionOptions {
 export class Expedition {
   /** Who is told when the key is removed (`onRemoved`). */
   private readonly removedListeners = new Set<() => void>()
+  /** Who is told when a key is saved, a first one or one that replaces another (`onSaved`, slice 31). */
+  private readonly savedListeners = new Set<() => void>()
   /** Who is told when the pause switch is turned (`onPause`). */
   private readonly pauseListeners = new Set<(paused: boolean) => void>()
   /** Whether the user has paused Athena's access to Expedition. Read from the file once: main is its only writer. */
@@ -268,6 +272,7 @@ export class Expedition {
     // A new key: nothing is known of it until it is read or tested.
     this.status.forget()
     this.expiry.forget()
+    this.saved()
 
     return { ok: true, state: this.changed() }
   }
@@ -425,6 +430,7 @@ export class Expedition {
         this.options.credential.clearRefused()
       } else {
         this.options.credential.save(typed)
+        this.saved()
       }
 
       this.status.record(outcome)
@@ -489,6 +495,24 @@ export class Expedition {
 
     return () => {
       this.removedListeners.delete(listener)
+    }
+  }
+
+  /**
+   * Be told when a key is saved: a first one, or one that replaces another (slice 31). What was read with the old key
+   * must not be served as the new one's (the overview, expedition-overview.ts). Returns the unsubscribe.
+   */
+  onSaved(listener: () => void): () => void {
+    this.savedListeners.add(listener)
+
+    return () => {
+      this.savedListeners.delete(listener)
+    }
+  }
+
+  private saved(): void {
+    for (const listener of this.savedListeners) {
+      listener()
     }
   }
 

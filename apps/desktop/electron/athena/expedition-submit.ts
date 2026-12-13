@@ -8,8 +8,14 @@
 //
 // 1. **Only the fields on the list.** A proposal names the script, the reason and the job's values, and nothing else.
 //    One that names any other field (`run_as`, `recipients`, `attachments`, `environment`, …) is refused
-//    (`fields_refused`, with the names), not dropped in silence, and no dialog opens. The names slices 31 to 33 will
-//    take (a schedule or a parent job, a job to run again, changes: `EXPEDITION_SUBMIT_LATER`) answer `not_offered`.
+//    (`fields_refused`, with the names), not dropped in silence, and no dialog opens. The names slices 32 and 33 will
+//    take (a job to run again, changes: `EXPEDITION_SUBMIT_LATER`) answer `not_offered`.
+// 1b. Slice 31: a job may run on a schedule (`schedule`, a cron line, with its `timezone`) or after another job of the
+//    project (`runs_after`), never both: a proposal with both is refused (`invalid`, `both`) before any call, and one
+//    whose job to run after is not a job of the session's project (another project's, or none) is refused
+//    (`parent_refused`) before any dialog. Main always sends the time zone, `America/Toronto` unless the user changes
+//    it in the dialog: the workbench's own default is Los Angeles. The dialog says the schedule in words with its time
+//    zone, or the job it runs after by name, and that the job runs again by itself.
 // 2. The chat must have an accepted session in a project the user may write (the socket's gate). The script must be a
 //    file inside that project (`expeditionFilePath`, then a listing of its folder), never in `.athena`; one that leaves
 //    the project, or is not a file, is refused (`script_refused`) before any dialog.
@@ -35,8 +41,8 @@
 //    through a wrapper. On any other runtime the job runs the script directly, and its output cannot be read.
 // 7. "Do not ask again in this chat for jobs of this size or smaller" (the dialog's box, not ticked): later jobs of
 //    the chat in the same project, with the same runtime and no larger, are created with no dialog, until the app
-//    quits (in memory only), the key is removed or row F28 goes off. Slice 31 leaves out of it a job with a schedule
-//    or a parent.
+//    quits (in memory only), the key is removed or row F28 goes off. It never covers a job with a schedule or a job to
+//    run after (slice 31): the dialog opens for such a job every time, and ticking the box on one allows nothing.
 //
 // - "Pause Expedition access" closes the open dialogs (`closed`) and no answer is taken while it is on; removing the
 //   key and row F28 going off close them and forget what "Do not ask again" allowed (`drop`).
@@ -60,11 +66,15 @@ import { readExpeditionSessionOptions } from './expedition-session-options'
 import type { ExpeditionRuntime } from './expedition-session-types'
 import {
   checkExpeditionJobValues,
+  EXPEDITION_DEFAULT_TIMEZONE,
   EXPEDITION_JOB_FIELDS,
   EXPEDITION_SUBMIT_CHANNELS,
+  type ExpeditionJobChoice,
   type ExpeditionJobField,
+  expeditionJobRepeats,
   type ExpeditionJobValues,
   expeditionJobWithin,
+  expeditionRepeatText,
   type ExpeditionSubmitAnswerResult,
   type ExpeditionSubmitOptions,
   type ExpeditionSubmitRequest,
@@ -100,7 +110,8 @@ const PROFILE = ''
 /**
  * What main sends to create a job, and nothing else: the closed list's `createJob` holds the same names
  * (expedition-http.ts), so a field off this list is refused there too. Never `run_as`, `recipients`, `attachments`,
- * `environment`, a kernel or a retry. Slice 31 adds the schedule, its time zone and the parent job.
+ * `environment`, a kernel or a retry. Slice 31 adds the schedule, its time zone and the parent job (`parent_id`, the
+ * specification's name that says "cannot be used alongside schedule"; never its `parent_job_id`).
  */
 export const EXPEDITION_JOB_REQUEST_FIELDS = Object.freeze([
   'name',
@@ -110,12 +121,18 @@ export const EXPEDITION_JOB_REQUEST_FIELDS = Object.freeze([
   'nvidia_gpu',
   'runtime_identifier',
   'arguments',
-  'timeout'
+  'timeout',
+  'schedule',
+  'timezone',
+  'parent_id'
 ] as const)
 
 export type ExpeditionJobRequestField = (typeof EXPEDITION_JOB_REQUEST_FIELDS)[number]
 
-/** The request that creates a job: the script and the values the user approved, on the list's fields only. */
+/**
+ * The request that creates a job: the script and the values the user approved, on the list's fields only. The time
+ * zone is always sent (slice 31): the workbench would take Los Angeles for a schedule without one.
+ */
 export function expeditionJobRequestBody(
   script: string,
   values: ExpeditionJobValues
@@ -129,7 +146,10 @@ export function expeditionJobRequestBody(
     ...(values.runtime === null ? {} : { runtime_identifier: values.runtime }),
     ...(values.arguments === '' ? {} : { arguments: values.arguments }),
     // The workbench takes seconds; the dialog says minutes.
-    ...(values.timeout === null ? {} : { timeout: values.timeout * 60 })
+    ...(values.timeout === null ? {} : { timeout: values.timeout * 60 }),
+    ...(values.schedule === null ? {} : { schedule: values.schedule }),
+    timezone: values.timezone,
+    ...(values.runs_after === null ? {} : { parent_id: values.runs_after })
   }
 }
 
@@ -137,10 +157,13 @@ export function expeditionJobRequestBody(
 const ARGUMENTS: readonly string[] = ['chat', 'script', 'reason', ...EXPEDITION_JOB_FIELDS]
 
 /**
- * The names slices 31 to 33 will take: a schedule (with its time zone) or the job it runs after; a job to run again;
- * the changes to a job. Not built yet: a proposal that names one is told so (`not_offered`), and nothing is done.
+ * The names slices 32 and 33 will take: a job to run again; the changes to a job. Not built yet: a proposal that names
+ * one is told so (`not_offered`), and nothing is done.
  */
-export const EXPEDITION_SUBMIT_LATER: readonly string[] = ['schedule', 'timezone', 'runs_after', 'job_id', 'changes']
+export const EXPEDITION_SUBMIT_LATER: readonly string[] = ['job_id', 'changes']
+
+/** The most jobs of the project the dialog offers to run after (slice 31): the latest changed. */
+export const EXPEDITION_SUBMIT_MAX_JOB_CHOICES = 50
 
 /** The most refused names an answer names. */
 const MAX_NAMED_FIELDS = 20
@@ -173,6 +196,8 @@ export type ExpeditionSubmitResult =
       changed: string[]
       job_id: string
       project_id: string
+      /** Slice 31: whether the job runs again by itself, in words (its schedule with the time zone, or its parent). */
+      repeats: null | string
       run_id: string
       /** The user's script, which the job runs (through the wrapper when `output` is `kept`). */
       script: string
@@ -185,12 +210,15 @@ export type ExpeditionSubmitResult =
       failure: ExpeditionCallFailure
       job_id: string
       project_id: string
+      repeats: null | string
       script: string
       status: 'run_not_started'
       values: ExpeditionWireJobValues
     } & ExpeditionSubmitOutput)
   | { fields: string[]; status: 'fields_refused' | 'not_offered' }
   | { problem: ExpeditionScriptProblem; script: string; status: 'script_refused' }
+  /** Slice 31: the job to run after is not a job of the session's project (another project's, or none). */
+  | { problem: 'not_in_project'; runs_after: string; status: 'parent_refused' }
   | { problems: Record<string, string>; status: 'invalid' }
   | { status: 'closed' | 'declined' | 'no_window' | 'session_required' | 'timed_out' | 'too_many_dialogs' }
   | { status: ExpeditionCallFailure }
@@ -246,6 +274,8 @@ const pause = (ms: number, signal: AbortSignal): Promise<boolean> =>
   })
 
 const text = (value: unknown): null | string => (typeof value === 'string' && value !== '' ? value : null)
+
+const emptyValue = (value: unknown) => value === undefined || value === null || value === ''
 
 const ID = (value: unknown): value is string =>
   typeof value === 'string' && value !== '' && EXPEDITION_PARAMETERS.job_id(value)
@@ -328,7 +358,8 @@ export class ExpeditionSubmits {
       }
     }
 
-    const dontAskAgain = given.dontAskAgain === true
+    // Slice 31: "Do not ask again" never covers a job that runs again by itself; ticked on one, it allows nothing.
+    const dontAskAgain = given.dontAskAgain === true && !expeditionJobRepeats(checked.values)
 
     if (dontAskAgain) {
       this.allowed.set(request.key, { projectId: request.projectId, values: checked.values })
@@ -489,7 +520,10 @@ export class ExpeditionSubmits {
         memory: given.memory ?? size.memory,
         name: given.name ?? script.slice(script.lastIndexOf('/') + 1),
         runtime: given.runtime ?? largest.runtime ?? (options.runtimes.length === 1 ? options.runtimes[0]!.id : null),
-        timeout: given.timeout ?? null
+        timeout: given.timeout ?? null,
+        schedule: given.schedule ?? null,
+        timezone: given.timezone ?? EXPEDITION_DEFAULT_TIMEZONE,
+        runs_after: given.runs_after ?? null
       },
       options
     )
@@ -515,6 +549,64 @@ export class ExpeditionSubmits {
     return Object.keys(problems).length > 0 || 'problems' in checked ? { problems } : checked
   }
 
+  /**
+   * Slice 31: the jobs of the project the dialog offers to run after: the latest changed, at most
+   * `EXPEDITION_SUBMIT_MAX_JOB_CHOICES`, and the one the agent named, which must be a job of this project (the
+   * workbench answers it under the project's own path, and names the project); or the refusal when it is not.
+   */
+  private async jobChoices(
+    projectId: string,
+    parent: number | string | undefined
+  ): Promise<{ jobs: ExpeditionJobChoice[] } | Extract<ExpeditionSubmitResult, { status: string }>> {
+    const scrub = (value: string) => this.options.expedition.scrubber().text(value)
+    const choices: ExpeditionJobChoice[] = []
+
+    if (typeof parent === 'string' && parent.trim() !== '') {
+      const id = parent.trim()
+
+      if (!ID(id)) {
+        return { problems: { runs_after: 'invalid' }, status: 'invalid' }
+      }
+
+      const found = await expeditionOpCall(this.options.expedition, 'getJob', {
+        params: { job_id: id, project_id: projectId }
+      })
+
+      if ('failure' in found && found.failure !== 'not_found') {
+        return { status: found.failure }
+      }
+
+      const body = 'failure' in found || !isRecord(found.body) ? null : found.body
+      const project = body && isRecord(body.project) ? text(body.project.public_identifier) : null
+
+      if (!body || text(body.id) !== id || (project !== null && project !== projectId)) {
+        this.log('[athena] expedition job: the job to run after is not one of the project`s; refused')
+
+        return { problem: 'not_in_project', runs_after: id.slice(0, 128), status: 'parent_refused' }
+      }
+
+      choices.push({ id, name: scrub(text(body.name) ?? id) })
+    }
+
+    const listed = await expeditionOpCall(this.options.expedition, 'listJobs', {
+      params: { project_id: projectId },
+      query: { page_size: EXPEDITION_SUBMIT_MAX_JOB_CHOICES, sort: '-updated_at' }
+    })
+
+    // Without the list the dialog offers only the job the agent named.
+    const items = 'failure' in listed || !isRecord(listed.body) || !Array.isArray(listed.body.jobs) ? [] : listed.body.jobs
+
+    for (const item of items as unknown[]) {
+      const id = isRecord(item) ? text(item.id) : null
+
+      if (isRecord(item) && ID(id) && !choices.some(choice => choice.id === id)) {
+        choices.push({ id, name: scrub(text(item.name) ?? id) })
+      }
+    }
+
+    return { jobs: choices.slice(0, EXPEDITION_SUBMIT_MAX_JOB_CHOICES + 1) }
+  }
+
   private async propose(args: Record<string, unknown>, call: ExpeditionSocketCall): Promise<ExpeditionSubmitResult> {
     const proposal = this.readArgs(args)
 
@@ -532,6 +624,12 @@ export class ExpeditionSubmits {
     }
 
     const projectId = session.values.projectId
+
+    // Slice 31: a schedule and a job to run after together are refused before anything is asked of the workbench.
+    if (!emptyValue(proposal.given.schedule) && !emptyValue(proposal.given.runs_after)) {
+      return { problems: { runs_after: 'both' }, status: 'invalid' }
+    }
+
     const reason = this.reasonProblem(proposal.reason)
     const script = await this.script(proposal.script, projectId)
 
@@ -549,8 +647,15 @@ export class ExpeditionSubmits {
       return { status: read.failure }
     }
 
+    // Slice 31: the job to run after must be a job of the session's project; the dialog offers the project's latest.
+    const jobs = await this.jobChoices(projectId, proposal.given.runs_after)
+
+    if ('status' in jobs) {
+      return jobs
+    }
+
     const { cpuProfiles, gpuProfiles, quota, runtimes } = read.options
-    const options: ExpeditionSubmitOptions = { cpuProfiles, gpuProfiles, quota, runtimes }
+    const options: ExpeditionSubmitOptions = { cpuProfiles, gpuProfiles, jobs: jobs.jobs, quota, runtimes }
     const values = this.values(proposal, script.path, session, options)
 
     if ('problems' in values || reason) {
@@ -566,11 +671,12 @@ export class ExpeditionSubmits {
     }
 
     const key = proposal.chat ?? PROFILE
-    const job = { projectId, proposed: values.values, runtimes: options.runtimes, script: script.path }
+    const job = { jobs: options.jobs, projectId, proposed: values.values, runtimes: options.runtimes, script: script.path }
 
     // "Do not ask again": a job at or under what the user allowed in this chat and project goes without a dialog.
     const allowed = this.allowed.get(key)
 
+    // Slice 31: never for a job that runs again by itself (`expeditionJobWithin` says no for one).
     if (allowed && allowed.projectId === projectId && expeditionJobWithin(values.values, allowed.values)) {
       this.log('[athena] expedition job: within what the user allowed in this chat; no dialog')
 
@@ -635,7 +741,13 @@ export class ExpeditionSubmits {
    * covered it.
    */
   private async create(
-    job: { projectId: string; proposed: ExpeditionJobValues; runtimes: readonly ExpeditionRuntime[]; script: string },
+    job: {
+      jobs?: readonly ExpeditionJobChoice[]
+      projectId: string
+      proposed: ExpeditionJobValues
+      runtimes: readonly ExpeditionRuntime[]
+      script: string
+    },
     values: ExpeditionJobValues,
     asked: boolean
   ): Promise<ExpeditionSubmitResult> {
@@ -696,7 +808,17 @@ export class ExpeditionSubmits {
     }
 
     const changed = EXPEDITION_JOB_FIELDS.filter(field => !sameExpeditionJobField(values, job.proposed, field))
-    const common = { asked, job_id: id, project_id: job.projectId, script: job.script, values: wire(values), ...output }
+    const parentName = job.jobs?.find(choice => choice.id === values.runs_after)?.name ?? null
+
+    const common = {
+      asked,
+      job_id: id,
+      project_id: job.projectId,
+      repeats: expeditionRepeatText(values, parentName),
+      script: job.script,
+      values: wire(values),
+      ...output
+    }
 
     const run = await expeditionOpCall(this.options.expedition, 'createJobRun', {
       body: {},

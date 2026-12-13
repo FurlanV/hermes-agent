@@ -14,7 +14,8 @@
 //   page held (their projects are not known); `truncated` that any of these is so.
 // - **Kept for a short time.** An answer is kept `EXPEDITION_OVERVIEW_KEEP_MS` (a minute): a second read within it
 //   sends nothing to the workbench, and reads that come while one is under way share it. The answer says when it was
-//   read and how old it is (`read_at`, `age_seconds`). A failure is not kept. Removing the key forgets it
+//   read and how old it is (`read_at`, `age_seconds`). A failure is not kept. Removing the key forgets it, and so
+//   does saving one, a first or a new one (slice 31), so an answer read with the old key is not served for the new
 //   (`installAthenaExpeditionOverview`). Which jobs are Athena's is read anew each time (expedition-kept-jobs.ts), so
 //   a job submitted meanwhile is marked.
 // - Only the fields `jobs` names are passed on (expedition-jobs.ts `ExpeditionWireJob`), with the job's project id
@@ -297,17 +298,19 @@ export class ExpeditionOverview {
 
 export interface InstallExpeditionOverviewOptions {
   athenaDir: string
-  expedition: JobsExpedition & Pick<Expedition, 'onRemoved'>
+  expedition: JobsExpedition & Pick<Expedition, 'onRemoved' | 'onSaved'>
 }
 
 /**
  * The overview main holds (slice 29), shared by the socket's `jobs` with no project and the Expedition page (slice
- * 35). Removing the key forgets what it kept.
+ * 35). Removing the key forgets what it kept, and so does saving one (slice 31): an answer read with the old key is
+ * not served for the new.
  */
 export function installAthenaExpeditionOverview(options: InstallExpeditionOverviewOptions): ExpeditionOverview {
   const overview = new ExpeditionOverview(options.expedition, { athenaDir: options.athenaDir })
 
   options.expedition.onRemoved(() => overview.forget())
+  options.expedition.onSaved(() => overview.forget())
 
   return overview
 }

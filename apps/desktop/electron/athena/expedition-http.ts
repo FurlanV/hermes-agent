@@ -205,7 +205,8 @@ export const EXPEDITION_CALLS = Object.freeze({
    * Create a job in a project (slice 30, `expedition_submit`), only after the user pressed Submit in the Athena
    * window: a `CreateJobRequest` with these fields and no other (expedition-submit.ts `expeditionJobRequestBody`).
    * Never `run_as`, `recipients`, `attachments`, `environment` or any other field: the body is refused here before
-   * anything is sent. Answers the `Job`, whose id main keeps.
+   * anything is sent. Slice 31 adds the schedule, its time zone (always sent) and the job it runs after (`parent_id`).
+   * Answers the `Job`, whose id main keeps.
    */
   createJob: Object.freeze({
     fields: Object.freeze([
@@ -216,7 +217,10 @@ export const EXPEDITION_CALLS = Object.freeze({
       'nvidia_gpu',
       'runtime_identifier',
       'arguments',
-      'timeout'
+      'timeout',
+      'schedule',
+      'timezone',
+      'parent_id'
     ]),
     method: 'POST',
     path: '/api/v2/projects/{project_id}/jobs'

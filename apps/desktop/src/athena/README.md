@@ -3243,8 +3243,8 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   in `electron/athena/expedition-submit-types.ts`.
   - Arguments: `script`, `reason` and the job's values `EXPEDITION_JOB_FIELDS` (`name`, `runtime`, `cpu`, `memory`,
     `gpu`, `arguments`, `timeout` in minutes). Any other name answers `fields_refused` with the names (never dropped),
-    before any call; the names slices 31 to 33 take (`EXPEDITION_SUBMIT_LATER`: `schedule`, `timezone`, `runs_after`,
-    `job_id`, `changes`) answer `not_offered`.
+    before any call; the names later slices take (`EXPEDITION_SUBMIT_LATER`) answer `not_offered` (slice 31 took
+    `schedule`, `timezone` and `runs_after`).
   - The script: `expeditionFilePath`, then a listing (`expeditionWhatIsAt`): `script_refused` with `outside_project`,
     `athena_folder` or `not_a_file`, before any dialog. A proposal larger than the session's largest job is `invalid`
     (`over_session`).
@@ -3294,6 +3294,31 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-runs.test.ts` (the wrapper run with the machine's Python: arguments, output,
     exit code, bash, pruning; the upload before the job; a failed run's output with the key out, also across the cut;
     no wrapper on R; `.athena/runs` closed to the file tool; the real plugin end to end).
+- **A schedule or a job to run after (slice 31).** `ExpeditionJobValues` gains `schedule` (a cron line, null for none),
+  `timezone` (always sent; `EXPEDITION_DEFAULT_TIMEZONE`, `America/Toronto`, unless the user changes it in the dialog:
+  the workbench's own default is Los Angeles) and `runs_after` (a job of the same project; the workbench's
+  `parent_id`). Checks in `expedition-submit-types.ts`: `checkExpeditionCron` (five fields of digits, `*`, ranges,
+  steps and lists), `checkExpeditionTimezone` (an IANA name `Intl` knows), and `checkExpeditionJobValues` refuses both
+  together (`both`) and a job to run after that is not one of `ExpeditionSubmitOptions.jobs` (`not_listed`).
+  - In words: `expeditionScheduleWords(cron)` (`every day at 02:00`, `every weekday (Monday to Friday) at 06:30`, `on
+    day 1 of every month at 04:00`, `every 15 minutes`; any other shape `on the cron schedule "…"`) and
+    `expeditionRepeatText(values, parentName)` (`every day at 02:00, America/Toronto time`, `after the job Load ends`,
+    null for a job that runs once). `submit` answers it as `repeats`.
+  - Before the dialog: a schedule and a job to run after together are `invalid` (`runs_after: 'both'`) with no call; a
+    job to run after that `getJob` does not find under the session's project (another project's, or none) is
+    `parent_refused` (`not_in_project`). The dialog offers the project's latest 50 jobs to run after
+    (`EXPEDITION_SUBMIT_MAX_JOB_CHOICES`, `listJobs`), with the one the agent named.
+  - The dialog's "When it runs" group: the schedule, the time zone, "Runs after" (the project's jobs by name), and a
+    line that says the job runs again by itself, without being asked, in words (`athena-expedition-submit-repeats`).
+  - "Do not ask again" never covers such a job (`expeditionJobRepeats`; `expeditionJobWithin` says no for one): the box
+    is not shown, and main ignores it for one.
+  - Closed list: `createJob.fields` gains `schedule`, `timezone`, `parent_id` (never `parent_job_id`), the same as
+    `EXPEDITION_JOB_REQUEST_FIELDS`.
+  - The overview (slice 29) is forgotten when a key is saved or replaced too (`Expedition.onSaved`), not only when it
+    is removed.
+  - Tests: `electron/athena/expedition-submit.test.ts` (the rules and the words; the schedule and time zone the user
+    approved; a parent named in the dialog; both, another project's parent; "Do not ask again"),
+    `src/athena/managed/expedition-submit-dialog.test.tsx`, `electron/athena/expedition-overview.test.ts`.
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

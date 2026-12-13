@@ -16,6 +16,10 @@
  * - Slice 46: it names the user's script as what runs, and says that Athena starts it through a small wrapper that
  *   keeps its output in `.athena/runs`, or, for a runtime the wrapper does not serve (it serves Python runtimes, for a
  *   `.py` or `.sh` script), that the job's output cannot be read from Athena. It follows the runtime chosen.
+ * - Slice 31: "When it runs": a schedule (a cron line) with its time zone (`America/Toronto` unless the user changes
+ *   it), or another job of the project this one runs after, never both. It says the schedule in plain words with the
+ *   time zone ("every day at 02:00, America/Toronto time"), or the job by name, and that the job runs again by itself,
+ *   without being asked. "Do not ask again" is not offered for such a job: the dialog opens for it every time.
  * - It shows one request at a time, the oldest first, and says how many more are waiting.
  * - The dialog checks with main's own rules (`checkExpeditionJobValues`) only to say sooner what main would refuse.
  *   Nothing here is a credential, and the dialog has no key field. It looks like the HPC's job dialog (hpc-field.tsx).
@@ -37,12 +41,15 @@ import {
 
 import { expeditionMaxGpu } from '../../../electron/athena/expedition-session-types'
 import {
+  checkExpeditionCron,
   checkExpeditionJobValues,
+  EXPEDITION_DEFAULT_TIMEZONE,
   type ExpeditionJobField,
   type ExpeditionJobProblem,
   type ExpeditionJobProblems,
   expeditionJobSizeText,
-  expeditionOutputKept
+  expeditionOutputKept,
+  expeditionRepeatText
 } from '../../../electron/athena/expedition-submit-types'
 
 import { EXPEDITION_SESSION_DIALOG, SessionSelect } from './expedition-session-dialog'
@@ -67,6 +74,7 @@ export const EXPEDITION_SUBMIT_DIALOG = {
   gpu: 'GPUs',
   groupJob: 'Job',
   groupRun: 'How it runs',
+  groupWhen: 'When it runs',
   intro: (project: string) => `Athena wants to run a job on the workbench, in the project ${project}.`,
   introNote: 'Change what is not right. Nothing is created on the workbench until you press Submit.',
   more: (count: number) => (count === 1 ? '1 more job is waiting.' : `${count} more jobs are waiting.`),
@@ -78,15 +86,25 @@ export const EXPEDITION_SUBMIT_DIALOG = {
   outputNotKept:
     "Athena cannot read this job's output: its runtime is not one Athena's wrapper serves (a Python runtime, for a .py or .sh script), so the workbench runs the script directly.",
   project: 'Project',
+  once: 'It runs once now, and again only when someone starts it.',
   reason: 'Why',
+  repeats: (when: string) => `This job runs again by itself, without being asked: ${when}.`,
+  runsAfter: 'Runs after',
+  runsAfterHint: 'Another job of this project: this job runs each time that one ends. Not with a schedule.',
+  runsAfterNone: 'No job',
   runtime: 'Runtime',
   runtimeChoose: 'Choose a runtime',
   runtimeHint: 'What the script runs in on the workbench.',
+  schedule: 'Schedule',
+  scheduleHint:
+    'A cron line: minute, hour, day of the month, month, day of the week. 0 2 * * * is every day at 02:00. Empty for none.',
   script: 'Script',
   sessionLargest: (size: string) => `This session's largest job: ${size}.`,
   submit: 'Submit',
   timeout: 'Timeout (minutes)',
   timeoutHint: 'The workbench stops a run that takes longer. Empty for none.',
+  timezone: 'Time zone',
+  timezoneHint: 'The time zone the schedule runs in, such as America/Toronto.',
   title: 'Run a job on the workbench'
 } as const
 
@@ -105,15 +123,24 @@ export const EXPEDITION_SUBMIT_PROBLEMS: Readonly<
   },
   memory: { invalid: 'Choose the memory of the job.', too_large: 'That is more memory than any job can ask for.' },
   name: { invalid: 'The name must be one line of at most 200 characters.', required: 'Give the job a name.' },
+  runs_after: {
+    both: 'A job runs on a schedule or after another job, not both. Empty one of them.',
+    invalid: 'Choose a job of this project.',
+    not_listed: 'That job is not offered. Choose another one.'
+  },
   runtime: {
     invalid: 'That is not a runtime Athena can use.',
     not_listed: 'That runtime is not offered. Choose another one.',
     required: 'Choose a runtime.'
   },
+  schedule: {
+    invalid: 'The schedule is a cron line of five fields, such as 0 2 * * *, or empty for none.'
+  },
   timeout: {
     invalid: 'The timeout is a whole number of minutes, or empty for none.',
     too_large: 'The timeout can be at most a week (10080 minutes).'
-  }
+  },
+  timezone: { invalid: 'That is not a time zone Athena knows. Write it as America/Toronto.' }
 }
 
 /** The value of the CPU and memory select for a pair. */
@@ -123,10 +150,14 @@ interface Draft {
   arguments: string
   gpu: string
   name: string
+  /** Slice 31: the job this one runs after, by id; '' for none. */
+  runsAfter: string
   runtime: string
+  schedule: string
   /** `<cpu>|<memory>`. */
   size: string
   timeout: string
+  timezone: string
 }
 
 function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiting: number }) {
@@ -136,9 +167,12 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
     arguments: request.values.arguments,
     gpu: String(request.values.gpu),
     name: request.values.name,
+    runsAfter: request.values.runs_after ?? '',
     runtime: request.values.runtime ?? '',
+    schedule: request.values.schedule ?? '',
     size: sizeKey(request.values.cpu, request.values.memory),
-    timeout: request.values.timeout === null ? '' : String(request.values.timeout)
+    timeout: request.values.timeout === null ? '' : String(request.values.timeout),
+    timezone: request.values.timezone || EXPEDITION_DEFAULT_TIMEZONE
   }))
 
   const [problems, setProblems] = useState<ExpeditionJobProblems>({})
@@ -174,8 +208,11 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
     gpu: Number(draft.gpu),
     memory,
     name: draft.name,
+    runs_after: draft.runsAfter === '' ? null : draft.runsAfter,
     runtime: draft.runtime === '' ? null : draft.runtime,
-    timeout: draft.timeout.trim() === '' ? null : draft.timeout
+    schedule: draft.schedule.trim() === '' ? null : draft.schedule,
+    timeout: draft.timeout.trim() === '' ? null : draft.timeout,
+    timezone: draft.timezone
   }
 
   const refuse = (found: ExpeditionJobProblems) => {
@@ -202,7 +239,13 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
     setFailed(false)
 
     // The values as the user left them: main checks them again and creates the job with them.
-    const result = await answerExpeditionSubmit({ action: 'submit', dontAskAgain, id: request.id, values })
+    // "Do not ask again" never covers a job that runs again by itself (slice 31): the box is not shown for one.
+    const result = await answerExpeditionSubmit({
+      action: 'submit',
+      dontAskAgain: dontAskAgain && !repeating,
+      id: request.id,
+      values
+    })
 
     setBusy(false)
 
@@ -219,7 +262,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
     return word ? EXPEDITION_SUBMIT_PROBLEMS[field][word] : undefined
   }
 
-  const field = (name: 'arguments' | 'name' | 'timeout') => ({
+  const field = (name: 'arguments' | 'name' | 'schedule' | 'timeout' | 'timezone') => ({
     disabled: busy,
     name: `athena-expedition-submit-${name}`,
     onChange: (value: string) => change(name, value),
@@ -229,6 +272,16 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
   })
 
   const maxGpu = expeditionMaxGpu(options)
+  // Slice 31: whether the job runs again by itself, said in words while the user edits (a schedule must be a cron line).
+  const jobs = options.jobs ?? []
+  const schedule = values.schedule === null ? null : checkExpeditionCron(values.schedule)
+
+  const repeats = expeditionRepeatText(
+    { runs_after: values.runs_after, schedule, timezone: values.timezone.trim() || EXPEDITION_DEFAULT_TIMEZONE },
+    jobs.find(job => job.id === values.runs_after)?.name
+  )
+
+  const repeating = values.schedule !== null || values.runs_after !== null
   // Slice 46: whether the runtime chosen lets Athena keep the run's output (its wrapper serves Python runtimes).
   const kept = expeditionOutputKept(options.runtimes, values.runtime, request.script)
   // The proposed size, when it is no profile of the workbench's: offered first, as proposed.
@@ -397,18 +450,61 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
             width="name"
           />
         </HpcFieldGroup>
-        <label className="flex items-start gap-2 text-xs text-foreground">
-          <Checkbox
-            checked={dontAskAgain}
-            data-testid="athena-expedition-submit-dont-ask"
+        <HpcFieldGroup title={EXPEDITION_SUBMIT_DIALOG.groupWhen}>
+          <HpcFieldRow>
+            <HpcField
+              {...field('schedule')}
+              hint={EXPEDITION_SUBMIT_DIALOG.scheduleHint}
+              label={EXPEDITION_SUBMIT_DIALOG.schedule}
+              mono
+              optional
+              placeholder="0 2 * * *"
+            />
+            <HpcField
+              {...field('timezone')}
+              hint={EXPEDITION_SUBMIT_DIALOG.timezoneHint}
+              label={EXPEDITION_SUBMIT_DIALOG.timezone}
+              placeholder={EXPEDITION_DEFAULT_TIMEZONE}
+            />
+          </HpcFieldRow>
+          <SessionSelect
             disabled={busy}
-            onCheckedChange={value => setDontAskAgain(value === true)}
-          />
-          <span className="grid gap-0.5">
-            {EXPEDITION_SUBMIT_DIALOG.dontAskAgain}
-            <span className="text-(--ui-text-tertiary)">{EXPEDITION_SUBMIT_DIALOG.dontAskAgainHint}</span>
-          </span>
-        </label>
+            hint={EXPEDITION_SUBMIT_DIALOG.runsAfterHint}
+            label={EXPEDITION_SUBMIT_DIALOG.runsAfter}
+            name="athena-expedition-submit-runs-after"
+            onChange={value => change('runsAfter', value)}
+            problem={problem('runs_after')}
+            value={draft.runsAfter}
+          >
+            <option value="">{EXPEDITION_SUBMIT_DIALOG.runsAfterNone}</option>
+            {jobs.map(job => (
+              <option key={job.id} value={job.id}>
+                {job.name}
+              </option>
+            ))}
+          </SessionSelect>
+          <p
+            className="max-w-prose text-xs text-(--ui-text-secondary)"
+            data-athena-repeats={repeats ? 'yes' : 'no'}
+            data-testid="athena-expedition-submit-repeats"
+          >
+            {repeats ? EXPEDITION_SUBMIT_DIALOG.repeats(repeats) : EXPEDITION_SUBMIT_DIALOG.once}
+          </p>
+        </HpcFieldGroup>
+        {repeating ? null : (
+          <label className="flex items-start gap-2 text-xs text-foreground">
+            <Checkbox
+              checked={dontAskAgain}
+              data-testid="athena-expedition-submit-dont-ask"
+              disabled={busy}
+              onCheckedChange={value => setDontAskAgain(value === true)}
+            />
+            <span className="grid gap-0.5">
+              {EXPEDITION_SUBMIT_DIALOG.dontAskAgain}
+              <span className="text-(--ui-text-tertiary)">{EXPEDITION_SUBMIT_DIALOG.dontAskAgainHint}</span>
+            </span>
+          </label>
+        )}
       </div>
       <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
         {failed ? (

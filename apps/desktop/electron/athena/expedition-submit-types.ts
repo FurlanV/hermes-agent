@@ -8,9 +8,11 @@
 // - The choices are the workbench's own (`ExpeditionSubmitOptions`, read as for the session dialog): its CPU and
 //   memory profiles, its GPU profiles, its runtimes and the user's quota. The session's largest job is shown beside
 //   them (`ExpeditionSubmitRequest.session`).
-// - Slices 31 to 33 add a schedule or a parent job, running a job again and changing one; the names they will take are
-//   kept out of the proposal for now (expedition-submit.ts `EXPEDITION_SUBMIT_LATER`): a proposal that names one is
-//   told so, not run.
+// - Slice 31: a job may run on a schedule (a cron line, with its time zone: `America/Toronto` unless the user changes
+//   it) or after another job of the project (`runs_after`, the workbench's `parent_id`), never both. The schedule is
+//   said in words (`expeditionScheduleWords`, `expeditionRepeatText`), and a job that will run again by itself says
+//   so. Slices 32 and 33 add running a job again and changing one; the names they will take are kept out of the
+//   proposal for now (expedition-submit.ts `EXPEDITION_SUBMIT_LATER`): a proposal that names one is told so, not run.
 
 import type { ExpeditionRuntime, ExpeditionSessionOptions } from './expedition-session-types'
 
@@ -23,7 +25,17 @@ export const EXPEDITION_SUBMIT_CHANNELS = Object.freeze({
   pending: 'athena:expedition:submit:pending'
 } as const)
 
-export type ExpeditionJobField = 'arguments' | 'cpu' | 'gpu' | 'memory' | 'name' | 'runtime' | 'timeout'
+export type ExpeditionJobField =
+  | 'arguments'
+  | 'cpu'
+  | 'gpu'
+  | 'memory'
+  | 'name'
+  | 'runs_after'
+  | 'runtime'
+  | 'schedule'
+  | 'timeout'
+  | 'timezone'
 
 /** The values of a job, in the order the dialog shows them. */
 export const EXPEDITION_JOB_FIELDS: readonly ExpeditionJobField[] = [
@@ -33,8 +45,17 @@ export const EXPEDITION_JOB_FIELDS: readonly ExpeditionJobField[] = [
   'memory',
   'gpu',
   'arguments',
-  'timeout'
+  'timeout',
+  'schedule',
+  'timezone',
+  'runs_after'
 ]
+
+/**
+ * The time zone a schedule runs in unless the user changes it in the dialog (slice 31). Main always sends one: the
+ * workbench's own default is Los Angeles.
+ */
+export const EXPEDITION_DEFAULT_TIMEZONE = 'America/Toronto'
 
 /** What a job is made of. None of it is a secret. */
 export interface ExpeditionJobValues {
@@ -52,13 +73,31 @@ export interface ExpeditionJobValues {
   runtime: null | string
   /** The longest a run may take, in minutes; null for no timeout. */
   timeout: null | number
+  /** Slice 31: the cron line the job runs on by itself (five fields, `0 2 * * *`); null for none. */
+  schedule: null | string
+  /** Slice 31: the time zone of the schedule (an IANA name). Always sent; `EXPEDITION_DEFAULT_TIMEZONE` by default. */
+  timezone: string
+  /** Slice 31: the id of the job of the same project this one runs after, by itself; null for none. */
+  runs_after: null | string
+}
+
+/** A job of the project, as the dialog offers it to run after (slice 31). */
+export interface ExpeditionJobChoice {
+  id: string
+  name: string
 }
 
 /** What the dialog offers, read from the workbench when the job was proposed (the session dialog's, less projects). */
 export type ExpeditionSubmitOptions = Pick<
   ExpeditionSessionOptions,
   'cpuProfiles' | 'gpuProfiles' | 'quota' | 'runtimes'
->
+> & {
+  /**
+   * Slice 31: the jobs of the project a job may run after, read when it was proposed (the project's latest, and the
+   * one the agent named). A job runs after one of these or none. Left out by a build before slice 31.
+   */
+  jobs?: ExpeditionJobChoice[]
+}
 
 /** One proposed job waiting for the user in the Athena window. */
 export interface ExpeditionSubmitRequest {
@@ -92,10 +131,11 @@ export type ExpeditionSubmitAnswer =
 
 /**
  * Why a value is refused: `required` (no name; no runtime where the workbench offers some), `invalid` (not a value of
- * its kind), `not_listed` (a runtime the workbench did not offer) and `too_large` (past `EXPEDITION_JOB_LIMITS`, or
- * more GPUs than any GPU profile gives one job).
+ * its kind), `not_listed` (a runtime the workbench did not offer, a job to run after that is not one of the project's
+ * offered), `too_large` (past `EXPEDITION_JOB_LIMITS`, or more GPUs than any GPU profile gives one job) and `both`
+ * (slice 31: a schedule and a job to run after together, which the workbench does not take).
  */
-export type ExpeditionJobProblem = 'invalid' | 'not_listed' | 'required' | 'too_large'
+export type ExpeditionJobProblem = 'both' | 'invalid' | 'not_listed' | 'required' | 'too_large'
 
 export type ExpeditionJobProblems = Partial<Record<ExpeditionJobField, ExpeditionJobProblem>>
 
@@ -147,14 +187,199 @@ const maxGpuOf = (options?: Pick<ExpeditionSubmitOptions, 'gpuProfiles'>): numbe
 
 const empty = (value: unknown) => value === undefined || value === null || value === ''
 
+// ── Schedules (slice 31) ────────────────────────────────────────────────────
+
+/** The five fields of a cron line, each with its range: minute, hour, day of the month, month, day of the week. */
+const CRON_RANGES: readonly [number, number][] = [
+  [0, 59],
+  [0, 23],
+  [1, 31],
+  [1, 12],
+  [0, 7]
+]
+
+const CRON_PART = /^(\*|\d{1,2}(?:-\d{1,2})?)(?:\/(\d{1,2}))?$/
+
+const MAX_CRON_LENGTH = 120
+
+/** Whether one field of a cron line is digits, `*`, ranges, steps and lists within its range. */
+function cronFieldOk(field: string, [low, high]: [number, number]): boolean {
+  return field.split(',').every(part => {
+    const match = CRON_PART.exec(part)
+
+    if (!match) {
+      return false
+    }
+
+    const [, base = '', step] = match
+
+    if (step !== undefined && Number(step) < 1) {
+      return false
+    }
+
+    if (base === '*') {
+      return true
+    }
+
+    const [from, to = from] = base.split('-').map(Number) as [number, number?]
+
+    return from! >= low && to! <= high && from! <= to!
+  })
+}
+
+/**
+ * A cron line as the workbench takes it (five fields: minute, hour, day of the month, month, day of the week), with
+ * digits, `*`, ranges, steps and lists only: null when it is not one. Spaces between fields are made single.
+ */
+export function checkExpeditionCron(input: unknown): null | string {
+  if (typeof input !== 'string' || input.length > MAX_CRON_LENGTH) {
+    return null
+  }
+
+  const fields = input.trim().split(/[ \t]+/)
+
+  return fields.length === 5 && fields.every((field, index) => cronFieldOk(field, CRON_RANGES[index]!))
+    ? fields.join(' ')
+    : null
+}
+
+const TIMEZONE = /^[A-Za-z][A-Za-z0-9_+-]{0,30}(?:\/[A-Za-z0-9_+-]{1,30}){0,2}$/
+
+/** Whether `input` is a time zone this computer knows by its IANA name (`America/Toronto`, `UTC`). */
+export function checkExpeditionTimezone(input: unknown): boolean {
+  if (typeof input !== 'string' || !TIMEZONE.test(input)) {
+    return false
+  }
+
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: input })
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+const two = (value: number) => String(value).padStart(2, '0')
+
+const listed = (words: readonly string[]) =>
+  words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+
+/** The single number a cron field is, or null. */
+const single = (field: string): null | number => (/^\d{1,2}$/.test(field) ? Number(field) : null)
+
+/** The days of the week a field names, when it is days and ranges of days only; null otherwise. */
+function daysOf(field: string): null | string[] {
+  if (field === '1-5') {
+    return ['weekday (Monday to Friday)']
+  }
+
+  const days: number[] = []
+
+  for (const part of field.split(',')) {
+    const match = /^(\d)(?:-(\d))?$/.exec(part)
+
+    if (!match) {
+      return null
+    }
+
+    for (let day = Number(match[1]); day <= Number(match[2] ?? match[1]); day += 1) {
+      days.push(day % 7)
+    }
+  }
+
+  return [...new Set(days)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(day => DAY_NAMES[day]!)
+}
+
+/**
+ * A cron line in plain words, for the dialog and the agent: `every day at 02:00`, `every Monday and Thursday at 06:30`,
+ * `on day 1 of every month at 04:00`, `every 15 minutes`. A line of another shape is given as it is: `on the cron
+ * schedule "…"`. The time zone is the caller's to add (`expeditionRepeatText`).
+ */
+export function expeditionScheduleWords(cron: string): string {
+  const checked = checkExpeditionCron(cron)
+  const fallback = `on the cron schedule "${checked ?? cron}"`
+
+  if (!checked) {
+    return fallback
+  }
+
+  const [minute = '', hour = '', day = '', month = '', weekday = ''] = checked.split(' ')
+  const m = single(minute)
+  const h = single(hour)
+  const every = (field: string) => field === '*'
+
+  if (m !== null && h !== null && every(month)) {
+    const at = `at ${two(h)}:${two(m)}`
+
+    if (every(day) && every(weekday)) {
+      return `every day ${at}`
+    }
+
+    const days = every(day) ? daysOf(weekday) : null
+
+    if (days) {
+      return `every ${listed(days)} ${at}`
+    }
+
+    const date = single(day)
+
+    if (date !== null && every(weekday)) {
+      return `on day ${date} of every month ${at}`
+    }
+  }
+
+  if (every(day) && every(month) && every(weekday)) {
+    const minutes = /^\*\/(\d{1,2})$/.exec(minute)
+    const hours = /^\*\/(\d{1,2})$/.exec(hour)
+
+    if (minutes && every(hour)) {
+      return `every ${Number(minutes[1])} minutes`
+    }
+
+    if (m !== null && every(hour)) {
+      return `every hour at ${m} minutes past`
+    }
+
+    if (m !== null && hours) {
+      return `every ${Number(hours[1])} hours, at ${m} minutes past the hour`
+    }
+  }
+
+  return fallback
+}
+
+/**
+ * Whether a job runs again by itself, in words, or null when it does not: `every day at 02:00, America/Toronto time`,
+ * or `after the job Load ends` (`parentName`: the name of the job it runs after, else its id).
+ */
+export function expeditionRepeatText(
+  values: Pick<ExpeditionJobValues, 'runs_after' | 'schedule' | 'timezone'>,
+  parentName?: null | string
+): null | string {
+  if (values.schedule) {
+    return `${expeditionScheduleWords(values.schedule)}, ${values.timezone} time`
+  }
+
+  if (values.runs_after) {
+    return `after the job ${parentName || values.runs_after} ends`
+  }
+
+  return null
+}
+
 /**
  * A job's values as they take effect, or what is wrong with each field. With the options the dialog offered, the
  * runtime must be one of them (and is needed when there are any), and the GPUs no more than a GPU profile gives one
- * job. Without options only the kinds and the limits are checked.
+ * job. Without options only the kinds and the limits are checked. Slice 31: a schedule is a cron line
+ * (`checkExpeditionCron`), its time zone one this computer knows (none given: `EXPEDITION_DEFAULT_TIMEZONE`), a job to
+ * run after one of the options' `jobs` when they are given, and a schedule and a job to run after are never both.
  */
 export function checkExpeditionJobValues(
   input: unknown,
-  options?: Pick<ExpeditionSubmitOptions, 'gpuProfiles' | 'runtimes'>
+  options?: Pick<ExpeditionSubmitOptions, 'gpuProfiles' | 'jobs' | 'runtimes'>
 ): { problems: ExpeditionJobProblems } | { values: ExpeditionJobValues } {
   const given = (input && typeof input === 'object' ? input : {}) as { [Field in ExpeditionJobField]?: unknown }
   const problems: ExpeditionJobProblems = {}
@@ -223,12 +448,56 @@ export function checkExpeditionJobValues(
     problems.timeout = 'too_large'
   }
 
+  // Slice 31: a schedule, its time zone, and the job it runs after.
+  const schedule = empty(given.schedule) ? null : checkExpeditionCron(given.schedule)
+
+  if (!empty(given.schedule) && schedule === null) {
+    problems.schedule = 'invalid'
+  }
+
+  const timezone =
+    typeof given.timezone === 'string' && given.timezone.trim() !== ''
+      ? given.timezone.trim()
+      : EXPEDITION_DEFAULT_TIMEZONE
+
+  if ((!empty(given.timezone) && typeof given.timezone !== 'string') || !checkExpeditionTimezone(timezone)) {
+    problems.timezone = 'invalid'
+  }
+
+  const parent = typeof given.runs_after === 'string' ? given.runs_after.trim() : ''
+
+  if (!empty(given.runs_after) && (typeof given.runs_after !== 'string' || !JOB_ID.test(parent))) {
+    problems.runs_after = 'invalid'
+  } else if (parent !== '' && options?.jobs && !options.jobs.some(job => job.id === parent)) {
+    problems.runs_after = 'not_listed'
+  }
+
+  if (schedule !== null && parent !== '' && !problems.runs_after) {
+    problems.runs_after = 'both'
+  }
+
   if (Object.keys(problems).length > 0 || cpu === null || memory === null || gpu === null) {
     return { problems }
   }
 
-  return { values: { arguments: args, cpu, gpu, memory, name, runtime, timeout } }
+  return {
+    values: {
+      arguments: args,
+      cpu,
+      gpu,
+      memory,
+      name,
+      runs_after: parent === '' ? null : parent,
+      runtime,
+      schedule,
+      timeout,
+      timezone
+    }
+  }
 }
+
+/** A job's id as the workbench makes one (expedition-http.ts `EXPEDITION_PARAMETERS.job_id`). */
+const JOB_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 
 /** Whether two jobs have the same value of one field. */
 export const sameExpeditionJobField = (a: ExpeditionJobValues, b: ExpeditionJobValues, field: ExpeditionJobField) =>
@@ -237,12 +506,14 @@ export const sameExpeditionJobField = (a: ExpeditionJobValues, b: ExpeditionJobV
 /**
  * Whether a job is at or under what the user allowed with "Do not ask again": no more CPU, memory or GPUs, a timeout
  * no longer (none is the longest), and the same runtime. Job by job: nothing is added up (the workbench's quota does
- * that). The project is the caller's to compare.
+ * that). The project is the caller's to compare. Slice 31: a job with a schedule or a job to run after is never
+ * within: it runs again by itself, so the dialog opens for it every time.
  */
 export function expeditionJobWithin(values: ExpeditionJobValues, allowed: ExpeditionJobValues): boolean {
   const timeoutWithin = allowed.timeout === null || (values.timeout !== null && values.timeout <= allowed.timeout)
 
   return (
+    !expeditionJobRepeats(values) &&
     values.cpu <= allowed.cpu &&
     values.memory <= allowed.memory &&
     values.gpu <= allowed.gpu &&
@@ -250,6 +521,10 @@ export function expeditionJobWithin(values: ExpeditionJobValues, allowed: Expedi
     values.runtime === allowed.runtime
   )
 }
+
+/** Whether a job runs again by itself: it has a schedule or a job it runs after (slice 31). */
+export const expeditionJobRepeats = (values: Pick<ExpeditionJobValues, 'runs_after' | 'schedule'>): boolean =>
+  values.schedule !== null || values.runs_after !== null
 
 // ── A run's output (slice 46) ───────────────────────────────────────────────
 

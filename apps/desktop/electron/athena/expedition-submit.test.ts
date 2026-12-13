@@ -25,10 +25,14 @@ import {
 } from './expedition-standin'
 import { EXPEDITION_JOB_REQUEST_FIELDS, EXPEDITION_SUBMIT_LATER, expeditionJobRequestBody } from './expedition-submit'
 import {
+  checkExpeditionCron,
   checkExpeditionJobValues,
+  checkExpeditionTimezone,
   EXPEDITION_SUBMIT_CHANNELS,
   type ExpeditionJobValues,
   expeditionJobWithin,
+  expeditionRepeatText,
+  expeditionScheduleWords,
   type ExpeditionSubmitRequest
 } from './expedition-submit-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
@@ -37,6 +41,8 @@ import { type TestCipher, testCipher } from './hpc-cluster.test-helper'
 const posix = process.platform !== 'win32'
 const KEY = 'fake-expedition-key-for-tests-0000-not-real-30aa'
 const PYTHON = 'docker.repository.example.invalid/cml/ml-runtime-pbj-workbench-python3.11-standard:2025.09.1-b5'
+/** Slice 31: what a job that does not run again by itself has. */
+const ONCE = { runs_after: null, schedule: null, timezone: 'America/Toronto' } as const
 const R = 'docker.repository.example.invalid/cml/ml-runtime-pbj-workbench-r4.4-standard:2025.09.1-b5'
 
 let home: string
@@ -162,7 +168,8 @@ describe('the rules of a job', () => {
       memory: 8,
       name: 'Counts',
       runtime: PYTHON,
-      timeout: 30
+      timeout: 30,
+      ...ONCE
     }
 
     expect(checkExpeditionJobValues(good, options)).toEqual({ values: good })
@@ -188,7 +195,8 @@ describe('the rules of a job', () => {
       memory: 8,
       name: 'a',
       runtime: PYTHON,
-      timeout: 60
+      timeout: 60,
+      ...ONCE
     }
 
     expect(expeditionJobWithin({ ...allowed, cpu: 1, name: 'other', timeout: 30 }, allowed)).toBe(true)
@@ -197,21 +205,82 @@ describe('the rules of a job', () => {
     expect(expeditionJobWithin({ ...allowed, timeout: null }, allowed)).toBe(false)
     expect(expeditionJobWithin({ ...allowed, runtime: R }, allowed)).toBe(false)
     expect(expeditionJobWithin({ ...allowed, timeout: null }, { ...allowed, timeout: null })).toBe(true)
+    // Slice 31: a job that runs again by itself is never within, however small.
+    expect(expeditionJobWithin({ ...allowed, cpu: 1, schedule: '0 2 * * *' }, allowed)).toBe(false)
+    expect(expeditionJobWithin({ ...allowed, cpu: 1, runs_after: 'load-job' }, allowed)).toBe(false)
+  })
+
+  test('a schedule is a cron line with a time zone, said in words; never with a job to run after', () => {
+    expect(checkExpeditionCron('0 2 * * *')).toBe('0 2 * * *')
+    expect(checkExpeditionCron('  30  6 * *  1,4 ')).toBe('30 6 * * 1,4')
+    expect(checkExpeditionCron('*/15 * * * *')).toBe('*/15 * * * *')
+
+    for (const bad of ['', '0 2 * *', '0 2 * * * *', '60 2 * * *', '0 24 * * *', '0 2 0 * *', '0 2 * 13 *', '@daily']) {
+      expect(checkExpeditionCron(bad), bad).toBeNull()
+    }
+
+    expect(checkExpeditionCron('0 2 * * MON')).toBeNull()
+    expect(checkExpeditionCron('0 2 * * *; rm -rf /')).toBeNull()
+
+    expect(expeditionScheduleWords('0 2 * * *')).toBe('every day at 02:00')
+    expect(expeditionScheduleWords('30 6 * * 1,4')).toBe('every Monday and Thursday at 06:30')
+    expect(expeditionScheduleWords('0 7 * * 1-5')).toBe('every weekday (Monday to Friday) at 07:00')
+    expect(expeditionScheduleWords('0 9 * * 0,6')).toBe('every Saturday and Sunday at 09:00')
+    expect(expeditionScheduleWords('0 4 1 * *')).toBe('on day 1 of every month at 04:00')
+    expect(expeditionScheduleWords('*/15 * * * *')).toBe('every 15 minutes')
+    expect(expeditionScheduleWords('5 * * * *')).toBe('every hour at 5 minutes past')
+    expect(expeditionScheduleWords('0 */6 * * *')).toBe('every 6 hours, at 0 minutes past the hour')
+    expect(expeditionScheduleWords('0 2 1-7 3 *')).toBe('on the cron schedule "0 2 1-7 3 *"')
+
+    expect(expeditionRepeatText({ ...ONCE, schedule: '0 2 * * *' })).toBe('every day at 02:00, America/Toronto time')
+    expect(expeditionRepeatText({ ...ONCE, runs_after: 'j1ab' }, 'Load')).toBe('after the job Load ends')
+    expect(expeditionRepeatText(ONCE)).toBeNull()
+
+    expect(checkExpeditionTimezone('America/Toronto')).toBe(true)
+    expect(checkExpeditionTimezone('UTC')).toBe(true)
+
+    for (const bad of ['', 'Mars/Olympus_Mons', '../etc', 'America/Toronto; x', 'a'.repeat(80)]) {
+      expect(checkExpeditionTimezone(bad), bad).toBe(false)
+    }
+
+    const base = { cpu: 1, memory: 2, name: 'Nightly', runtime: null }
+    const jobs = [{ id: 'load-job', name: 'Load' }]
+
+    expect(checkExpeditionJobValues({ ...base, schedule: '0 2 * * *' })).toMatchObject({
+      values: { runs_after: null, schedule: '0 2 * * *', timezone: 'America/Toronto' }
+    })
+    expect(checkExpeditionJobValues({ ...base, runs_after: 'load-job', schedule: '0 2 * * *' })).toEqual({
+      problems: { runs_after: 'both' }
+    })
+    expect(
+      checkExpeditionJobValues({ ...base, runs_after: 'other', timezone: 'Nowhere/Land' }, {
+        gpuProfiles: [],
+        jobs,
+        runtimes: []
+      })
+    ).toEqual({ problems: { runs_after: 'not_listed', timezone: 'invalid' } })
+    expect(checkExpeditionJobValues({ ...base, schedule: 'every night' })).toEqual({
+      problems: { schedule: 'invalid' }
+    })
   })
 
   test('the request is built from the short list of fields, the same list the closed list holds', () => {
     expect([...EXPEDITION_JOB_REQUEST_FIELDS]).toEqual([...EXPEDITION_CALLS.createJob.fields])
 
-    const body = expeditionJobRequestBody('scripts/count.py', {
+    const values = {
       arguments: '--month 2026-11',
       cpu: 2,
       gpu: 0,
       memory: 8,
       name: 'Counts',
       runtime: PYTHON,
-      timeout: 30
-    })
+      timeout: 30,
+      ...ONCE
+    }
 
+    const body = expeditionJobRequestBody('scripts/count.py', values)
+
+    // The time zone is always sent (slice 31): the workbench's own default is Los Angeles.
     expect(body).toEqual({
       arguments: '--month 2026-11',
       cpu: 2,
@@ -220,8 +289,15 @@ describe('the rules of a job', () => {
       nvidia_gpu: 0,
       runtime_identifier: PYTHON,
       script: 'scripts/count.py',
-      timeout: 1800
+      timeout: 1800,
+      timezone: 'America/Toronto'
     })
+    expect(expeditionJobRequestBody('scripts/count.py', { ...values, schedule: '0 2 * * *', timezone: 'UTC' })).toEqual(
+      expect.objectContaining({ schedule: '0 2 * * *', timezone: 'UTC' })
+    )
+    expect(expeditionJobRequestBody('scripts/count.py', { ...values, runs_after: 'load-job' })).toEqual(
+      expect.objectContaining({ parent_id: 'load-job', timezone: 'America/Toronto' })
+    )
     expect(Object.keys(body).every(field => (EXPEDITION_JOB_REQUEST_FIELDS as readonly string[]).includes(field))).toBe(
       true
     )
@@ -295,7 +371,7 @@ describe('`submit` over the socket, against the stand-in', () => {
     const [create] = created(standin)
 
     expect(Object.keys(JSON.parse(create!.body!) as object).sort()).toEqual(
-      ['arguments', 'cpu', 'memory', 'name', 'nvidia_gpu', 'runtime_identifier', 'script'].sort()
+      ['arguments', 'cpu', 'memory', 'name', 'nvidia_gpu', 'runtime_identifier', 'script', 'timezone'].sort()
     )
     expect(standin.requests.find(r => r.method === 'POST' && r.path.endsWith('/runs'))!.body).toBe('{}')
 
@@ -545,6 +621,147 @@ describe('`submit` over the socket, against the stand-in', () => {
   })
 })
 
+describe('a schedule or a job to run after (slice 31)', () => {
+  test('a scheduled job is created with the schedule and the time zone the user approved, said in words', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    const { answer, request } = await propose(app, { schedule: '0 2 * * *', script: 'scripts/hello.py' })
+
+    // The dialog: the schedule with the time zone main will send, America/Toronto by default.
+    expect(request.values).toMatchObject({ runs_after: null, schedule: '0 2 * * *', timezone: 'America/Toronto' })
+    expect(standin.jobList()).toEqual([])
+
+    // The user moves it to 03:30, in UTC.
+    expect(submit(app, request, { ...request.values, schedule: '30 3 * * *', timezone: 'UTC' })).toEqual({ ok: true })
+
+    const result = (await answer)!.result as Record<string, unknown>
+
+    expect(result).toMatchObject({
+      changed: ['schedule', 'timezone'],
+      repeats: 'every day at 03:30, UTC time',
+      status: 'submitted',
+      values: { schedule: '30 3 * * *', timezone: 'UTC' }
+    })
+    expect(standin.jobList()[0]).toMatchObject({ schedule: '30 3 * * *', timezone: 'UTC', type: 'cron' })
+    expect(JSON.parse(created(standin)[0]!.body!)).toMatchObject({ schedule: '30 3 * * *', timezone: 'UTC' })
+  })
+
+  test('the time zone shown is the one sent, also when the user leaves it as it is', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    const { answer, request } = await propose(app, { schedule: '0 6 * * 1-5', script: 'scripts/hello.py' })
+
+    submit(app, request, request.values)
+    expect((await answer)!.result).toMatchObject({
+      repeats: 'every weekday (Monday to Friday) at 06:00, America/Toronto time',
+      status: 'submitted'
+    })
+    // Not the workbench's own Los Angeles.
+    expect(standin.jobList()[0]).toMatchObject({ schedule: '0 6 * * 1-5', timezone: 'America/Toronto' })
+  })
+
+  test('a job that runs after another of the project is created with its parent, named in the dialog', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const load = standin.addJob(projectId, { name: 'Load', script: 'scripts/hello.py' })
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    const { answer, request } = await propose(app, { runs_after: load.id, script: 'scripts/hello.py' })
+
+    expect(request.values).toMatchObject({ runs_after: load.id, schedule: null })
+    expect(request.options.jobs).toContainEqual({ id: load.id, name: 'Load' })
+    submit(app, request, request.values)
+
+    const result = (await answer)!.result as { job_id: string }
+
+    expect(result).toMatchObject({ repeats: 'after the job Load ends', status: 'submitted' })
+    expect(standin.job(result.job_id)).toMatchObject({ parent_id: load.id, type: 'dependent' })
+    expect(JSON.parse(created(standin)[0]!.body!)).toMatchObject({ parent_id: load.id })
+  })
+
+  test('a schedule with a job to run after, or a job of another project to run after, is refused before any dialog', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const elsewhere = standin.addProject({ name: 'Elsewhere' })
+    const theirs = standin.addJob(elsewhere.id, { name: 'Their load', script: 'load.py' })
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    const sentBefore = standin.requests.length
+
+    expect(
+      (await app.ask('submit', {
+        chat: 'chat-1',
+        reason: 'r',
+        runs_after: theirs.id,
+        schedule: '0 2 * * *',
+        script: 'scripts/hello.py'
+      }))!.result
+    ).toEqual({ problems: { runs_after: 'both' }, status: 'invalid' })
+    // Both together: nothing was asked of the workbench.
+    expect(standin.requests.slice(sentBefore)).toEqual([])
+
+    for (const parent of [theirs.id, 'no-such-job']) {
+      expect(
+        (await app.ask('submit', { chat: 'chat-1', reason: 'r', runs_after: parent, script: 'scripts/hello.py' }))!
+          .result,
+        parent
+      ).toEqual({ problem: 'not_in_project', runs_after: parent, status: 'parent_refused' })
+    }
+
+    expect(
+      (await app.ask('submit', { chat: 'chat-1', reason: 'r', schedule: 'nightly', script: 'scripts/hello.py' }))!
+        .result
+    ).toEqual({ problems: { schedule: 'invalid' }, status: 'invalid' })
+    expect(shown(app)).toEqual([])
+    expect(created(standin)).toEqual([])
+  })
+
+  test('"Do not ask again" never covers a scheduled or dependent job: the dialog opens every time', async () => {
+    const standin = await standinWith()
+    const projectId = pipelines(standin)
+    const load = standin.addJob(projectId, { name: 'Load', script: 'scripts/hello.py' })
+    const app = await start(standin)
+
+    await acceptSession(app, projectId, { cpu: 4, memory: 16, runtime: PYTHON })
+
+    const first = await propose(app, { cpu: 2, memory: 8, script: 'scripts/hello.py' })
+
+    submit(app, first.request, first.request.values, true)
+    expect((await first.answer)!.result).toMatchObject({ asked: true, status: 'submitted' })
+
+    // Smaller, but it runs again by itself: asked.
+    for (const extra of [{ schedule: '0 2 * * *' }, { runs_after: load.id }]) {
+      const repeat = await propose(app, { cpu: 1, memory: 2, script: 'scripts/hello.py', ...extra })
+
+      expect(repeat.request.values).toMatchObject(extra)
+      submit(app, repeat.request, repeat.request.values, true)
+      expect((await repeat.answer)!.result).toMatchObject({ asked: true, status: 'submitted' })
+    }
+
+    // The box ticked on a scheduled job allowed nothing more: a plain small job still goes quietly (the first box),
+    // and a scheduled one still asks.
+    expect((await app.ask('submit', { chat: 'chat-1', cpu: 1, memory: 2, reason: 'r', script: 'scripts/hello.py' }))!
+      .result).toMatchObject({ asked: false, status: 'submitted' })
+
+    const again = await propose(app, { cpu: 1, memory: 2, schedule: '0 3 * * *', script: 'scripts/hello.py' })
+
+    app.invoke(EXPEDITION_SUBMIT_CHANNELS.answer, { action: 'decline', id: again.request.id })
+    expect((await again.answer)!.result).toEqual({ status: 'declined' })
+  })
+})
+
 // The real other half, when an athena checkout with its venv is present: the plugin's own `expedition_submit`, called
 // as hermes calls it (the route, the model rule's hook, then the tool), against the socket of this build. The tool
 // waits in Python while the window answers.
@@ -557,6 +774,9 @@ const realPlugin =
   existsSync(athenaPython) &&
   existsSync(pluginTools) &&
   readFileSync(pluginTools, 'utf8').includes('def expedition_submit')
+
+/** Slice 31 on: the plugin passes on a schedule and says that the job runs again by itself. */
+const pluginSchedules = realPlugin && readFileSync(pluginTools, 'utf8').includes('SUBMIT_REPEATS_TEXT')
 
 const GATEWAY_URL = 'https://athena-app-01.internal.example/v1'
 
@@ -647,4 +867,57 @@ describe.skipIf(!posix || !realPlugin)('with the real athena_expedition plugin',
     expect(standin.jobList()).toHaveLength(1)
     expect(JSON.stringify(answer)).not.toContain(KEY)
   })
+
+  test.skipIf(!pluginSchedules)(
+    'slice 31: a scheduled job through the plugin has the time zone the dialog showed, and the answer says it repeats',
+    async () => {
+      const standin = await standinWith()
+      const projectId = pipelines(standin)
+      const app = await start(standin, { checkModels: true, config: allowed, waitMs: 10_000 })
+      const session = tool('expedition_session', { cpu: 4, memory: 16, project_id: projectId, runtime: PYTHON })
+
+      await vi.waitFor(
+        () => expect(lastPush<ExpeditionSessionRequest>(app, EXPEDITION_SESSION_CHANNELS.changed)).toHaveLength(1),
+        { timeout: 10_000 }
+      )
+
+      const open = lastPush<ExpeditionSessionRequest>(app, EXPEDITION_SESSION_CHANNELS.changed)[0]!
+
+      app.invoke(EXPEDITION_SESSION_CHANNELS.answer, { action: 'accept', id: open.id, values: open.values })
+      await session
+
+      // Both a schedule and a job to run after: refused before any dialog.
+      expect(
+        await tool('expedition_submit', {
+          reason: 'r',
+          runs_after: 'load-job',
+          schedule: '0 2 * * *',
+          script: 'scripts/hello.py'
+        })
+      ).toMatchObject({ problems: { runs_after: 'both' }, status: 'invalid' })
+
+      const proposed = tool('expedition_submit', {
+        reason: 'Counts every night.',
+        schedule: '0 2 * * *',
+        script: 'scripts/hello.py'
+      })
+
+      await vi.waitFor(() => expect(shown(app)).toHaveLength(1), { timeout: 10_000 })
+
+      const request = shown(app)[0]!
+
+      expect(request.values).toMatchObject({ schedule: '0 2 * * *', timezone: 'America/Toronto' })
+      submit(app, request, request.values)
+
+      const answer = await proposed
+
+      expect(answer).toMatchObject({
+        repeats: 'every day at 02:00, America/Toronto time',
+        status: 'submitted',
+        values: { schedule: '0 2 * * *', timezone: 'America/Toronto' }
+      })
+      expect(answer.message).toContain('runs again by itself, without being asked: every day at 02:00')
+      expect(standin.jobList()[0]).toMatchObject({ schedule: '0 2 * * *', timezone: 'America/Toronto' })
+    }
+  )
 })

@@ -57,7 +57,19 @@ describe('the closed list', () => {
   test('is exactly these calls: a new one changes this test', () => {
     expect(EXPEDITION_CALLS).toEqual({
       createJob: {
-        fields: ['name', 'script', 'cpu', 'memory', 'nvidia_gpu', 'runtime_identifier', 'arguments', 'timeout'],
+        fields: [
+          'name',
+          'script',
+          'cpu',
+          'memory',
+          'nvidia_gpu',
+          'runtime_identifier',
+          'arguments',
+          'timeout',
+          'schedule',
+          'timezone',
+          'parent_id'
+        ],
         method: 'POST',
         path: '/api/v2/projects/{project_id}/jobs'
       },
@@ -635,7 +647,8 @@ describe('a job and its run (slice 30): a body of the listed plain fields only',
       { ...good, environment: { DB_PASSWORD: 'x' } },
       { ...good, success_recipients: 'boss@example.invalid' },
       { ...good, kernel: 'python3' },
-      { ...good, schedule: '0 2 * * *' },
+      { ...good, retry_enabled: true },
+      { ...good, parent_job_id: 'j1' },
       { ...good, name: { inside: 'an object' } },
       { ...good, arguments: ['a', 'list'] },
       { ...good, cpu: Number.NaN }

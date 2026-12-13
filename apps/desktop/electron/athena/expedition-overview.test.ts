@@ -256,6 +256,29 @@ describe('the overview across projects: one call for the jobs', () => {
     expect(await overview(app)).toMatchObject({ status: 'overview' })
     expect(workbenchCalls(standin).filter(call => call.path === '/api/v2/jobs')).toHaveLength(kept + 1)
   })
+
+  test('saving or replacing the key forgets what was kept: an answer read with the old key is not served', async () => {
+    const standin = await standinWith()
+
+    seed(standin)
+
+    const app = await startApp(standin)
+    const reads = () => workbenchCalls(standin).filter(call => call.path === '/api/v2/jobs').length
+
+    expect(await overview(app)).toMatchObject({ age_seconds: 0, status: 'overview' })
+    expect(await overview(app)).toMatchObject({ status: 'overview' })
+    expect(reads()).toBe(1)
+
+    // A key saved over the one there (Settings › Expedition's field): the next read asks the workbench again.
+    expect(app.invoke(EXPEDITION_CHANNELS.save, { key: KEY })).toMatchObject({ ok: true })
+    expect(await overview(app)).toMatchObject({ age_seconds: 0, status: 'overview' })
+    expect(reads()).toBe(2)
+
+    // A key typed into Test connection is saved once the workbench takes it: the same.
+    expect(await app.invoke(EXPEDITION_CHANNELS.test, { key: KEY })).toMatchObject({ ok: true })
+    expect(await overview(app)).toMatchObject({ age_seconds: 0, status: 'overview' })
+    expect(reads()).toBe(3)
+  })
 })
 
 describe('over the cap the answer says what was left out', () => {

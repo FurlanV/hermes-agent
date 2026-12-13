@@ -34,8 +34,11 @@ const VALUES: ExpeditionJobValues = {
   gpu: 0,
   memory: 2,
   name: 'Monthly counts',
+  runs_after: null,
   runtime: PYTHON,
-  timeout: null
+  schedule: null,
+  timeout: null,
+  timezone: 'America/Toronto'
 }
 
 const request = (id: string, values: Partial<ExpeditionJobValues> = {}): ExpeditionSubmitRequest => ({
@@ -225,13 +228,27 @@ describe('the Expedition job dialog', () => {
           gpu: 1,
           memory: 8,
           name: 'Counts, November',
+          runs_after: null,
           runtime: R,
-          timeout: '45'
+          schedule: null,
+          timeout: '45',
+          timezone: 'America/Toronto'
         }
       }
     ])
     expect(main.submitted).toEqual([
-      { arguments: '--month 2026-12', cpu: 2, gpu: 1, memory: 8, name: 'Counts, November', runtime: R, timeout: 45 }
+      {
+        arguments: '--month 2026-12',
+        cpu: 2,
+        gpu: 1,
+        memory: 8,
+        name: 'Counts, November',
+        runs_after: null,
+        runtime: R,
+        schedule: null,
+        timeout: 45,
+        timezone: 'America/Toronto'
+      }
     ])
   })
 
@@ -297,6 +314,73 @@ describe('the Expedition job dialog', () => {
     choose('runtime', R)
     expect(output().getAttribute('data-athena-output')).toBe('not_kept')
     expect(output().textContent).toBe(EXPEDITION_SUBMIT_DIALOG.outputNotKept)
+  })
+
+  test('slice 31: a schedule is said in words with its time zone, and that the job runs again by itself', async () => {
+    const main = fakeMain([request('r1', { schedule: '0 2 * * *' })])
+
+    open(main)
+    await shown()
+
+    const repeats = () => screen.getByTestId('athena-expedition-submit-repeats')
+
+    expect(field('schedule').value).toBe('0 2 * * *')
+    expect(field('timezone').value).toBe('America/Toronto')
+    expect(repeats().getAttribute('data-athena-repeats')).toBe('yes')
+    expect(repeats().textContent).toBe(
+      'This job runs again by itself, without being asked: every day at 02:00, America/Toronto time.'
+    )
+    // "Do not ask again" is not offered for a job that runs again by itself.
+    expect(screen.queryByTestId('athena-expedition-submit-dont-ask')).toBeNull()
+
+    choose('schedule', '30 6 * * 1-5')
+    choose('timezone', 'UTC')
+    expect(repeats().textContent).toContain('every weekday (Monday to Friday) at 06:30, UTC time')
+    submit()
+    await gone()
+    expect(main.answers[0]).toMatchObject({
+      action: 'submit',
+      dontAskAgain: false,
+      values: { runs_after: null, schedule: '30 6 * * 1-5', timezone: 'UTC' }
+    })
+  })
+
+  test('slice 31: a job to run after is chosen among the project`s jobs, by name; not with a schedule', async () => {
+    const jobs = [
+      { id: 'load-job', name: 'Load' },
+      { id: 'clean-job', name: 'Clean' }
+    ]
+
+    const main = fakeMain([{ ...request('r1', { runs_after: 'load-job' }), options: { ...request('r1').options, jobs } }])
+
+    open(main)
+    await shown()
+
+    const repeats = () => screen.getByTestId('athena-expedition-submit-repeats')
+
+    expect([...field<HTMLSelectElement>('runs-after').options].map(option => option.textContent)).toEqual([
+      EXPEDITION_SUBMIT_DIALOG.runsAfterNone,
+      'Load',
+      'Clean'
+    ])
+    expect(repeats().textContent).toBe(
+      'This job runs again by itself, without being asked: after the job Load ends.'
+    )
+
+    // Both a schedule and a job to run after: refused at the field, nothing sent.
+    choose('schedule', '0 2 * * *')
+    submit()
+    expect(await screen.findByTestId('athena-expedition-submit-problem-runs-after')).toHaveProperty(
+      'textContent',
+      EXPEDITION_SUBMIT_PROBLEMS.runs_after.both
+    )
+    expect(main.answers).toEqual([])
+
+    // No job to run after and no schedule: it runs once, and "Do not ask again" is offered again.
+    choose('schedule', '')
+    choose('runs-after', '')
+    expect(repeats().textContent).toBe(EXPEDITION_SUBMIT_DIALOG.once)
+    expect(screen.getByTestId('athena-expedition-submit-dont-ask')).toBeTruthy()
   })
 
   test('with row F28 off nothing is asked and nothing shows', async () => {
