@@ -56,7 +56,12 @@ describe('the closed list', () => {
   test('is exactly these calls: a new one changes this test', () => {
     expect(EXPEDITION_CALLS).toEqual({
       listKeys: { method: 'GET', path: '/api/v2/users/{username}/v2_keys' },
+      getProject: { method: 'GET', path: '/api/v2/projects/{project_id}' },
+      listCpuProfiles: { method: 'GET', path: '/api/v2/cpuprofiles', query: ['page_size', 'page_token'] },
+      listGpuProfiles: { method: 'GET', path: '/api/v2/nodelabels', query: ['page_size', 'page_token'] },
       listProjects: { method: 'GET', path: '/api/v2/projects', query: ['page_size', 'page_token', 'search_filter'] },
+      listRuntimes: { method: 'GET', path: '/api/v2/runtimes', query: ['page_size', 'page_token'] },
+      listUsersQuota: { method: 'GET', path: '/api/v2/usersquota', query: ['page_size', 'page_token'] },
       validateKey: { method: 'POST', path: '/api/v2/auth/validate_key' }
     })
     expect(Object.isFrozen(EXPEDITION_CALLS)).toBe(true)

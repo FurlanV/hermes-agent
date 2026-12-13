@@ -20,6 +20,7 @@ import {
   ExpeditionLevelRefused,
   expeditionRefusalRecorder
 } from './expedition-level'
+import { EXPEDITION_SESSION_CHANNELS } from './expedition-session-types'
 import { EXPEDITION_SOCKET_ERRORS, expeditionSocketOps, type ExpeditionSocketOps } from './expedition-socket'
 import { installExpeditionSocketForTest } from './expedition-socket.test-helper'
 import {
@@ -150,7 +151,9 @@ describe('the level', () => {
   })
 
   test('every window channel declares its level, and all of them so far need `read`', () => {
-    expect(Object.keys(EXPEDITION_CHANNEL_LEVELS).sort()).toEqual([...EXPEDITION_CALLED].sort())
+    expect(Object.keys(EXPEDITION_CHANNEL_LEVELS).sort()).toEqual(
+      [...EXPEDITION_CALLED, EXPEDITION_SESSION_CHANNELS.answer, EXPEDITION_SESSION_CHANNELS.pending].sort()
+    )
     expect(new Set(Object.values(EXPEDITION_CHANNEL_LEVELS))).toEqual(new Set(['read']))
   })
 })

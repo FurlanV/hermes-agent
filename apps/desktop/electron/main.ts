@@ -75,6 +75,7 @@ import { installApplicationMenuAfterFirstWindow } from './application-menu-start
 import { installAthenaAppUpdate } from './athena/app-update'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
 import { installAthenaExpedition } from './athena/expedition'
+import { installAthenaExpeditionSessions } from './athena/expedition-agent-session'
 import { installAthenaExpeditionSocket } from './athena/expedition-socket'
 import { hpcSessionAttention } from './athena/hpc-agent-session'
 import { installAthenaHpcBridge } from './athena/hpc-bridge'
@@ -15075,6 +15076,18 @@ const athenaExpedition = installAthenaExpedition({
   log: rememberLog
 })
 
+// Athena (F28 slice 21): the session the agent proposes in a project of the workbench, shown in the app's windows;
+// only an answer from one of them accepts it. Its channels (`athena:expedition:session:*`) are row F28's.
+const athenaExpeditionSessions = installAthenaExpeditionSessions({
+  allWindows: () => BrowserWindow.getAllWindows(),
+  athenaDir: path.join(HERMES_HOME, 'athena'),
+  attention: () => hpcSessionAttention(app, BrowserWindow.getAllWindows()),
+  clientConfig: athenaClientConfig,
+  expedition: athenaExpedition,
+  ipcMain,
+  log: rememberLog
+})
+
 // Athena (F28 slice 14): the second local socket, the one the `athena_expedition` hermes plugin reaches the workbench
 // through. Main listens only while feature row F28 is on, and names it in `$HERMES_HOME/athena/expedition-socket.json`.
 installAthenaExpeditionSocket({
@@ -15082,7 +15095,8 @@ installAthenaExpeditionSocket({
   athenaDir: path.join(HERMES_HOME, 'athena'),
   clientConfig: athenaClientConfig,
   expedition: athenaExpedition,
-  log: rememberLog
+  log: rememberLog,
+  sessions: athenaExpeditionSessions
 })
 
 // Athena (F27 slices 04, 07 and 08): a running Athena asks the athena CLI every hour whether a newer build is served,

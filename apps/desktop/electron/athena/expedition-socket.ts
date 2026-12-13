@@ -16,8 +16,11 @@
 //   switch is turned on, the requests being worked on are answered `paused` at once (`HpcSocketServer.pause`), and
 //   the agent's Expedition dialogs close: a later slice's dialog subscribes with `Expedition.onPause`. Runs on the
 //   workbench go on, and the window's own calls (Test connection, the status bar's read) are not behind the socket.
-// - The operations (`expeditionSocketOps`, one or more per tool of the plugin): `status` (expedition-status-op.ts) and
-//   `projects` (slice 20, expedition-projects.ts).
+// - The operations (`expeditionSocketOps`, one or more per tool of the plugin): `status` (expedition-status-op.ts),
+//   `projects` (slice 20, expedition-projects.ts) and `session` (slice 21, expedition-agent-session.ts: the agent
+//   proposes, only the user's answer in the Athena window accepts). An operation that works in a project declares
+//   `session` (what the user's permission there must allow): it answers `session_required` until the chat has an
+//   accepted session, and `session_read_only` where the permission does not allow it, before any call.
 //   Each declares the level of the role it needs and the agent's tool it serves (`ExpeditionSocketOp`, slice 15):
 //   `admit` refuses one the verified config's level does not allow (`level_not_allowed`, with
 //   `EXPEDITION_LEVEL_REFUSED_TEXT`), after the row, the pause and the operation's name, and the refusal is written
@@ -39,6 +42,11 @@
 
 import type { AthenaClientConfig } from './client-config'
 import type { Expedition } from './expedition'
+import {
+  type ExpeditionAgentSessions,
+  expeditionSessionGate,
+  type ExpeditionSocketCall
+} from './expedition-agent-session'
 import { expeditionConfig } from './expedition-config'
 import {
   EXPEDITION_LEVEL_REFUSED_TEXT,
@@ -48,6 +56,7 @@ import {
   expeditionRefusalRecorder
 } from './expedition-level'
 import { expeditionProjectsOp } from './expedition-projects'
+import type { ExpeditionSessionNeed } from './expedition-session-types'
 import { expeditionStatusOp } from './expedition-status-op'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
@@ -84,19 +93,34 @@ export const EXPEDITION_SOCKET_ERRORS: HpcSocketErrorTexts = Object.freeze({
 export interface ExpeditionSocketOp extends HpcSocketOp {
   /** The level of the role it needs: `read`, or `full` for what writes, submits or stops on the workbench. */
   level: ExpeditionLevel
+  /**
+   * Slice 21: an operation that works in the session's project declares what the user's permission there must allow
+   * (`read`, `operate` or `write`). The socket puts it behind `expeditionSessionGate`: with no accepted session for the
+   * chat it answers `session_required`, and where the permission does not allow it `session_read_only`, before it
+   * runs. It is then given the session (`call.session`). An operation that declares none needs no session.
+   */
+  session?: ExpeditionSessionNeed
   /** The agent's tool it serves, as the plugin names it: what a refusal is recorded under. */
   tool: `expedition_${string}`
+  run: (args: Record<string, unknown>, call: ExpeditionSocketCall) => Promise<Record<string, unknown>>
 }
 
 export type ExpeditionSocketOps = Readonly<Record<string, ExpeditionSocketOp>>
 
 /** The socket's operations over `expedition`, each with its level and its tool. */
-export function expeditionSocketOps(expedition: InstallExpeditionSocketOptions['expedition']): ExpeditionSocketOps {
+export function expeditionSocketOps(
+  expedition: InstallExpeditionSocketOptions['expedition'],
+  sessions: ExpeditionAgentSessions | null = null
+): ExpeditionSocketOps {
   return {
-    // Where Expedition stands: not configured, no key, key refused, unreachable or connected (as whom).
-    status: { ...expeditionStatusOp(expedition), level: 'read', tool: 'expedition_status' },
+    // Where Expedition stands: not configured, no key, key refused, unreachable or connected (as whom), and the chat's
+    // session or its open dialog (slice 21).
+    status: { ...expeditionStatusOp(expedition, sessions), level: 'read', tool: 'expedition_status' },
     // The projects the key's user can see, cut at a cap, with what the user may do in each (slice 20). No session.
-    projects: { ...expeditionProjectsOp(expedition), level: 'read', tool: 'expedition_projects' }
+    projects: { ...expeditionProjectsOp(expedition), level: 'read', tool: 'expedition_projects' },
+    // Slice 21: propose the chat's session; only the user's answer in the Athena window accepts it. Accepting changes
+    // nothing on the workbench, so it needs `read`. With no session store (tests of other rules) there is none.
+    ...(sessions ? { session: { ...sessions.op(), level: 'read', tool: 'expedition_session' } } : {})
   }
 }
 
@@ -127,10 +151,15 @@ export interface InstallExpeditionSocketOptions {
    */
   modelAllowed?: (request: HpcSocketRequest) => boolean
   /**
-   * Tests only: operations added to `expeditionSocketOps`'s (a stand-in operation declared `full`, before a later
-   * slice adds a real one). Main never passes it.
+   * Tests only: operations added to `expeditionSocketOps`'s (a stand-in operation declared `full`, or one that
+   * declares `session`, before a later slice adds a real one). Main never passes it.
    */
   ops?: ExpeditionSocketOps
+  /**
+   * The agents' sessions (slice 21, `installAthenaExpeditionSessions`): the `session` operation, and the gate of every
+   * operation that declares `session`. Without it (tests of other rules) such an operation answers `session_required`.
+   */
+  sessions?: ExpeditionAgentSessions
   platform?: NodeJS.Platform
   runtimeDir?: string
   timings?: Partial<HpcSocketTimings>
@@ -144,7 +173,18 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
     return Boolean(snapshot && snapshot.variant !== 'stock' && featureStates(snapshot.config).flag(EXPEDITION_FEATURE))
   }
 
-  const ops: ExpeditionSocketOps = { ...expeditionSocketOps(options.expedition), ...options.ops }
+  const declared: ExpeditionSocketOps = {
+    ...expeditionSocketOps(options.expedition, options.sessions ?? null),
+    ...options.ops
+  }
+
+  // Slice 21: what works in a project runs only with the chat's accepted session, and only what its permission allows.
+  const ops: ExpeditionSocketOps = Object.fromEntries(
+    Object.entries(declared).map(([name, op]) => [
+      name,
+      op.session ? { ...op, ...expeditionSessionGate(op, op.session, options.sessions ?? null) } : op
+    ])
+  )
 
   // Slice 15: the role's level, from the verified config at each request. A refusal is a policy decision.
   const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })

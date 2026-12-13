@@ -76,6 +76,10 @@ const EXPEDITION_REMOVE = 'athena:expedition:remove'
 const EXPEDITION_TEST = 'athena:expedition:test'
 const EXPEDITION_PAUSE = 'athena:expedition:pause'
 const EXPEDITION_CHANGED = 'athena:expedition:changed'
+// Mirrors EXPEDITION_SESSION_CHANNELS in expedition-session-types.ts (F28 slice 21: the session the agent proposes).
+const EXPEDITION_SESSION_PENDING = 'athena:expedition:session:pending'
+const EXPEDITION_SESSION_ANSWER = 'athena:expedition:session:answer'
+const EXPEDITION_SESSION_CHANGED = 'athena:expedition:session:changed'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -259,6 +263,20 @@ export function exposeAthenaBridge(): void {
 
         return () => {
           ipcRenderer.removeListener(EXPEDITION_CHANGED, listener)
+        }
+      }
+    },
+    // F28 slice 21: the session the agent proposes for a chat on the workbench. `answer` is the user's Accept or
+    // Cancel in the dialog: the only way a session is accepted. The calls reject while feature row F28 is off.
+    expeditionSession: {
+      pending: () => ipcRenderer.invoke(EXPEDITION_SESSION_PENDING),
+      answer: (answer: unknown) => ipcRenderer.invoke(EXPEDITION_SESSION_ANSWER, answer),
+      onChanged: (callback: (requests: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_SESSION_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_SESSION_CHANGED, listener)
         }
       }
     },

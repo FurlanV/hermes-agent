@@ -65,6 +65,38 @@ export const EXPEDITION_CALLS = Object.freeze({
     method: 'GET',
     path: '/api/v2/projects',
     query: Object.freeze(['page_size', 'page_token', 'search_filter'])
+  }),
+  /**
+   * One project (slice 21): the session dialog's project when the agent names one the cut list did not hold, and
+   * the user's permission in it. Only the id, the name and the permission are kept.
+   */
+  getProject: Object.freeze({ method: 'GET', path: '/api/v2/projects/{project_id}' }),
+  /** The workbench's CPU and memory profiles (slice 21), offered in the session dialog: `{cpu_resource_profiles}`. */
+  listCpuProfiles: Object.freeze({
+    method: 'GET',
+    path: '/api/v2/cpuprofiles',
+    query: Object.freeze(['page_size', 'page_token'])
+  }),
+  /** The workbench's GPU profiles (slice 21, node labels), offered in the session dialog: `{accelerator_node_label}`. */
+  listGpuProfiles: Object.freeze({
+    method: 'GET',
+    path: '/api/v2/nodelabels',
+    query: Object.freeze(['page_size', 'page_token'])
+  }),
+  /** The workbench's runtimes (slice 21), offered in the session dialog: `{runtimes}`. Only read, never changed. */
+  listRuntimes: Object.freeze({
+    method: 'GET',
+    path: '/api/v2/runtimes',
+    query: Object.freeze(['page_size', 'page_token'])
+  }),
+  /**
+   * The user's own quota (slice 21), shown beside the sizes in the session dialog: `{user_quota: [{user,
+   * quota_configured, quota_usage}]}`. The one quota path on the list, and only read.
+   */
+  listUsersQuota: Object.freeze({
+    method: 'GET',
+    path: '/api/v2/usersquota',
+    query: Object.freeze(['page_size', 'page_token'])
   })
 } as const satisfies Record<string, ExpeditionCallSpec>)
 

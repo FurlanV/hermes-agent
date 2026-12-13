@@ -20,6 +20,7 @@
 
 import type { Expedition } from './expedition'
 import { type ExpeditionCallFailure, expeditionOpCall, isRecord } from './expedition-call'
+import type { ExpeditionPermission } from './expedition-session-types'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 
 /** The most projects an answer holds. */
@@ -40,8 +41,7 @@ export const EXPEDITION_PROJECTS_DEADLINE_MS = 120_000
 const MAX_TEXT = 256
 const MAX_CHAT_LENGTH = 256
 
-/** What the key's user may do in a project, in the tools' words. */
-export type ExpeditionPermission = 'none' | 'operator' | 'read' | 'write'
+export type { ExpeditionPermission }
 
 /** One project as the agent is told it. */
 export interface ExpeditionProject {

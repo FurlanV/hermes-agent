@@ -20,9 +20,12 @@
 // failure is tried again on the backoff. With no usable key or no workbench nothing is sent.
 //
 // The answer is built here field by field: never the key, never `expiring` nor anything else of the user's key list,
-// and nothing the workbench said but the user name. It never opens a dialog.
+// and nothing the workbench said but the user name. It never opens a dialog. Slice 21 adds the chat's accepted session
+// (`session`: the project, its name, the user's permission and the largest job) and `session_dialog_open`, only when
+// there is one.
 
 import type { Expedition } from './expedition'
+import { type ExpeditionAgentSessions, expeditionChatOf } from './expedition-agent-session'
 import { EXPEDITION_REFUSING } from './expedition-status'
 import type { ExpeditionState } from './expedition-types'
 import type { HpcSocketOp } from './hpc-socket-types'
@@ -66,21 +69,31 @@ export function expeditionStatusOf(state: ExpeditionState): ExpeditionStatusResu
   return null
 }
 
-/** The `status` operation over `expedition`. Its arguments (the chat) are not used yet. */
-export function expeditionStatusOp(expedition: Pick<Expedition, 'readConnection' | 'state'>): HpcSocketOp {
+/**
+ * The `status` operation over `expedition`. Its argument `chat` names the chat whose session it reports (slice 21):
+ * with `sessions`, an answer for a chat that has an accepted session also carries it (`session`), and one whose
+ * session dialog waits says so (`session_dialog_open`); a chat with neither gets neither field.
+ */
+export function expeditionStatusOp(
+  expedition: Pick<Expedition, 'readConnection' | 'state'>,
+  sessions: null | Pick<ExpeditionAgentSessions, 'report'> = null
+): HpcSocketOp {
+  const withSession = (result: ExpeditionStatusResult, args: Record<string, unknown>): Record<string, unknown> =>
+    sessions ? { ...result, ...sessions.report(expeditionChatOf(args)) } : result
+
   return {
     deadlineMs: EXPEDITION_STATUS_DEADLINE_MS,
-    run: async () => {
+    run: async args => {
       const known = expeditionStatusOf(expedition.state())
 
       if (known) {
-        return known
+        return withSession(known, args)
       }
 
       await expedition.readConnection()
 
       // A read that ended neither connected nor refused, or one another read replaced: not reachable now.
-      return expeditionStatusOf(expedition.state()) ?? { status: 'unreachable' }
+      return withSession(expeditionStatusOf(expedition.state()) ?? { status: 'unreachable' }, args)
     }
   }
 }

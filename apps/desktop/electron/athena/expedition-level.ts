@@ -24,6 +24,7 @@
 
 import type { ClientConfigSnapshot } from './client-config-types'
 import { EXPEDITION_DEFAULT_LEVEL, expeditionConfig, type ExpeditionLevel } from './expedition-config'
+import { EXPEDITION_SESSION_CHANNELS } from './expedition-session-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { hpcRefusalRecorder, type HpcRefusalRecorder, type HpcRefusalRecorderOptions } from './hpc-refusal-record'
 
@@ -43,7 +44,11 @@ export const EXPEDITION_CHANNEL_LEVELS: Readonly<Record<string, ExpeditionLevel>
   [EXPEDITION_CHANNELS.remove]: 'read',
   [EXPEDITION_CHANNELS.save]: 'read',
   [EXPEDITION_CHANNELS.status]: 'read',
-  [EXPEDITION_CHANNELS.test]: 'read'
+  [EXPEDITION_CHANNELS.test]: 'read',
+  // Slice 21: the session dialog. Accepting a session changes nothing on the workbench: the level stays the upper
+  // limit of what the agent then does, checked for each of its requests.
+  [EXPEDITION_SESSION_CHANNELS.answer]: 'read',
+  [EXPEDITION_SESSION_CHANNELS.pending]: 'read'
 })
 
 /** Whether a role at `level` may do what needs `needs`: `full` may do all, `read` only what needs `read`. */

@@ -21,6 +21,8 @@ export const EXPEDITION_CALLED = Object.values(EXPEDITION_CHANNELS).filter(
 )
 
 export interface ExpeditionTestApp {
+  /** The app's windows, as main lists them (one). */
+  allWindows: () => never[]
   /** The client config main reads, with what `configure` laid over it (slice 14: the socket reads it too). */
   clientConfig: Pick<AthenaClientConfig, 'snapshot'>
   /**
@@ -30,6 +32,8 @@ export interface ExpeditionTestApp {
   configure: (patch: Record<string, unknown>) => void
   expedition: Expedition
   handlers: Map<string, (...args: unknown[]) => unknown>
+  /** The stand-in `ipcMain`, behind the real IPC policy guard: what a later install (the sessions, slice 21) takes. */
+  ipcMain: never
   /** Call a channel from the window's main frame. */
   invoke: (channel: string, payload?: unknown) => unknown
   /** Every log line. */
@@ -101,8 +105,10 @@ export function installExpeditionForTest(options: ExpeditionTestOptions): Expedi
   const webContents = { isDestroyed: () => false, mainFrame, send: (...args: unknown[]) => sent.push(args) }
   const event = { sender: webContents, senderFrame: mainFrame }
 
+  const allWindows = () => [{ isDestroyed: () => false, webContents } as never]
+
   const expedition = installAthenaExpedition({
-    allWindows: () => [{ isDestroyed: () => false, webContents } as never],
+    allWindows,
     athenaDir: options.athenaDir,
     clientConfig: () => clientConfig,
     credentialCipher: options.cipher ?? testCipher(),
@@ -125,5 +131,16 @@ export function installExpeditionForTest(options: ExpeditionTestOptions): Expedi
     patch = { ...next }
   }
 
-  return { clientConfig, configure, expedition, handlers, invoke, log, sent, webContents }
+  return {
+    allWindows,
+    clientConfig,
+    configure,
+    expedition,
+    handlers,
+    invoke,
+    ipcMain: ipc as never,
+    log,
+    sent,
+    webContents
+  }
 }

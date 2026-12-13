@@ -3033,6 +3033,49 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
     gateway model, and a model that is not on the list). `installExpeditionSocketForTest` stands the rule aside
     (`everyModel`) unless a test passes `checkModels`.
 
+- **The projects (slice 20).** The socket's `projects` operation (`electron/athena/expedition-projects.ts`, level
+  `read`, tool `expedition_projects`, no session): `GET /api/v2/projects` (`listProjects` on the closed list, with
+  `page_size`, `page_token` and `search_filter` `{"name": …}`), a page at a time, cut at
+  `EXPEDITION_PROJECTS_CAP` (50) projects and at most 5 pages; `truncated: true` when there was more. Each project is
+  `{id, name, owner, updated_at, permission}` and nothing else, `permission` being `write` (write or admin),
+  `operator` (only start and stop the jobs it has), `read` or `none` (`expeditionPermissionOf`).
+  - **`Expedition.call(call, {params, query, body})`** is how every tool of the agent reaches the workbench: the
+    configured workbench, the key Athena may send by itself (`usableKey`), main's limits, the closed list. Nothing is
+    sent with no workbench, no key or a refused key. Its end (`electron/athena/expedition-call.ts`) is the 2xx body or
+    one word: `not_configured`, `no_key`, `key_refused` (a 401 also marks the key refused, `markKeyRefused`),
+    `unreachable`, `not_permitted`, `not_found`, `workbench_error`. `expeditionOpCall` turns a request off the closed
+    list into the socket's `bad_request`.
+  - Tests: `electron/athena/expedition-projects.test.ts` (against the stand-in, and the real plugin's tool).
+- **The session (slice 21).** Before the agent works in a project, the user accepts its session in a dialog:
+  `electron/athena/expedition-agent-session.ts` (`ExpeditionAgentSessions`, `installAthenaExpeditionSessions`), the
+  twin of the HPC's without a shell. The values (`ExpeditionSessionValues`, `electron/athena/expedition-session-types.ts`)
+  are the project, the largest job (`cpu` in vCPU, `memory` in GiB, `gpu`) and the runtime its jobs use (or none).
+  - The agent proposes with `expedition_session` (the socket's `session`, level `read`); main reads what the dialog
+    offers (`electron/athena/expedition-session-options.ts`: the projects with the user's permission, the CPU and
+    memory profiles, the GPU profiles, the runtimes and the user's quota, from `getProject`, `listCpuProfiles`,
+    `listGpuProfiles`, `listRuntimes` and `listUsersQuota` on the closed list) and pushes the request on
+    `athena:expedition:session:changed`. **Only the window's answer accepts it** (`athena:expedition:session:answer`,
+    preload `window.athenaDesktop.expeditionSession`); no socket operation or argument can. The answer is checked
+    again against the options the dialog offered.
+  - One accepted session per chat, in memory (`sessions.session(chat)`), and the last values of each project, in
+    memory too, for the short "Same as last time" dialog (`sameAsLast`). The wait is 300 s, then `waiting`; a second
+    proposal joins the open dialog; `expedition_status` reports the chat's `session` and `session_dialog_open`.
+  - **The gates.** An operation that works in a project declares `session: 'read' | 'operate' | 'write'` on its
+    `ExpeditionSocketOp`; the socket puts it behind `expeditionSessionGate`: `{status: 'session_required'}` with no
+    accepted session for the chat, `{status: 'session_read_only', permission}` where the user's permission does not
+    allow it (`expeditionPermissionAllows`: a `read` project allows only `read`, an `operator` one not `write`), both
+    before it runs. It then gets the session as `call.session`. The level is asked first, in `admit`.
+  - The pause closes the open dialogs (`closeDialogs`, through `Expedition.onPause`); removing the key and row F28
+    going off end every session (`drop`).
+  - The dialog: `src/athena/managed/expedition-session-dialog.tsx` (`AthenaExpeditionSessionDialog`, words in
+    `EXPEDITION_SESSION_DIALOG`), mounted in `src/app/contrib/wiring.tsx`, store `src/athena/managed/expedition-session.ts`.
+    It names the models what the agent reads may go to (`expeditionReadSentence`,
+    `src/athena/managed/expedition-model-note.tsx`), shows the user's permission in the project, and offers the
+    workbench's profiles and runtimes in selects with the quota beside them. Its channels are declared `read` in
+    `EXPEDITION_CHANNEL_LEVELS`.
+  - Tests: `electron/athena/expedition-session.test.ts` (against the stand-in, with stand-in operations that declare
+    `session`), `src/athena/managed/expedition-session-dialog.test.tsx`.
+
 ### Upstream files touched (F28)
 
 Keep the F28 diff to these, plus `src/athena/**` and `electron/athena/**`. `managed/diff-scope.test.ts` reads this
@@ -3043,4 +3086,5 @@ table as well as the F02 and F14 ones.
 | `src/app/settings/index.tsx`        | The view `expedition` (`?tab=expedition`), Settings › Expedition: it is in `SETTINGS_VIEWS`, its page (`AthenaExpeditionSettingsPage`) is in `SUBPAGE_VIEWS`, its sidebar entry (`expeditionSettingsNavGroup`) follows "HPC cluster" (or "Model") while `useExpeditionSettingsListed` says Expedition is on, and `useExpeditionSettingsStockFallback` sends a stock build's `?tab=expedition` to the Settings home (F28 slice 10) |
 | `src/app/settings/types.ts`         | `SettingsView` gains `'expedition'` (F28 slice 10)                                                                                                                                                                                                         |
 | `src/app/command-palette/index.tsx` | The Settings rows of the root list and of the Settings search gain `expeditionPaletteEntries()`, the row that opens Settings › Expedition (`set-expedition`, `sp-expedition`) (F28 slice 10)                                                               |
-| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14) |
+| `electron/main.ts`                  | Installs `installAthenaExpedition` (`electron/athena/expedition.ts`): Settings › Expedition's channels, `athena:expedition:*`, row F28's (F28 slice 10), with `electronCredentialCipher(app, safeStorage)` for the user's key (F28 slice 11), and `app` for the status read once the app is ready (F28 slice 13); installs `installAthenaExpeditionSocket` (`electron/athena/expedition-socket.ts`), the second local socket, row F28's, over the same `Expedition` (F28 slice 14); installs `installAthenaExpeditionSessions` (`electron/athena/expedition-agent-session.ts`), the session the agent proposes and only the window accepts, `athena:expedition:session:*`, row F28's, and passes it to the socket (F28 slice 21) |
+| `src/app/contrib/wiring.tsx`        | Mounts `AthenaExpeditionSessionDialog` (`src/athena/managed/expedition-session-dialog.tsx`) beside the HPC dialogs: the session the agent proposes on the workbench, which only this dialog accepts (F28 slice 21) |
