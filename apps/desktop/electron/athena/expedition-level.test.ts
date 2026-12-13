@@ -160,6 +160,7 @@ describe('the level', () => {
       files_read: ['read', 'expedition_files'],
       files_restore: ['full', 'expedition_files'],
       files_write: ['full', 'expedition_files'],
+      jobs: ['read', 'expedition_jobs'],
       projects: ['read', 'expedition_projects'],
       status: ['read', 'expedition_status'],
       transfer: ['full', 'expedition_transfer'],

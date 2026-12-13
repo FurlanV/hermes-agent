@@ -3191,6 +3191,34 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - `expeditionSocketOps` takes `athenaDir` (the Profile is protected); without it there is no transfer operation.
   - Tests: `electron/athena/expedition-transfer.test.ts` (round trip of 3 MB, the card's question, the refusals with
     nothing sent, the limit both ways, level `read`, and the real plugin).
+- **The jobs (slice 28).** `electron/athena/expedition-jobs.ts` (`expeditionJobsOp`): socket operation `jobs` (level
+  `read`, no session, tool `expedition_jobs`), the twin of the HPC's `jobs`. Arguments `project_id` (needed now; slice
+  29's overview with no project fits beside it), `job_id`, and `run_id` with `job_id`; anything else is `bad_request`.
+  - Answers `listed` (the project's jobs, newest change first, at most `EXPEDITION_JOBS_MAX_JOBS`, the latest
+    `EXPEDITION_JOBS_LIST_RUNS` runs of the first `EXPEDITION_JOBS_WITH_RUNS`), `job` (one job and up to
+    `EXPEDITION_JOBS_JOB_RUNS` runs) or `run` (one run, with `output`), or a call's word.
+  - Only these fields (`ExpeditionWireJob`, `ExpeditionWireRun`): a job's id, name, script, `schedule` (`cron`,
+    `timezone`), `runs_after` (the parent job), `environment` (the names of the `environment` JSON text's keys, never a
+    value: `expeditionEnvironmentNames`) and `athena`; a run's id, `state`, `started_at` (`running_at`, else
+    `starting_at`), `ended_at`, and `failure` for a failed or timed-out run. Texts pass the scrubber.
+  - States: `EXPEDITION_RUN_STATES` maps the specification's `EngineStatus` (`ENGINE_TIMEDOUT` is `timed_out`;
+    anything else `unknown`); `EXPEDITION_FINISHED_STATES`, `expeditionRunState`.
+  - Failure reasons: from `GET /api/v2/workloads/executions` (newest end first, at most two pages of 100), the run
+    found by its id in `workload_execution_crn` (the spike checks that, slice 41). `expeditionFailureOf` answers
+    `{kind, sentence}` for `out_of_memory`, `quota`, `runtime_not_found` (`EXPEDITION_FAILURE_SENTENCES`), `timed_out`
+    with no call, `{kind: 'other', reason}` with the workbench's words (one line, 500 characters, scrubbed), or
+    `{kind: 'none'}`.
+  - Athena's jobs: their ids kept in `$HERMES_HOME/athena/expedition-jobs.json` (`electron/athena/expedition-kept-jobs.ts`:
+    `readExpeditionKeptJobs`, `keepExpeditionJob`, `expeditionJobIsAthenas`; mode 0600, newest first, 500 at most), as
+    the plan says (a job has no tag). Slice 30 keeps them on Submit; until then none is marked.
+  - Output: a run of a job Athena did not create answers `output: {status: 'none', why: 'not_athena'}`. For Athena's,
+    the hook `ExpeditionJobsOptions.output` (`ExpeditionRunOutputRequest`: the job, the kept record, the project, the
+    run) is asked; with no reader (until slice 46) `why: 'no_output'`. `expeditionOutputTail` (the key out first, then
+    the last `EXPEDITION_RUN_OUTPUT_BYTES`, 16 KiB, on a whole character) is ready for slice 46's reader; the socket
+    takes the reader as `ExpeditionSocketOpsOptions.runOutput`.
+  - Closed list: `listJobs`, `getJob`, `listJobRuns`, `getJobRun`, `listWorkloadExecutions`.
+  - Tests: `electron/athena/expedition-jobs.test.ts` (the fields, no value of an environment variable, the mark, each
+    failure, the output hook, the real plugin), `electron/athena/expedition-http.test.ts` (the pinned list).
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

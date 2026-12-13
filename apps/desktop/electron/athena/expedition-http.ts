@@ -173,6 +173,39 @@ export const EXPEDITION_CALLS = Object.freeze({
     path: '/api/v2/projects/{project_id}/files/{path}'
   }),
   /**
+   * A project's jobs (slice 28, `expedition_jobs`), a page at a time, the newest change first: `{jobs: [Job],
+   * next_page_token}`. Main passes on only the job's id, name, script, schedule, time zone, the job it runs after and
+   * its environment variables' names, never their values.
+   */
+  listJobs: Object.freeze({
+    method: 'GET',
+    path: '/api/v2/projects/{project_id}/jobs',
+    query: Object.freeze(['page_size', 'page_token', 'search_filter', 'sort'])
+  }),
+  /** One job of a project (slice 28): a `Job`, of which main passes on what `listJobs` does. */
+  getJob: Object.freeze({ method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}' }),
+  /**
+   * A job's runs (slice 28), a page at a time, the newest first: `{job_runs: [JobRun], next_page_token}`. Main
+   * passes on each run's id, state (`EngineStatus`), start and end.
+   */
+  listJobRuns: Object.freeze({
+    method: 'GET',
+    path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs',
+    query: Object.freeze(['page_size', 'page_token', 'search_filter', 'sort'])
+  }),
+  /** One run of a job (slice 28): a `JobRun`, of which main passes on what `listJobRuns` does. */
+  getJobRun: Object.freeze({ method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs/{run_id}' }),
+  /**
+   * The user's workload executions (slice 28): `{workloads, executions: [ExecutionDetails], next_page_token}`. The one
+   * place the workbench gives a run's failure reason; main reads only the reason of the failed runs it answers about,
+   * found by the run's id in the execution's CRN (which the spike checks, slice 41).
+   */
+  listWorkloadExecutions: Object.freeze({
+    method: 'GET',
+    path: '/api/v2/workloads/executions',
+    query: Object.freeze(['page_size', 'page_token', 'search_filter', 'sort'])
+  }),
+  /**
    * The one delete Athena sends (slice 26, decision 8): "Empty trash", the user's own act in the window, which removes
    * one delete's folder of a project's trash for good. Its value is a `trash_path`, which must start with
    * `.athena/trash/` and name something below it; no other call may take one, and no operation of the agent's socket

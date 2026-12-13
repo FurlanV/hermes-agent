@@ -25,7 +25,8 @@
 //   project's trash and back (no operation empties it); a refusal of their rules is recorded under
 //   `expedition_files`), and the transfer's (slice 27, expedition-transfer.ts: `transfer`, level `full`, one file
 //   between the chat's working folder and the session's project, and `transfer_ask`, the hook's question before it;
-//   refusals recorded under `expedition_transfer`). An
+//   refusals recorded under `expedition_transfer`), and `jobs` (slice 28, expedition-jobs.ts, level `read`, no
+//   session: a project's jobs and runs, Athena's marked, a failed run's reason, environment variables by name). An
 //   operation that works in a project declares `session` (what the user's permission there must allow): it answers
 //   `session_required` until the chat has an accepted session, and `session_read_only` where the permission does not
 //   allow it, before any call.
@@ -57,6 +58,7 @@ import {
 } from './expedition-agent-session'
 import { expeditionConfig } from './expedition-config'
 import { expeditionFilesOps } from './expedition-files'
+import { expeditionJobsOp, type ExpeditionJobsOptions } from './expedition-jobs'
 import {
   EXPEDITION_LEVEL_REFUSED_TEXT,
   type ExpeditionLevel,
@@ -127,9 +129,12 @@ export type ExpeditionSocketOps = Readonly<Record<string, ExpeditionSocketOp>>
 export interface ExpeditionSocketOpsOptions {
   /**
    * Slice 27: `$HERMES_HOME/athena`, which names the Profile, a folder the transfer never reads or writes on this
-   * computer. Without it (tests of other rules) there is no `transfer` operation.
+   * computer, and (slice 28) holds the ids of Athena's jobs. Without it (tests of other rules) there is no `transfer`
+   * and no `jobs` operation.
    */
   athenaDir?: string
+  /** Slice 46: the end of a run's output for `jobs` (expedition-jobs.ts `ExpeditionJobsOptions.output`). */
+  runOutput?: ExpeditionJobsOptions['output']
   onRefused?: (tool: ExpeditionSocketOp['tool'], refusal: { code: string; subject: string }) => void
   /** Tests only: the transfer's limits (expedition-transfer.ts). */
   transfer?: Partial<Omit<ExpeditionTransferOptions, 'athenaDir' | 'onRefused'>>
@@ -181,6 +186,17 @@ export function expeditionSocketOps(
       ? {
           transfer: { ...transfer.transfer, level: 'full', session: 'write', tool: 'expedition_transfer' },
           transfer_ask: { ...transfer.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_transfer' }
+        }
+      : {}),
+    // Slice 28: a project's jobs and runs, one job, or one run with its failure reason; Athena's jobs marked. Level
+    // `read`, no session, as `hpc_jobs`.
+    ...(options.athenaDir
+      ? {
+          jobs: {
+            ...expeditionJobsOp(expedition, { athenaDir: options.athenaDir, output: options.runOutput }),
+            level: 'read',
+            tool: 'expedition_jobs'
+          }
         }
       : {})
   }

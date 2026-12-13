@@ -61,12 +61,29 @@ describe('the closed list', () => {
       listFiles: { method: 'GET', path: '/api/v2/projects/{project_id}/files/{path}' },
       listRootFiles: { method: 'GET', path: '/api/v2/projects/{project_id}/files/' },
       listKeys: { method: 'GET', path: '/api/v2/users/{username}/v2_keys' },
+      getJob: { method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}' },
+      getJobRun: { method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs/{run_id}' },
       getProject: { method: 'GET', path: '/api/v2/projects/{project_id}' },
       listCpuProfiles: { method: 'GET', path: '/api/v2/cpuprofiles', query: ['page_size', 'page_token'] },
       listGpuProfiles: { method: 'GET', path: '/api/v2/nodelabels', query: ['page_size', 'page_token'] },
+      listJobRuns: {
+        method: 'GET',
+        path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs',
+        query: ['page_size', 'page_token', 'search_filter', 'sort']
+      },
+      listJobs: {
+        method: 'GET',
+        path: '/api/v2/projects/{project_id}/jobs',
+        query: ['page_size', 'page_token', 'search_filter', 'sort']
+      },
       listProjects: { method: 'GET', path: '/api/v2/projects', query: ['page_size', 'page_token', 'search_filter'] },
       listRuntimes: { method: 'GET', path: '/api/v2/runtimes', query: ['page_size', 'page_token'] },
       listUsersQuota: { method: 'GET', path: '/api/v2/usersquota', query: ['page_size', 'page_token'] },
+      listWorkloadExecutions: {
+        method: 'GET',
+        path: '/api/v2/workloads/executions',
+        query: ['page_size', 'page_token', 'search_filter', 'sort']
+      },
       renameFile: { body: { path: 'path' }, method: 'PATCH', path: '/api/v2/projects/{project_id}/files/{path}' },
       uploadFile: { answer: 'empty', method: 'POST', path: '/api/v2/projects/{project_id}/files', upload: 'path' },
       validateKey: { method: 'POST', path: '/api/v2/auth/validate_key' }
