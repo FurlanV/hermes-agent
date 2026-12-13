@@ -1,7 +1,8 @@
 // F28 slice 13: the Expedition item in the status bar. It is a contribution to `statusBar.right`, so it is on every
 // page; it says "not set up", "key saved", "checking…", the user name, "key refused" and "unreachable" as main's state
 // changes. With no key a click opens Settings › Expedition; otherwise a popover says the state in words. With row F28
-// off, in a stock build, or outside Electron, there is no item.
+// off, in a stock build, or outside Electron, there is no item. Slice 47: a key of the user's that expires within 14
+// days is named in the bar (the soonest date) and in the popover (each key, its date, and how to make a new one).
 // Main is a stand-in (`window.athenaDesktop.expedition`). The bar is the app's own: the contributions of
 // `statusBar.right`, through the feature filter, in `StatusbarControls`.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -24,6 +25,7 @@ import { rowsForEntry } from '../../../electron/athena/feature-registry'
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { allowedStatusbarItems } from './entry-points'
 import { $expedition } from './expedition'
+import { EXPEDITION_EXPIRY } from './expedition-expiry'
 import { EXPEDITION_SETTINGS_HREF } from './expedition-settings-page'
 import {
   EXPEDITION_STATUS,
@@ -221,6 +223,35 @@ describe('the item in the status bar', () => {
 
     expect(label()).toBe('Expedition · key refused')
     expect(item()!.getAttribute('data-athena-expedition-state')).toBe('refused')
+  })
+
+  test('a key that expires within 14 days: the bar names the soonest date, the popover each key and how to replace it', async () => {
+    await start({
+      state: {
+        ...CONNECTED,
+        expiring: [
+          { comment: 'Athena on the laptop', expiresAt: '2026-12-20T12:00:00.000Z' },
+          { comment: '', expiresAt: '2026-12-24T12:00:00.000Z' }
+        ]
+      }
+    })
+
+    expect(label()).toBe(`Expedition · ${USER}· key expires Dec 20`)
+    expect(screen.getByTestId('athena-expedition-status-expiry').textContent).toBe('· key expires Dec 20')
+    await click()
+    expect(screen.getByTestId('athena-expedition-status-expiring').textContent).toBe(
+      'The key "Athena on the laptop" expires on December 20, 2026.' +
+        'A key with no comment expires on December 24, 2026.' +
+        EXPEDITION_EXPIRY.howToReplaceShort
+    )
+  })
+
+  test('with no key near its end there is no warning', async () => {
+    await start({ state: CONNECTED })
+
+    expect(screen.queryByTestId('athena-expedition-status-expiry')).toBeNull()
+    await click()
+    expect(screen.queryByTestId('athena-expedition-status-expiring')).toBeNull()
   })
 
   test('row F28 off: no item', async () => {

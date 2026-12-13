@@ -1,5 +1,5 @@
 /**
- * Settings › Expedition (F28 slices 10, 11 and 12): where a user connects Athena to the hospital's Cloudera AI Workbench
+ * Settings › Expedition (F28 slices 10, 11, 12 and 47): where a user connects Athena to the hospital's Cloudera AI Workbench
  * with their own key. It is a Settings page of its own (expedition-settings-page.tsx).
  *
  * - At the top, under the title, what Expedition is. Then a strip with the state of the key and the workbench's
@@ -15,6 +15,9 @@
  *   saves nothing. The page says in words how it ended (`EXPEDITION_TEST_FAILURES`), or the user the workbench named.
  * - How to make a key, in three steps: a key for Athena alone, with the audience "API" and an expiry date, on the
  *   workbench, which the page opens. Athena never makes, lists or deletes a key itself.
+ * - Before a key expires (slice 47): when one of the user's keys expires within 14 days (`state.expiring`, read by
+ *   main once a day while connected), a warning under the strip names each with its comment and date and says how to
+ *   make a new one. The workbench does not say which key Athena holds, so every key of the user's is named.
  * - Only what main's state says (`$expedition`).
  *
  * Nothing shows while feature row F28 is off, or in a stock build.
@@ -48,6 +51,7 @@ import {
   saveExpeditionKey,
   testExpedition
 } from './expedition'
+import { EXPEDITION_EXPIRY, expeditionExpirySentence } from './expedition-expiry'
 import { useFeatureEntry } from './features'
 import { HpcFieldGroup } from './hpc-field'
 
@@ -367,6 +371,32 @@ function ExpeditionKeyForm({
   )
 }
 
+/** The warning before one of the user's keys expires: each key with its date, and how to make a new one. */
+function ExpeditionExpiryWarning({ state }: { state: ExpeditionState }) {
+  const expiring = state.expiring ?? []
+
+  if (expiring.length === 0) {
+    return null
+  }
+
+  return (
+    <div
+      className="grid gap-1 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 text-xs"
+      data-testid="athena-expedition-expiry"
+      role="status"
+    >
+      <p className="font-medium text-foreground">{EXPEDITION_EXPIRY.title}</p>
+      {expiring.map(key => (
+        <p className="text-foreground" key={`${key.expiresAt} ${key.comment}`}>
+          {expeditionExpirySentence(key)}
+        </p>
+      ))}
+      <p className="text-foreground">{EXPEDITION_EXPIRY.howToReplace}</p>
+      <p className={CAPTION}>{EXPEDITION_EXPIRY.whichKey}</p>
+    </div>
+  )
+}
+
 /** How to make a key on the workbench, in three steps, and the way there. */
 function ExpeditionKeySteps({ baseUrl }: { baseUrl: null | string }) {
   return (
@@ -447,6 +477,7 @@ export function AthenaExpeditionSettings() {
         testable={state.baseUrl !== null && (typed || state.key.saved)}
         typed={typed}
       />
+      <ExpeditionExpiryWarning state={state} />
       <HpcFieldGroup data-testid="athena-expedition-group-key" title={EXPEDITION_SETTINGS.groupKey}>
         <ExpeditionKeyForm onProblem={setProblem} onValue={setValue} problem={problem} state={state} value={value} />
       </HpcFieldGroup>

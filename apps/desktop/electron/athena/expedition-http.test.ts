@@ -55,6 +55,7 @@ const calls = (): { method: string; name: string; path: string }[] =>
 describe('the closed list', () => {
   test('is exactly these calls: a new one changes this test', () => {
     expect(EXPEDITION_CALLS).toEqual({
+      listKeys: { method: 'GET', path: '/api/v2/users/{username}/v2_keys' },
       validateKey: { method: 'POST', path: '/api/v2/auth/validate_key' }
     })
     expect(Object.isFrozen(EXPEDITION_CALLS)).toBe(true)
@@ -178,6 +179,31 @@ describe('a request off the list is refused inside the Desktop and nothing is se
 
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(workbench.requests).toEqual([])
+  })
+
+  test('a user name that does not pass its pattern: the key list is not asked for', async () => {
+    const workbench = await standin()
+    const target = { baseUrl: workbench.url, ca: workbench.ca }
+
+    for (const username of ['', '..', '../projects', 'researcher1/..', 'a?b', 'a#b', 'a:b', 'a/b']) {
+      expect(
+        refusal(() => expeditionRequest(target, 'listKeys', KEY, { params: { username } })),
+        username
+      ).toBe('bad_parameter')
+    }
+
+    expect(refusal(() => expeditionRequest(target, 'listKeys', KEY, { params: {} as never }))).toBe('bad_parameter')
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(workbench.requests).toEqual([])
+
+    // A good one is put in the path, and only that call goes.
+    expect(await expeditionRequest(target, 'listKeys', KEY, { params: { username: 'researcher1' } })).toMatchObject({
+      status: 200
+    })
+    expect(workbench.requests.map(request => `${request.method} ${request.path}`)).toEqual([
+      'GET /api/v2/users/researcher1/v2_keys'
+    ])
   })
 
   test('the message names no value', () => {

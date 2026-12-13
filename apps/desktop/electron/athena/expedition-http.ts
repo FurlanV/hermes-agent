@@ -50,7 +50,12 @@ export interface ExpeditionCallSpec {
  */
 export const EXPEDITION_CALLS = Object.freeze({
   /** Test connection (slice 12): is the key good for the API, and whose is it. Answers `{valid, username, message}`. */
-  validateKey: Object.freeze({ method: 'POST', path: '/api/v2/auth/validate_key' })
+  validateKey: Object.freeze({ method: 'POST', path: '/api/v2/auth/validate_key' }),
+  /**
+   * The user's keys (slice 47), read once a day while connected for their expiry dates: `{keys: [{key_id,
+   * created_at, expiry_date, comments, audiences}]}`, never a key itself. Only the dates and comments are kept.
+   */
+  listKeys: Object.freeze({ method: 'GET', path: '/api/v2/users/{username}/v2_keys' })
 } as const satisfies Record<string, ExpeditionCallSpec>)
 
 export type ExpeditionCall = keyof typeof EXPEDITION_CALLS

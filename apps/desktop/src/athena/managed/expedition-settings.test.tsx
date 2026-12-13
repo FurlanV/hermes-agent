@@ -5,6 +5,7 @@
 // page says in three steps how to make a key (the audience "API", an expiry date) and opens the workbench.
 // Slice 12: "Test connection" asks main, with the saved key or the one in the field (saved by main only when the
 // workbench takes it, and the field is then cleared), and says in words how it ended, or the user the workbench named.
+// Slice 47: a key of the user's that expires within 14 days is named with its date, and how to make a new one.
 // Main is a stand-in (`window.athenaDesktop.expedition`); electron/athena/expedition-credential.test.ts and
 // expedition-connection.test.ts cover main.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -21,6 +22,7 @@ import {
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { $expedition, $expeditionTest } from './expedition'
+import { EXPEDITION_EXPIRY } from './expedition-expiry'
 import { AthenaExpeditionSettings, EXPEDITION_KEY_PROBLEMS, EXPEDITION_SETTINGS } from './expedition-settings'
 import { installFeaturePolicy } from './feature-policy'
 import { LUNA, managedSnapshot } from './managed-models-fixture'
@@ -385,6 +387,33 @@ describe('Test connection', () => {
 
     fireEvent.click(testButton())
     await waitFor(async () => expect((await result()).textContent).toBe(EXPEDITION_SETTINGS.testFailed))
+  })
+})
+
+describe('before a key expires (slice 47)', () => {
+  const SOON = { comment: 'Athena on the laptop', expiresAt: '2026-12-20T12:00:00.000Z' }
+  const NO_COMMENT = { comment: '', expiresAt: '2026-12-24T12:00:00.000Z' }
+
+  test('a key that expires within 14 days is named with its date, with how to make a new one', async () => {
+    const fake = fakeMain({ canSave: true, saved: true })
+    const plain = fake.state
+    fake.state = () => ({ ...plain(), expiring: [SOON, NO_COMMENT] })
+    await renderPage(fake)
+
+    const warning = await screen.findByTestId('athena-expedition-expiry')
+
+    expect(warning.textContent).toContain(EXPEDITION_EXPIRY.title)
+    expect(warning.textContent).toContain('The key "Athena on the laptop" expires on December 20, 2026.')
+    expect(warning.textContent).toContain('A key with no comment expires on December 24, 2026.')
+    expect(warning.textContent).toContain(EXPEDITION_EXPIRY.howToReplace)
+    expect(EXPEDITION_EXPIRY.title).toBe('A workbench key expires within 14 days')
+    expect(EXPEDITION_EXPIRY.howToReplace).toMatch(/Make a key for Athena/)
+  })
+
+  test('with no key near its end there is no warning', async () => {
+    await renderPage(fakeMain({ canSave: true, saved: true }))
+
+    expect(screen.queryByTestId('athena-expedition-expiry')).toBeNull()
   })
 })
 

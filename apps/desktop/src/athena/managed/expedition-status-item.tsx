@@ -1,5 +1,5 @@
 /**
- * The Expedition item in the status bar (F28 slice 13): on every page it says whether Expedition is connected to the
+ * The Expedition item in the status bar (F28 slices 13 and 47): on every page it says whether Expedition is connected to the
  * workbench.
  *
  * - It is a contribution to `statusBar.right` (`installExpeditionStatusItem`, from boot.ts), with no edit to an
@@ -12,6 +12,9 @@
  *   (electron/athena/expedition-status.ts).
  * - With no key, a click opens Settings › Expedition. Otherwise it opens a popover with the state in words and
  *   "Open settings".
+ * - When one of the user's keys expires within 14 days (slice 47, `ExpeditionState.expiring`), the bar adds "key
+ *   expires <date>" for the soonest, in the warning colour, and the popover names each key with its date and says how
+ *   to make a new one.
  */
 
 import { useStore } from '@nanostores/react'
@@ -31,6 +34,7 @@ import {
 } from '../../../electron/athena/expedition-types'
 
 import { $expedition, $expeditionOn, connectExpedition } from './expedition'
+import { EXPEDITION_EXPIRY, expeditionExpiryLabel, expeditionExpirySentence } from './expedition-expiry'
 import { openExpeditionSettings } from './expedition-settings-page'
 
 export const EXPEDITION_STATUS = {
@@ -139,6 +143,8 @@ export function ExpeditionStatusItem() {
   }
 
   const itemState = expeditionItemState(state)
+  const expiring = itemState === 'not_set_up' ? [] : (state.expiring ?? [])
+  const expiry = expeditionExpiryLabel(expiring)
 
   const content = (
     <>
@@ -146,6 +152,11 @@ export function ExpeditionStatusItem() {
       <span className="truncate">
         {EXPEDITION_STATUS.name} · {expeditionStatusLabel(state)}
       </span>
+      {expiry ? (
+        <span className="truncate text-amber-600 dark:text-amber-400" data-testid="athena-expedition-status-expiry">
+          · {expiry}
+        </span>
+      ) : null}
     </>
   )
 
@@ -181,6 +192,16 @@ export function ExpeditionStatusItem() {
           <p className="text-foreground" data-testid="athena-expedition-status-sentence">
             {expeditionStatusSentence(state)}
           </p>
+          {expiring.length > 0 ? (
+            <div className="grid gap-1" data-testid="athena-expedition-status-expiring">
+              {expiring.map(key => (
+                <p className="text-amber-600 dark:text-amber-400" key={`${key.expiresAt} ${key.comment}`}>
+                  {expeditionExpirySentence(key)}
+                </p>
+              ))}
+              <p className="text-(--ui-text-tertiary)">{EXPEDITION_EXPIRY.howToReplaceShort}</p>
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             <Button
               onClick={() => {

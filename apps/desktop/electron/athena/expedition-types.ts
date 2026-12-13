@@ -86,6 +86,21 @@ export type ExpeditionConnection =
   | { state: 'checking' }
   | { state: 'connected'; username: string }
 
+/** How many days ahead a key's expiry is warned of (slice 47). */
+export const EXPEDITION_EXPIRY_WARNING_DAYS = 14
+
+/**
+ * One of the user's workbench keys that expires within `EXPEDITION_EXPIRY_WARNING_DAYS` (slice 47): its comment and
+ * its expiry date, nothing else. The workbench does not say which listed key is the saved one, so every key of the
+ * user's that expires soon is named. For the window only: never for the agent.
+ */
+export interface ExpeditionExpiringKey {
+  /** The comment the user gave the key on the workbench, cut short; empty when it has none. */
+  comment: string
+  /** When it expires, as an ISO 8601 time. */
+  expiresAt: string
+}
+
 /**
  * What the window is told of Expedition. Never the key, nor any part of it.
  */
@@ -95,6 +110,11 @@ export interface ExpeditionState {
    * yet, a refused key).
    */
   connection?: ExpeditionConnection
+  /**
+   * The user's keys that expire soon, the soonest first (slice 47): read once a day while connected. Left out when
+   * none does, or before the list was read.
+   */
+  expiring?: ExpeditionExpiringKey[]
   /**
    * The workbench's address, from the signed client config (`expedition.base_url`). The page shows it and never asks
    * for it. Null when the config's section is one Athena refuses: Expedition is then not configured on this laptop.

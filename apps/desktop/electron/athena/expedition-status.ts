@@ -39,6 +39,11 @@ export interface ExpeditionStatusOptions {
   log?: (line: string) => void
   /** The workbench refused the key: keep it, and send it no more. */
   markRefused: () => void
+  /**
+   * Told what a read or a test found, each time (slice 47 reads the user's key list while connected). Not told of
+   * `checking`, nor of `forget`.
+   */
+  onConnection?: (connection: ExpeditionConnection | null) => void
   /** Tell the windows: called after each change this makes by itself. */
   onChange: () => void
   /** Where a read goes: null when no workbench is configured. */
@@ -160,12 +165,14 @@ export class ExpeditionStatus {
     }
 
     this.connection = { failure: outcome.failure, state: 'unreachable' }
+    this.options.onConnection?.(this.connection)
     this.retryLater()
   }
 
   private settle(connection: ExpeditionConnection | null): void {
     this.failures = 0
     this.connection = connection
+    this.options.onConnection?.(connection)
   }
 
   private retryLater(): void {

@@ -95,6 +95,10 @@ function saveKeyBefore(baseUrl: string): void {
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+/** The status reads the stand-in saw (once connected, main also reads the key list: slice 47). */
+const statusReads = (standin: ExpeditionStandin) =>
+  standin.requests.filter(request => request.path === '/api/v2/auth/validate_key')
+
 const pushed = (app: ReturnType<typeof start>): ExpeditionState[] =>
   app.sent.filter(([channel]) => channel === EXPEDITION_CHANNELS.changed).map(([, state]) => state as ExpeditionState)
 
@@ -124,7 +128,7 @@ describe('the status read at launch', () => {
     await vi.waitFor(() =>
       expect(app.expedition.state().connection).toEqual({ state: 'connected', username: 'researcher1' })
     )
-    expect(standin.requests).toHaveLength(1)
+    expect(statusReads(standin)).toHaveLength(1)
     expect(standin.requests[0]).toMatchObject({
       body: '{"audience":"API"}',
       keyMatched: true,
@@ -143,7 +147,7 @@ describe('the status read at launch', () => {
 
     // Once: connected, nothing more is read.
     await pause(100)
-    expect(standin.requests).toHaveLength(1)
+    expect(statusReads(standin)).toHaveLength(1)
     expect(app.log.filter(line => line.includes('status read'))).toEqual([
       '[athena] expedition: status read: connected'
     ])
@@ -187,7 +191,7 @@ describe('the status read at launch', () => {
       () => expect(app.expedition.state().connection).toEqual({ state: 'connected', username: 'researcher1' }),
       { timeout: 3000 }
     )
-    expect(standin.requests).toHaveLength(1)
+    expect(statusReads(standin)).toHaveLength(1)
     expect(app.expedition.state().key).toEqual({ canSave: true, saved: true })
     expect(app.log.filter(line => line.includes('status read'))[0]).toBe(
       '[athena] expedition: status read: unreachable'
@@ -205,7 +209,7 @@ describe('the status read at launch', () => {
     // The third read has ended (not only reached the stand-in).
     await vi.waitFor(
       () => {
-        expect(standin.requests).toHaveLength(3)
+        expect(statusReads(standin)).toHaveLength(3)
         expect(app.log.filter(line => line.includes('status read'))).toHaveLength(3)
       },
       { timeout: 3000 }
@@ -218,7 +222,7 @@ describe('the status read at launch', () => {
 
     // The third wait is the long one: no fourth read yet.
     await pause(300)
-    expect(standin.requests).toHaveLength(3)
+    expect(statusReads(standin)).toHaveLength(3)
   })
 
   test('a key the workbench refuses is kept, marked refused, and not sent again, not even after a restart', async () => {
@@ -231,14 +235,14 @@ describe('the status read at launch', () => {
 
     await vi.waitFor(() => expect(app.expedition.state().key).toEqual({ canSave: true, refused: true, saved: true }))
     expect(app.expedition.state()).not.toHaveProperty('connection')
-    expect(standin.requests).toHaveLength(1)
+    expect(statusReads(standin)).toHaveLength(1)
 
     await pause(200)
-    expect(standin.requests).toHaveLength(1)
+    expect(statusReads(standin)).toHaveLength(1)
 
     start(standin.url, { backoffMs: [30] })
     await pause(200)
-    expect(standin.requests).toHaveLength(1)
+    expect(statusReads(standin)).toHaveLength(1)
   })
 
   test('removing the key while a read waits drops it', async () => {
@@ -249,7 +253,7 @@ describe('the status read at launch', () => {
 
     const app = start(standin.url, { backoffMs: [150] })
 
-    await vi.waitFor(() => expect(standin.requests).toHaveLength(1))
+    await vi.waitFor(() => expect(statusReads(standin)).toHaveLength(1))
     await vi.waitFor(() => expect(app.expedition.state().connection?.state).toBe('unreachable'))
     app.invoke(EXPEDITION_CHANNELS.remove)
     expect(app.expedition.state()).toEqual({
@@ -258,7 +262,7 @@ describe('the status read at launch', () => {
     })
 
     await pause(400)
-    expect(standin.requests).toHaveLength(1)
+    expect(statusReads(standin)).toHaveLength(1)
   })
 
   test('a new key forgets what was known of the old one, and is not read until it is tested', async () => {
@@ -272,7 +276,7 @@ describe('the status read at launch', () => {
     app.invoke(EXPEDITION_CHANNELS.save, { key: `${KEY}-new` })
     expect(app.expedition.state()).not.toHaveProperty('connection')
     await pause(100)
-    expect(standin.requests).toHaveLength(1)
+    expect(statusReads(standin)).toHaveLength(1)
   })
 
   test('the user`s Test connection stands for a read: it shows the user, and an unreachable test is tried again', async () => {
@@ -291,7 +295,7 @@ describe('the status read at launch', () => {
     await vi.waitFor(() =>
       expect(app.expedition.state().connection).toEqual({ state: 'connected', username: 'researcher1' })
     )
-    expect(standin.requests).toHaveLength(2)
+    expect(statusReads(standin)).toHaveLength(2)
   })
 
   test('with row F28 off a start sends nothing, even with a key saved', async () => {

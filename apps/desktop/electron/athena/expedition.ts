@@ -1,5 +1,5 @@
-// Athena Expedition in Electron main (F28 slices 10, 11, 12 and 13): what Settings › Expedition shows, the user's key,
-// Test connection, and the connection the status bar shows.
+// Athena Expedition in Electron main (F28 slices 10 to 13 and 47): what Settings › Expedition shows, the user's key,
+// Test connection, the connection the status bar shows, and a warning before a key expires.
 //
 // - The workbench's address is the signed client config's (`expedition.base_url`, expedition-config.ts), read each
 //   time it is asked for, so a config sync takes effect with no restart. The user cannot change it: a typed address
@@ -19,6 +19,9 @@
 //   key (`readAtLaunch`); with none, or one marked refused, nothing is sent. A refused read marks the key; an
 //   unreachable workbench is read again on a backoff. A Test connection of the saved key stands for a read; saving or
 //   removing a key forgets what was known. The state carries it as `connection` (never the key).
+// - Before a key expires (slice 47, expedition-key-expiry.ts): once a day while connected, main reads the user's key
+//   list and tells the window, as `expiring`, the comment and expiry date of each key that expires within 14 days.
+//   Nothing else of the list leaves main, and it is for the window only: never for the agent.
 // - The workbench is trusted as the system trusts it. Tests reach the stand-in (expedition-standin.ts) through
 //   `workbench` (its address, which has a port the config refuses, and its authority); main never sets it.
 // - Over guarded IPC (`athena:expedition:status|save|remove|test`, pushed on `athena:expedition:changed`). The
@@ -35,6 +38,7 @@ import { expeditionConfig } from './expedition-config'
 import { validateExpeditionKey } from './expedition-connection'
 import { ExpeditionCredential } from './expedition-credential'
 import type { ExpeditionHttpLimits, ExpeditionTarget } from './expedition-http'
+import { ExpeditionKeyExpiry, type ExpeditionKeyExpiryTimings, readExpeditionKeyList } from './expedition-key-expiry'
 import { EXPEDITION_REFUSING, ExpeditionStatus, type ExpeditionStatusTimings } from './expedition-status'
 import {
   checkExpeditionKey,
@@ -65,6 +69,8 @@ export interface ExpeditionOptions {
   httpLimits?: Partial<ExpeditionHttpLimits>
   /** Tests only: the backoff of the status read (expedition-status.ts), shorter than half a minute. */
   statusTimings?: Partial<ExpeditionStatusTimings>
+  /** Tests only: how often the key list is read while connected (expedition-key-expiry.ts), shorter than a day. */
+  expiryTimings?: Partial<ExpeditionKeyExpiryTimings>
   /**
    * Tests only: the stand-in workbench in place of the config's address (its own has a port, which the config refuses),
    * and its authority in place of the system's. Main never sets it: there the config's address and the system's trust
@@ -81,15 +87,32 @@ export class Expedition {
   private testing: null | Promise<ExpeditionTestResult> = null
   /** The connection with the saved key, read at launch and on a backoff (slice 13). */
   private readonly status: ExpeditionStatus
+  /** The user's keys that expire soon, read once a day while connected (slice 47). */
+  private readonly expiry: ExpeditionKeyExpiry
 
   constructor(private readonly options: ExpeditionOptions) {
     this.log = options.log ?? (() => {})
+    this.expiry = new ExpeditionKeyExpiry({
+      key: () => options.credential.usableKey(),
+      list: (target, key, username) => readExpeditionKeyList(target, key, username, options.httpLimits),
+      log: this.log,
+      onChange: () => void this.changed(),
+      target: () => this.target(),
+      timings: options.expiryTimings
+    })
     this.status = new ExpeditionStatus({
       check: (target, key) => validateExpeditionKey(target, key, options.httpLimits),
       key: () => options.credential.usableKey(),
       log: this.log,
       markRefused: () => options.credential.markRefused(),
       onChange: () => void this.changed(),
+      onConnection: connection => {
+        if (connection?.state === 'connected') {
+          this.expiry.whileConnected(connection.username)
+        } else {
+          this.expiry.pause()
+        }
+      },
       target: () => this.target(),
       timings: options.statusTimings
     })
@@ -108,8 +131,14 @@ export class Expedition {
   state(): ExpeditionState {
     const key = this.options.credential.state()
     const connection = key.saved && !key.refused ? this.status.current() : null
+    const expiring = key.saved ? this.expiry.current() : []
 
-    return { baseUrl: this.baseUrl(), ...(connection ? { connection } : {}), key }
+    return {
+      baseUrl: this.baseUrl(),
+      ...(connection ? { connection } : {}),
+      ...(expiring.length > 0 ? { expiring: expiring.map(item => ({ ...item })) } : {}),
+      key
+    }
   }
 
   /**
@@ -134,6 +163,7 @@ export class Expedition {
     this.options.credential.save(checked.key)
     // A new key: nothing is known of it until it is read or tested.
     this.status.forget()
+    this.expiry.forget()
 
     return { ok: true, state: this.changed() }
   }
@@ -225,6 +255,7 @@ export class Expedition {
   remove(): ExpeditionState {
     this.options.credential.remove()
     this.status.forget()
+    this.expiry.forget()
 
     for (const listener of this.removedListeners) {
       listener()
@@ -299,6 +330,8 @@ export interface InstallExpeditionOptions {
   httpLimits?: Partial<ExpeditionHttpLimits>
   /** Tests only (see `ExpeditionOptions.statusTimings`). */
   statusTimings?: Partial<ExpeditionStatusTimings>
+  /** Tests only (see `ExpeditionOptions.expiryTimings`). */
+  expiryTimings?: Partial<ExpeditionKeyExpiryTimings>
   /** Tests only: the stand-in workbench and its authority (see `ExpeditionOptions.workbench`). Main never sets it. */
   workbench?: ExpeditionTarget
   ipcMain: Pick<IpcMain, 'handle'>
@@ -323,6 +356,7 @@ export function installAthenaExpedition(options: InstallExpeditionOptions): Expe
       enabled: rowOn,
       log: options.log
     }),
+    expiryTimings: options.expiryTimings,
     httpLimits: options.httpLimits,
     log: options.log,
     onChange: state => {

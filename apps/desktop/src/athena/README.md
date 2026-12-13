@@ -2918,6 +2918,24 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-status.test.ts` (against the stand-in: no key sends nothing, one read and the
     user, off the VPN and back at the same address, the backoff, a refusal and a restart, remove and replace, row F28
     off), `src/athena/managed/expedition-status-item.test.tsx`.
+- **Before a key expires (slice 47).** Once a day while connected, main reads the user's key list,
+  `GET /api/v2/users/{username}/v2_keys` (the closed list's `listKeys`, a read; the user name is the one
+  `validate_key` answered), in `electron/athena/expedition-key-expiry.ts` (`readExpeditionKeyList`,
+  `ExpeditionKeyExpiry`, held by `Expedition`). Of each key only its comment (one line, at most 200 characters) and
+  its expiry date are kept; the keys that expire within 14 days (`EXPEDITION_EXPIRY_WARNING_DAYS`), the soonest first,
+  are told to the window as `ExpeditionState.expiring` (`ExpeditionExpiringKey {comment, expiresAt}`), left out when
+  none does. The workbench does not say which listed key is the saved one, so every key of the user's is named.
+  - The first read is made when a status read or a passing Test connection finds the connection, the next a day after
+    (`EXPEDITION_KEY_EXPIRY_TIMINGS.everyMs`), and only while connected (`ExpeditionStatus`'s `onConnection` drives
+    `whileConnected` and `pause`). A failed read keeps the last warnings and is tried a day later. Saving or removing
+    a key forgets them. The log says only `key list read: <word>`; nothing of the list is written to a file.
+  - The warnings are for the window only: never for the agent. A later slice that reports Expedition to the agent
+    (the socket's status) must not carry `expiring`.
+  - Settings › Expedition shows a warning under the strip (`athena-expedition-expiry`): each key's comment and date,
+    how to make a new one, and why every key is named. The status item adds "· key expires <date>" for the soonest,
+    and its popover names each key (`src/athena/managed/expedition-expiry.ts`, words in `EXPEDITION_EXPIRY`).
+  - Tests: `electron/athena/expedition-key-expiry.test.ts` (against the stand-in's `keys`),
+    `src/athena/managed/expedition-settings.test.tsx`, `src/athena/managed/expedition-status-item.test.tsx`.
 - **The closed list (slice 45).** `EXPEDITION_CALLS` in `electron/athena/expedition-http.ts` is every call Athena
   makes to the workbench: a method, a path with a `{name}` for each value, and the query names the call takes. A
   caller names a call and gives the values (`params`, `query`); `expeditionRequest` refuses anything else before a
