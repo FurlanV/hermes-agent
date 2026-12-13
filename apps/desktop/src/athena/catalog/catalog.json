@@ -957,7 +957,8 @@
       },
       "provides": {
         "tools": [
-          "expedition_status"
+          "expedition_status",
+          "expedition_projects"
         ],
         "toolsets": [
           "expedition"
@@ -967,7 +968,7 @@
       "review": {
         "at": "2026-12-13",
         "by": "claude-code/implement-plan",
-        "notes": "F28 slice 14: one tool, expedition_status, with no arguments, which asks the Athena Desktop over its local Expedition socket whether the workbench is set up, whether the user's key is saved and accepted, and as which user, and answers not configured, no key, key refused, unreachable or connected (the user). It never opens a dialog. The key stays in the Desktop; the plugin holds none, no tool takes one and no answer carries one. With no Desktop running it says so. Experimental and off by default for every role, so it is on for none until an admin lists it for a role (tools.available and tools.experimental). Awaiting human review."
+        "notes": "F28 slice 14: one tool, expedition_status, with no arguments, which asks the Athena Desktop over its local Expedition socket whether the workbench is set up, whether the user's key is saved and accepted, and as which user, and answers not configured, no key, key refused, unreachable or connected (the user). It never opens a dialog. The key stays in the Desktop; the plugin holds none, no tool takes one and no answer carries one. With no Desktop running it says so. Experimental and off by default for every role, so it is on for none until an admin lists it for a role (tools.available and tools.experimental). F28 slice 20 adds expedition_projects, level read, no session: the projects the user can see on the workbench, cut at 50, each with its id, name, owner, last change and what the user may do in it, and nothing else of a project. Awaiting human review."
       },
       "roles": [
         "researcher",
@@ -975,7 +976,7 @@
         "trainee",
         "admin"
       ],
-      "sha256": "2dcdae7cada85395d32cee9c25a3c7256e6621c7c972478005679251e82b413e",
+      "sha256": "a209896fb7f9e4ef7045c95bb9d07e2c6d9cd5f1dd17bba83a0fd73de3dda8a3",
       "skill": {
         "path": "skills/expedition",
         "sha256": "0ece8b659d6957968a0e656b79c65e2be7eeac1d74481973dafaa47ecdae3e65"
