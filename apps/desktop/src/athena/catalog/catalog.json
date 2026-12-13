@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.12.27",
+  "catalog_version": "2026.12.28",
   "entries": {
     "browser": {
       "category": "built-in",
@@ -938,6 +938,57 @@
       "title": "Variant data",
       "user_toggle": true,
       "version": "1.2.0"
+    },
+    "expedition": {
+      "category": "built-in",
+      "default_on": false,
+      "group": "Research",
+      "icon": "server",
+      "id": "expedition",
+      "kind": "plugin",
+      "owner": "athena-team",
+      "permissions": {
+        "data": [],
+        "executes_code": false,
+        "filesystem": "none",
+        "network": [
+          "the Cloudera AI Workbench of the client config (expedition.base_url), through the Athena Desktop"
+        ]
+      },
+      "provides": {
+        "tools": [
+          "expedition_status"
+        ],
+        "toolsets": [
+          "expedition"
+        ]
+      },
+      "requires_hermes": ">=5dd2a3a334",
+      "review": {
+        "at": "2026-12-13",
+        "by": "claude-code/implement-plan",
+        "notes": "F28 slice 14: one tool, expedition_status, with no arguments, which asks the Athena Desktop over its local Expedition socket whether the workbench is set up, whether the user's key is saved and accepted, and as which user, and answers not configured, no key, key refused, unreachable or connected (the user). It never opens a dialog. The key stays in the Desktop; the plugin holds none, no tool takes one and no answer carries one. With no Desktop running it says so. Experimental and off by default for every role, so it is on for none until an admin lists it for a role (tools.available and tools.experimental). Awaiting human review."
+      },
+      "roles": [
+        "researcher",
+        "clinician",
+        "trainee",
+        "admin"
+      ],
+      "sha256": "2dcdae7cada85395d32cee9c25a3c7256e6621c7c972478005679251e82b413e",
+      "skill": {
+        "path": "skills/expedition",
+        "sha256": "0ece8b659d6957968a0e656b79c65e2be7eeac1d74481973dafaa47ecdae3e65"
+      },
+      "source": {
+        "package": "athena_expedition",
+        "version": "0.1.0"
+      },
+      "status": "experimental",
+      "summary": "Lets the agent work on the hospital's Cloudera AI Workbench for you, with your own key, which the Athena Desktop holds.",
+      "title": "Expedition",
+      "user_toggle": true,
+      "version": "0.1.0"
     },
     "files": {
       "category": "built-in",
