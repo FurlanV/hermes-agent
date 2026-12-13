@@ -34,7 +34,9 @@
 //   channels are feature row F28's: they are not registered while the row is off, and each call asks the row again.
 //   Only the main frame of
 //   one of the app's own windows may call them, and never in a stock build (`expeditionWindowChannel`, the twin of
-//   the HPC's `hpcWindowChannel`).
+//   the HPC's `hpcWindowChannel`). Each channel also declares the level of the role it needs
+//   (`EXPEDITION_CHANNEL_LEVELS`, slice 15, expedition-level.ts): a call the verified config's level does not allow is
+//   refused with a fixed text and recorded in `policy-decisions.jsonl` with surface `expedition`.
 
 import type { BrowserWindow, IpcMain } from 'electron'
 
@@ -45,6 +47,15 @@ import { validateExpeditionKey } from './expedition-connection'
 import { ExpeditionCredential } from './expedition-credential'
 import type { ExpeditionHttpLimits, ExpeditionTarget } from './expedition-http'
 import { ExpeditionKeyExpiry, type ExpeditionKeyExpiryTimings, readExpeditionKeyList } from './expedition-key-expiry'
+import {
+  EXPEDITION_CHANNEL_LEVELS,
+  type ExpeditionLevel,
+  expeditionLevelAllows,
+  expeditionLevelOf,
+  ExpeditionLevelRefused,
+  expeditionRefusalRecorder,
+  type ExpeditionRefusedId
+} from './expedition-level'
 import { readExpeditionPaused, writeExpeditionPaused } from './expedition-settings'
 import { EXPEDITION_REFUSING, ExpeditionStatus, type ExpeditionStatusTimings } from './expedition-status'
 import {
@@ -355,15 +366,27 @@ export class Expedition {
   }
 }
 
+/** How the window's channels check the role's level (slice 15). */
+export interface ExpeditionChannelLevels {
+  /** The level each channel needs (default `EXPEDITION_CHANNEL_LEVELS`; a channel not listed needs `full`). */
+  levels?: Readonly<Record<string, ExpeditionLevel>>
+  /** Told of every call the level refused (main records it). */
+  onRefused?: (channel: string) => void
+}
+
 /**
  * A handler for one of the window's channels of Expedition. The channels are row F28's (`ipc:athena:expedition:*`):
  * the IPC guard registers them only while the row lets it, and each call asks the row again, in an Athena build.
- * And each call must come from the main frame of one of the app's own windows.
+ * And each call must come from the main frame of one of the app's own windows. Then the role's level, from the
+ * verified config at each call, must allow what the channel declares it needs (slice 15).
  */
 export function expeditionWindowChannel(
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>,
-  live: () => readonly Window[]
+  live: () => readonly Window[],
+  level: ExpeditionChannelLevels = {}
 ) {
+  const levels = level.levels ?? EXPEDITION_CHANNEL_LEVELS
+
   return <T>(channel: string, run: (payload: unknown) => T) =>
     (event?: unknown, payload?: unknown): T => {
       const current = clientConfig()?.snapshot() ?? null
@@ -379,6 +402,14 @@ export function expeditionWindowChannel(
         from.senderFrame !== from.sender?.mainFrame
       ) {
         throw new Error(policyRefusalMessage('ipc', channel))
+      }
+
+      // Slice 15: a channel that declares no level needs `full`.
+      const needs = Object.hasOwn(levels, channel) ? levels[channel] : undefined
+
+      if (!expeditionLevelAllows(expeditionLevelOf(current), needs)) {
+        level.onRefused?.(channel)
+        throw new ExpeditionLevelRefused()
       }
 
       return run(payload)
@@ -444,7 +475,12 @@ export function installAthenaExpedition(options: InstallExpeditionOptions): Expe
 
   // The channels are row F28's, so the IPC guard registers them only while the row lets it (policy-seams.ts).
   // Under `managed.features: report` it registers them whatever the row says: each call asks the row again.
-  const guarded = expeditionWindowChannel(options.clientConfig, live)
+  // Slice 15: and the role's level must allow what each declares; a refusal is a policy decision.
+  const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
+
+  const guarded = expeditionWindowChannel(options.clientConfig, live, {
+    onRefused: channel => recordRefusal(channel as ExpeditionRefusedId, { code: 'level_not_allowed', subject: 'ipc' })
+  })
 
   options.ipcMain.handle(
     EXPEDITION_CHANNELS.status,

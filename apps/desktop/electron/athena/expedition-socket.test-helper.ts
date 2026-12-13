@@ -8,7 +8,7 @@ import path from 'node:path'
 
 import { expect, vi } from 'vitest'
 
-import { EXPEDITION_SOCKET_FILES, installAthenaExpeditionSocket } from './expedition-socket'
+import { EXPEDITION_SOCKET_FILES, type ExpeditionSocketOps, installAthenaExpeditionSocket } from './expedition-socket'
 import { type ExpeditionTestApp, type ExpeditionTestOptions, installExpeditionForTest } from './expedition.test-helper'
 import type { HpcSocketServer } from './hpc-socket'
 import { type Pointer, request } from './hpc-socket.test-helper'
@@ -24,6 +24,8 @@ export interface ExpeditionSocketTestOptions extends Omit<ExpeditionTestOptions,
   ca: string
   /** Default: row F28 on. */
   features?: Record<string, string>
+  /** Stand-in operations added to the socket's (slice 15: one declared `full`). */
+  socketOps?: ExpeditionSocketOps
 }
 
 export interface ExpeditionSocketTestApp extends ExpeditionTestApp {
@@ -44,8 +46,10 @@ export async function installExpeditionSocketForTest(
 ): Promise<ExpeditionSocketTestApp> {
   const features = options.features ?? { F28: 'on' }
 
+  const { socketOps, ...rest } = options
+
   const app = installExpeditionForTest({
-    ...options,
+    ...rest,
     features,
     install: {
       httpLimits: { timeoutMs: 1500 },
@@ -63,6 +67,7 @@ export async function installExpeditionSocketForTest(
     clientConfig: () => app.clientConfig,
     expedition: app.expedition,
     log: line => app.log.push(line),
+    ops: socketOps,
     timings: EXPEDITION_SOCKET_FAST
   })
 

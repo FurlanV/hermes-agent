@@ -16,16 +16,32 @@
 //   switch is turned on, the requests being worked on are answered `paused` at once (`HpcSocketServer.pause`), and
 //   the agent's Expedition dialogs close: a later slice's dialog subscribes with `Expedition.onPause`. Runs on the
 //   workbench go on, and the window's own calls (Test connection, the status bar's read) are not behind the socket.
-// - The operations (one per tool of the plugin): `status` (expedition-status-op.ts). The
-//   model rule (slice 17) is not here yet: every model's request is admitted.
+// - The operations (`expeditionSocketOps`, one or more per tool of the plugin): `status` (expedition-status-op.ts).
+//   Each declares the level of the role it needs and the agent's tool it serves (`ExpeditionSocketOp`, slice 15):
+//   `admit` refuses one the verified config's level does not allow (`level_not_allowed`, with
+//   `EXPEDITION_LEVEL_REFUSED_TEXT`), after the row, the pause and the operation's name, and the refusal is written
+//   to `policy-decisions.jsonl` with surface `expedition` (expedition-level.ts). The level is read for every request,
+//   so a config sync that changes it takes effect at once. The model rule (slice 17) is not here yet: every model's
+//   request is admitted.
+//
+// To add an operation (a later slice): write it as an `HpcSocketOp`, and add it to `expeditionSocketOps` with its
+// `level` (`read` for what only reads, `full` for what writes, submits or stops) and its `tool` (the plugin's tool
+// name), e.g. `projects: { ...expeditionProjectsOp(expedition), level: 'read', tool: 'expedition_projects' }`.
 
 import type { AthenaClientConfig } from './client-config'
 import type { Expedition } from './expedition'
+import {
+  EXPEDITION_LEVEL_REFUSED_TEXT,
+  type ExpeditionLevel,
+  expeditionLevelAllows,
+  expeditionLevelOf,
+  expeditionRefusalRecorder
+} from './expedition-level'
 import { expeditionStatusOp } from './expedition-status-op'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
 import { HpcSocketServer, type HpcSocketTimings } from './hpc-socket'
-import type { HpcSocketErrorTexts, HpcSocketFiles } from './hpc-socket-types'
+import type { HpcSocketErrorTexts, HpcSocketFiles, HpcSocketOp } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
 
 /** The Expedition socket's files: `expedition-socket.json` and `expedition.sock`, and the stem of the others. */
@@ -39,6 +55,7 @@ export const EXPEDITION_SOCKET_FILES: HpcSocketFiles = Object.freeze({
 export const EXPEDITION_SOCKET_ERRORS: HpcSocketErrorTexts = Object.freeze({
   bad_request: 'Athena could not read this Expedition request.',
   failed: 'Athena could not carry out this Expedition request.',
+  level_not_allowed: EXPEDITION_LEVEL_REFUSED_TEXT,
   model_not_allowed:
     'The Expedition tools do not work with the model this chat is on: the administrator allows them only for certain models. Nothing was sent to the workbench. Stop working on the workbench. Tell the user to switch this chat to a model that may use Expedition, and do not try to reach the workbench another way.',
   paused:
@@ -51,6 +68,24 @@ export const EXPEDITION_SOCKET_ERRORS: HpcSocketErrorTexts = Object.freeze({
   unknown_op: 'This version of the Athena Desktop app does not know this Expedition request. Update Athena.'
 })
 
+/** One operation of the Expedition socket: the HPC's operation, with what it needs and whom it serves (slice 15). */
+export interface ExpeditionSocketOp extends HpcSocketOp {
+  /** The level of the role it needs: `read`, or `full` for what writes, submits or stops on the workbench. */
+  level: ExpeditionLevel
+  /** The agent's tool it serves, as the plugin names it: what a refusal is recorded under. */
+  tool: `expedition_${string}`
+}
+
+export type ExpeditionSocketOps = Readonly<Record<string, ExpeditionSocketOp>>
+
+/** The socket's operations over `expedition`, each with its level and its tool. */
+export function expeditionSocketOps(expedition: InstallExpeditionSocketOptions['expedition']): ExpeditionSocketOps {
+  return {
+    // Where Expedition stands: not configured, no key, key refused, unreachable or connected (as whom).
+    status: { ...expeditionStatusOp(expedition), level: 'read', tool: 'expedition_status' }
+  }
+}
+
 export interface InstallExpeditionSocketOptions {
   /** `on('will-quit')`: the socket and its pointer file go with the app. */
   app: { on: (event: 'will-quit', listener: () => void) => unknown }
@@ -60,6 +95,11 @@ export interface InstallExpeditionSocketOptions {
   /** Expedition in main (`installAthenaExpedition`): the key, the workbench, the connection and the pause. */
   expedition: Pick<Expedition, 'onPause' | 'paused' | 'readConnection' | 'state'>
   log: (line: string) => void
+  /**
+   * Tests only: operations added to `expeditionSocketOps`'s (a stand-in operation declared `full`, before a later
+   * slice adds a real one). Main never passes it.
+   */
+  ops?: ExpeditionSocketOps
   platform?: NodeJS.Platform
   runtimeDir?: string
   timings?: Partial<HpcSocketTimings>
@@ -73,17 +113,25 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
     return Boolean(snapshot && snapshot.variant !== 'stock' && featureStates(snapshot.config).flag(EXPEDITION_FEATURE))
   }
 
+  const ops: ExpeditionSocketOps = { ...expeditionSocketOps(options.expedition), ...options.ops }
+
+  // Slice 15: the role's level, from the verified config at each request. A refusal is a policy decision.
+  const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
+  const opOf = (name: string): ExpeditionSocketOp | undefined => (Object.hasOwn(ops, name) ? ops[name] : undefined)
+
   const server = new HpcSocketServer({
     athenaDir: options.athenaDir,
     enabled,
     errors: EXPEDITION_SOCKET_ERRORS,
     files: EXPEDITION_SOCKET_FILES,
     label: 'expedition socket',
+    levelAllowed: request =>
+      expeditionLevelAllows(expeditionLevelOf(options.clientConfig()?.snapshot() ?? null), opOf(request.op)?.level),
     log: options.log,
-    ops: {
-      // Where Expedition stands: not configured, no key, key refused, unreachable or connected (as whom).
-      status: expeditionStatusOp(options.expedition)
-    },
+    // The operation was found before the level is asked: it names the tool.
+    onLevelRefused: request =>
+      recordRefusal(opOf(request.op)?.tool ?? 'expedition_status', { code: 'level_not_allowed', subject: request.op }),
+    ops,
     paused: () => options.expedition.paused,
     platform: options.platform,
     runtimeDir: options.runtimeDir,

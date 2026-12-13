@@ -25,7 +25,9 @@
 // - The log names the listen path, a refused request and errors; never the token, a proof, or a request's arguments.
 // - The server is not the HPC's alone (F28 slice 05): its files (`HpcSocketOptions.files`), its error texts
 //   (`errors`) and its name in the log (`label`) are options, with the HPC's as the defaults, and its operations and
-//   checks were options already. A second server with its own pointer file can listen beside the HPC's.
+//   checks were options already. A second server with its own pointer file can listen beside the HPC's. The
+//   Expedition server also checks the role's level (`levelAllowed`, F28 slice 15), after the operation is found; the
+//   HPC's passes none.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
@@ -123,6 +125,14 @@ export interface HpcSocketOptions {
   modelAllowed?: (request: HpcSocketRequest) => boolean
   /** Told of every request refused `model_not_allowed`: main records it and tells the window. */
   onModelRefused?: (request: HpcSocketRequest) => void
+  /**
+   * Whether the user's role may run the request's operation (F28 slice 15: the Expedition socket's level). Asked for
+   * every request after its operation is found; a refusal is answered `level_not_allowed` and handed to
+   * `onLevelRefused`. A check that throws refuses too. Absent: every operation may (the HPC's server).
+   */
+  levelAllowed?: (request: HpcSocketRequest) => boolean
+  /** Told of every request refused `level_not_allowed`: main records it. */
+  onLevelRefused?: (request: HpcSocketRequest) => void
   /** Told of every request admitted (F26 slice 16: the chat that used the cluster is marked). Never throws out. */
   onAdmitted?: (request: HpcSocketRequest) => void
   /** Whether the user has paused the agent's cluster access. Asked for every request (default: never). */
@@ -395,6 +405,14 @@ export class HpcSocketServer {
     }
   }
 
+  private levelAllowed(request: HpcSocketRequest): boolean {
+    try {
+      return this.options.levelAllowed?.(request) ?? true
+    } catch {
+      return false
+    }
+  }
+
   /**
    * Every request passes here before its operation runs, whatever it asks for: the one place for what main checks
    * of all of them. Answers the operation, or throws the fixed error the request gets instead.
@@ -417,6 +435,12 @@ export class HpcSocketServer {
 
     if (!Object.hasOwn(this.options.ops, request.op)) {
       throw new HpcSocketError('unknown_op')
+    }
+
+    // F28 slice 15: an operation the role's level does not allow, once it is known which one it is.
+    if (this.options.levelAllowed && !this.levelAllowed(request)) {
+      this.options.onLevelRefused?.(request)
+      throw new HpcSocketError('level_not_allowed')
     }
 
     try {

@@ -2993,6 +2993,27 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
     the listeners, the file and a restart, Test connection while paused, the channel off with the row and in a stock
     build, the real plugin's words), `src/athena/managed/expedition-settings.test.tsx`;
     `electron/athena/expedition-socket.test-helper.ts` installs main with the socket for the tests.
+- **The level (slice 15).** `electron/athena/expedition-level.ts`. The role's level is
+  `expeditionConfig(snapshot).level` (`expeditionLevelOf`; `read` for a section Athena refuses), read from the
+  verified snapshot at every request and call, so a config sync takes effect with no restart. `full` allows all,
+  `read` only what needs `read` (`expeditionLevelAllows`); what declares nothing needs `full`.
+  - Socket: each operation is an `ExpeditionSocketOp` (`HpcSocketOp` plus `level` and `tool`, the plugin's tool
+    name) in `expeditionSocketOps` (`electron/athena/expedition-socket.ts`); `status` is `read`. `HpcSocketServer`
+    gained `levelAllowed` / `onLevelRefused` and the word `level_not_allowed`, asked in `admit` after the row, the
+    pause, the model rule and the operation's name; the HPC's server passes none, so its answers are unchanged. A
+    later slice adds its operation with its level, e.g. `projects: { ...expeditionProjectsOp(expedition), level:
+    'read', tool: 'expedition_projects' }`.
+  - Window: each channel declares its level in `EXPEDITION_CHANNEL_LEVELS`; `expeditionWindowChannel` checks it
+    after its own checks and throws `ExpeditionLevelRefused`. Every channel so far is `read` (the key, Test
+    connection, the pause); a later slice's Stop, Restore or "Empty trash" channel is declared `full` there.
+  - A refusal answers `EXPEDITION_LEVEL_REFUSED_TEXT` ("An administrator sets what each role may do there") and is
+    written to `policy-decisions.jsonl` by `expeditionRefusalRecorder` (the HPC's `hpcRefusalRecorder` with
+    `surface: 'expedition'`), once per ten minutes for the same decision: `{"source": "desktop", "kind": "tool",
+    "id": "<expedition_* tool or athena:expedition:* channel>", "action": "refused", "mode": "enforce", "surface":
+    "expedition", "target": "level_not_allowed:<operation or ipc>"}`. Never the key, an argument or a path.
+  - athena's `athena_expedition` also leaves out of the model's tools those a `read` role cannot use (cosmetic).
+  - Tests: `electron/athena/expedition-level.test.ts` (a stand-in operation and a stand-in channel declared `full`,
+    under `read` and `full`, a config sync, the order of the checks, the record and its coalescing).
 
 ### Upstream files touched (F28)
 
