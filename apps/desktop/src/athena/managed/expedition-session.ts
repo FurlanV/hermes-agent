@@ -7,12 +7,15 @@
  *   It stays empty while feature row F28 is off, in a stock build and outside Electron.
  * - `answerExpeditionSession` hands the user's Accept or Cancel to main, which checks the values again. A session takes
  *   effect in main only, and only on this answer.
+ * - `$expeditionChatSessions` (slice 22) is the chats that have an accepted session, with their project's name, as main
+ *   lists them: what the label by the chat input names (expedition-session-label.tsx). Empty while row F28 is off.
  */
 
 import { atom } from 'nanostores'
 
 import type {
   AthenaExpeditionSessionApi,
+  ExpeditionChatSession,
   ExpeditionSessionAnswer,
   ExpeditionSessionAnswerResult,
   ExpeditionSessionRequest
@@ -20,7 +23,7 @@ import type {
 
 import { $expeditionOn } from './expedition'
 
-export type { ExpeditionSessionRequest }
+export type { ExpeditionChatSession, ExpeditionSessionRequest }
 
 /** The proposed sessions waiting for the user, oldest first. */
 export const $expeditionSessionRequests = atom<ExpeditionSessionRequest[]>([])
@@ -82,6 +85,49 @@ export function connectExpeditionSessions(): () => void {
         .then(setRequests, () => {})
     } else {
       $expeditionSessionRequests.set([])
+    }
+  })
+
+  return () => {
+    offChanged()
+    offOn()
+  }
+}
+
+/** The chats that have an accepted session (slice 22), as main lists them. */
+export const $expeditionChatSessions = atom<ExpeditionChatSession[]>([])
+
+const isChatSession = (value: unknown): value is ExpeditionChatSession =>
+  Boolean(value) &&
+  typeof value === 'object' &&
+  ((value as ExpeditionChatSession).chat === null || typeof (value as ExpeditionChatSession).chat === 'string') &&
+  typeof (value as ExpeditionChatSession).projectName === 'string'
+
+function setChatSessions(value: unknown): void {
+  $expeditionChatSessions.set($expeditionOn.get() && Array.isArray(value) ? value.filter(isChatSession) : [])
+}
+
+/**
+ * Follow the chats that have an accepted session (slice 22). Returns the unsubscribe; a no-op without the bridge
+ * (outside Electron).
+ */
+export function connectExpeditionChatSessions(): () => void {
+  const api = sessionApi()
+
+  if (!api) {
+    return () => {}
+  }
+
+  const offChanged = api.onSessionsChanged(setChatSessions)
+
+  // As for the requests: ask each time the row comes on, forget when it goes.
+  const offOn = $expeditionOn.subscribe(on => {
+    if (on) {
+      void Promise.resolve()
+        .then(() => api.sessions())
+        .then(setChatSessions, () => {})
+    } else {
+      $expeditionChatSessions.set([])
     }
   })
 

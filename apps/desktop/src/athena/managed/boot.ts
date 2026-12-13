@@ -11,6 +11,7 @@ import { connectAppUpdate } from '../update/update-store'
 import { connectClientConfig } from './client-config'
 import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
+import { installExpeditionSessionLabel } from './expedition-session-label'
 import { installExpeditionStatusItem } from './expedition-status-item'
 import { installFeaturePolicy } from './feature-policy'
 import { installHiddenRowsStyle } from './hidden-rows'
@@ -55,6 +56,8 @@ connectHpcModelRefusals()
 connectHpcClusterChats()
 // F28 slice 13: the Expedition item in the status bar, while row F28 is on.
 installExpeditionStatusItem()
+// F28 slice 22: the label by the chat input of a chat that has an Expedition session, while row F28 is on.
+installExpeditionSessionLabel()
 // F27 slices 05 and 06: main's update state, for the update item in the status bar and the card in About.
 connectAppUpdate()
 installAppUpdateStatusItem()

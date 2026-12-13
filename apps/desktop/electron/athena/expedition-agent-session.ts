@@ -32,6 +32,9 @@
 // - "Pause Expedition access" closes the open dialogs (answered `closed`) and no answer is taken while it is on; the
 //   accepted sessions are kept. Removing the key and row F28 going off close the dialogs and end every session
 //   (`drop`). The last values of each project are kept: they are not a session.
+// - The windows are told which chats have a session, with the project's name (slice 22, `chats`, on
+//   `athena:expedition:session:sessions` and pushed on `…:sessions-changed`), for the label by the chat input. Names
+//   only: no channel acts on a session.
 // - The key is in none of this, and the log names that a session was proposed, accepted or cancelled, never a value.
 
 import { randomBytes } from 'node:crypto'
@@ -47,6 +50,7 @@ import {
   checkExpeditionSessionValues,
   EXPEDITION_SESSION_CHANNELS,
   EXPEDITION_SESSION_FIELDS,
+  type ExpeditionChatSession,
   type ExpeditionPermission,
   expeditionPermissionAllows,
   type ExpeditionSessionAnswerResult,
@@ -242,6 +246,11 @@ export class ExpeditionAgentSessions {
   /** Every accepted session, for the window. */
   accepted(): ExpeditionAcceptedSession[] {
     return [...this.sessions.values()]
+  }
+
+  /** The chats that have an accepted session, with their project's name: what the label by the chat input shows. */
+  chats(): ExpeditionChatSession[] {
+    return this.accepted().map(session => ({ chat: session.chat, projectName: session.projectName }))
   }
 
   /** Tell `listener` when the accepted sessions changed. Returns the removal. */
@@ -642,6 +651,19 @@ export function installAthenaExpeditionSessions(options: InstallExpeditionSessio
     EXPEDITION_SESSION_CHANNELS.answer,
     guarded(EXPEDITION_SESSION_CHANNELS.answer, payload => sessions.answer(payload))
   )
+
+  // Slice 22: the chats that have a session, for the label by the chat input, asked and pushed after each change.
+  options.ipcMain.handle(
+    EXPEDITION_SESSION_CHANNELS.sessions,
+    guarded(EXPEDITION_SESSION_CHANNELS.sessions, () => sessions.chats())
+  )
+  sessions.onSessionsChange(() => {
+    const chats = sessions.chats()
+
+    for (const win of live()) {
+      win.webContents.send(EXPEDITION_SESSION_CHANNELS.sessionsChanged, chats)
+    }
+  })
 
   return sessions
 }

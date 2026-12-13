@@ -102,7 +102,9 @@ function fakeMain(requests: ExpeditionSessionRequest[] = []): FakeMain {
           listener = () => {}
         }
       }),
-      pending: vi.fn(async () => main.requests)
+      onSessionsChanged: vi.fn(() => () => {}),
+      pending: vi.fn(async () => main.requests),
+      sessions: vi.fn(async () => [])
     },
     push: next => {
       main.requests = next

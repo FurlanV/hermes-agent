@@ -3076,6 +3076,18 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-session.test.ts` (against the stand-in, with stand-in operations that declare
     `session`), `src/athena/managed/expedition-session-dialog.test.tsx`.
 
+- **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
+  (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
+  `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it
+  names "Expedition" and the project, and nothing else: no popover, no button, no action; a `Tip` gives the whole
+  name, never a native `title=`. A chat with an HPC session and an Expedition session shows both. Main lists the chats
+  that have a session, with their project's name (`ExpeditionAgentSessions.chats()`, `ExpeditionChatSession`), on
+  `athena:expedition:session:sessions` (level `read`) and pushes it on `athena:expedition:session:sessions-changed`
+  after each change (an Accept, the key removed, row F28 off); the renderer's copy is `$expeditionChatSessions`
+  (`connectExpeditionChatSessions`, `src/athena/managed/expedition-session.ts`).
+  - Tests: `src/athena/managed/expedition-session-label.test.tsx` (the app's `ChatBar`),
+    `electron/athena/expedition-session.test.ts`.
+
 ### Upstream files touched (F28)
 
 Keep the F28 diff to these, plus `src/athena/**` and `electron/athena/**`. `managed/diff-scope.test.ts` reads this

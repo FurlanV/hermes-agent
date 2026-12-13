@@ -531,6 +531,34 @@ describe.skipIf(!posix)('a session is proposed by the agent and accepted only in
     expect(() => app.invoke(EXPEDITION_SESSION_CHANNELS.pending)).toThrow()
   })
 
+  test('the windows are told which chats have a session, with the project`s name, and when one ends (slice 22)', async () => {
+    const standin = await standinWith()
+    const app = await start(standin)
+    const [pipelines] = standin.projectList()
+
+    const told = () =>
+      app.sent.filter(([channel]) => channel === EXPEDITION_SESSION_CHANNELS.sessionsChanged).map(([, list]) => list)
+
+    expect(app.invoke(EXPEDITION_SESSION_CHANNELS.sessions)).toEqual([])
+
+    const first = await propose(app, { chat: 'chat-1', project_id: pipelines!.id })
+
+    // A dialog that waits is no session yet.
+    expect(told()).toEqual([])
+    accept(app, first.request.id, first.request.values)
+    await first.answer
+
+    expect(app.invoke(EXPEDITION_SESSION_CHANNELS.sessions)).toEqual([{ chat: 'chat-1', projectName: 'Pipelines' }])
+    expect(told().at(-1)).toEqual([{ chat: 'chat-1', projectName: 'Pipelines' }])
+
+    // Names only: nothing of the sizes, the permission or the key.
+    expect(JSON.stringify(told())).not.toMatch(/cpu|memory|permission|runtime/)
+
+    app.invoke(EXPEDITION_CHANNELS.remove)
+    expect(told().at(-1)).toEqual([])
+    expect(app.invoke(EXPEDITION_SESSION_CHANNELS.sessions)).toEqual([])
+  })
+
   test('the session the agent is told holds only the named values', () => {
     expect(
       expeditionWireSession({

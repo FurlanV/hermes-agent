@@ -48,7 +48,9 @@ export const EXPEDITION_CHANNEL_LEVELS: Readonly<Record<string, ExpeditionLevel>
   // Slice 21: the session dialog. Accepting a session changes nothing on the workbench: the level stays the upper
   // limit of what the agent then does, checked for each of its requests.
   [EXPEDITION_SESSION_CHANNELS.answer]: 'read',
-  [EXPEDITION_SESSION_CHANNELS.pending]: 'read'
+  [EXPEDITION_SESSION_CHANNELS.pending]: 'read',
+  // Slice 22: the chats that have a session, for the label by the chat input.
+  [EXPEDITION_SESSION_CHANNELS.sessions]: 'read'
 })
 
 /** Whether a role at `level` may do what needs `needs`: `full` may do all, `read` only what needs `read`. */

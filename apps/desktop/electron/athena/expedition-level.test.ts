@@ -152,7 +152,12 @@ describe('the level', () => {
 
   test('every window channel declares its level, and all of them so far need `read`', () => {
     expect(Object.keys(EXPEDITION_CHANNEL_LEVELS).sort()).toEqual(
-      [...EXPEDITION_CALLED, EXPEDITION_SESSION_CHANNELS.answer, EXPEDITION_SESSION_CHANNELS.pending].sort()
+      [
+        ...EXPEDITION_CALLED,
+        EXPEDITION_SESSION_CHANNELS.answer,
+        EXPEDITION_SESSION_CHANNELS.pending,
+        EXPEDITION_SESSION_CHANNELS.sessions
+      ].sort()
     )
     expect(new Set(Object.values(EXPEDITION_CHANNEL_LEVELS))).toEqual(new Set(['read']))
   })

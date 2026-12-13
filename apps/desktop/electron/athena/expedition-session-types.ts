@@ -44,8 +44,23 @@ export const EXPEDITION_SESSION_CHANNELS = Object.freeze({
   /** main → every window: the open requests, after each change. */
   changed: 'athena:expedition:session:changed',
   /** renderer → main: the open requests (a window that opened, or reloaded, after one was made). */
-  pending: 'athena:expedition:session:pending'
+  pending: 'athena:expedition:session:pending',
+  /**
+   * renderer → main (slice 22): the chats that have an accepted session, each with its project's name, for the label
+   * by the chat input. Names only: nothing here acts on a session.
+   */
+  sessions: 'athena:expedition:session:sessions',
+  /** main → every window (slice 22): the same list, after each change. */
+  sessionsChanged: 'athena:expedition:session:sessions-changed'
 } as const)
+
+/** A chat that has an accepted session, as the label by the chat input names it (slice 22). */
+export interface ExpeditionChatSession {
+  /** Hermes's id of the chat; null for the Profile's session (a request with no chat id). */
+  chat: null | string
+  /** The name of the session's project. */
+  projectName: string
+}
 
 export type ExpeditionSessionField = 'cpu' | 'gpu' | 'memory' | 'projectId' | 'runtime'
 
@@ -156,7 +171,11 @@ export type ExpeditionSessionAnswerResult =
 export interface AthenaExpeditionSessionApi {
   answer: (answer: ExpeditionSessionAnswer) => Promise<ExpeditionSessionAnswerResult>
   onChanged: (callback: (requests: ExpeditionSessionRequest[]) => void) => () => void
+  /** Slice 22: follow the chats that have an accepted session. */
+  onSessionsChanged: (callback: (sessions: ExpeditionChatSession[]) => void) => () => void
   pending: () => Promise<ExpeditionSessionRequest[]>
+  /** Slice 22: the chats that have an accepted session. */
+  sessions: () => Promise<ExpeditionChatSession[]>
 }
 
 // ── The rules ───────────────────────────────────────────────────────────────

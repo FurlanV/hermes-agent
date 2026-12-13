@@ -80,6 +80,8 @@ const EXPEDITION_CHANGED = 'athena:expedition:changed'
 const EXPEDITION_SESSION_PENDING = 'athena:expedition:session:pending'
 const EXPEDITION_SESSION_ANSWER = 'athena:expedition:session:answer'
 const EXPEDITION_SESSION_CHANGED = 'athena:expedition:session:changed'
+const EXPEDITION_SESSION_SESSIONS = 'athena:expedition:session:sessions'
+const EXPEDITION_SESSION_SESSIONS_CHANGED = 'athena:expedition:session:sessions-changed'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -277,6 +279,16 @@ export function exposeAthenaBridge(): void {
 
         return () => {
           ipcRenderer.removeListener(EXPEDITION_SESSION_CHANGED, listener)
+        }
+      },
+      // Slice 22: the chats that have a session, with their project's name, for the label by the chat input.
+      sessions: () => ipcRenderer.invoke(EXPEDITION_SESSION_SESSIONS),
+      onSessionsChanged: (callback: (sessions: unknown) => void) => {
+        const listener = (_event: unknown, next: unknown) => callback(next)
+        ipcRenderer.on(EXPEDITION_SESSION_SESSIONS_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(EXPEDITION_SESSION_SESSIONS_CHANGED, listener)
         }
       }
     },
