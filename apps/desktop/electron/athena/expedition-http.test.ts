@@ -104,6 +104,11 @@ describe('the closed list', () => {
         query: ['page_size', 'page_token', 'search_filter', 'sort']
       },
       renameFile: { body: { path: 'path' }, method: 'PATCH', path: '/api/v2/projects/{project_id}/files/{path}' },
+      stopJobRun: {
+        fields: [],
+        method: 'POST',
+        path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs/{run_id}:stop'
+      },
       updateJob: {
         fields: [
           'name',

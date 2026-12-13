@@ -3370,6 +3370,23 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   - Tests: `electron/athena/expedition-submit.test.ts` (the body; nothing before Submit, old and new, the PATCH body;
     always asks for a job Athena did not create; a new wrapper for Athena's job; refusals; a parent taken away),
     `src/athena/managed/expedition-submit-dialog.test.tsx`.
+- **Stop a run (slice 34).** `electron/athena/expedition-cancel.ts`, `expeditionCancelOps(expedition, {athenaDir,
+  onRefused, log})`: socket operations `cancel` and `cancel_ask` (level `full`, tool `expedition_cancel`), the twins
+  of the HPC's `cancel` and `cancel_ask` (`hpc-job-list.ts`). **No session**, as `hpc_cancel` needs none: the run is
+  named by `project_id`, `job_id` and `run_id`, which `expedition_jobs` lists across the user's projects; the
+  workbench's own permission still applies (`not_permitted`).
+  - `cancel`: main confirms on the workbench whose the run is (`getJobRun` and `getJob`, `expeditionRunUser`: the
+    run's creator, else its job's) and refuses another user's run (`refused`, `code: 'other_user'`), recorded as
+    `other_user:run` under `expedition_cancel`; a run that names no user is `owner_unknown`; a run that ended is
+    `already_ended` with its state. Otherwise it sends the closed list's new `stopJobRun` (`POST
+    .../runs/{run_id}:stop`, an empty body) and answers `stopped` with `athena` (the job's id is kept) and the state.
+    Athena never deletes a job or a run.
+  - `cancel_ask`: `{project_id, job_id}` → `{athena}` from the kept ids, without the workbench: the plugin's hook
+    shows no card for a run of a job Athena created, and a card for any other run of the user's. The card is not a
+    boundary; main's rule is the user's runs only.
+  - Tests: `electron/athena/expedition-cancel.test.ts` (Athena's run with no card, another of the user's, another
+    user's refused and recorded, an ended run, bad arguments, level `read`, the real plugin's tool and hook),
+    `electron/athena/expedition-level.test.ts`, `electron/athena/expedition-http.test.ts`.
 - **The label by the chat input (slice 22, decision 12).** `src/athena/managed/expedition-session-label.tsx`
   (`installExpeditionSessionLabel`, from `boot.ts`; contribution `athena-expedition-session-label` to
   `composer.actions`, while row F28 is on), as the HPC chip is. In a chat that has an accepted Expedition session it

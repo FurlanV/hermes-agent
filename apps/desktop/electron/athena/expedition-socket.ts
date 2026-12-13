@@ -29,7 +29,10 @@
 //   session: a project's jobs and runs, Athena's marked, a failed run's reason, environment variables by name; with
 //   no project, slice 29's overview across the user's projects, expedition-overview.ts), and `submit` (slice 30,
 //   expedition-submit.ts, level `full`, session `write`: a new job and its first run, created only by the user's
-//   Submit in the Athena window, from a short list of fields). An
+//   Submit in the Athena window, from a short list of fields; slices 31 to 33: a schedule or a parent, a new run of a
+//   job, a change to one), and `cancel` and `cancel_ask` (slice 34, expedition-cancel.ts, level `full`, no session:
+//   stop one of the user's runs, confirmed on the workbench; the hook's question whether the run's job is Athena's,
+//   which decides the card; refusals recorded under `expedition_cancel`). An
 //   operation that works in a project declares `session` (what the user's permission there must allow): it answers
 //   `session_required` until the chat has an accepted session, and `session_read_only` where the permission does not
 //   allow it, before any call.
@@ -59,6 +62,7 @@ import {
   expeditionSessionGate,
   type ExpeditionSocketCall
 } from './expedition-agent-session'
+import { expeditionCancelOps } from './expedition-cancel'
 import { expeditionConfig } from './expedition-config'
 import { expeditionFilesOps } from './expedition-files'
 import { expeditionJobsOp, type ExpeditionJobsOptions } from './expedition-jobs'
@@ -167,6 +171,14 @@ export function expeditionSocketOps(
     onRefused: refusal => options.onRefused?.('expedition_files', refusal)
   })
 
+  // Slice 34: stop one of the user's runs; and the hook's question before it.
+  const cancel = options.athenaDir
+    ? expeditionCancelOps(expedition, {
+        athenaDir: options.athenaDir,
+        onRefused: refusal => options.onRefused?.('expedition_cancel', refusal)
+      })
+    : null
+
   // Slice 27: one file between the chat's working folder on this computer and the session's project.
   const transfer = options.athenaDir
     ? expeditionTransferOps(expedition, {
@@ -224,6 +236,15 @@ export function expeditionSocketOps(
     // `full`, in a project the session lets the agent write.
     ...(options.submits
       ? { submit: { ...options.submits.op(), level: 'full', session: 'write', tool: 'expedition_submit' } }
+      : {}),
+    // Slice 34: stop one of the user's runs, confirmed on the workbench; a run of a job Athena created goes with no
+    // card, any other after the plugin's hook's card, when `cancel_ask` says so. Level `full`; no session, as
+    // `hpc_cancel` needs none: the run is named by its project, its job and its id.
+    ...(cancel
+      ? {
+          cancel: { ...cancel.cancel, level: 'full', tool: 'expedition_cancel' },
+          cancel_ask: { ...cancel.ask, ask: true, level: 'full', tool: 'expedition_cancel' }
+        }
       : {})
   }
 }

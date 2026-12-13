@@ -156,7 +156,11 @@ describe('the level', () => {
     )
 
     expect(ops.submit?.session).toBe('write')
+    // Slice 34: stopping a run needs `full`, and no session, as `hpc_cancel` needs none.
+    expect(ops.cancel?.session).toBeUndefined()
     expect(Object.fromEntries(Object.entries(ops).map(([name, op]) => [name, [op.level, op.tool]]))).toEqual({
+      cancel: ['full', 'expedition_cancel'],
+      cancel_ask: ['full', 'expedition_cancel'],
       files_ask: ['full', 'expedition_files'],
       files_delete: ['full', 'expedition_files'],
       files_list: ['read', 'expedition_files'],

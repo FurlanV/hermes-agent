@@ -270,6 +270,15 @@ export const EXPEDITION_CALLS = Object.freeze({
     path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs',
     query: Object.freeze(['page_size', 'page_token', 'search_filter', 'sort'])
   }),
+  /**
+   * Stop a run of a job (slice 34, `expedition_cancel`): the specification's `StopJobRun`, after main confirmed on the
+   * workbench that the run is the user's. Its body is empty. Answers the `JobRun`. Athena never deletes a run or a job.
+   */
+  stopJobRun: Object.freeze({
+    fields: Object.freeze([]),
+    method: 'POST',
+    path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs/{run_id}:stop'
+  }),
   /** One run of a job (slice 28): a `JobRun`, of which main passes on what `listJobRuns` does. */
   getJobRun: Object.freeze({ method: 'GET', path: '/api/v2/projects/{project_id}/jobs/{job_id}/runs/{run_id}' }),
   /**
