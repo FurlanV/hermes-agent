@@ -14,6 +14,8 @@
 //   mode). The per-chat switch (`/yolo`) is feature row S118b, which is not in an Athena build.
 // - The cards guard against the model's mistakes and are not a boundary; see hpc-ask-first.ts.
 
+import { profileBackendParentEnv } from '../backend-env'
+
 import type { ClientConfigSnapshot } from './client-config-types'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
@@ -46,4 +48,19 @@ export function athenaBackendParentEnv<Env extends Record<string, string | undef
   const dropped = new Set(ATHENA_APPROVAL_BYPASS_ENV.map(fold))
 
   return Object.fromEntries(Object.entries(env).filter(([name]) => !dropped.has(fold(name)))) as Env
+}
+
+/**
+ * The parent environment of every local hermes backend Electron main starts for `profile` (`hermes gateway ensure`
+ * for a pooled profile and for the primary, `gateway restart` for a stale owner): the profile's backend environment
+ * (`profileBackendParentEnv`), less the approval bypass as `athenaBackendParentEnv` decides. One function, so each
+ * upstream call site carries one hook (P22 slice 02); after upstream v0.23.5 it is the preflight runner's
+ * `buildParentEnv`, which serves the default-plugins preflight and the gateway start alike.
+ */
+export function athenaGatewayParentEnv(
+  hermesHome: string,
+  profile: string,
+  snapshot: null | Pick<ClientConfigSnapshot, 'config' | 'variant'>
+): NodeJS.ProcessEnv {
+  return athenaBackendParentEnv(profileBackendParentEnv({ hermesHome, profile }), snapshot)
 }
