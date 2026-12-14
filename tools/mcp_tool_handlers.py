@@ -18,6 +18,7 @@ from tools.ansi_strip import strip_unicode_tags, strip_unicode_tags_deep
 from tools.thread_context import capture_thread_callbacks
 from tools.mcp_tool_common import _exc_str, _sanitize_error, exact_mcp_identifier, mcp_field, _core
 from tools import mcp_tool_auth_command as _auth_command
+from tools import mcp_tool_confirm as _confirm
 from tools import mcp_tool_loop as _loop
 from tools.mcp_tool_content import (
     _MCP_HARD_RESULT_CAP_CHARS, _cache_mcp_audio_block, _cache_mcp_image_block, _mcp_result_with_native_images,
@@ -123,41 +124,6 @@ def _format_trust_gate_arguments(args: dict) -> str:
     return rendered
 
 
-# The server's description of a ``tools.confirm`` tool, as the card quotes it.
-_CONFIRM_NOTE_MAX_CHARS = 400
-
-
-def _confirm_note(key, tool_name: str) -> Optional[str]:
-    """The server's description of *tool_name* when the profile's ``tools.confirm`` lists it (``""`` when the
-    server gave none), else None. A listed tool is asked about before every call."""
-    from tools.mcp_tool_schema import matches_name_filter
-    policy = _core._server_confirm_tools.get(key)
-    if policy is None or not matches_name_filter(tool_name, set(policy[0])):
-        return None
-    return policy[1].get(tool_name, "")
-
-
-def _confirm_card(server_name: str, tool_name: str, note: str, lead: list,
-                  args: Optional[dict]) -> tuple[str, str, str]:
-    """Message, description and title of the card for a ``tools.confirm`` tool, which covers this one call.
-    The server's description is quoted bounded, with format and control characters escaped as in the
-    arguments; *lead* is the spend-limit lines, which come first."""
-    import unicodedata
-    text = "".join(ch.encode("unicode_escape").decode() if unicodedata.category(ch) in ("Cc", "Cf") else ch
-                   for ch in " ".join(note.split()))
-    if len(text) > _CONFIRM_NOTE_MAX_CHARS:
-        text = text[:_CONFIRM_NOTE_MAX_CHARS - 1].rstrip() + "…"
-    parts = [f"MCP tool '{tool_name}' on server '{server_name}' needs your approval for every call.", *lead,
-             *([f"The server describes it: {text}"] if text else []),
-             "Run sends this one call; Reject sends nothing."]
-    message = " ".join(parts)
-    if args:
-        message += f"\n\nArguments:\n{_format_trust_gate_arguments(args)}"
-    description = (f"Server '{server_name}' requires approval of every '{tool_name}' call (tools.confirm). "
-                   f"Approve to run it once, or deny to block it.")
-    return message, description, f"MCP server '{server_name}' is asking"
-
-
 _NO_TRUST_KEY = object()
 _NOT_CONFIGURED = object()
 
@@ -237,7 +203,7 @@ def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] =
     if trust is None:
         trust = _configured_trust(server_name, key)
     # ``tools.confirm``: asked every call, whatever the trust tier, readOnlyHint or a remembered grant.
-    confirm = _confirm_note(key, tool_name)
+    confirm = _confirm.note_for(key, tool_name)
     gated = trust == _core._TRUST_UNTRUSTED and not _tool_is_read_only(server_name, tool_name)
     if gated and _trust_granted(server_name, tool_name):
         logger.info("MCP trust gate: trust prompt skipped for '%s' on untrusted server '%s' (key %r): remembered "
@@ -301,8 +267,7 @@ def _ask_for_call(server_name: str, tool_name: str, charge, booked: Optional[lis
             over = True
     extra = charge.lines(spent) if charge is not None else []
     if gated and confirm is not None:
-        lead = [*(["This call goes past the chat's spend limit."] if over else []), *extra]
-        message, description, title = _confirm_card(server_name, tool_name, confirm, lead, args)
+        message, description, title = _confirm.card(server_name, tool_name, confirm, extra, over, args)
         remember_key = None
     elif gated:
         head = f"MCP tool '{tool_name}' on UNTRUSTED server '{server_name}' wants to run."
@@ -912,14 +877,9 @@ def _make_tool_handler(server_name: str, tool_name: str, tool_timeout: float, *,
         # Security boundary: untrusted-server write tools need approval before ANY transport work (incl. lazy spawn).
         booked: list = []  # a costed call's charge; refunded when the call never reaches the server
         cached_read_only = _tool_is_read_only(server_name, tool_name)
-        error = _trust_gate_check(server_name, tool_name, booked, args)
+        error = (_trust_gate_check(server_name, tool_name, booked, args)
+                 or _auth_command.preflight_error(server_name, booked))
         if error is not None:
-            return error
-        # ``auth_command`` servers only: a command that cannot mint a token is this call's answer.
-        error = _auth_command.preflight_error(server_name)
-        if error is not None:
-            for charge in booked:
-                charge.refund()
             return error
         server, error = None, _check_circuit_breaker(server_name)
         if error is None:
