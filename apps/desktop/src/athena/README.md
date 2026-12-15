@@ -1060,6 +1060,7 @@ override with `ATHENA_F02_BASE`).
 | `package.json`                                               | Dependency `ssh2` (MIT) and its types, for the HPC bridge (F05 slice 06). The root `pnpm-workspace.yaml` (two `overrides`, one `allowBuilds` denial) and `pnpm-lock.yaml` change with it                                                                                                                                                                                                                                                            |
 | `electron/main.ts`                                           | Installs the update check (`installAthenaAppUpdate`, F27 slices 04, 07, 08) after the HPC socket; its wake listener waits for the app to be ready, `will-quit` ends a download that runs, and `quitForUpdate` sets `isQuittingForHandoff` and quits (slice 08) |
 | `src/app/settings/about-settings.tsx`                        | Wraps the client `UpdateStatusCard` in `AthenaUpdateCardOr`: the Athena update card while row F27 is on (F27 slice 05) |
+| `electron/app-entry-navigation.ts`, `electron/app-entry-navigation.test.ts` | Not an Athena change: upstream's window-navigation guard (windows navigate only to the renderer's own `index.html` or the dev server; anything else opens outside), cherry-picked ahead of the release the fork is on (`3558533daf`, `a98b0ec470`; P22 slice 08). `electron/main.ts` calls it from `wireCommonWindowHandlers`. Drop this row when the fork's upstream release includes them |
 
 ## Opened without the launcher (R01 slice 26)
 
