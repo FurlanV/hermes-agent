@@ -22,10 +22,10 @@ where the app shows errors; **plugin** is branded by the plugin translation pass
 
 | Surface | replace | keep | flag |
 |---|---|---|---|
-| Translations, English (keys) | 356 | 4 | 0 |
-| Translations, other languages (keys × languages) | 2735 | 31 | 0 |
+| Translations, English (keys) | 358 | 4 | 0 |
+| Translations, other languages (keys × languages) | 2750 | 31 | 0 |
 | Renderer source (lines) | 107 | 20 | 0 |
-| Main-process source (lines) | 174 | 35 | 0 |
+| Main-process source (lines) | 177 | 35 | 0 |
 | Plugin translations (lines) | 248 | 0 | 0 |
 
 ## Translations (English)
@@ -241,6 +241,8 @@ also says Hermes; they follow the English action.
 | commandCenter.hermesActiveSessions | (function) Hermes ‹1› · Active sessions ‹2› | replace |  | 8 |
 | commandCenter.updateHermes | Update Hermes | replace |  | 8 |
 | commandCenter.maintenance.debugShareConfirmDesc | Uploads a summary to a public paste service: Hermes, Python and OS versions, connected platform and toolset n… | replace |  | 8 |
+| messaging.catalog.intro | (function) ‹1› is a plugin from the Hermes catalog. Install turns it on, then you can enter its credentials here. | replace |  | 8 |
+| messaging.catalog.lazyOff | Automatic plugin installs are off (security.allow_lazy_installs), so Hermes does not install it from here. | replace |  | 7 |
 | messaging.restartFailedManual | Hermes couldn't restart to apply your messaging settings | replace |  | 1 |
 | messaging.relayLink.intro | (function) ‹1› reaches this agent through the shared Hermes bot. Link your ‹1› account to it and message the bot to talk… | replace |  | 8 |
 | messaging.telegramQr.subtitle | Both options connect a bot you control and save its credentials only to this Hermes installation. | replace |  | 8 |
@@ -428,7 +430,7 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 
 | Language | Form | Messages | Examples |
 |---|---|---|---|
-| de | masculine article (der, den, dem, des) | 22 | boot.errors.backgroundExited, boot.errors.backgroundExitedDuringStartup, boot.causes.portInUse, boot.causes.installMissing |
+| de | masculine article (der, den, dem, des) | 23 | boot.errors.backgroundExited, boot.errors.backgroundExitedDuringStartup, boot.causes.portInUse, boot.causes.installMissing |
 | es | masculine article or contraction (el, del, al) | 1 | profiles.remoteOverride.description |
 | fr | masculine contraction (du, au) | 0 |  |
 
@@ -455,7 +457,7 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | src/app/gateway/hooks/use-gateway-boot.ts | 'Timed out reconnecting to Hermes backend' (×2) | error message | replace | error | pass |
 | src/app/gateway/hooks/use-gateway-boot.ts | request.fail(JSON_RPC_METHOD_NOT_FOUND, `Hermes Desktop cannot answer ${request.method}`) | error message | replace | error | pass |
 | src/app/gateway/hooks/use-gateway-boot.ts | throw new Error('Hermes gateway is not connected') | error message | replace | error | pass |
-| src/app/gateway/hooks/use-gateway-boot.ts | 'Timed out connecting to Hermes backend' | error message | replace | error | pass |
+| src/app/gateway/hooks/use-gateway-boot.ts | 'Timed out connecting to Hermes backend', | error message | replace | error | pass |
 | src/app/gateway/hooks/use-gateway-request.ts | 'Timed out reconnecting to Hermes backend' | error message | replace | error | pass |
 | src/app/gateway/hooks/use-gateway-request.ts | throw new Error('Hermes gateway unavailable') | error message | replace | error | pass |
 | src/app/messaging/index.tsx | 'Run a signal-cli REST bridge somewhere reachable, then point Hermes at the URL and the registered phone numb… | UI text | replace | direct | done |
@@ -658,6 +660,7 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | electron/main.ts | throw new Error('Hermes Desktop is already running in another window.') | error message | replace | error | pass |
 | electron/main.ts | await advanceBootProgress('backend.resolve', brandText('Resolving Hermes backend'), 8) (×2) | UI text | replace | direct | done |
 | electron/main.ts | await advanceBootProgress('backend.runtime', brandText('Resolving Hermes runtime'), 28) | UI text | replace | direct | done |
+| electron/main.ts | onAfter: async () => { localBackendLifecycle.assertCanStart(); backendConnectionState.assertCurrentAttempt(co… | UI text | replace | direct | done |
 | electron/main.ts | rememberLog('[backend] Hermes gateway is ready') | developer log | keep | - | n/a |
 | electron/main.ts | updateBootProgress({ phase: 'backend.ready', message: 'Hermes gateway is ready', progress: 94, running: true,… | error message | replace | error | pass |
 | electron/main.ts | title: brandText('Hermes desktop UI was terminated'), | UI text | replace | direct | done |
@@ -739,6 +742,8 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | electron/updater/checkout.ts | 'The updater did not start, so nothing was changed. Hermes keeps running on the previous version — try the up… | UI text | replace | direct | done |
 | electron/updater/checkout.ts | 'Updating Hermes — this window will close and the updater will open. Don’t reopen Hermes yourself; it restart… | UI text | replace | direct | done |
 | electron/updater/checkout.ts | 'Updating Hermes — this window will close. Don’t reopen Hermes yourself; it restarts automatically when the u… | UI text | replace | direct | done |
+| electron/updater/mac.ts | 'Hermes can not install updates while it runs from this location (its disk image, or a temporary copy macOS m… | UI text | replace | direct | done |
+| electron/updater/mac.ts | 'Quit Hermes, drag Hermes into the Applications folder in Finder (if it is already there, drag it out and bac… | UI text | replace | direct | done |
 | electron/updater/mac.ts | this.deps.emitProgress({ stage: 'fetch', message: brandText('Downloading the Hermes update.'), percent }) | UI text | replace | direct | done |
 | electron/updater/mac.ts | message: brandText('Restarting Hermes to install the update.'), | UI text | replace | direct | done |
 | electron/updater/store.ts | message: brandText('Microsoft Store is installing the update. Hermes will reopen.'), | UI text | replace | direct | done |

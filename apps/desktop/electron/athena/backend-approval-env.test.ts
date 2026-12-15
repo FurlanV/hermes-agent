@@ -118,11 +118,13 @@ describe('main.ts', () => {
   const main = readFileSync(path.resolve(import.meta.dirname, '../main.ts'), 'utf8')
 
   test('every local gateway start and restart gets its parent environment through it', () => {
-    const starts = main.match(/athenaGatewayParentEnv\((profile|ownerProfile|primaryProfile)\)/g) ?? []
-
-    // The three `hermes gateway ensure|restart` clients.
-    expect(starts).toHaveLength(3)
-    expect(main.match(/runGatewayEnsure\(/g)).toHaveLength(3)
+    // Upstream v0.23.5: the three `hermes gateway ensure|restart` clients (a pooled profile, the primary, a stale
+    // owner's restart) go through one preflight runner, which builds the parent environment of the default-plugins
+    // preflight and of the gateway alike. Athena's one hook is that runner's `buildParentEnv` (P22 slices 02, 05).
+    expect(main).toMatch(/createPreflightGatewayRunner\(\{ buildParentEnv: athenaGatewayParentEnv, /)
+    expect(main.match(/preflightGateway\.(run|prepare)\(/g)).toHaveLength(3)
+    expect(main).toContain('runEnsure: runGatewayEnsure')
+    expect(main.match(/runGatewayEnsure\(/g)).toBeNull()
     // The one other parent environment is the browser sign-in export's, which starts no backend.
     expect(main.match(/profileBackendParentEnv\(\{ hermesHome: HERMES_HOME, profile[^}]*\}\)/g)).toHaveLength(1)
     expect(main).toContain(
