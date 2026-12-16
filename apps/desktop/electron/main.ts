@@ -3,7 +3,7 @@ import './athena/ipc-guard-install'
 
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
-import { athenaBackendParentEnv } from './athena/backend-approval-env'
+import { athenaGatewayParentEnv as athenaGatewayParentEnvFor } from './athena/backend-approval-env'
 import { brandText } from './athena/brand-text'
 import { createGlobalRemoteSessionRoute, probeRemoteAuthMode } from './global-remote-session-route'
 import type { GatewayEndpoint } from './local-gateway'
@@ -60,6 +60,7 @@ import {
   readStatusCode,
   withRetry
 } from './api-transport'
+import { installAppEntryNavigationGuard } from './app-entry-navigation'
 import { appIconCandidates, resolveAppIcon, shouldOverrideDockIcon } from './app-icon'
 import { stageAppInstallerFile } from './app-installer-file'
 import { createAppRelauncher, relaunchApp } from './app-relaunch'
@@ -109,7 +110,7 @@ import {
 import { createBackendConnectionState } from './backend-connection-state'
 import { assertDescriptorStillOwned, forgetFailedDescriptor } from './backend-descriptor-cache'
 import { BackendDialClaims } from './backend-dial-claim'
-import { buildDesktopBackendEnv, profileBackendParentEnv } from './backend-env'
+import { buildDesktopBackendEnv, POSIX_SANE_PATH_ENTRIES, profileBackendParentEnv } from './backend-env'
 import { isReauthRequiredError, waitForHermesReady } from './backend-health'
 import {
   backendCommandMatches,
@@ -160,7 +161,7 @@ import {
 } from './bundle-swap'
 import { CHALLENGE_PARTITION } from './challenge-window'
 import { registerChallengeWindowIpc } from './challenge-window-ipc'
-import { provisionCliLinks } from './cli-provision'
+import { provisionCliLinks, shouldProvisionBundledCliLinks } from './cli-provision'
 import { readClipboardImagePng } from './clipboard-image'
 import { registerClipboardTextIpc } from './clipboard-ipc'
 import { closeStopFailureMessage, finishWindowsCloseStop, type RuntimeLock } from './close-stop-kill'
@@ -252,6 +253,7 @@ import { describeCrashReason, installCrashForensics } from './crash-forensics'
 import { adoptServedDashboardToken } from './dashboard-token'
 import { resolveDesktopUserData } from './data-paths'
 import { extractDeepLink, handleLaunchDeepLink, registerDeepLinkProtocol as registerDeepLinkProtocolWith } from './deep-link-protocol'
+import { createPreflightGatewayRunner, DEFAULT_PLUGINS_BOOT_MESSAGE, DEFAULT_PLUGINS_BOOT_PHASE, DEFAULT_PLUGINS_POOL_PREFLIGHT_TIMEOUT_SECONDS } from './default-plugins-preflight'
 import { loadOrCreateInstallationId, sshOwnershipId } from './desktop-installation'
 import { formatDesktopLogLine, formatLogStamp } from './desktop-log-line'
 import {
@@ -394,10 +396,13 @@ import { resolveIpcFileReadPath, resolveMediaStreamFile, resolvePreviewTargetPat
 import { resolveDesktopClientVersion } from './local-runtime-version'
 import { localSkinProfileKey, registerLocalSkinIpc } from './local-skin'
 import { ACTIVE_LOG_POLL_MS, planLogRotation, reclaimActiveLogIfOversized } from './log-rotation'
+import { guardMacApplicationsLaunch, type MacApplicationsGuardResult } from './mac-applications-guard'
+import { resolveMacAppBundle } from './mac-bundle-location'
+import { resolvePosixGitBinary, runOptionalGit } from './mac-clt-git'
 import { registerMachineProfile } from './machine-profile'
 import { resolveMainHermesHome } from './main-hermes-home'
 import { createMainProcessLagWatchdog } from './main-process-lag-watchdog'
-import { activateWindow, ensureMainWindow, shouldQuitOnLastChatClosed } from './main-window-lifecycle'
+import { activateWindow, ensureMainWindow, handleSecondInstance, shouldQuitOnLastChatClosed } from './main-window-lifecycle'
 import {
   assertManagedUpdatePreflightClear,
   executeManagedRemoteUpdate,
@@ -478,7 +483,7 @@ import { registerPreparedSubmissions } from './prepared-submissions'
 import { attachPresenceSource, sendToEveryWindow } from './presence'
 import { capturePreviewContents } from './preview-capture'
 import { onPreviewWatchOwnerDestroyed, sendPreviewFileChangedToOwner } from './preview-file-watch'
-import { hasClosePreviewFlag, previewGuestInputAction } from './preview-guest-escape'
+import { previewGuestInputAction } from './preview-guest-escape'
 import { registerPreviewGuestIpc } from './preview-guest-ipc'
 import { commandFocusedGuest } from './preview-guest-offscreen'
 import { applyPreviewGuestAttachPrefs } from './preview-guest-throttle'
@@ -600,6 +605,7 @@ import {
 } from './secret-storage-policy'
 import { selectPathsDialogProperties } from './select-paths-dialog'
 import { selectRunnableBinary } from './select-runnable-binary'
+import { denyAllPermissions, installSessionPermissionPolicy } from './session-permission-policy'
 import {
   buildInstanceWindowUrl,
   buildSessionWindowUrl,
@@ -1943,6 +1949,7 @@ const backendPool = new Map() // scope key -> { connectionPromise, remoteBaseUrl
 // Escape hatch: a dedicated, private backend for this app instead of the host's.
 const ISOLATED_BACKEND = process.env.HERMES_DESKTOP_ISOLATED_BACKEND === '1'
 const profileDeletionGate = new ProfileDeletionGate()
+let macGuardResult: MacApplicationsGuardResult | null = null
 
 // rememberLog() state. Declared before any top-level caller that logs during
 // module evaluation; declaring these later crashed launch with `undefined.push`
@@ -3232,23 +3239,21 @@ function findPathCandidates(command) {
   return candidates
 }
 
-function resolveGitBinary() {
+function resolveGitBinary(): string | null {
   if (_gitBinaryCache) {
     return _gitBinaryCache
   }
 
   if (!IS_WINDOWS) {
-    // Every PATH hit, probed — the first entry that merely exists can be
-    // unlaunchable while a working system git sits later on the same PATH.
-    const selected = selectRunnableBinary({
-      candidates: findPathCandidates('git'),
-      fileExists,
-      binaryRuns
-    })
+    const candidates = findPathCandidates('git')
+    const fallbackDirs = POSIX_SANE_PATH_ENTRIES
+    const selected = resolvePosixGitBinary({ candidates, fallbackDirs, fileExists, binaryRuns })
 
-    _gitBinaryCache = selected || 'git'
+    if (selected) {
+      _gitBinaryCache = selected
+    }
 
-    return _gitBinaryCache
+    return selected
   }
 
   const localAppData = process.env.LOCALAPPDATA || ''
@@ -3685,7 +3690,7 @@ function resolveCheckoutUpdateStrategy(): CheckoutStrategy {
         log
       })
     },
-    runningAppBundle,
+    runningAppBundle: () => resolveMacAppBundle(app.getPath('exe'), process.platform),
     markQuittingForHandoff: () => {
       isQuittingForHandoff = true
     },
@@ -4505,22 +4510,6 @@ async function handOffWindowsBootstrapRecovery(reason) {
   return true
 }
 
-// The running app's .app bundle (packaged macOS): execPath is
-// <App>.app/Contents/MacOS/<exe>; climb three levels to the bundle root.
-function runningAppBundle() {
-  if (!IS_MAC) {
-    return null
-  }
-
-  let dir = path.dirname(app.getPath('exe')) // .../Contents/MacOS
-
-  for (let i = 0; i < 2; i++) {
-    dir = path.dirname(dir)
-  } // -> .../X.app
-
-  return dir.endsWith('.app') ? dir : null
-}
-
 // macOS/Linux update hand-off: spawn the repo-owned posix orchestrator
 // (scripts/desktop-update/posix.sh) detached and QUIT. The script waits us
 // out, runs `hermes update`, swaps/relaunches the app bundle, and writes
@@ -4742,6 +4731,12 @@ function resolveRendererIndex() {
   return resolveRendererIndexWithMissing().index
 }
 
+// The index.html copies resolveRendererIndexWithMissing picks from, minus its asset walk.
+const appEntry = () => ({
+  devServer: DEV_SERVER,
+  rendererIndexes: [path.join(APP_ROOT, 'dist', 'index.html'), path.join(resolveWebDist(), 'index.html')]
+})
+
 // True when `dir` lives inside the packaged app bundle / install tree.
 // Packaged Electron's process.cwd() (and npm's INIT_CWD when dev tooling
 // leaked into a release build) often resolve here — e.g. win-unpacked on
@@ -4861,7 +4856,7 @@ async function resolveHermesBackend(backendArgs: string[], progress?: typeof adv
   const payload = await runnableBundledPayload(rememberLog, progress)
 
   if (payload) {
-    if (!IS_WINDOWS) {
+    if (shouldProvisionBundledCliLinks(payload.root, rememberLog)) {
       provisionCliLinks(payload.commands, path.join(os.homedir(), '.local', 'bin'), rememberLog)
     }
 
@@ -6788,21 +6783,9 @@ function installDownloadHandling() {
 }
 
 function installMediaPermissions() {
-  // Async request handler: the prompt-style path (most platforms).
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
-    callback(isMediaCapturePermission(permission, details))
-  })
-
-  // Synchronous check handler: Chromium consults this for getUserMedia on
-  // Windows in addition to (or instead of) the request handler. Without it,
-  // the check defaults to false and capture is denied before the request
-  // handler ever runs. The check handler carries no mediaTypes metadata, so
-  // the shared predicate runs with `undefined` details and allows the capture
-  // permissions — identical policy to the request handler below, just without
-  // the metadata refinement (absent metadata is allowed there too).
-  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-    return isMediaCapturePermission(permission, undefined)
-  })
+  // The app's own windows: microphone/camera capture and fullscreen (see
+  // isMediaCapturePermission for the Windows check-handler and metadata rules).
+  installSessionPermissionPolicy(session.defaultSession, isMediaCapturePermission)
 }
 
 // ---------------------------------------------------------------------------
@@ -6843,7 +6826,8 @@ function getOauthSession() {
     return oauthSession
   }
 
-  oauthSession = session.fromPartition(OAUTH_SESSION_PARTITION)
+  // Sign-in pages in this jar never need a browser permission.
+  oauthSession = installSessionPermissionPolicy(session.fromPartition(OAUTH_SESSION_PARTITION), denyAllPermissions)
   installRemoteHeaderRulesOnSession(oauthSession)
 
   return oauthSession
@@ -6886,7 +6870,7 @@ function getOauthSessionForUrl(url, { connectionId = '', pendingAuthMode = '', p
   let sess = oauthSessionsByPartition.get(partition)
 
   if (!sess) {
-    sess = session.fromPartition(partition)
+    sess = installSessionPermissionPolicy(session.fromPartition(partition), denyAllPermissions)
     oauthSessionsByPartition.set(partition, sess)
     installRemoteHeaderRulesOnSession(sess)
   }
@@ -11005,6 +10989,8 @@ function assertPoolEntryStillOwned(poolKey: string, entry: any) {
   assertDescriptorStillOwned(backendPool, poolKey, entry)
 }
 
+const preflightGateway = createPreflightGatewayRunner({ buildParentEnv: athenaGatewayParentEnv, buildSpawnEnv: desktopBackendSpawnEnv, getSignal: () => localBackendLifecycle.signal, hermesHome: HERMES_HOME, log: rememberLog, resolveCwd: resolveHermesCwd, runEnsure: runGatewayEnsure })
+
 // Resolve the connection descriptor for a named profile that is not the
 // primary: attach to (or start) its canonical local gateway via
 // `hermes gateway ensure`, or verify and describe its remote. Mirrors the local
@@ -11046,6 +11032,8 @@ async function dialPoolBackend(profile, entry, opts: { forceLocal?: boolean; poo
     directoryExists(path.join(HERMES_HOME, 'profiles', key))
   )
 
+  const preflightOnce = { ran: false }
+
   const connection = await launchedProfiles.startLocally(profile, ensureLocalGateway, async () => {
     const backend = await ensureRuntime(
       await resolveHermesBackend(['--profile', profile, 'gateway', 'ensure', '--json']),
@@ -11056,12 +11044,7 @@ async function dialPoolBackend(profile, entry, opts: { forceLocal?: boolean; poo
     assertPoolEntryStillOwned(poolKey, entry)
 
     // Never another profile's dotenv credentials from the Desktop env (#68367).
-    return runGatewayEnsure(
-      { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
-      resolveHermesCwd(),
-      HERMES_HOME,
-      athenaBackendEnv(profileBackendParentEnv({ hermesHome: HERMES_HOME, profile }))
-    )
+    return preflightGateway.run(backend, profile, { once: preflightOnce, timeoutSeconds: DEFAULT_PLUGINS_POOL_PREFLIGHT_TIMEOUT_SECONDS, onAfter: () => { localBackendLifecycle.assertCanStart(); profileDeletionGate.assertCanStart(profile); assertPoolEntryStillOwned(poolKey, entry) } })
   }, async () => {
     // Same update mutual exclusion as the primary's waitForLocalStart (#73822);
     // a held update shows the window's blocked screen for this profile too.
@@ -11096,16 +11079,12 @@ const GATEWAY_RESTART_CLIENT_TIMEOUT_MS = 120_000
 // `--detach` (runGatewayOwnerRestart). A non-zero exit is logged, not thrown: the re-ensure reports
 // what answers.
 async function restartLocalGatewayOwner(ownerProfile: string): Promise<void> {
+  const preflightOnce = { ran: false }
+
   const result = await runGatewayOwnerRestart(async args => {
     const backend = await ensureRuntime(await resolveHermesBackend(args), () => undefined)
 
-    return runGatewayEnsure(
-      { ...backend, env: desktopBackendSpawnEnv(backend.env || {}) },
-      resolveHermesCwd(),
-      HERMES_HOME,
-      athenaBackendEnv(profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: ownerProfile })),
-      { timeoutMs: GATEWAY_RESTART_CLIENT_TIMEOUT_MS, label: 'hermes gateway restart' }
-    )
+    return preflightGateway.run(backend, ownerProfile, { once: preflightOnce, ensureOptions: { timeoutMs: GATEWAY_RESTART_CLIENT_TIMEOUT_MS, label: 'hermes gateway restart' } })
   }, ownerProfile)
 
   const reason = `${result.stdout}\n${result.stderr}`.trim().split(/\r?\n/).filter(Boolean).pop()
@@ -11524,12 +11503,14 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
     // Local WSL backend — paths are bridgeable.
     setWslBridgeProfileState(primaryProfile, true)
 
-    const connection = await ensureLocalGateway(() => runGatewayEnsure(
-      { ...setup.backend, env: desktopBackendSpawnEnv(setup.backend.env || {}) },
-      resolveHermesCwd(),
-      HERMES_HOME,
-      athenaBackendEnv(profileBackendParentEnv({ hermesHome: HERMES_HOME, profile: primaryProfile }))
-    ), undefined, restartStaleLocalGateway)
+    const connection = await ensureLocalGateway(
+      await preflightGateway.prepare(setup.backend, primaryProfile, {
+        onBefore: () => advanceBootProgress(DEFAULT_PLUGINS_BOOT_PHASE, DEFAULT_PLUGINS_BOOT_MESSAGE, 45),
+        onAfter: async () => { localBackendLifecycle.assertCanStart(); backendConnectionState.assertCurrentAttempt(connectionAttempt); await advanceBootProgress('backend.starting', brandText('Starting Hermes gateway...'), 55) }
+      }),
+      undefined,
+      restartStaleLocalGateway
+    )
 
     backendConnectionState.assertCurrentAttempt(connectionAttempt)
 
@@ -11654,7 +11635,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
 // (the primary plus any secondary session windows). Factored out of
 // createWindow() so secondary windows can't drift from the main window's
 // security posture: external links open in the OS browser, in-app navigation
-// stays confined to the dev server / packaged file URL, and the preview /
+// stays on the dev server origin / packaged index.html, and the preview /
 // devtools / zoom / context-menu affordances behave identically everywhere.
 //
 // `zoom` is opt-out for the pet overlay: it sizes its own OS window to fit the
@@ -11700,14 +11681,7 @@ function wireCommonWindowHandlers(win, { zoom = true }: { zoom?: boolean } = {})
   // Always deny, never open as a side effect: GHSA-9f4c-93c8-jc8g. Trusted
   // links arrive via `hermes:openExternal`, not here. See window-open-policy.ts.
   win.webContents.setWindowOpenHandler(createWindowOpenHandler(origin => rememberLog(`[window-open] denied: ${origin}`)))
-  win.webContents.on('will-navigate', (event, url) => {
-    if ((DEV_SERVER && url.startsWith(DEV_SERVER)) || (!DEV_SERVER && url.startsWith('file:'))) {
-      return
-    }
-
-    event.preventDefault()
-    void openExternalUrl(url)
-  })
+  installAppEntryNavigationGuard(win.webContents, appEntry, openExternalUrl)
 }
 
 /**
@@ -14975,10 +14949,11 @@ ipcMain.handle('hermes:connection-config:oauth-logout', async (_event, rawUrl) =
   return { ok: true, connected }
 })
 
-// Athena (F19 slice 24): the environment a local hermes backend is started with. While row F19 is on, the variable
-// that makes hermes skip every approval card is not handed on, so the HPC tools' ask-first cards are shown.
-function athenaBackendEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return athenaBackendParentEnv(env, athenaClientConfig()?.snapshot() ?? null)
+// Athena (F19 slice 24, P22 slice 02): the parent environment of a local hermes backend for a profile. While row
+// F19 is on, the variable that makes hermes skip every approval card is not handed on, so the HPC tools' ask-first
+// cards are shown. The three gateway starts and restarts get it from here, one hook each.
+function athenaGatewayParentEnv(profile: string): NodeJS.ProcessEnv {
+  return athenaGatewayParentEnvFor(HERMES_HOME, profile, athenaClientConfig()?.snapshot() ?? null)
 }
 
 // Athena (F02): the verified client config for this Profile, loaded before any
@@ -16981,7 +16956,7 @@ function resolveHermesVersion(scope: { connectionId?: string; profile?: string }
 // report in-sync rather than risk a false "your install is torn" warning.
 const checkRendererSkew = createBundleSkewChecker(
   INSTALL_STAMP,
-  (args, options) => execGit(resolveGitBinary(), args, options),
+  (args, options) => runOptionalGit(resolveGitBinary(), args, options, execGit),
   // Only a LIVE marker defers the warning: Desktop never deletes a dead one,
   // so a leftover file would otherwise suppress it indefinitely.
   { isUpdating: async () => updateInFlight || isQuittingForHandoff || Boolean(await readLiveUpdateMarker(HERMES_HOME)) }
@@ -17567,34 +17542,17 @@ if (!isPrimaryInstance) {
     console.error('[hermes] failed to persist --profile launch override:', error)
   }
 
-  app.on('second-instance', (_event, argv) => {
-    // --close-preview: the same escape hatch as hermes://close-preview, for
-    // environments where spawning a URL is harder than a flag (kiosk launchers,
-    // SSH-started sessions). Checked before deep links so a carried `hermes://`
-    // URL still routes normally when no flag is present.
-    if (hasClosePreviewFlag(argv)) {
-      handleDeepLink('hermes://close-preview')
-    }
-
-    const url = extractDeepLink(argv, DEEPLINK_SCHEMES)
-
-    if (url) {
-      handleDeepLink(url)
-    }
-
-    // #130810: a second Start-menu / shortcut / Hermes.exe launch must never
-    // silently exit. Log it so a future silent exit stays diagnosable, then
-    // restore a live primary with activation (restore + show + focus), or
-    // re-create it when it was destroyed.
-    rememberLog(`[second-instance] relaunch (deepLink=${url ? 'yes' : 'no'})`)
-    ensureMainWindow(mainWindow, {
-      isReady: app.isReady(),
+  app.on('second-instance', (_event, argv) =>
+    handleSecondInstance(argv, {
+      mainWindow,
+      launchGuard: macGuardResult,
+      deepLinkSchemes: DEEPLINK_SCHEMES,
+      handleDeepLink,
       createWindow,
       focusWindow: activateWindow,
-      // deep-link delivery focuses a live window after its renderer is ready.
-      focusExisting: !url
+      log: rememberLog
     })
-  })
+  )
 }
 
 // macOS delivers deep links via 'open-url' — register early (can fire before
@@ -17604,7 +17562,20 @@ app.on('open-url', (event, url) => {
   handleDeepLink(url)
 })
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  macGuardResult = await guardMacApplicationsLaunch({
+    app,
+    dialog,
+    appName: APP_NAME,
+    isPackaged: IS_PACKAGED,
+    installStamp: INSTALL_STAMP,
+    log: rememberLog
+  })
+
+  if (macGuardResult.action === 'relaunching') {
+    return
+  }
+
   if (NVIDIA_DRIVER_MAJOR !== null) {
     rememberLog(nvidiaEglRecovery.startupMessage)
   }

@@ -29,23 +29,23 @@ python scripts/athena_brand_inventory.py --check   # fail on a lost hook or a ne
 | command-line help | covered | 82 | 45 | hermes_cli/main.py install_cli (argparse output) |
 | agent status and failure text | covered | 53 | 13 | agent/status_output.py (status, wait and notice lines), agent/turn_failure_copy.py, tui_gateway/user_messages.py, storage_user_copy.py, agent/onboarding_text.py; tui_gateway/server.py events, _err and failed _ok results |
 | model-facing turn note | open | 15 | 12 | text the engine adds to the conversation for the model: a worker or curator brief, a plan-mode or Mixture-of-Agents note, a compression or recovery marker |
-| agent text on another path | open | 43 | 29 | agent, session-store or TUI-gateway text that leaves through none of the hooked places (a turn result built in place, slash-command output, a stored label) |
+| agent text on another path | open | 42 | 28 | agent, session-store or TUI-gateway text that leaves through none of the hooked places (a turn result built in place, slash-command output, a stored label) |
 | tool result text | covered | 53 | 33 | tools/registry.py dispatch (brand_tool_result): the top-level prose fields of a built-in tool's JSON result (error, message, note, hint, warning, *_note, *_hint) |
 | tool result that may carry outside words | open | 19 | 13 | a tool whose error or status text can quote a page, a script's output, a file, the screen or another model (browser, computer use, MCP, execute_code; athena_brand.RELAYING_TOOLS): left as the tool wrote it |
 | tool text outside a result | open | 21 | 9 | text in tools/ that the model does not get in a result field: an approval card's description, a page the browser shows after sign-in, a toolset's description, a nested record, a value the model must type back, a voice-backend hint |
-| error message | covered | 95 | 51 | an exception's text, where it is shown: tui_gateway/server.py (_err, failed _ok results, error events, a failed turn's message.complete), the failed-turn text (tui_gateway/user_messages.py), a tool's result or exception (tools/registry.py) |
+| error message | covered | 97 | 53 | an exception's text, where it is shown: tui_gateway/server.py (_err, failed _ok results, error events, a failed turn's message.complete), the failed-turn text (tui_gateway/user_messages.py), a tool's result or exception (tools/registry.py) |
 | error in an HTTP route | open | 5 | 5 | an exception or HTTPException detail of the web server's routes (hermes_cli/web_server.py, web_routers/, the dashboard's sign-in plugin) |
-| command-line output | open | 619 | 228 | print() in the hermes command (setup, doctor, status, banners) |
+| command-line output | open | 631 | 231 | print() in the hermes command (setup, doctor, status, banners) |
 | messaging gateway text | open | 95 | 55 | hard-coded messages of gateway/ and platform adapters |
-| bundled plugin text | open | 31 | 3 | text of plugins/ (dashboards, providers, platforms' own UI) |
+| bundled plugin text | open | 34 | 5 | text of plugins/ (dashboards, providers, platforms' own UI) |
 | ACP adapter text | open | 10 | 5 | text of acp_adapter/ (editors that drive the agent) |
 | bare name passed as a value | open | 58 | 43 | "Hermes" or "Hermes Agent" alone: an attribution header, a keychain label, a default title |
 | skill supporting file | covered | 262 | 104 | tools/skills_tool_plugin.py _serve_skill_file (brand_skill_file): a Markdown or text file beside SKILL.md, read with skill_view(name, file_path) |
 | skill credit file | open | 3 | 1 | an ATTRIBUTION, LICENSE, NOTICE or CREDITS file beside SKILL.md: says who made what |
 | terminal UI (ui-tui) | open | 39 | 14 | TypeScript text of the Ink terminal UI |
-| web dashboard (web) | open | 305 | 36 | TypeScript text of the browser dashboard |
+| web dashboard (web) | open | 325 | 37 | TypeScript text of the browser dashboard |
 | other text | open | 0 | 0 | a string no rule places |
-| log | not read | 84 | 53 | written to a log file, not shown as the product's voice |
+| log | not read | 85 | 54 | written to a log file, not shown as the product's voice |
 | internal | not read | 17 | 16 | a marker, a pattern or a comparison the engine matches, not prose |
 | skill script | not read | 25 | 15 | code of a skill's scripts/ folder: the agent runs it, nobody reads it as prose |
 | generated code | not read | 5 | 4 | a script or stub the engine writes and runs; nobody reads it as prose |
@@ -112,7 +112,7 @@ The system prompt already tells the model it is Athena. Hook a note's producer (
 | tui_gateway/methods_prompt.py | Before declaring success, verify the Preview URL responds with the intended app, not Hermes Desktop. If it se… |
 | tui_gateway/methods_prompt.py | Restart exactly the app intended for the Preview URL, not Hermes Desktop itself. |
 
-### agent text on another path (43)
+### agent text on another path (42)
 
 Read each one: find where it leaves (a slash command's output, a turn result built in place, an RPC success result) and hook that place, or give it a route here.
 
@@ -133,7 +133,6 @@ Read each one: find where it leaves (a slash command's output, a turn result bui
 | agent/credential_sources.py | The pool entry is now suppressed — Hermes will ignore {} until you run `hermes auth add {}`. |
 | agent/credential_sources.py | Unset it there (shell profile, systemd EnvironmentFile, launchd plist, etc.) or it will keep being visible to… |
 | agent/estop.py | ⏸️ Hermes is paused{}. New work is on hold; run `hermes resume` to pick things back up. |
-| agent/gemini_native_adapter.py | Your Google API key is on the free tier (a few hundred requests/day for Gemini Flash models). Hermes typicall… |
 | agent/insights.py | ║ 📊 Hermes Insights ║ |
 | agent/insights.py | 📊 **Hermes Insights** — Last {} days |
 | agent/learning_graph_render.py | no learning yet — keep using Hermes and it maps out here |
@@ -224,7 +223,7 @@ These reach the browser dashboard (not an Athena surface) and the few Desktop ca
 | hermes_cli/web_server.py | Web UI requires fastapi and uvicorn. Run hermes pm repair, then restart Hermes. |
 | plugins/dashboard_auth/nous/__init__.py | HERMES_DASHBOARD_OAUTH_CLIENT_ID is not set (and dashboard.oauth.client_id in config.yaml is empty). The Nous… |
 
-### command-line output (619)
+### command-line output (631)
 
 Leave while Athena's surface is the Desktop. If the terminal becomes a supported surface, route the CLI's print helpers through athena_brand.brand, one helper at a time; do not wrap stdout (it would rewrite model output).
 
@@ -294,6 +293,11 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/browser_preview_signins.py | ✗ export-signins is used by Hermes Desktop; it prints cookie values and needs --json with stdout redirected t… |
 | hermes_cli/browser_runtime.py | The image's Chromium is missing: pull the current Hermes image and recreate the container (a volume mounted o… |
 | hermes_cli/browser_runtime.py | browser.executable_path is set to {}, which is not a browser on this machine: fix the path, or clear it to us… |
+| hermes_cli/catalog_platform_listing.py | security.allow_lazy_installs is off, so Hermes does not install plugins from setup. |
+| hermes_cli/catalog_platform_listing.py | {} is installed; restart Hermes to load it in this window. |
+| hermes_cli/catalog_platforms.py | Hermes installs {}-tier plugins only when you ask |
+| hermes_cli/catalog_platforms.py | security.allow_lazy_installs is off, so Hermes did not fetch it |
+| hermes_cli/catalog_platforms.py | ⚠ Another Hermes process is still installing plugins, so {} was not installed now; Hermes retries at the next… |
 | hermes_cli/cli_chat_turn_mixin.py | ☤ Hermes |
 | hermes_cli/cli_commands_mixin.py | [System note: The user invoked /browser connect and connected your browser tools to a Chromium-family dev/deb… |
 | hermes_cli/cli_commands_mixin.py | ☤ Hermes |
@@ -363,11 +367,15 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/console_engine.py | {} is not available in Hermes Console. |
 | hermes_cli/cron.py | restart the Hermes Desktop app (or its serve backend) |
 | hermes_cli/dashboard_auth/login_page.py | <!doctype html> <html lang="en"> <head> <meta charset="utf-8"> <meta name="viewport" content="width=device-wi… |
+| hermes_cli/dashboard_auth/login_page.py | Launch-link sign-in — Hermes Agent |
+| hermes_cli/dashboard_auth/login_page.py | Sign-in unavailable — Hermes Agent |
+| hermes_cli/dashboard_auth/login_page.py | Token-gated dashboard — Hermes Agent |
 | hermes_cli/debug.py | written by Hermes Desktop on the machine running the app, not by this backend. If the desktop connects to a r… |
 | hermes_cli/debug.py | ⏱ Pastes will auto-delete in {} hours. To delete now: hermes debug delete <url> Share these links with the He… |
 | hermes_cli/debug.py | ⚠️ This uploads a debug SUMMARY to a PUBLIC paste service (anyone with the link can read it). The summary is … |
 | hermes_cli/debug.py | ⚠️ {} of {} upload(s) fell back to dpaste.com: those pastes stay public for {} day(s) and CANNOT be deleted w… |
 | hermes_cli/default_plugins.py | ⚠ Default plugin '{}' could not be installed for {}: {}. Hermes retries at a later start; `hermes plugins ins… |
+| hermes_cli/default_plugins_ensure.py | ⚠ Default plugins not installed: the plugin catalog is unreachable (offline?). Hermes retries at a later star… |
 | hermes_cli/desktop_build_lock.py | → Waiting for a running Hermes update to release this checkout... |
 | hermes_cli/desktop_build_lock.py | → Waiting for another Hermes desktop dependency install or build to finish... |
 | hermes_cli/desktop_release_holders.py | Close {} (pid {}) yourself: Hermes cannot close it. |
@@ -388,6 +396,7 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/doctor_platform.py | Hermes entry point not found |
 | hermes_cli/doctor_platform.py | If macOS still re-prompts for permissions (toggle shows ON): the stored grant is stale — run `tccutil reset S… |
 | hermes_cli/doctor_platform.py | One switch silences all macOS folder prompts: grant your terminal app Full Disk Access and Hermes will never … |
+| hermes_cli/doctor_platform.py | Reinstall the Hermes desktop app bundle |
 | hermes_cli/doctor_platform.py | Repair or reinstall the Hermes launcher through the installation owner |
 | hermes_cli/doctor_platform.py | Repair the dashboard dependencies: `hermes pm repair`, then restart Hermes |
 | hermes_cli/doctor_platform.py | Run `hermes pm repair`, then restart Hermes |
@@ -438,7 +447,9 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/gateway_migrate_backends_host.py | refusing to {} the gateway service: it belongs to another Hermes home ({}) |
 | hermes_cli/gateway_migrate_backends_plan.py | # in the mounted Hermes home's config.yaml set {} |
 | hermes_cli/gateway_migrate_backends_plan.py | # in your Nix configuration: disable the hermes backend service and set {} in the Hermes settings |
+| hermes_cli/gateway_migrate_backends_plan.py | An external secret source is enabled (secrets: in config.yaml), and it may set or override the old backend's … |
 | hermes_cli/gateway_migrate_backends_plan.py | Cannot tell which Hermes home {} serves: it sets HOME to something other than a plain absolute path. Identify… |
+| hermes_cli/gateway_migrate_backends_plan.py | Cannot tell which Hermes home {} serves: its ExecStart starts it through env, {}. Put HERMES_HOME in the unit… |
 | hermes_cli/gateway_migrate_backends_plan.py | Cannot tell which Hermes home {} serves: {}. Identify the owner (systemctl cat {}) and move it by hand, or gi… |
 | hermes_cli/gateway_migrate_backends_plan.py | Its Hermes version could not be checked from outside its container, and a Hermes older than v2026.7.30 does n… |
 | hermes_cli/gateway_migrate_backends_plan.py | The backend is an s6 slot declared by the container image. Set webapp.enabled/host/port (below) in the contai… |
@@ -466,6 +477,7 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/gateway_service_owner.py | Refusing to {} {}: that {} unit runs HERMES_HOME={}, but this process has HERMES_HOME={}. It belongs to anoth… |
 | hermes_cli/gateway_setup_service.py | Install the gateway service so Hermes starts automatically at login and keeps scheduled jobs and messaging av… |
 | hermes_cli/gateway_setup_wizard.py | Channel ID where Hermes delivers cron results and notifications. |
+| hermes_cli/gateway_setup_wizard.py | {} is a plugin from the Hermes catalog. Install and enable it now? |
 | hermes_cli/gateway_status_notes.py | It was started by another Hermes version; TUI, Desktop and chat cannot attach to it. |
 | hermes_cli/gateway_status_notes.py | ✗ {} but cannot serve this Hermes ({}) |
 | hermes_cli/gateway_windows.py | Hermes Agent Gateway - Messaging Platform Integration |
@@ -481,8 +493,10 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/kanban_specify.py | You are the Kanban triage specifier for the Hermes Agent board. A user dropped a rough idea into the Triage c… |
 | hermes_cli/left_core_migration.py | Hermes as an MCP server |
 | hermes_cli/left_core_migration.py | Yuanbao is now a Hermes Labs plugin: built by Nous Research, not supported, and likely not maintained going f… |
-| hermes_cli/left_core_migration.py | ⚠ {} moved out of core and its '{}' plugin is not installed, so it is off. security.allow_lazy_installs is of… |
+| hermes_cli/left_core_migration.py | ⚠ {} '{}' plugin could not be installed automatically: {}. Hermes retries at the next gateway start; `{}` ins… |
+| hermes_cli/left_core_migration.py | ⚠ {} '{}' plugin is not installed, so it is off. security.allow_lazy_installs is off, so Hermes did not fetch… |
 | hermes_cli/left_core_migration.py | ⚠ {} moved out of core into the '{}' plugin, which this Hermes cannot find in the plugin catalog yet. Run `{}… |
+| hermes_cli/left_core_migration.py | ⚠ {}: another Hermes process is still installing plugins, so the '{}' plugin was not installed now. Hermes re… |
 | hermes_cli/linux_desktop_entry.py | [Desktop Entry] Type=Application Name=Hermes GenericName=Hermes Desktop Comment=Launch Hermes Desktop Exec={}… |
 | hermes_cli/logs.py | (Logs are created when Hermes runs — try 'hermes chat' first) |
 | hermes_cli/main.py | Authenticate Hermes CLI with a provider. |
@@ -533,8 +547,6 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/memory_setup.py | Restart Hermes to use the prepared dependencies. |
 | hermes_cli/model_cost_guard.py | {} has known pricing above Hermes' safety threshold. |
 | hermes_cli/model_picker_usage.py | Hermes plan |
-| hermes_cli/model_setup_flows.py | Hermes typically makes 3-10 API calls per user turn (tool iterations + auxiliary tasks), |
-| hermes_cli/model_setup_flows.py | To use Gemini with Hermes, enable billing on your Google Cloud project and regenerate |
 | hermes_cli/model_setup_flows.py | {} delegates Hermes turns to a local `{}` process. |
 | hermes_cli/model_setup_flows_azure.py | Anthropic-style API endpoints. Hermes will probe your |
 | hermes_cli/model_setup_flows_azure.py | Then restart Hermes. |
@@ -574,6 +586,7 @@ Leave while Athena's surface is the Desktop. If the terminal becomes a supported
 | hermes_cli/plugin_host.py | the plugin host for this profile exited (code {}); Hermes restarts it and reloads its plugins automatically |
 | hermes_cli/plugin_isolation.py | browser-vault fill scripts carry credentials that stay in the Hermes process |
 | hermes_cli/plugin_isolation.py | the returned handle tracks a fork thread of the live session agent in the Hermes process |
+| hermes_cli/plugin_isolation.py | {} leads to another directory than the one this process opened it as: restart Hermes |
 | hermes_cli/plugin_isolation.py | {} runs only in-process, and plugins.isolation is 'host' (third-party plugin code never runs inside the Herme… |
 | hermes_cli/plugin_isolation_audit.py | kind 'platform': gateway platform adapters run in the Hermes process |
 | hermes_cli/plugin_isolation_audit.py | {}:{} calls {}() directly instead of through ctx (registers in the host, not in Hermes) |
@@ -930,7 +943,7 @@ Every messaging platform is off in Athena (managed-base.yaml). Move a message in
 | plugins/platforms/whatsapp_cloud/setup_wizard.py | Hermes needs a public HTTPS URL to receive WhatsApp messages. |
 | plugins/platforms/whatsapp_cloud/setup_wizard.py | This wizard configures Hermes to talk to WhatsApp via Meta's |
 
-### bundled plugin text (31)
+### bundled plugin text (34)
 
 Athena's catalog decides which plugins a role gets; rename in a plugin only when it is offered.
 
@@ -957,6 +970,9 @@ Athena's catalog decides which plugins a role gets; rename in a plugin only when
 | plugins/hermes-achievements/dashboard/plugin_api.py | Work with Hermes skills enough to leave fingerprints. |
 | plugins/hermes-achievements/dashboard/plugin_api.py | distinct Hermes tools used in one session |
 | plugins/hermes-achievements/dashboard/plugin_api.py | lifetime Hermes tool calls |
+| plugins/model-providers/google/api_key.py | Hermes typically makes 3-10 API calls per user turn (tool iterations + auxiliary tasks), |
+| plugins/model-providers/google/api_key.py | To use Gemini with Hermes, enable billing on your Google Cloud project and regenerate |
+| plugins/model-providers/google/native_adapter.py | Your Google API key is on the free tier (a few hundred requests/day for Gemini Flash models). Hermes typicall… |
 | plugins/model-providers/nous/__init__.py | Nous Research — Hermes model family |
 
 ### ACP adapter text (10)
@@ -1058,7 +1074,7 @@ Not shipped as an Athena surface. Needs a pass like the Desktop's if it ever is.
 | ui-tui/src/i18n/en/userMessages.ts | 18 |
 | ui-tui/src/theme.ts | 1 |
 
-### web dashboard (web) (305)
+### web dashboard (web) (325)
 
 Not shipped as an Athena surface (the Desktop does not serve it). Same as the terminal UI.
 
@@ -1067,26 +1083,27 @@ Not shipped as an Athena surface (the Desktop does not serve it). Same as the te
 | web/src/App.tsx | 2 |
 | web/src/components/BackendMigrationCard.engine.fixture.ts | 10 |
 | web/src/components/BackendMigrationCard.plans.fixture.ts | 12 |
-| web/src/components/BackendMigrationCard.tsx | 5 |
+| web/src/components/BackendMigrationCard.tsx | 6 |
+| web/src/components/DashboardMovingModal.tsx | 1 |
 | web/src/components/HermesConsoleModal.tsx | 2 |
 | web/src/components/SharedMetricsConsentBanner.tsx | 2 |
-| web/src/i18n/af.ts | 13 |
-| web/src/i18n/ar.ts | 12 |
-| web/src/i18n/de.ts | 13 |
-| web/src/i18n/en.ts | 17 |
-| web/src/i18n/es.ts | 13 |
-| web/src/i18n/fr.ts | 13 |
-| web/src/i18n/ga.ts | 13 |
-| web/src/i18n/hu.ts | 12 |
-| web/src/i18n/it.ts | 13 |
-| web/src/i18n/ja.ts | 13 |
-| web/src/i18n/ko.ts | 9 |
-| web/src/i18n/pt.ts | 13 |
-| web/src/i18n/ru.ts | 13 |
-| web/src/i18n/tr.ts | 13 |
-| web/src/i18n/uk.ts | 13 |
-| web/src/i18n/zh-hant.ts | 13 |
-| web/src/i18n/zh.ts | 13 |
+| web/src/i18n/af.ts | 14 |
+| web/src/i18n/ar.ts | 13 |
+| web/src/i18n/de.ts | 14 |
+| web/src/i18n/en.ts | 19 |
+| web/src/i18n/es.ts | 14 |
+| web/src/i18n/fr.ts | 14 |
+| web/src/i18n/ga.ts | 14 |
+| web/src/i18n/hu.ts | 13 |
+| web/src/i18n/it.ts | 14 |
+| web/src/i18n/ja.ts | 14 |
+| web/src/i18n/ko.ts | 10 |
+| web/src/i18n/pt.ts | 14 |
+| web/src/i18n/ru.ts | 14 |
+| web/src/i18n/tr.ts | 14 |
+| web/src/i18n/uk.ts | 14 |
+| web/src/i18n/zh-hant.ts | 14 |
+| web/src/i18n/zh.ts | 14 |
 | web/src/lib/api-error.ts | 6 |
 | web/src/lib/api-request-scope.ts | 1 |
 | web/src/lib/backend-migration.ts | 7 |

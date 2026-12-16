@@ -1,11 +1,15 @@
 // F19 slice 24: the hermes backend is not started with the variable that makes hermes skip every approval card,
-// while feature row F19 is on in an Athena build. And main.ts hands every local gateway start through it.
-import { readFileSync } from 'node:fs'
+// while feature row F19 is on in an Athena build. And main.ts hands every local gateway start through it
+// (P22 slice 02: through `athenaGatewayParentEnv`, one hook per call site).
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
-import { ATHENA_APPROVAL_BYPASS_ENV, athenaBackendParentEnv } from './backend-approval-env'
+import { profileBackendParentEnv } from '../backend-env'
+
+import { ATHENA_APPROVAL_BYPASS_ENV, athenaBackendParentEnv, athenaGatewayParentEnv } from './backend-approval-env'
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 
 const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
@@ -77,19 +81,54 @@ describe('the environment the hermes backend is started with', () => {
   })
 })
 
+// P22 slice 02: one Athena function gives every local gateway start its parent environment.
+describe('the parent environment of a local gateway start or restart', () => {
+  const homes: string[] = []
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    homes.splice(0).forEach(home => rmSync(home, { force: true, recursive: true }))
+  })
+
+  function hermesHome(): string {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'athena-gateway-env-'))
+    mkdirSync(path.join(home, 'profiles', 'research'), { recursive: true })
+    homes.push(home)
+
+    return home
+  }
+
+  // A pooled or primary start names the profile it starts; a restart names the profile owning the gateway.
+  test.each(['default', 'research'])('is what the three call sites built before, for profile %s', profile => {
+    vi.stubEnv('HERMES_YOLO_MODE', '1')
+    const home = hermesHome()
+
+    for (const config of [snapshot('on'), snapshot('off'), snapshot('on', 'stock'), null]) {
+      expect(athenaGatewayParentEnv(home, profile, config)).toEqual(
+        athenaBackendParentEnv(profileBackendParentEnv({ hermesHome: home, profile }), config)
+      )
+    }
+
+    expect(athenaGatewayParentEnv(home, profile, snapshot('on')).HERMES_YOLO_MODE).toBeUndefined()
+    expect(athenaGatewayParentEnv(home, profile, snapshot('off')).HERMES_YOLO_MODE).toBe('1')
+  })
+})
+
 describe('main.ts', () => {
   const main = readFileSync(path.resolve(import.meta.dirname, '../main.ts'), 'utf8')
 
   test('every local gateway start and restart gets its parent environment through it', () => {
-    const parents = main.match(/profileBackendParentEnv\(\{ hermesHome: HERMES_HOME, profile[^}]*\}\)/g) ?? []
-
-    const wrapped =
-      main.match(/athenaBackendEnv\(profileBackendParentEnv\(\{ hermesHome: HERMES_HOME, profile[^}]*\}\)\)/g) ?? []
-
-    // The three `hermes gateway ensure|restart` clients; the fourth use is the browser sign-in export, not a backend.
-    expect(wrapped).toHaveLength(3)
-    expect(parents).toHaveLength(4)
-    expect(main.match(/runGatewayEnsure\(/g)).toHaveLength(3)
-    expect(main).toContain('return athenaBackendParentEnv(env, athenaClientConfig()?.snapshot() ?? null)')
+    // Upstream v0.23.5: the three `hermes gateway ensure|restart` clients (a pooled profile, the primary, a stale
+    // owner's restart) go through one preflight runner, which builds the parent environment of the default-plugins
+    // preflight and of the gateway alike. Athena's one hook is that runner's `buildParentEnv` (P22 slices 02, 05).
+    expect(main).toMatch(/createPreflightGatewayRunner\(\{ buildParentEnv: athenaGatewayParentEnv, /)
+    expect(main.match(/preflightGateway\.(run|prepare)\(/g)).toHaveLength(3)
+    expect(main).toContain('runEnsure: runGatewayEnsure')
+    expect(main.match(/runGatewayEnsure\(/g)).toBeNull()
+    // The one other parent environment is the browser sign-in export's, which starts no backend.
+    expect(main.match(/profileBackendParentEnv\(\{ hermesHome: HERMES_HOME, profile[^}]*\}\)/g)).toHaveLength(1)
+    expect(main).toContain(
+      'return athenaGatewayParentEnvFor(HERMES_HOME, profile, athenaClientConfig()?.snapshot() ?? null)'
+    )
   })
 })

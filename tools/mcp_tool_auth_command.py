@@ -254,10 +254,31 @@ def _make_auth_class(httpx_mod: Any) -> type:
     return AuthCommandAuth
 
 
-def preflight_error(server_name: str) -> Optional[str]:
+def warn_if_stdio(server_name: str, config: dict) -> None:
+    """A stdio server's ``auth_command`` is ignored: say so once, at connect."""
+    if config.get(CONFIG_KEY) is not None:
+        logger.warning("MCP server '%s': %s is only supported on HTTP/SSE transports — ignored for "
+                       "stdio servers", server_name, CONFIG_KEY)
+
+
+def http_auth(server: Any, url: str, config: dict) -> Any:
+    """The httpx ``auth`` for *server*'s HTTP connection: the OAuth provider, else an ``auth_command`` bearer
+    flow (the token is set per request, outside the headers the identity digest covers), else None."""
+    from tools.mcp_tool_common import _core
+
+    source = source_for(server, config)
+    if source is None:
+        return server._build_oauth_auth(url, config)
+    if server._auth_type == "oauth":
+        raise ValueError(f"MCP server '{server.name}': auth: oauth and {CONFIG_KEY} cannot both be set")
+    return httpx_auth(_core.sdk_httpx(), source)
+
+
+def preflight_error(server_name: str, booked: Optional[list] = None) -> Optional[str]:
     """Before a tool call: a ``tool_error`` when the server's ``auth_command`` cannot produce a token, else
     ``None`` (always ``None`` for a server without one). A spent token is minted here, on the caller's
-    thread and bounded by the command timeout, so the call itself goes out with a fresh one."""
+    thread and bounded by the command timeout, so the call itself goes out with a fresh one. On an error the
+    charges *booked* for the call are refunded: it is never sent."""
     from tools.mcp_tool_common import _core
     from tools.mcp_tool_scope import _resolve_server_key
 
@@ -271,6 +292,8 @@ def preflight_error(server_name: str) -> Optional[str]:
     except AuthCommandError as exc:
         from tools.registry import tool_error
 
+        for charge in booked or ():
+            charge.refund()
         return tool_error(f"{exc}. The call was not sent. Do not retry until the user has fixed the sign-in.",
                           server=server_name)
     return None

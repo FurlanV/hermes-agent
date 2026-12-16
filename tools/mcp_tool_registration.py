@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional
 from tools.mcp_tool_common import _parse_boolish, _core, _resolve_tool_timeout, mcp_field, mcp_server_enabled
 from tools import mcp_tool_auth_command as _auth_command
+from tools import mcp_tool_confirm as _confirm
 from tools import mcp_tool_config as _config
 from tools import mcp_tool_events as _events
 from tools import mcp_tool_handlers as _handlers
@@ -74,20 +75,6 @@ def _record_cost_policy(server_name: str, config: dict, key) -> None:
         _core._server_cost_policies[key] = policy
 
 
-def _record_confirm_policy(server_name: str, config: dict, key, tools: Iterable[Any] = ()) -> None:
-    """``tools.confirm`` for *key*: the tools asked about before every call, with the description the server
-    gave each (shown on the card). Caller holds ``_core._lock``."""
-    tools_cfg = (config or {}).get("tools")
-    raw = tools_cfg.get("confirm") if isinstance(tools_cfg, dict) else None
-    patterns = _normalize_name_filter(raw, f"mcp_servers.{server_name}.tools.confirm")
-    if not patterns:
-        _core._server_confirm_tools.pop(key, None)
-        return
-    notes = {t.name: str(getattr(t, "description", "") or "") for t in tools
-             if getattr(t, "name", None) and matches_name_filter(t.name, patterns)}
-    _core._server_confirm_tools[key] = (frozenset(patterns), notes)
-
-
 def _record_tool_trust_metadata(server_name: str, config: dict, tools: list[Any], key=None) -> None:
     """Capture per-server trust and per-tool readOnlyHint at discovery — the security boundary: the call-time gate
     classifies from data we control, never re-read server-supplied state. *key* is the connection (default: the
@@ -98,7 +85,7 @@ def _record_tool_trust_metadata(server_name: str, config: dict, tools: list[Any]
             key = _server_key(server_name)
         _core._server_trust_levels[key] = _normalize_server_trust((config or {}).get("trust"))
         _record_cost_policy(server_name, config, key)
-        _record_confirm_policy(server_name, config, key, tools)
+        _confirm.record_policy(server_name, config, key, tools)
         # Reconnects retain handlers even when a tool disappears from tools/list.
         # Missing metadata must fail closed, not preserve a stale read-only hint.
         _core._tool_read_only_hints[key] = {
@@ -124,7 +111,7 @@ def _record_scope_trust(server_name: str, config: dict, scope: str, tools: Itera
         key = _server_key(server_name, scope, current=False)
         _core._server_trust_levels[key] = _normalize_server_trust((config or {}).get("trust"))
         _record_cost_policy(server_name, config, key)
-        _record_confirm_policy(server_name, config, key, tools)
+        _confirm.record_policy(server_name, config, key, tools)
 
 
 def _track_mcp_tool_server(tool_name: str, server_name: str) -> None:
