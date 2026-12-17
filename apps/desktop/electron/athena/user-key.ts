@@ -5,6 +5,7 @@
 // - `athena:user-key:get` (invoke, `{id}`): whether a key is set, its last characters and its state;
 // - `athena:user-key:set` (invoke, `{id, key}`): `--stdin`, with the key on the CLI's standard input. The server
 //   checks it with the service first; one that is refused is not saved and the earlier one stays;
+// - `athena:user-key:check` (invoke, `{id}`): `--check`, whether the service still accepts the key, and today's use;
 // - `athena:user-key:remove` (invoke, `{id}`): `--remove`.
 //
 // The key is never an argument, in no log line, in no answer and kept in no field here. The CLI's output is not
@@ -14,11 +15,12 @@ import { execFile } from 'node:child_process'
 
 import type { IpcMain } from 'electron'
 
-import type { UserKeyResult, UserKeyState } from './user-key-types'
+import type { UserKeyAccount, UserKeyResult, UserKeyState } from './user-key-types'
 
 export type { UserKeyResult, UserKeyState, UserKeyView } from './user-key-types'
 
 export const USER_KEY_CHANNELS = Object.freeze({
+  check: 'athena:user-key:check',
   get: 'athena:user-key:get',
   remove: 'athena:user-key:remove',
   set: 'athena:user-key:set'
@@ -52,6 +54,18 @@ const runKeyCli: RunKeyCli = (file, args, env, input) =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
+function accountOf(value: unknown): undefined | UserKeyAccount {
+  if (!isRecord(value)) {
+    return undefined
+  }
+
+  const { daily_budget_usd: budget, left_today_usd: left, used_today_usd: used } = value
+
+  return Number.isFinite(budget) && Number.isFinite(left) && Number.isFinite(used)
+    ? { budget: budget as number, left: left as number, used: used as number }
+    : undefined
+}
+
 /** The CLI's `--json` line as an answer for the window: known fields only, and nothing that contains `key`. */
 export function userKeyResult(stdout: string, key = ''): UserKeyResult {
   const failed: UserKeyResult = { code: 'failed', message: 'This did not work. Try again shortly.', ok: false }
@@ -75,8 +89,11 @@ export function userKeyResult(stdout: string, key = ''): UserKeyResult {
     return failed
   }
 
+  const account = accountOf(data.account)
+
   return {
     key: {
+      ...(account ? { account } : {}),
       hint: typeof data.hint === 'string' ? data.hint.slice(0, 4) : '',
       set: data.set === true,
       state: data.state as UserKeyState
@@ -100,6 +117,10 @@ export class AthenaUserKeys {
 
   get(id: unknown): Promise<UserKeyResult> {
     return this.ask(id, 'get', [])
+  }
+
+  check(id: unknown): Promise<UserKeyResult> {
+    return this.ask(id, 'check', ['--check'])
   }
 
   remove(id: unknown): Promise<UserKeyResult> {
@@ -156,6 +177,7 @@ export function installAthenaUserKeys(options: UserKeyOptions & { ipcMain: Pick<
   const keys = new AthenaUserKeys(options)
   const field = (request: unknown, name: string) => (isRecord(request) ? request[name] : undefined)
   options.ipcMain.handle(USER_KEY_CHANNELS.get, (_event, request: unknown) => keys.get(field(request, 'id')))
+  options.ipcMain.handle(USER_KEY_CHANNELS.check, (_event, request: unknown) => keys.check(field(request, 'id')))
   options.ipcMain.handle(USER_KEY_CHANNELS.remove, (_event, request: unknown) => keys.remove(field(request, 'id')))
   options.ipcMain.handle(USER_KEY_CHANNELS.set, (_event, request: unknown) =>
     keys.set(field(request, 'id'), field(request, 'key'))

@@ -1,5 +1,6 @@
 /**
- * The user's own key on a package's card (F34 slice 08): paste it, see that it is saved, replace it, remove it.
+ * The user's own key on a package's card (F34): paste it, see that it is saved, check it, replace it, remove it.
+ * A key the service stopped accepting, in a chat or at a check, says so here.
  *
  * The key goes to Electron main once (`window.athenaDesktop.userKeys`, electron/athena/user-key.ts), from there to the
  * `athena` CLI and the Athena server, which checks it with the service and keeps it encrypted. The window holds it only
@@ -16,6 +17,7 @@ import type { UserKeyResult, UserKeyView } from '../../../electron/athena/user-k
 import type { CatalogUserKey } from './catalog'
 
 export interface AthenaUserKeyBridge {
+  check: (id: string) => Promise<UserKeyResult>
   get: (id: string) => Promise<UserKeyResult>
   remove: (id: string) => Promise<UserKeyResult>
   set: (id: string, key: string) => Promise<UserKeyResult>
@@ -32,7 +34,13 @@ export function userKeyBridge(): AthenaUserKeyBridge | undefined {
 
 const FAILED: UserKeyResult = { code: 'failed', message: 'This did not work. Try again shortly.', ok: false }
 
-const KEY_SAVED = (view: UserKeyView, label: string): string => {
+const dollars = (amount: number): string => `$${amount.toFixed(2)}`
+
+const keyLine = (view: UserKeyView, title: string, label: string): string => {
+  if (view.state === 'refused') {
+    return `${title} no longer accepts this key${view.hint ? ` (ending in ${view.hint})` : ''}`
+  }
+
   if (view.state === 'reenter') {
     return `The Athena server can no longer read your ${label}. Enter it again.`
   }
@@ -103,7 +111,7 @@ export function UserKeySection({ blocked, id, title, userKey }: UserKeySectionPr
     >
       {view?.set && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span data-slot="athena-user-key-state">{KEY_SAVED(view, userKey.label)}</span>
+          <span className={view.state === 'refused' ? 'text-destructive' : undefined} data-slot="athena-user-key-state">{keyLine(view, title, userKey.label)}</span>
           {!blocked && !form && (
             <Button
               className="h-auto px-0 text-[0.68rem]"
@@ -113,6 +121,18 @@ export function UserKeySection({ blocked, id, title, userKey }: UserKeySectionPr
               variant="text"
             >
               Replace
+            </Button>
+          )}
+          {!blocked && view.state !== 'reenter' && (
+            <Button
+              aria-label={`Check your ${userKey.label}`}
+              className="h-auto px-0 text-[0.68rem]"
+              disabled={busy}
+              onClick={() => void ask(bridge => bridge.check(id))}
+              size="xs"
+              variant="text"
+            >
+              Check
             </Button>
           )}
           <Button
@@ -129,6 +149,11 @@ export function UserKeySection({ blocked, id, title, userKey }: UserKeySectionPr
             Remove key
           </Button>
         </div>
+      )}
+      {view?.account && (
+        <p className="text-(--ui-text-secondary)" data-slot="athena-user-key-account" role="status">
+          Today: {dollars(view.account.used)} of {dollars(view.account.budget)} used, {dollars(view.account.left)} left
+        </p>
       )}
       {form && (
         <form

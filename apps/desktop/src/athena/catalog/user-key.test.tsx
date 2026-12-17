@@ -52,6 +52,11 @@ function bridge(view: UserKeyView = NONE, scope?: string, entry: object = ENTRY)
   const server = { view }
 
   const userKeys = {
+    check: vi.fn(async (): Promise<UserKeyResult> => {
+      server.view = { ...server.view, state: 'ok' }
+
+      return { key: { ...server.view, account: { budget: 1, left: 0.75, used: 0.25 } }, ok: true }
+    }),
     get: vi.fn(async (): Promise<UserKeyResult> => ({ key: server.view, ok: true })),
     remove: vi.fn(async (): Promise<UserKeyResult> => ({ key: (server.view = NONE), ok: true })),
     set: vi.fn(async (_id: string, key: string): Promise<UserKeyResult> =>
@@ -183,6 +188,21 @@ describe('the key section', { timeout: 30_000 }, () => {
     bridge()
     await press(await openCard(), 'Where to find your key')
     expect(openExternalLink).toHaveBeenCalledWith('https://stub.example.org/keys')
+  })
+
+  test('a key the service stopped accepting says so; a check that works clears it', async () => {
+    const keys = bridge({ ...SAVED, state: 'refused' })
+    const card = await openCard()
+    expect(section(card)!.textContent).toContain('Keyed echo no longer accepts this key (ending in 7q8r)')
+    expect(within(card).getByRole('button', { name: 'Replace' })).toBeTruthy()
+    await press(card, 'Check your Stub API key')
+    expect(keys.check).toHaveBeenCalledWith('keyed-echo')
+    expect(section(card)!.textContent).toContain('Key ending in 7q8r')
+    expect(within(section(card)!).getByRole('status').textContent).toBe('Today: $0.25 of $1.00 used, $0.75 left')
+    keys.check.mockResolvedValueOnce({ code: 'unchecked', message: 'Could not check the key right now.', ok: false })
+    await press(card, 'Check your Stub API key')
+    expect(within(card).getByRole('alert').textContent).toBe('Could not check the key right now.')
+    expect(section(card)!.textContent).toContain('Key ending in 7q8r')
   })
 
   test('a key the server cannot read is entered again', async () => {

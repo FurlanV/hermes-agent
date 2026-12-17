@@ -24,10 +24,12 @@ describe('the CLI call', () => {
     expect(await it.get('openalex')).toEqual({ key: { hint: '7q8r', set: true, state: 'ok' }, ok: true })
     await it.set('openalex', ` ${KEY}\n`)
     await it.remove('openalex')
+    await it.check('openalex')
     expect(run.mock.calls.map(([, args, , input]) => [args, input])).toEqual([
       [['config', 'key', 'openalex', '--json'], ''],
       [['config', 'key', 'openalex', '--stdin', '--json'], KEY],
-      [['config', 'key', 'openalex', '--remove', '--json'], '']
+      [['config', 'key', 'openalex', '--remove', '--json'], ''],
+      [['config', 'key', 'openalex', '--check', '--json'], '']
     ])
     expect(lines.join('\n')).not.toContain(KEY)
   })
@@ -80,6 +82,14 @@ describe('the answer', () => {
   test('known fields only, and nothing that holds the key', () => {
     expect(userKeyResult(JSON.stringify({ ...SAVED, key: KEY, hint: KEY }))).toEqual({
       key: { hint: KEY.slice(0, 4), set: true, state: 'ok' },
+      ok: true
+    })
+    const account = { daily_budget_usd: 1, left_today_usd: 0.75, prepaid_left_usd: 5, used_today_usd: 0.25 }
+    expect(userKeyResult(JSON.stringify({ ...SAVED, account }))).toMatchObject({
+      key: { account: { budget: 1, left: 0.75, used: 0.25 } }
+    })
+    expect(userKeyResult(JSON.stringify({ ...SAVED, account: { ...account, used_today_usd: KEY } }))).toEqual({
+      key: { hint: '7q8r', set: true, state: 'ok' },
       ok: true
     })
     expect(userKeyResult('{"error": "key_refused", "message": "OpenAlex did not accept this key."}', KEY)).toEqual({

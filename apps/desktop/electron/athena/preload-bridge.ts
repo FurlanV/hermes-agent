@@ -20,6 +20,7 @@ const TOOL_PREFS_ACCESS = 'athena:tool-prefs:access'
 const TOOL_PREFS_SETTINGS = 'athena:tool-prefs:settings'
 const TOOL_PREFS_SET_SETTINGS = 'athena:tool-prefs:set-settings'
 // Mirrors USER_KEY_CHANNELS in user-key.ts (F34: the user's own key for a package that asks for one).
+const USER_KEY_CHECK = 'athena:user-key:check'
 const USER_KEY_GET = 'athena:user-key:get'
 const USER_KEY_SET = 'athena:user-key:set'
 const USER_KEY_REMOVE = 'athena:user-key:remove'
@@ -420,6 +421,7 @@ export function exposeAthenaBridge(): void {
     },
     // F34: `set` hands the key to main once; no answer ever holds it.
     userKeys: {
+      check: (id: string) => ipcRenderer.invoke(USER_KEY_CHECK, { id }),
       get: (id: string) => ipcRenderer.invoke(USER_KEY_GET, { id }),
       remove: (id: string) => ipcRenderer.invoke(USER_KEY_REMOVE, { id }),
       set: (id: string, key: string) => ipcRenderer.invoke(USER_KEY_SET, { id, key: String(key) })
