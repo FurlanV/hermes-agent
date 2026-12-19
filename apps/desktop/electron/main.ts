@@ -99,6 +99,7 @@ import {
 } from './athena/policy-seams'
 import { installAthenaToolPrefs } from './athena/tool-prefs'
 import { createUpstreamSetupGate } from './athena/upstream-setup'
+import { installAthenaUserKeys } from './athena/user-key'
 import { joinBackendApiUrl } from './backend-api-url'
 import { stopBackendChild as stopBackendChildImpl, waitForBackendExit } from './backend-child'
 import {
@@ -14980,6 +14981,7 @@ const athenaUpstreamSetup = createUpstreamSetupGate({
 
 // Athena (F02 slice 28): the Capabilities page's tool switches run `athena config tool` (tool-prefs.json + apply).
 const athenaToolPrefs = installAthenaToolPrefs({ hermesHome: HERMES_HOME, ipcMain, log: rememberLog })
+installAthenaUserKeys({ cli: () => athenaToolPrefs.cli(), env: () => athenaToolPrefs.cliEnv(), ipcMain, log: rememberLog })
 
 // Athena (F19 slice 14): what the app signs in to the HPC with and over. The HPC bridge and the HPC cluster share it,
 // so one sign-in serves both, and one connection when they name the same login host. A password the user asks to
