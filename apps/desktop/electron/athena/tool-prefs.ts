@@ -387,7 +387,8 @@ export class AthenaToolPrefs {
     return withAccess({ applied: true, enabled: this.prefs(), installed: this.installed(), message, ok: true })
   }
 
-  private cliEnv(): Record<string, string | undefined> {
+  /** The environment the CLI runs with. */
+  cliEnv(): Record<string, string | undefined> {
     // The CLI's own venv, not whatever Python main's environment points at.
     const env: Record<string, string | undefined> = { ...this.env, HERMES_HOME: this.options.hermesHome }
     delete env.PYTHONHOME

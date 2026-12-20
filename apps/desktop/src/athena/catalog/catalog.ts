@@ -47,6 +47,15 @@ export interface CatalogSetting {
   type: 'choice' | 'number' | 'text' | 'toggle'
 }
 
+/** The user's own key a gateway package needs (F34): what the card asks for, never the key itself. */
+export interface CatalogUserKey {
+  /** The tool the gateway checks a key with before it stores it. */
+  check_tool: string
+  /** The service's page where a user finds their key (https). */
+  help_url: string
+  label: string
+}
+
 /**
  * One `catalog.json` entry. The F03 package fields are optional: `catalog.json` leaves them out while unset, and a
  * newer catalog may carry fields this build does not know, which the page ignores.
@@ -86,6 +95,8 @@ export interface CatalogEntry {
   status_note?: { by: string; ends?: null | string; reason: string }
   summary: string
   title: string
+  /** F34: the package needs each user's own key. Read it with `userKeyOf`. */
+  user_key?: CatalogUserKey
   user_toggle: boolean
   version: string
   /** Entries this one needs to be useful (F03 slice 05): the card says so while one is off; nothing forces it on. */
@@ -172,6 +183,29 @@ export function packageTools(entry: CatalogEntry): string[] {
   const gateway = isRecord(entry.source) && isRecord(entry.source.gateway) ? entry.source.gateway : null
 
   return gateway ? ids(gateway.tools) : entry.provides.tools
+}
+
+/**
+ * The key a package asks each user for (F34), or null: only for a gateway package, and only when it is well formed
+ * with an https help page, as `athena_schemas.catalog.UserKey` checks.
+ */
+export function userKeyOf(entry: CatalogEntry): CatalogUserKey | null {
+  const raw: unknown = entry.user_key
+
+  if (entry.kind !== 'gateway' || !isRecord(raw)) {
+    return null
+  }
+
+  const { check_tool, help_url, label } = raw
+
+  return typeof label === 'string' &&
+    label.length > 0 &&
+    typeof help_url === 'string' &&
+    /^https:\/\/[^\s/@]+(\/\S*)?$/.test(help_url) &&
+    typeof check_tool === 'string' &&
+    packageTools(entry).includes(check_tool)
+    ? { check_tool, help_url, label }
+    : null
 }
 
 /**

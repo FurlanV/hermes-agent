@@ -20,6 +20,8 @@
  * the card turns on by itself once an administrator grants it and the next sync brings the grant. Scopes still
  * waiting show as pending. The capability gateway decides every call whatever the page shows.
  *
+ * Your own key (F34): an installed package whose entry has `user_key` shows a key section (user-key.tsx).
+ *
  * Settings (F03 slice 27): an installed package that declares `settings` shows a form in its details (text, choice,
  * toggle, number with bounds). Values are checked here and again by `athena config settings <id>`, stored in
  * tool-prefs.json and sent to the package with each call of new chats. A secret-typed setting is never shown.
@@ -80,6 +82,7 @@ import {
   settingValue,
   statusBanner,
   toolsMode,
+  userKeyOf,
   worksBestWithLine
 } from './catalog'
 import { type CurrentCatalog, currentCatalog, refreshCatalog } from './catalog-source'
@@ -100,6 +103,7 @@ import {
   type SettingValue,
   setToolEnabled
 } from './tool-prefs'
+import { UserKeySection } from './user-key'
 
 /** The catalog's `icon` names (lucide-style) mapped onto the app's icon set. */
 const ICONS: Record<string, IconComponent> = {
@@ -422,6 +426,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
   const Icon = ICONS[entry.icon] ?? Wrench
   const detailsId = `athena-catalog-details-${view}-${entry.id}`
   const classification = classificationOf(entry)
+  const userKey = view === 'installed' && installed ? userKeyOf(entry) : null
 
   let control: ReactNode
 
@@ -592,6 +597,14 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
             <p className="text-[0.68rem] text-(--ui-text-secondary)" data-slot="athena-catalog-note" role="status">
               {note}
             </p>
+          )}
+          {userKey && (
+            <UserKeySection
+              blocked={access?.blocked === true || entry.status === 'withdrawn'}
+              id={entry.id}
+              title={entry.title}
+              userKey={userKey}
+            />
           )}
           <PartSwitches card={card} view={view} />
           <Button
