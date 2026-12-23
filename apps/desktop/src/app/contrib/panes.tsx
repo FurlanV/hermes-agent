@@ -22,6 +22,7 @@ import { DecodeText } from '@/components/ui/decode-text'
 import { ContribBoundary, ContribRender } from '@/contrib/react/boundary'
 import { useContributions } from '@/contrib/react/use-contributions'
 import { registry } from '@/contrib/registry'
+import type { Contribution } from '@/contrib/types'
 import { getLogs } from '@/hermes'
 import { normalizeOrLocalPreviewTarget } from '@/lib/local-preview'
 import { cn } from '@/lib/utils'
@@ -162,12 +163,15 @@ export function ReviewPaneContent() {
  *  so `ContribRender`'s `createElement(render)` saw a different component
  *  TYPE on every statusbar re-render and remounted the whole contributed
  *  subtree — dropping any state it held (e.g. an open Dialog). See #91603. */
-export function useStatusbarContributions(side: 'left' | 'right'): StatusbarItem[] {
+export function useStatusbarContributions(
+  side: 'left' | 'right',
+  keep?: (contribution: Contribution) => boolean
+): StatusbarItem[] {
   const items = useContributions(`statusBar.${side}`)
 
   return useMemo(
     () =>
-      items
+      (keep ? items.filter(keep) : items)
         .map(c =>
           c.render
             ? ({
@@ -181,7 +185,7 @@ export function useStatusbarContributions(side: 'left' | 'right'): StatusbarItem
             : (c.data as StatusbarItem)
         )
         .filter(Boolean),
-    [items]
+    [items, keep]
   )
 }
 

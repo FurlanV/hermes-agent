@@ -38,6 +38,7 @@ import { EXPEDITION_PAGE_ROUTE } from '../../../electron/athena/expedition-view-
 import { $expedition, $expeditionOn, connectExpedition } from './expedition'
 import { EXPEDITION_EXPIRY, expeditionExpiryLabel, expeditionExpirySentence } from './expedition-expiry'
 import { openExpeditionSettings } from './expedition-settings-page'
+import { SIMPLE_MODE_ITEM } from './simple-mode-items'
 
 export const EXPEDITION_STATUS = {
   checking: 'Checking the connection to the workbench…',
@@ -243,6 +244,7 @@ export function installExpeditionStatusItem(): () => void {
 
   const remove = registry.register({
     area: 'statusBar.right',
+    data: SIMPLE_MODE_ITEM,
     id: EXPEDITION_STATUS_ITEM_ID,
     order: 91,
     render: () => <ExpeditionStatusItem />,

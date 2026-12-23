@@ -19,6 +19,7 @@ import { registry } from '@/contrib/registry'
 import { cn } from '@/lib/utils'
 
 import { APP_UPDATE_STATUS_ITEM_ID } from '../../../electron/athena/app-update-types'
+import { SIMPLE_MODE_ITEM } from '../managed/simple-mode-items'
 
 import { AppUpdateActions } from './update-actions'
 import { $appUpdate, $appUpdateOn, type AppUpdateState, UPDATE_TEXT, type UpdateView, updateView } from './update-store'
@@ -115,6 +116,7 @@ export function AppUpdateStatusItem() {
 export function installAppUpdateStatusItem(): () => void {
   return registry.register({
     area: 'statusBar.right',
+    data: SIMPLE_MODE_ITEM,
     id: APP_UPDATE_STATUS_ITEM_ID,
     order: 95,
     render: () => <AppUpdateStatusItem />,

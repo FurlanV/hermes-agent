@@ -29,6 +29,7 @@ import { installHpcStatusItem } from './hpc-status-item'
 import { installHpcTrashSection } from './hpc-trash-section'
 import { connectHpcView } from './hpc-view'
 import { installModelPolicy } from './model-policy'
+import { installSimpleModeItems } from './simple-mode-items'
 import { installToolInstallPolicy } from './tool-installs'
 
 installFeaturePolicy()
@@ -73,6 +74,8 @@ connectExpeditionChats()
 // F27 slices 05 and 06: main's update state, for the update item in the status bar and the card in About.
 connectAppUpdate()
 installAppUpdateStatusItem()
+// F36 slice 13: the items above, and the plugin's capture badge, stay in Simple mode's short status bar.
+installSimpleModeItems()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

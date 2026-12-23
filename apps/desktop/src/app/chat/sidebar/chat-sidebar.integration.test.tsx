@@ -8,6 +8,7 @@ import { $layoutTree, noteActiveTreeGroup } from '@/components/pane-shell/tree/s
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { registry } from '@/contrib/registry'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
+import { setInterfaceMode } from '@/store/interface-mode'
 import {
   $pinnedSessionIds,
   $sidebarMessagingOpenIds,
@@ -186,6 +187,18 @@ describe('ChatSidebar navigation activity', () => {
     expect(screen.queryByRole('button', { name: 'Kanban' })).toBeNull()
     expectOnlyCurrent(null)
     expectOnlySelectedSession(null)
+  })
+
+  it('keeps Artifacts in Simple mode, and Scheduled jobs in Advanced only', () => {
+    renderSidebar('/kanban', 'extension')
+    expect(screen.getByRole('button', { name: 'Artifacts' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Scheduled jobs' })).toBeTruthy()
+
+    act(() => setInterfaceMode('simple'))
+    expect(screen.getByRole('button', { name: 'Artifacts' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Scheduled jobs' })).toBeNull()
+
+    act(() => setInterfaceMode('advanced'))
   })
 
   // Teardown proof: the loader disposes a plugin's contributions on disable,

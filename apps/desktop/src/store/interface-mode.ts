@@ -76,6 +76,8 @@ export function toggleSimpleMode() {
 
 /** What a policy may look at when its answer depends on the install. */
 export interface ModeContext {
+  /** Athena (F36): a status item that stays in Simple is registered (src/athena/managed/simple-mode-items.ts). */
+  athenaStatusItems: boolean
   connectionCount: number
   /** A signed-out free-tier user with no setup in progress: the statusbar's
    *  Sign in chip is their standing way to sign in. */
@@ -103,6 +105,9 @@ type PolicyEntry<K extends ModePolicyKey> = ((context: ModeContext) => ModePolic
 
 type PolicyTable = { readonly [K in ModePolicyKey]?: PolicyEntry<K> }
 
+/** Upstream's own reasons to show its bar in Simple. */
+const simpleKeepsStatusbar = (context: ModeContext) => context.freeTierSignInOpen || context.onboardingOpen
+
 const SIMPLE_POLICY: PolicyTable = {
   // Hide-style panes rest closed; their keybinds and the agent still reveal them.
   fileBrowserOpen: false,
@@ -117,8 +122,9 @@ const SIMPLE_POLICY: PolicyTable = {
   // What was said and when — cost, tokens, PR and profile chips are readouts.
   sidebarRowMeta: ['preview', 'updated'],
   // The bar carries the free tier's Sign in chip, the one standing way in to a
-  // sign-in, and onboarding's account progress. It rests hidden otherwise.
-  statusbarVisible: context => context.freeTierSignInOpen || context.onboardingOpen,
+  // sign-in, and onboarding's account progress. Athena (F36): otherwise it keeps
+  // Athena's own items only ($statusbarAthenaOnly), or rests hidden without any.
+  statusbarVisible: context => simpleKeepsStatusbar(context) || context.athenaStatusItems,
   terminalOpen: false,
   // Product summaries; the technical payload view is the instrumentation itself.
   toolViewMode: 'product'
@@ -138,6 +144,7 @@ const shadows = (key: ModePolicyKey, mode: InterfaceMode) => key in POLICY[mode]
 // kept off this module's imports so preference stores can depend on it without
 // dragging the session graph in.
 export const $modeContext = atom<ModeContext>({
+  athenaStatusItems: false,
   connectionCount: 1,
   freeTierSignInOpen: false,
   onboardingOpen: false,
@@ -259,3 +266,9 @@ export function shownInMode(mode: InterfaceMode): (item: Tiered) => boolean {
 
 /** The one derived boolean for surfaces that are a single element, not a list. */
 export const $showsAdvancedChrome: ReadableAtom<boolean> = computed($interfaceMode, mode => mode === 'advanced')
+
+/** Athena (F36): the bar Simple shows is the short one, with Athena's own items only. */
+export const $statusbarAthenaOnly: ReadableAtom<boolean> = computed(
+  [$interfaceMode, $modeContext],
+  (mode, context) => mode === 'simple' && !simpleKeepsStatusbar(context)
+)
