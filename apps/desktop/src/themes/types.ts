@@ -29,6 +29,8 @@ export interface DesktopThemeColors {
   accentForeground: string
   border: string
   input: string
+  /** Outline of an unchecked checkbox. Falls back to `input`. */
+  checkboxBorder?: string
   /** Generic focus ring — buttons, inputs, etc. */
   ring: string
   /**

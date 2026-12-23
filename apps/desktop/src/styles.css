@@ -439,6 +439,9 @@
     --dt-accent-foreground: var(--ui-text-primary);
     --dt-border: var(--ui-stroke-secondary);
     --dt-input: var(--ui-stroke-primary);
+    /* An unchecked checkbox is nothing but its outline. A skin whose `input`
+       is too quiet for that sets `checkboxBorder`. */
+    --dt-checkbox-border: var(--dt-input);
     /* THE single knob for input-field borders: the resting alpha (% of the ring
        color). Hover doubles it; focus/open go full. 0% = invisible at rest. */
     --dt-input-border: 7%;

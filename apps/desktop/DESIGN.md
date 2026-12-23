@@ -153,6 +153,7 @@ renderer and Electron's first window paint.
 | --- | --- |
 | `--ui-stroke-primary…quaternary` | hairlines, in descending strength |
 | `--ui-stroke-tertiary` | the default in-panel divider / list hairline — and every bordered surface in the transcript |
+| `--dt-checkbox-border` | the outline of an unchecked checkbox. Follows `--dt-input` unless the skin sets `checkboxBorder` (Athena does, for 3:1) |
 | `--stroke-nous` | the overlay hairline (pairs with `shadow-nous`) |
 | `--ui-text-primary / -secondary / -tertiary` | text hierarchy |
 | `--ui-bg-quaternary` | soft control fill (secondary button) |

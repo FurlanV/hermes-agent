@@ -358,6 +358,7 @@ function applyTheme(theme: DesktopTheme, mode: 'light' | 'dark', chatFontFamily 
     '--dt-accent-foreground': c.accentForeground,
     '--dt-border': c.border,
     '--dt-input': c.input,
+    '--dt-checkbox-border': c.checkboxBorder ?? c.input,
     '--dt-ring': c.ring,
     '--dt-muted': c.muted,
     '--dt-midground-foreground': c.midgroundForeground ?? readableInk(midground),

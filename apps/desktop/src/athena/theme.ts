@@ -56,6 +56,9 @@ function palette(seeds: Seeds, destructive: string): DesktopThemeColors {
     accentForeground: foreground,
     border,
     input: background,
+    // At least 3:1 on every surface a checkbox sits on. `input` stays the page colour: the composer's ring, the
+    // switch and the scheduled-jobs page are mixed from it, and all three get heavy with this one.
+    checkboxBorder: mix(foreground, background, 0.55),
     ring: accent,
     midground: accent,
     midgroundForeground: accentForeground,
