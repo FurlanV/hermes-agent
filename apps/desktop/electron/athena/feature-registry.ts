@@ -30,7 +30,8 @@
 // - `slash:<command>`: answered "Not available in Athena";
 // - `error-action:<action id>`: chat error-card buttons;
 // - `deep-link:<kind>[/<name>]`: OS deep links other than `open`;
-// - `plugin:<bundled plugin id>`, `pane:<id>`, `dialog:<name>`.
+// - `plugin:<bundled plugin id>`, `pane:<id>`, `dialog:<name>`;
+// - `slot:<area>/<contribution id>`: what a plugin draws in a slot (slot-contributions.ts).
 // An id ending in `*` covers every id with that prefix (the longest match
 // wins; an exact id beats any prefix). `*` anywhere else is literal.
 //
@@ -664,6 +665,10 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // that finds no hermes says so and exits, and repair answers the same (upstream-setup.ts). A developer turns it
   // on to get upstream's setup back. No entries: main asks the row's own flag.
   row('R02', 'disable', 'Install', 'Upstream first-run setup and Repair install (from GitHub)'),
+  // F36 slice 19: the "project" text box the Athena desktop plugin draws beside the message box. Its tags stay on the
+  // laptop: no server route takes them. Off by default, and only hidden: the tags already saved are kept, and are back
+  // with the row on. F36 is the row of the same plan's slice 14 (Simple mode).
+  row('F36b', 'disable', 'Message box', 'Project tag', ['slot:composer.actions/athena:project-tag']),
   // P10 (v0.23.4 upgrade, 80e7764720): Settings › Backup & Transfer. "Back up this agent" downloads a zip of the whole
   // profile: every conversation (state.db) and its credentials (.env, auth.json). Off by default; an admin turns it
   // on per role. Its transfer half is S84's. Command Center › Maintenance has its own backup (POST /api/ops/backup),

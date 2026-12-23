@@ -1,5 +1,6 @@
+import { useAllowedContributions } from '@/athena/managed/slot-contributions'
+
 import { ContribBoundary, ContribRender } from './boundary'
-import { useContributions } from './use-contributions'
 
 export interface SlotProps {
   /** Area id whose contributions render inline, in order. */
@@ -8,7 +9,8 @@ export interface SlotProps {
 
 /** Renders a bar area: ordered inline items `[...core, ...plugin]`. */
 export function Slot({ area }: SlotProps) {
-  const items = useContributions(area)
+  // Athena (F36 slice 19): a feature row can hide what a plugin contributes to a slot.
+  const items = useAllowedContributions(area)
 
   if (items.length === 0) {
     return null

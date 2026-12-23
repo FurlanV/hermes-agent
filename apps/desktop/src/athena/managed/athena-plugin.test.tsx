@@ -6,10 +6,12 @@
 // has no data request entry until something serves them (slice 09).
 // F36 slice 07: the status badge and the settings page show what main answers (`window.athenaDesktop.account`), and
 // say the status is unavailable when it cannot tell. The app has no sign-in, so the page says how to sign in.
+// F36 slice 19: the "project" text box is behind feature row F36b, off by default. The saved tags stay.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
+import { ComposerTopSlot } from '@/app/chat/composer/composer-top-slot'
 import { COMPOSER_AREAS, type ComposerDraft, type ComposerMiddleware } from '@/app/chat/composer/contrib'
 import { ROUTES_AREA } from '@/app/routes'
 import { TitlebarControls } from '@/app/shell/titlebar-controls'
@@ -18,10 +20,13 @@ import { Slot } from '@/contrib/react/slot'
 import { registry } from '@/contrib/registry'
 import { SETTINGS_PLUGINS_AREA } from '@/contrib/settings-pages'
 import { I18nProvider } from '@/i18n'
+import { $activeSessionId } from '@/store/session'
 
 import type { AccountStatus, AccountStatusResult } from '../../../electron/athena/account-types'
 
 import { buildAthenaPlugin, HAS_ATHENA_PLUGIN, loadAthenaPlugin } from './athena-plugin.test-helper'
+import { $clientConfig, setClientConfigSnapshot } from './client-config'
+import { installFeaturePolicy } from './feature-policy'
 
 const ACCEPT = 'I understand'
 const PAGES = ['/hpc', '/expedition']
@@ -222,6 +227,66 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
       await answer({ code: 'no_cli', message: 'No command-line tool.', ok: false })
       expect(screen.getByText('Athena: status unavailable').title).toBe('No command-line tool.')
       expect(settingsPage().textContent).toContain('Status unavailable. No command-line tool.')
+    })
+  })
+
+  describe('the project tag, behind row F36b', () => {
+    let uninstall: () => void
+
+    const config = (features: Record<string, string> = {}) =>
+      act(() =>
+        setClientConfigSnapshot({
+          config: { features },
+          configVersion: null,
+          devOverridesActive: false,
+          error: 'missing',
+          role: null,
+          source: 'bundled',
+          verifiedAt: null
+        })
+      )
+
+    const messageBoxActions = () => render(<ComposerTopSlot area={COMPOSER_AREAS.actions} sessionId="chat-1" />).container
+
+    beforeEach(() => {
+      uninstall = installFeaturePolicy()
+      createPluginContext('athena').storage.set('tag:chat-1', 'asd-genes')
+      $activeSessionId.set('chat-1')
+    })
+
+    afterEach(() => {
+      act(() => {
+        uninstall()
+        $clientConfig.set(null)
+        $activeSessionId.set(null)
+      })
+    })
+
+    test('off by default: nothing is drawn, not even an empty box, and the tag stays saved', () => {
+      config()
+      expect(messageBoxActions().innerHTML).toBe('')
+      expect(createPluginContext('athena').storage.get('tag:chat-1', '')).toBe('asd-genes')
+    })
+
+    test('with the row on the field is back with the tag saved before, each chat with its own', () => {
+      config()
+      messageBoxActions()
+      config({ F36b: 'on' })
+      expect(screen.getByLabelText<HTMLInputElement>('Project tag').value).toBe('asd-genes')
+
+      act(() => $activeSessionId.set('chat-2'))
+      expect(screen.getByLabelText<HTMLInputElement>('Project tag').value).toBe('')
+    })
+
+    test('the row hides that field only', () => {
+      const dispose = registry.register({ area: COMPOSER_AREAS.actions, id: 'other', render: () => <span>other</span> })
+
+      try {
+        config()
+        expect(messageBoxActions().textContent).toBe('other')
+      } finally {
+        act(dispose)
+      }
     })
   })
 })
