@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 
+import { useOverlayLandmark } from '@/athena/managed/landmarks'
 import { ActionsContextMenu, ActionsMenu, type MenuKit, renderActionItem } from '@/components/ui/actions-menu'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
@@ -50,6 +51,7 @@ export function Panel({
       // Header title rides up next to the floating close button — see
       // OVERLAY_TOP_CLEARANCE, the shared clearance every overlay column uses.
       contentClassName={cn('flex h-full min-h-0 flex-col px-4 pb-4 sm:px-5', OVERLAY_TOP_CLEARANCE, contentClassName)}
+      contentRole={useOverlayLandmark()}
       onClose={onClose}
       rootClassName={cn('flex h-full w-full flex-col', className)}
     >

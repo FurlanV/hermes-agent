@@ -21,6 +21,8 @@ interface OverlayViewProps {
   onClose: () => void
   closeLabel?: string
   contentClassName?: string
+  /** Athena (F36): `main` when the whole content is the page; the split layout brings its own. */
+  contentRole?: 'main'
   /** Chrome pinned to the card's top edge, horizontally centered and riding
    *  the border half-in half-out (e.g. the Settings search pill). Rendered
    *  beside the card, not inside it — the card clips its own overflow. */
@@ -37,6 +39,7 @@ export function OverlayView({
   onClose,
   closeLabel = translateNow('common.close'),
   contentClassName,
+  contentRole,
   edgeBadge,
   headerContent,
   rootClassName,
@@ -138,7 +141,9 @@ export function OverlayView({
           {/* No top padding here: the split-layout columns own their own
               titlebar clearance so their backgrounds run flush to the card top
               (otherwise the card surface shows as a gap above the sidebar). */}
-          <div className={cn('min-h-0 flex flex-1 flex-col', contentClassName)}>{children}</div>
+          <div className={cn('min-h-0 flex flex-1 flex-col', contentClassName)} role={contentRole}>
+            {children}
+          </div>
         </div>
 
         {/* Sibling of the card, not a child: the card clips its own overflow

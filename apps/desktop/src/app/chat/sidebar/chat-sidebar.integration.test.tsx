@@ -189,6 +189,12 @@ describe('ChatSidebar navigation activity', () => {
     expectOnlySelectedSession(null)
   })
 
+  it('is one named navigation region', () => {
+    renderSidebar('/kanban', 'extension')
+
+    expect(screen.getByRole('navigation', { name: 'Sidebar' }).getAttribute('data-slot')).toBe('sidebar')
+  })
+
   it('keeps Artifacts in Simple mode, and Scheduled jobs in Advanced only', () => {
     renderSidebar('/kanban', 'extension')
     expect(screen.getByRole('button', { name: 'Artifacts' })).toBeTruthy()

@@ -198,6 +198,11 @@ Tip unlabeled chrome when the job (or a keybind / truncated path / host /
 other detail) is not already on screen — toolbar / titlebar / statusbar icons,
 `TipKeybindLabel` shortcuts, ownership chips, unlabeled icon grids.
 
+**One `main` per page** (Athena, F36). The zone holding the workspace is `main`, so
+a page in it draws no `<main>`; a full-screen overlay's content (`OverlayMain`,
+`Panel`) is `main` instead while it is open. The left panel is a named `nav`. An
+icon-only status bar item is named by its `title`, else its `toggleLabel`.
+
 Do **not** tip:
 
 - Menu triggers (kebabs / ⋯ / `ActionsMenu` / `DropdownMenuTrigger`) — the

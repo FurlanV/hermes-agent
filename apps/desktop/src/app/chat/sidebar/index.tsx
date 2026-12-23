@@ -1553,6 +1553,7 @@ export function ChatSidebar({
 
   return (
     <Sidebar
+      aria-label={t.ui.sidebar.title}
       className={cn(
         // Visibility is the layout tree's job (a hidden zone is display:none;
         // the narrow overlay renders the live instance) — the sidebar always
@@ -1564,6 +1565,7 @@ export function ChatSidebar({
       collapsible="none"
       data-tip-region=""
       data-tour="sessions-sidebar"
+      role="navigation"
     >
       <SidebarContent className="gap-0 overflow-hidden bg-transparent px-2.5">
         <SidebarGroup className="shrink-0 p-0 pb-2 pt-[calc(var(--titlebar-height)+0.375rem)]">
