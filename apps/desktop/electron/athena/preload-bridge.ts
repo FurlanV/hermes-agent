@@ -24,8 +24,11 @@ const USER_KEY_CHECK = 'athena:user-key:check'
 const USER_KEY_GET = 'athena:user-key:get'
 const USER_KEY_SET = 'athena:user-key:set'
 const USER_KEY_REMOVE = 'athena:user-key:remove'
-// Mirrors ACCOUNT_CHANNELS in account.ts (F36 slice 07: what the Athena desktop plugin shows of the user's account).
+// Mirrors ACCOUNT_CHANNELS in account.ts (F36 slices 07 and 09: what the Athena desktop plugin asks about the user's
+// account and their own data requests).
 const ACCOUNT_STATUS = 'athena:account:status'
+const ACCOUNT_DATA_REQUESTS = 'athena:account:data-requests'
+const ACCOUNT_REQUEST_DATA = 'athena:account:request-data'
 // Mirrors CATALOG_CHANNELS in catalog-source.ts (F03 slice 02: where the tool catalog came from).
 const CATALOG_SNAPSHOT = 'athena:catalog:snapshot'
 const CATALOG_GET = 'athena:catalog:get'
@@ -128,7 +131,9 @@ export function exposeAthenaBridge(): void {
 
   contextBridge.exposeInMainWorld('athenaDesktop', {
     account: {
-      status: () => ipcRenderer.invoke(ACCOUNT_STATUS)
+      status: () => ipcRenderer.invoke(ACCOUNT_STATUS),
+      dataRequests: () => ipcRenderer.invoke(ACCOUNT_DATA_REQUESTS),
+      requestData: (kind: string) => ipcRenderer.invoke(ACCOUNT_REQUEST_DATA, { kind: String(kind) })
     },
     catalog: {
       snapshot: catalog,

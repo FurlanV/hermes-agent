@@ -5,7 +5,7 @@
       "id": "athena",
       "source": "athena client/desktop-plugins/athena (npm run build → dist/athena/plugin.js)",
       "sha256": [
-        "2bcd497247674ccad7954da061a0e47aa5dbe5d5a26d820a6ff3f932763f808f"
+        "e80bc279b25fdf892f28f445820c3ff339dcece7871aa402a6c98ac06f1cc664"
       ]
     }
   ]

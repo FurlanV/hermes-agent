@@ -2,33 +2,43 @@
 // the real SDK, registry and title bar.
 // F36 slice 05: the first-run notice is mounted in `titleBar.center`, so the HPC and Expedition pages keep the fixed
 // title bar buttons, and nothing is sent until the notice is accepted.
-// F36 slice 06: the notice has no X, only its button closes it, and it promises nothing the app cannot do; the palette
-// has no data request entry until something serves them (slice 09).
+// F36 slice 06: the notice has no X, only "I understand" closes it, and it promises nothing the app cannot do.
 // F36 slice 07: the status badge and the settings page show what main answers (`window.athenaDesktop.account`), and
 // say the status is unavailable when it cannot tell. The app has no sign-in, so the page says how to sign in.
 // F36 slice 19: the "project" text box is behind feature row F36b, off by default. The saved tags stay.
+// F36 slice 09: "Your data" on the settings page sends a request for an export, a deletion or a pause, once, and lists
+// the earlier ones. The palette and the notice open that page: the notice makes way for Settings, accepts nothing, and
+// is back when Settings closes.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
-import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { HashRouter, MemoryRouter } from 'react-router'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { ComposerTopSlot } from '@/app/chat/composer/composer-top-slot'
 import { COMPOSER_AREAS, type ComposerDraft, type ComposerMiddleware } from '@/app/chat/composer/contrib'
+import type { PaletteContribution } from '@/app/command-palette/contrib'
 import { ROUTES_AREA } from '@/app/routes'
 import { TitlebarControls } from '@/app/shell/titlebar-controls'
 import { createPluginContext } from '@/contrib/plugin'
 import { Slot } from '@/contrib/react/slot'
 import { registry } from '@/contrib/registry'
-import { SETTINGS_PLUGINS_AREA } from '@/contrib/settings-pages'
+import { pluginSettingsHref, SETTINGS_PLUGINS_AREA } from '@/contrib/settings-pages'
 import { I18nProvider } from '@/i18n'
 import { $activeSessionId } from '@/store/session'
 
-import type { AccountStatus, AccountStatusResult } from '../../../electron/athena/account-types'
+import type {
+  AccountStatus,
+  AccountStatusResult,
+  DataRequestResult,
+  DataRequestsResult,
+  DataRequestView
+} from '../../../electron/athena/account-types'
 
 import { buildAthenaPlugin, HAS_ATHENA_PLUGIN, loadAthenaPlugin } from './athena-plugin.test-helper'
 import { $clientConfig, setClientConfigSnapshot } from './client-config'
 import { installFeaturePolicy } from './feature-policy'
 
 const ACCEPT = 'I understand'
+const OPEN_DATA = 'Open your data requests'
 const PAGES = ['/hpc', '/expedition']
 
 function titleBar(pathname: string) {
@@ -127,12 +137,15 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  test('only its button closes the notice, and the button has the focus', () => {
+  test('only "I understand" closes the notice, and it has the focus', () => {
     titleBar('/')
 
     const notice = screen.getByRole('dialog')
 
-    expect(within(notice).getAllByRole('button').map(button => button.textContent)).toEqual([ACCEPT])
+    expect(within(notice).getAllByRole('button').map(button => button.textContent)).toEqual([
+      OPEN_DATA,
+      ACCEPT
+    ])
     expect(window.document.activeElement).toBe(screen.getByRole('button', { name: ACCEPT }))
 
     fireEvent.keyDown(notice, { key: 'Escape' })
@@ -140,13 +153,32 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
-  test('the notice sends nobody to a page that is not there', () => {
-    titleBar('/')
+  test('the notice opens the page it names; that accepts nothing, and the notice is back afterwards', async () => {
+    const draft = { text: 'hello' } as ComposerDraft
 
-    const text = screen.getByRole('dialog').textContent
+    window.location.hash = '#/'
+    render(
+      <HashRouter>
+        <I18nProvider configClient={null} initialLocale="en">
+          <TitlebarControls onOpenSettings={() => {}} />
+        </I18nProvider>
+      </HashRouter>
+    )
+    expect(screen.getByRole('dialog').textContent).toContain('go to Settings › Plugins › Athena')
 
-    expect(text).toContain('To ask for an export or a deletion, contact the Athena team.')
-    expect(text).not.toMatch(/Athena page/)
+    fireEvent.click(screen.getByRole('button', { name: OPEN_DATA }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(window.location.hash).toBe(`#${pluginSettingsHref('athena')}`)
+    // The page under it can be used, and still nothing is sent.
+    expect(window.document.body.style.pointerEvents).not.toBe('none')
+    expect(await middleware().handler(draft)).toBeNull()
+
+    act(() => {
+      window.location.hash = '#/'
+    })
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: ACCEPT }))
+    expect(await middleware().handler(draft)).toBe(draft)
   })
 
   test('a user who accepted the notice before is not asked again', () => {
@@ -155,8 +187,23 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  test('the palette has no entry that always fails', () => {
-    expect(registry.getArea('palette').filter(item => item.source === 'plugin:athena')).toEqual([])
+  test('the palette entries open the settings page and send nothing', () => {
+    const requestData = vi.fn()
+    const target = window as unknown as { athenaDesktop?: unknown }
+    target.athenaDesktop = { account: { requestData } }
+
+    const entries = registry.getArea('palette').filter(item => item.source === 'plugin:athena')
+
+    expect(entries).toHaveLength(3)
+
+    for (const entry of entries) {
+      window.location.hash = '#/'
+      ;(entry.data as unknown as PaletteContribution).run()
+      expect(window.location.hash).toBe(`#${pluginSettingsHref('athena')}`)
+    }
+
+    expect(requestData).not.toHaveBeenCalled()
+    delete target.athenaDesktop
   })
 
   describe('the status, from main', () => {
@@ -211,6 +258,7 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
 
       expect(page.textContent).toContain('Not signed in. Capture is off.')
       expect(page.textContent).toContain('To sign in, ask your Athena admin for a new invite')
+      expect(page.textContent).toContain('You are not signed in, so you cannot send a request from here.')
       expect(page.querySelectorAll('button')).toHaveLength(0)
     })
 
@@ -227,6 +275,180 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
       await answer({ code: 'no_cli', message: 'No command-line tool.', ok: false })
       expect(screen.getByText('Athena: status unavailable').title).toBe('No command-line tool.')
       expect(settingsPage().textContent).toContain('Status unavailable. No command-line tool.')
+    })
+  })
+
+  describe('your data, on the settings page', () => {
+    const STATUS: AccountStatusResult = {
+      ok: true,
+      status: { captureOn: true, policyExpiresAt: null, role: 'researcher', signedIn: true, tier: 'full' }
+    }
+
+    const OLD: DataRequestView = {
+      createdAt: '2026-12-01T10:00:00.000Z',
+      id: '0b9d1c0e-5a53-4a0e-9f0f-3a4bb3c1d2e4',
+      kind: 'export',
+      status: 'completed'
+    }
+
+    const UNKNOWN: DataRequestResult = { code: 'unknown', message: 'No answer.', ok: false }
+
+    /** Main with a server behind it: a request that is taken is on the list from then on. */
+    function server(answer?: () => DataRequestResult | Promise<DataRequestResult>) {
+      const kept: DataRequestView[] = [OLD]
+
+      const account = {
+        dataRequests: vi.fn(async (): Promise<DataRequestsResult> => ({ ok: true, requests: [...kept] })),
+        requestData: vi.fn(async (kind: DataRequestView['kind']): Promise<DataRequestResult> => {
+          if (answer) {
+            return answer()
+          }
+
+          const request: DataRequestView = { ...OLD, id: `new-${kept.length}`, kind, status: 'received' }
+          kept.unshift(request)
+
+          return { ok: true, request }
+        }),
+        status: async () => STATUS
+      }
+
+      ;(window as unknown as { athenaDesktop?: unknown }).athenaDesktop = { account }
+
+      return account
+    }
+
+    const rows = () => screen.queryAllByRole('listitem').map(row => row.textContent)
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
+    const said = () => screen.getByRole('status').textContent
+
+    async function openPage() {
+      const page = registry.getArea(SETTINGS_PLUGINS_AREA).find(item => item.source === 'plugin:athena')!
+
+      render(
+        <I18nProvider configClient={null} initialLocale="en">
+          {page.render!()}
+        </I18nProvider>
+      )
+      await waitFor(() => expect(rows().length).toBeGreaterThan(0))
+    }
+
+    afterEach(() => {
+      delete (window as unknown as { athenaDesktop?: unknown }).athenaDesktop
+    })
+
+    test('an export is sent at once and is on the list with its status', async () => {
+      const { requestData } = server()
+
+      await openPage()
+      expect(rows()).toEqual([expect.stringMatching(/^Export, .*: Closed by the data steward$/)])
+
+      fireEvent.click(button('Ask for an export'))
+      await waitFor(() => expect(rows()).toHaveLength(2))
+      expect(requestData.mock.calls).toEqual([['export']])
+      expect(rows()[0]).toMatch(/^Export, .*: Waiting for the data steward$/)
+      expect(said()).toBe('Your request was sent. A data steward will handle it.')
+    })
+
+    test.each([
+      ['Ask for a deletion', 'delete', 'Deletion'],
+      ['Ask for a pause', 'pause', 'Pause']
+    ])('%s: asked once; Cancel sends nothing, Send request sends one', async (action, kind, name) => {
+      const { requestData } = server()
+
+      await openPage()
+      fireEvent.click(button(action))
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(requestData).not.toHaveBeenCalled()
+
+      fireEvent.click(button(action))
+
+      const send = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send request' })
+
+      fireEvent.click(send)
+      fireEvent.click(send)
+      await waitFor(() => expect(rows()).toHaveLength(2))
+      expect(requestData.mock.calls).toEqual([[kind]])
+      expect(rows()[0]).toContain(`${name}, `)
+    })
+
+    /** Enter on the element that has the focus, as a browser has it: a button is clicked unless the key was taken. */
+    const enter = (repeat = false) => {
+      const target = window.document.activeElement!
+
+      if (fireEvent.keyDown(target, { key: 'Enter', repeat }) && target instanceof HTMLButtonElement) {
+        fireEvent.click(target)
+      }
+    }
+
+    test.each(['Ask for a deletion', 'Ask for a pause'])(
+      '%s: an Enter that is held does not also answer the question; a new one does',
+      async action => {
+        const { requestData } = server()
+
+        await openPage()
+        button(action).focus()
+        enter()
+
+        const send = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send request' })
+
+        expect(window.document.activeElement).toBe(send)
+
+        await act(async () => {
+          enter(true)
+          enter(true)
+        })
+        expect(requestData).not.toHaveBeenCalled()
+        expect(screen.getByRole('dialog')).toBeTruthy()
+
+        await act(async () => enter())
+        expect(requestData).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    test('an export: an Enter that is held sends one', async () => {
+      const { requestData } = server()
+
+      await openPage()
+      button('Ask for an export').focus()
+      await act(async () => enter())
+      await waitFor(() => expect(button('Ask for an export').disabled).toBe(false))
+      button('Ask for an export').focus()
+      await act(async () => enter(true))
+      expect(requestData).toHaveBeenCalledTimes(1)
+    })
+
+    test('while one is being sent no other can be', async () => {
+      let finish = (_: DataRequestResult) => {}
+      const { requestData } = server(() => new Promise(resolve => (finish = resolve)))
+
+      await openPage()
+      fireEvent.click(button('Ask for an export'))
+      fireEvent.click(button('Ask for an export'))
+      expect(requestData).toHaveBeenCalledTimes(1)
+
+      for (const name of ['Ask for an export', 'Ask for a deletion', 'Ask for a pause']) {
+        expect(button(name).disabled, name).toBe(true)
+      }
+
+      await act(async () => finish({ ok: true, request: OLD }))
+      expect(button('Ask for an export').disabled).toBe(false)
+    })
+
+    test('a lost answer: nobody knows whether it arrived, and the list is read again', async () => {
+      const { dataRequests } = server(() => UNKNOWN)
+
+      await openPage()
+      fireEvent.click(button('Ask for an export'))
+      await waitFor(() => expect(said()).toMatch(/^It is not known whether your request arrived/))
+      expect(dataRequests).toHaveBeenCalledTimes(2)
+    })
+
+    test('offline: it says that nothing was sent', async () => {
+      server(() => ({ code: 'unreachable', message: 'The Athena server cannot be reached.', ok: false }))
+      await openPage()
+      fireEvent.click(button('Ask for an export'))
+      await waitFor(() => expect(said()).toBe('Your request was not sent. The Athena server cannot be reached.'))
     })
   })
 

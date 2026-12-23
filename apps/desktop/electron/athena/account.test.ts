@@ -1,5 +1,7 @@
 // F36 slice 07: main tells the Athena desktop plugin the user's sign-in, role and capture tier through
 // `athena status --json`. Only known fields reach the window, and no token reaches it or the log.
+// F36 slice 09: main also lists the user's data requests and sends one. The kind is checked here, a request is never
+// sent twice for one wish, and a send whose answer is lost says that nobody knows, not that it failed.
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -133,6 +135,113 @@ describe('the status', () => {
   })
 })
 
+const REQUEST = {
+  created_at: '2026-12-23T15:00:00.123456Z',
+  kind: 'delete',
+  note: `please ${TOKEN}`,
+  request_id: '0b9d1c0e-5a53-4a0e-9f0f-3a4bb3c1d2e4',
+  status: 'received',
+  updated_at: '2026-12-23T15:00:00.123456Z'
+}
+
+const VIEW = { createdAt: '2026-12-23T15:00:00.123Z', id: REQUEST.request_id, kind: 'delete', status: 'received' }
+
+/** What the CLI prints with --json when it did not work, exit 1. */
+const refusal = (error: string) => answer({ error, message: `${error} ${TOKEN}` }, 1)
+
+describe('data requests', () => {
+  test('sending one: a fixed command, and only the known fields of the record', async () => {
+    const run = vi.fn<RunAccountCli>(async () => answer({ request: { ...REQUEST, subject_id: 'x' } }))
+    const { account: it, lines } = account(run)
+
+    expect(await it.requestData('delete')).toEqual({ ok: true, request: VIEW })
+    expect(run.mock.calls.map(([, args]) => args)).toEqual([['request-data', 'delete', '--json']])
+    expect(lines).toEqual(['[athena] account data request (delete): exit 0'])
+  })
+
+  test('another kind runs nothing', async () => {
+    const run = vi.fn<RunAccountCli>()
+
+    for (const kind of ['everything', '--help', 'export --note x', '', undefined, ['export'], { kind: 'export' }]) {
+      expect(await account(run).account.requestData(kind)).toMatchObject({ code: 'failed', ok: false })
+    }
+
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  test('asked again while one is being sent, it is sent once; afterwards it is a new request', async () => {
+    let finish = (_: ReturnType<typeof answer>) => {}
+    const run = vi.fn<RunAccountCli>(() => new Promise(resolve => (finish = resolve)))
+    const { account: it } = account(run)
+    const both = [it.requestData('delete'), it.requestData('delete')]
+
+    finish(answer({ request: REQUEST }))
+    expect(await Promise.all(both)).toEqual([
+      { ok: true, request: VIEW },
+      { ok: true, request: VIEW }
+    ])
+    expect(run).toHaveBeenCalledTimes(1)
+
+    void it.requestData('delete')
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+  })
+
+  test('a send with no answer is not known to have failed', async () => {
+    for (const lost of [
+      { code: 1, stdout: '', timedOut: true },
+      { code: 1, stdout: `Traceback ${TOKEN}`, timedOut: false },
+      answer({ request: 'odd' }),
+      refusal('no_answer'),
+      refusal('something_new')
+    ]) {
+      const { account: it, lines } = account(async () => lost)
+      const result = await it.requestData('export')
+
+      expect(result).toMatchObject({ code: 'unknown', ok: false })
+      expect(JSON.stringify(result) + lines.join('\n')).not.toContain(TOKEN)
+    }
+  })
+
+  test('a send that reached nobody says so', async () => {
+    for (const code of ['not_signed_in', 'unreachable', 'unavailable', 'refused']) {
+      const result = await account(async () => refusal(code)).account.requestData('pause')
+
+      expect(result).toMatchObject({ code, ok: false })
+      expect(JSON.stringify(result)).not.toContain(TOKEN)
+    }
+
+    // An athena CLI from before `--json`: it stops at the arguments. One that cannot be started sends nothing either.
+    for (const code of [2, 127]) {
+      const gone = account(async () => ({ code, stdout: '', timedOut: false })).account
+
+      expect(await gone.requestData('pause')).toMatchObject({ code: 'failed', ok: false })
+    }
+
+    expect(await account(vi.fn(), null).account.requestData('pause')).toMatchObject({ code: 'no_cli', ok: false })
+  })
+
+  test('the list: known fields, newest first as the server gives it', async () => {
+    const older = { ...REQUEST, kind: 'export', request_id: REQUEST.request_id.replace('0b', '0c'), status: 'completed' }
+    const run = vi.fn<RunAccountCli>(async () => answer({ requests: [REQUEST, older, { kind: TOKEN }, null] }))
+    const result = await account(run).account.dataRequests()
+
+    expect(result).toEqual({
+      ok: true,
+      requests: [VIEW, { ...VIEW, id: older.request_id, kind: 'export', status: 'completed' }]
+    })
+    expect(run.mock.calls.map(([, args]) => args)).toEqual([['data-requests', '--json']])
+  })
+
+  test('a list that cannot be read', async () => {
+    const code = async (result: ReturnType<typeof answer>) => account(async () => result).account.dataRequests()
+
+    expect(await code(refusal('unreachable'))).toMatchObject({ code: 'unreachable', ok: false })
+    expect(await code(refusal('failed'))).toMatchObject({ code: 'failed', ok: false })
+    expect(await code(answer({ requests: 'odd' }))).toMatchObject({ code: 'failed', ok: false })
+    expect(await code({ code: 1, stdout: '', timedOut: true })).toMatchObject({ code: 'timeout', ok: false })
+  })
+})
+
 test('the preload bridge and main use the same channels', () => {
   const here = import.meta.dirname
   const preload = readFileSync(path.join(here, 'preload-bridge.ts'), 'utf8')
@@ -149,13 +258,13 @@ describe.skipIf(process.platform === 'win32')('a real process', () => {
 
   afterEach(() => rmSync(dir, { force: true, recursive: true }))
 
-  const ask = async (body: string) => {
+  const ask = async (body: string, channel: string = ACCOUNT_CHANNELS.status, request?: unknown) => {
     dir = mkdtempSync(path.join(tmpdir(), 'athena-account-'))
     const cli = path.join(dir, 'athena')
     writeFileSync(cli, `#!/bin/sh\n${body}\n`)
     chmodSync(cli, 0o700)
 
-    const handlers = new Map<string, () => unknown>()
+    const handlers = new Map<string, (event: unknown, request: unknown) => unknown>()
     const lines: string[] = []
     installAthenaAccount({
       cli: () => cli,
@@ -164,7 +273,7 @@ describe.skipIf(process.platform === 'win32')('a real process', () => {
       log: line => lines.push(line)
     })
 
-    return { lines, result: await handlers.get(ACCOUNT_CHANNELS.status)!() }
+    return { lines, result: await handlers.get(channel)!({}, request) }
   }
 
   test('the CLI is run as `athena status --json`', async () => {
@@ -182,5 +291,15 @@ describe.skipIf(process.platform === 'win32')('a real process', () => {
 
     expect(result).toMatchObject({ code: 'failed', ok: false })
     expect(lines).toEqual(['[athena] account status: exit 3 (failed)'])
+  })
+
+  test('the window names a kind, and the CLI is run with it', async () => {
+    const script = `[ "$*" = "request-data delete --json" ] || exit 2; echo '${JSON.stringify({ request: REQUEST })}'`
+
+    expect((await ask(script, ACCOUNT_CHANNELS.requestData, { kind: 'delete' })).result).toEqual({
+      ok: true,
+      request: VIEW
+    })
+    expect((await ask(script, ACCOUNT_CHANNELS.requestData, 'delete')).result).toMatchObject({ code: 'failed' })
   })
 })
