@@ -16,6 +16,8 @@
  * - **"Cancel all Athena jobs"** (F19 slice 30, `HpcAthenaJobsRow`) is under the table, moved here from Settings.
  * - **The status item**: "· 2 jobs" after the label while the user has jobs running or waiting
  *   (`HPC_STATUS_AREAS.detail`), and up to five of them in the popover (`HPC_STATUS_AREAS.sections`).
+ * - A job's state is a mark with Slurm's word (F36 slice 17, job-state-mark.tsx). The row's buttons stay at the right
+ *   edge while the table scrolls sideways, and a narrow table leaves out the Partition and Chat columns.
  *
  * All of it reads one store (hpc-jobs-view.ts), is there only while rows F19 and F20 are on in the Athena build
  * (`installHpcJobsView`, from boot.ts), and edits no upstream file.
@@ -59,6 +61,7 @@ import {
 import { $hpcPageOn, type HpcPageSectionProps, registerHpcPageSection } from './hpc-page'
 import { hpcPageOf, HpcPager } from './hpc-pager'
 import { HPC_STATUS_AREAS } from './hpc-status-item'
+import { JobStateMark, slurmJobLook } from './job-state-mark'
 
 /** The id of the section and of its contributions to the status item. */
 export const HPC_JOBS_ID = 'jobs'
@@ -334,6 +337,12 @@ export function HpcJobRowActions({ job, onCancel, onOutput }: HpcJobRowHandlers 
 const CELL = 'px-2 py-1.5 align-middle'
 const HEAD = 'px-2 py-1.5 text-left font-normal text-(--ui-text-tertiary)'
 
+/** The last column stays in view over what scrolls under it (`data-glass-opaque` keeps it filled on a glass window). */
+const ACTIONS = 'sticky right-0 bg-(--ui-chat-surface-background)'
+
+/** A column left out when the table has less than 700 pixels. */
+const WIDE_ONLY = '@max-[43.75rem]:hidden'
+
 /** The number of columns of the table, for a line that spans it. */
 const COLUMNS = 7
 
@@ -375,22 +384,27 @@ function HpcJobRow({ job, onCancel, onOutput }: HpcJobRowHandlers & { job: HpcVi
           {job.id}
           {job.array ? <span className="text-(--ui-text-tertiary)"> (array)</span> : null}
         </td>
-        <td className={`${CELL} max-w-56 truncate text-foreground`} title={job.name}>
+        <td
+          className={`${CELL} max-w-56 truncate text-foreground @max-[43.75rem]:max-w-32`}
+          title={job.partition ? `${job.name}\n${HPC_JOBS.columns.partition}: ${job.partition}` : job.name}
+        >
           {job.name}
         </td>
-        <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`}>{job.state}</td>
+        <td className={`${CELL} text-(--ui-text-secondary)`}>
+          <JobStateMark look={slurmJobLook(job.state)} text={job.state} />
+        </td>
         <td className={`${CELL} whitespace-nowrap tabular-nums text-(--ui-text-secondary)`}>{hpcJobProgress(job)}</td>
-        <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`} title={more || undefined}>
+        <td className={`${CELL} ${WIDE_ONLY} whitespace-nowrap text-(--ui-text-secondary)`} title={more || undefined}>
           {job.partition}
         </td>
-        <td className={`${CELL} whitespace-nowrap text-(--ui-text-secondary)`}>
+        <td className={`${CELL} ${WIDE_ONLY} whitespace-nowrap text-(--ui-text-secondary)`}>
           {job.athena ? (
             <span data-testid={`athena-hpc-job-athena-${job.id}`} title={HPC_JOBS.athenaHint}>
               {HPC_JOBS.athena}
             </span>
           ) : null}
         </td>
-        <td className={CELL}>
+        <td className={`${CELL} ${ACTIONS}`} data-glass-opaque="">
           <HpcJobRowActions job={job} onCancel={onCancel} onOutput={onOutput} />
         </td>
       </tr>
@@ -465,7 +479,7 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
         <p className="text-xs text-(--ui-text-tertiary)">{HPC_JOBS.noAccounting}</p>
       ) : null}
       {jobs.length > 0 ? (
-        <div className="overflow-x-auto rounded-lg border border-(--ui-stroke-tertiary)">
+        <div className="@container overflow-x-auto rounded-lg border border-(--ui-stroke-tertiary)">
           <table className="w-full border-collapse text-xs" data-testid="athena-hpc-jobs-table">
             <thead>
               <tr>
@@ -473,9 +487,9 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
                 <th className={HEAD}>{HPC_JOBS.columns.name}</th>
                 <th className={HEAD}>{HPC_JOBS.columns.state}</th>
                 <th className={HEAD}>{HPC_JOBS.columns.elapsed}</th>
-                <th className={HEAD}>{HPC_JOBS.columns.partition}</th>
-                <th className={HEAD}>{HPC_JOBS.columns.chat}</th>
-                <th className={HEAD} />
+                <th className={`${HEAD} ${WIDE_ONLY}`}>{HPC_JOBS.columns.partition}</th>
+                <th className={`${HEAD} ${WIDE_ONLY}`}>{HPC_JOBS.columns.chat}</th>
+                <th className={`${HEAD} ${ACTIONS}`} data-glass-opaque="" />
               </tr>
             </thead>
             <tbody>
@@ -560,7 +574,8 @@ function HpcStatusJobs() {
             <span className="tabular-nums">{job.id}</span> {job.name}
           </span>
           <span className="shrink-0 text-(--ui-text-tertiary)">
-            {job.state} · {job.phase === 'waiting' ? job.reason || HPC_JOBS.waiting : job.elapsed}
+            <JobStateMark look={slurmJobLook(job.state)} text={job.state} /> ·{' '}
+            {job.phase === 'waiting' ? job.reason || HPC_JOBS.waiting : job.elapsed}
           </span>
         </div>
       ))}
