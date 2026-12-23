@@ -206,6 +206,13 @@ describe('ChatSidebar navigation activity', () => {
     act(() => dispose())
     expect(screen.getByRole('button', { name: 'Kanban' })).toBeTruthy()
   })
+
+  it('leaves the new-session shortcut at full strength, so it can be read', () => {
+    const { container } = renderSidebar('/kanban', 'extension')
+    const hint = container.querySelector('[data-slot=kbd-group]')!
+
+    expect(hint.className).not.toMatch(/opacity-/)
+  })
 })
 
 // #67600: a cold-start read that failed used to render as an empty account.

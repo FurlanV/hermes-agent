@@ -235,6 +235,11 @@
     --theme-row-active-accent-mix: 8%;
     --theme-control-hover-accent-mix: 6%;
     --theme-control-active-accent-mix: 8%;
+    /* How much of the foreground the two quiet text steps keep. A skin whose
+       colours need more to stay readable sets `textTertiaryMix` and
+       `textQuaternaryMix`. */
+    --theme-text-tertiary-mix: 54%;
+    --theme-text-quaternary-mix: 36%;
 
     --ui-base: var(--theme-foreground);
     --ui-accent: var(--theme-midground);
@@ -363,8 +368,8 @@
     );
     --ui-text-primary: color-mix(in srgb, var(--ui-base) 94%, transparent);
     --ui-text-secondary: color-mix(in srgb, var(--ui-base) 74%, transparent);
-    --ui-text-tertiary: color-mix(in srgb, var(--ui-base) 54%, transparent);
-    --ui-text-quaternary: color-mix(in srgb, var(--ui-base) 36%, transparent);
+    --ui-text-tertiary: color-mix(in srgb, var(--ui-base) var(--theme-text-tertiary-mix), transparent);
+    --ui-text-quaternary: color-mix(in srgb, var(--ui-base) var(--theme-text-quaternary-mix), transparent);
     /* Transcript scaffolding — thinking headers, settled tool runs, the live
        activity ticker. One colour for all of them (see `ScaffoldRow`), pitched
        between the secondary and tertiary greys those lines used to pick

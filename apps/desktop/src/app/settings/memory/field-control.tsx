@@ -8,8 +8,8 @@ import type { MemoryProviderField } from '@/types/hermes'
 
 import { CONTROL_TEXT } from '../constants'
 
-// Fade the placeholder well below set values so example text never reads as data.
-const FIELD_INPUT = `font-mono ${CONTROL_TEXT} placeholder:text-muted-foreground/45`
+// The placeholder stays quieter than set values so example text never reads as data.
+const FIELD_INPUT = `font-mono ${CONTROL_TEXT} placeholder:text-muted-foreground`
 
 // Field label with an optional info tooltip, shared by the panel and modal rows.
 export function FieldTitle({ field }: { field: MemoryProviderField }) {

@@ -564,7 +564,7 @@ export function ChatSidebar({
     return () => window.removeEventListener(SESSION_SEARCH_FOCUS_EVENT, onFocus)
   }, [])
 
-  // Flash the ⌘N hint full-opacity (no transition) for the press, so hitting
+  // Dip the ⌘N hint (no transition) for the press, so hitting
   // the shortcut visibly pings its affordance in the sidebar.
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout> | undefined
@@ -1662,7 +1662,7 @@ export function ChatSidebar({
                     </span>
                     {isNewSession && (
                       <KbdGroup
-                        className={cn('ml-auto opacity-55', newSessionKbdFlash && 'opacity-100!')}
+                        className={cn('ml-auto', newSessionKbdFlash && 'opacity-55')}
                         keys={newSessionKbd}
                         size="sm"
                       />

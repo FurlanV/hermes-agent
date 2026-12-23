@@ -67,22 +67,17 @@ function split(text: string, separator: RegExp): string[] {
   return [...parts, part].map(value => value.trim()).filter(Boolean)
 }
 
-/** `92%`, `calc(18% * 1.3)` or `max(38%, 65%)`, as 0 to 1. */
+/** `92%`, `calc(18% * 1.3)` or `calc(54% + 4%)`, as 0 to 1. */
 function percentage(text: string): null | number {
-  const max = /^max\((.*)\)$/.exec(text)
-
-  if (max) {
-    return Math.max(...split(max[1], /,/).map(value => percentage(value) ?? Number.NaN))
-  }
-
   const calc = /^calc\((.*)\)$/.exec(text)
 
   if (calc) {
-    return calc[1].split('*').reduce((product, factor) => {
-      const value = factor.trim()
-
-      return product * (percentage(value) ?? Number(value))
-    }, 1)
+    return calc[1]
+      .split(' + ')
+      .map(term =>
+        term.split('*').reduce((product, factor) => product * (percentage(factor.trim()) ?? Number(factor)), 1)
+      )
+      .reduce((sum, term) => sum + term, 0)
   }
 
   const plain = /^([\d.]+)%$/.exec(text)

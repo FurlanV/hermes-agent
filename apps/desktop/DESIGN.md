@@ -156,10 +156,15 @@ renderer and Electron's first window paint.
 | `--dt-checkbox-border` | the outline of an unchecked checkbox. Follows `--dt-input` unless the skin sets `checkboxBorder` (Athena does, for 3:1) |
 | `--stroke-nous` | the overlay hairline (pairs with `shadow-nous`) |
 | `--ui-text-primary / -secondary / -tertiary` | text hierarchy |
+| `--theme-text-tertiary-mix`, `--theme-text-quaternary-mix` | how much of the foreground the two quiet text steps keep: 54% and 36%, unless the skin sets `textTertiaryMix` / `textQuaternaryMix`. `--dt-muted-foreground` and the key caps follow |
 | `--ui-bg-quaternary` | soft control fill (secondary button) |
 | `--ui-widget-surface-background` | fill for inline chat widgets (`WIDGET_SHELL_CLASS`) |
 | `--chrome-action-hover` | hover fill for quiet controls |
 | `--theme-primary`, `--ui-accent` | brand/accent |
+
+Words need 4.5:1. The tertiary step is the faintest that has it in Athena, so do not
+put `opacity-*` or `/80` on top of it for text, a placeholder or a shortcut hint.
+`src/athena/text-contrast.test.tsx` works the ratios out from the theme.
 
 Never hardcode `border-gray-*`, `bg-white`, `text-black`, etc. The two tiles in
 `BrandMark` (white in light mode, `#0d1117` in dark) are the sanctioned literals

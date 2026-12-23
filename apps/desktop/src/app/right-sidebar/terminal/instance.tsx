@@ -85,7 +85,7 @@ export function TerminalInstance({
             variant="secondary"
           >
             {t.rightSidebar.addToChat}
-            <KbdCombo className="ml-1 opacity-70" combo="mod+l" size="sm" />
+            <KbdCombo className="ml-1" combo="mod+l" size="sm" />
           </Button>
         </div>
       )}
