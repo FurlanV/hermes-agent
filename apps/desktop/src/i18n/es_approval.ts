@@ -9,6 +9,7 @@ export const esApproval: Partial<ApprovalCopy> = {
     'Se agotó el tiempo de aprobación: el comando no se ejecutó. Pide a Hermes que lo intente de nuevo o sube el límite en Configuración → Seguridad → Tiempo de aprobación.',
   openSafetySettings: 'Abrir configuración de seguridad',
   run: 'Ejecutar',
+  runAgain: 'Pulsa Intro otra vez para ejecutar',
   command: 'Comando',
   moreOptions: 'Más opciones de aprobación',
   allowSession: 'Permitir esta sesión',

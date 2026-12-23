@@ -109,7 +109,9 @@ approvals and both toast placements share its gesture handling and geometry.
 The Cursor-reference treatment uses one 96%-scale silhouette 7px above the
 front, 220ms promotion, and 180ms upward clearance; no rotation or lateral throw
 on button/keyboard decisions. Consumers supply the existing surface tokens and
-own the exact-request response. Gestures never grant approval. Departing cards
+own the exact-request response. Gestures never grant approval, and Enter grants
+it only on a second, separate press: the first selects Run
+(`src/athena/approval-enter.ts`). Departing cards
 are immediately inert; toasts can expand to the full live list. One persistent
 transcript-level host owns approvals, independent of tool rows and assistant
 message boundaries. Prepared approvals can precede tool.start: execution must

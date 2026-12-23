@@ -32,6 +32,11 @@ const inInlineEdit = (el: Element | null) => Boolean(el?.closest(EDIT_COMPOSER_R
  * Chromium close the menu the instant it opened (#135225). */
 const inNativeMediaControls = (el: Element | null) => Boolean(el?.closest('audio[controls], video[controls]'))
 
+/** Athena (F36): the first Enter on a waiting command moves focus to its Run
+ * button, and only a second Enter there runs it. A card in the transcript lies
+ * outside every composer host, so a redirect would undo each first press. */
+const onApprovalRun = (el: Element | null) => Boolean(el?.closest('[data-approval-run]'))
+
 /** A caret the user placed in a live text-entry surface outside every composer
  * — the clarify answer box, the transcript find bar, a dialog field — is their
  * own focus, exactly like the inline edit: moving the pointer must not hand the
@@ -41,6 +46,7 @@ const inNativeMediaControls = (el: Element | null) => Boolean(el?.closest('audio
 const keepsOwnFocus = (el: Element | null) =>
   inNativeMediaControls(el) ||
   inInlineEdit(el) ||
+  onApprovalRun(el) ||
   (isEditableTarget(el) && !el?.closest('[data-slot="composer-rich-input"]'))
 
 /** Focus inside an open floating layer — a popover, menu, listbox or dialog

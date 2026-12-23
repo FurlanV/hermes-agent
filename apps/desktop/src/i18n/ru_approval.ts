@@ -4,6 +4,7 @@ export const ruApproval: Partial<ApprovalCopy> = {
   gatewayDisconnected: 'Шлюз Hermes не подключён',
   sendFailed: 'Не удалось отправить ответ на подтверждение',
   run: 'Выполнить',
+  runAgain: 'Нажмите Enter ещё раз, чтобы выполнить',
   command: 'Команда',
   moreOptions: 'Больше опций подтверждения',
   allowSession: 'Разрешить в этом сеансе',

@@ -132,6 +132,7 @@
     "assistant.approval.reconnect",
     "assistant.approval.reject",
     "assistant.approval.run",
+    "assistant.approval.runAgain",
     "assistant.approval.sendFailed",
     "assistant.approval.timedOutSystemLine",
     "assistant.catalogInstall.advanced",

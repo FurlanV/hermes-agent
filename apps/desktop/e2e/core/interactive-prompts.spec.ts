@@ -7,9 +7,9 @@
  *  - clarify: exactly one card; the choice the user clicks is exactly what
  *    the model receives in the tool result on its next request; the turn
  *    completes; transcript oracle holds.
- *  - approval (run once): exactly one approval card; the gated command has
- *    NOT run before the click and HAS run after it (observable side effect);
- *    the turn completes; transcript oracle holds.
+ *  - approval (run once): exactly one approval card; one Enter in the empty
+ *    composer only selects Run, and a second one runs the gated command
+ *    (observable side effect); the turn completes; transcript oracle holds.
  *  - approval (deny): the command never runs; the turn still completes (no
  *    wedged busy state); transcript oracle holds.
  */
@@ -130,7 +130,7 @@ test('clarify and approval prompts round-trip exactly once', async () => {
       await expect(viewport(page).getByText(question)).toHaveCount(1)
     })
 
-    await test.step('approval (run once): the command runs only after the click', async () => {
+    await test.step('approval (run once): the command runs only on the second Enter', async () => {
       const victim = path.join(sandbox.root, `victim-run-${nonce}`)
       fs.mkdirSync(victim)
       provider.script(U(2), [
@@ -144,7 +144,13 @@ test('clarify and approval prompts round-trip exactly once', async () => {
       const run = page.locator('[data-approval-run]').filter({ visible: true })
       await expect(run).toHaveCount(1, { timeout: 120_000 })
       expect(fs.existsSync(victim), 'gated command must not run before approval').toBe(true)
-      await run.click()
+      await page.keyboard.press('Enter')
+      await expect(run).toBeFocused()
+      await expect(run).toHaveText('Press Enter again to run')
+      // Two presses count as two only when half a second lies between them.
+      await page.waitForTimeout(1000)
+      expect(fs.existsSync(victim), 'one Enter must not run the gated command').toBe(true)
+      await page.keyboard.press('Enter')
       await finished(U(2), 1)
       expect(fs.existsSync(victim), 'approved command ran').toBe(false)
       await expect(page.locator('[data-approval-run]').filter({ visible: true })).toHaveCount(0)

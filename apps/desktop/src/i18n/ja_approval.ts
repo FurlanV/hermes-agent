@@ -4,6 +4,7 @@ export const jaApproval: Partial<ApprovalCopy> = {
   gatewayDisconnected: 'Hermes ゲートウェイが接続されていません',
   sendFailed: '承認応答を送信できませんでした',
   run: '実行',
+  runAgain: 'もう一度 Enter を押すと実行',
   command: 'コマンド',
   moreOptions: 'その他の承認オプション',
   allowSession: 'このセッションで許可',

@@ -16,6 +16,7 @@ import {
 } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
+import { useApprovalRun } from '@/athena/approval-enter'
 import { SCAFFOLD_LABEL_CLASS, ScaffoldRow } from '@/components/chat/scaffold-row'
 import { Button } from '@/components/ui/button'
 import { CardStack, type CardStackAction } from '@/components/ui/card-stack'
@@ -550,7 +551,7 @@ function DenyReasonForm({
       <Button data-approval-deny="" disabled={busy} onClick={onCancel} size="sm" type="button" variant="text">
         {t.common.cancel}
       </Button>
-      <Button data-approval-run="" disabled={busy} size="sm" type="submit">
+      <Button data-approval-run="deny" disabled={busy} size="sm" type="submit">
         {submitting ? <Loader2 className="size-3 animate-spin" /> : copy.deny}
         <span className="opacity-60">↵</span>
       </Button>
@@ -586,6 +587,9 @@ const CommandApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, 
   const showsDescription = !hasCommand || SYNTHETIC_COMMAND_RE.test(request.command.trim())
 
   const details = showsDescription ? request.description.trim() : request.command.trim()
+
+  // Athena (F36): Enter runs the command on its second press. Not while an answer is on its way.
+  const run = useApprovalRun(busy ? '' : `${request.requestId}\n${request.command}\n${request.description}`)
 
   return (
     <article
@@ -645,9 +649,9 @@ const CommandApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, 
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        <Button data-approval-run="" disabled={busy} onClick={() => void respond('once')} size="sm">
-          {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : copy.run}
-          <span className="opacity-60">↵</span>
+        <Button data-approval-run="" disabled={busy} onClick={() => void respond('once')} size="sm" {...run.runProps}>
+          {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : run.armed ? copy.runAgain : copy.run}
+          {!run.armed && <span className="opacity-60">↵</span>}
         </Button>
       </div>
 
