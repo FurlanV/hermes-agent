@@ -511,10 +511,12 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     ...st('gateway', 'keychain-encryption'),
     ...ipc('hermes:secret-storage:set')
   ]),
+  // On Settings › About since F36, so that the Gateways page leaves the navigation while no gateway row is on. On that
+  // page upstream's own Open logs row asks for this entry too.
   row('S88', 'keep', 'Gateways', 'Diagnostics › Open logs', [
-    GATEWAY,
-    GATEWAY_CONNECTION,
-    ...st('gateway', 'diagnostics')
+    'settings:about',
+    ABOUT_UPDATES,
+    ...st('about', 'logs')
   ]),
   row('S89', 'disable', 'Gateways', 'Saved connections', [
     GATEWAY,

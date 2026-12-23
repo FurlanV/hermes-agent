@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 import { useEffect, useState } from 'react'
 
+import { useFeatureEntry } from '@/athena/managed/features'
 import { Button } from '@/components/ui/button'
 import { getMemoryStatus } from '@/hermes'
 import { useI18n } from '@/i18n'
@@ -120,6 +121,9 @@ export function MemoryLayersSummary({ builtin, onRetry, provider, status, status
   const { t } = useI18n()
   const m = t.settings.memoryLayers
   const { active, selected } = memoryProviderRows(status, provider)
+  // Athena (S55, S57): with these controls off the text must not send the user to them.
+  const providerChoice = useFeatureEntry('config-field:memory.provider')
+  const builtinToggles = useFeatureEntry('config-field:memory.memory_enabled')
 
   return (
     <div className="grid gap-1" data-testid="memory-layers">
@@ -133,7 +137,7 @@ export function MemoryLayersSummary({ builtin, onRetry, provider, status, status
       {status ? (
         <ListRow
           action={<ProviderName m={m} row={active} />}
-          description={activeDescription(m, active)}
+          description={active || providerChoice ? activeDescription(m, active) : m.noProviderFixedDesc}
           title={m.activeProvider}
         />
       ) : null}
@@ -150,7 +154,11 @@ export function MemoryLayersSummary({ builtin, onRetry, provider, status, status
           title={m.statusUnavailable}
         />
       ) : null}
-      <ListRow action={builtinPill(m, builtin)} description={m.builtinDesc} title={m.builtinLayer} />
+      <ListRow
+        action={builtinPill(m, builtin)}
+        description={builtinToggles ? m.builtinDesc : m.builtinFixedDesc}
+        title={m.builtinLayer}
+      />
     </div>
   )
 }
@@ -166,9 +174,13 @@ interface MemoryLayersSlotProps extends MemoryLayersPanelProps {
   subpage?: string
 }
 
+/** Whether the page shows the layers: with every memory field off they are its content, not an empty page. */
+export const showsMemoryLayers = (sectionId: string, subpage?: string): boolean =>
+  sectionId === 'memory' && (subpage === undefined || subpage === 'persistent')
+
 /** Settings > Memory & Context > Persistent memory (or the whole section). */
 export function MemoryLayersSlot({ sectionId, subpage, ...panel }: MemoryLayersSlotProps) {
-  if (sectionId !== 'memory' || (subpage !== undefined && subpage !== 'persistent')) {
+  if (!showsMemoryLayers(sectionId, subpage)) {
     return null
   }
 

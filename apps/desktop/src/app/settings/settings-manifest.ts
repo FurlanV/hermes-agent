@@ -1,3 +1,4 @@
+import { isFeatureAllowed } from '@/athena/managed/features'
 import type { Translations } from '@/i18n'
 import { servedByHermesCloud } from '@/lib/hermes-cloud-host'
 import { hostHas } from '@/lib/host-capabilities'
@@ -269,7 +270,7 @@ export const SETTINGS_MANIFEST = {
       })
     },
     diagnostics: {
-      available: nativeHostOnly,
+      available: () => nativeHostOnly() && isFeatureAllowed('setting:about.logs'),
       subpage: 'connection',
       keywords: ['diagnostics', 'logs', 'debug', 'report', 'troubleshoot'],
       copy: t => ({ label: t.settings.gateway.diagnostics, description: t.settings.gateway.diagnosticsDesc })
@@ -282,6 +283,13 @@ export const SETTINGS_MANIFEST = {
       subpage: 'updates',
       keywords: ['update', 'auto update', 'download', 'release', 'version'],
       copy: t => ({ label: t.settings.about.updates })
+    },
+    // Athena (F36): Open logs is on About too (S88).
+    logs: {
+      available: nativeHostOnly,
+      subpage: 'updates',
+      keywords: ['diagnostics', 'logs', 'debug', 'report', 'troubleshoot', 'support'],
+      copy: t => ({ label: t.settings.gateway.diagnostics, description: t.settings.gateway.diagnosticsDesc })
     }
   }
 } as const satisfies Record<string, Record<string, SettingDefinition>>

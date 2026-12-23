@@ -3,6 +3,7 @@ import { useStore } from '@nanostores/react'
 import { useEffect, useRef, useState } from 'react'
 
 import { FeatureGate } from '@/athena/managed/feature-gate'
+import { useFeatureEntry } from '@/athena/managed/features'
 import { RemoteSetupFields } from '@/components/remote-setup/fields'
 import { useRemoteSetup } from '@/components/remote-setup/use-remote-setup'
 import { Button } from '@/components/ui/button'
@@ -297,6 +298,7 @@ function GatewayConnectionSettings({ embedded, standalone }: { embedded: boolean
   // Read here rather than in the row, so the flag is in hand by the time the
   // loading skeleton gives way and the toggle paints its real state.
   const keychainEncryption = useKeychainEncryption()
+  const connectionModes = useFeatureEntry('setting:gateway.connection-mode')
 
   const acceptSavedConfig = (config: GatewaySettingsState): void => {
     const normalized = normalizeGatewaySettingsState(config)
@@ -1423,8 +1425,9 @@ function GatewayConnectionSettings({ embedded, standalone }: { embedded: boolean
 
       {/* Test/Save apply to local + remote. Cloud connects via the agent picker
           above (which applies a cloud connection on select), so its only
-          bottom-row action would be redundant — hidden in cloud mode. */}
-      {state.mode !== 'cloud' ? (
+          bottom-row action would be redundant — hidden in cloud mode. Athena: with
+          every mode off (S83 to S86) there is nothing to save either. */}
+      {state.mode !== 'cloud' && (embedded || connectionModes) ? (
         <div className="mt-6 flex flex-wrap items-center justify-end gap-4">
           {state.mode === 'remote' ? (
             <Button
@@ -1469,17 +1472,19 @@ function GatewayConnectionSettings({ embedded, standalone }: { embedded: boolean
       {embedded ? null : (
         <div className="mt-6 grid gap-1">
           <KeychainEncryptionSetting keychain={keychainEncryption} />
-          <ListRow
-            action={
-              <Button onClick={() => void window.hermesDesktop?.revealLogs()} size="sm" variant="textStrong">
-                <FileText />
-                {g.openLogs}
-              </Button>
-            }
-            description={g.diagnosticsDesc}
-            id={settingElementId(SETTING_IDS.gateway.diagnostics)}
-            title={g.diagnostics}
-          />
+          <FeatureGate entry="setting:about.logs">
+            <ListRow
+              action={
+                <Button onClick={() => void window.hermesDesktop?.revealLogs()} size="sm" variant="textStrong">
+                  <FileText />
+                  {g.openLogs}
+                </Button>
+              }
+              description={g.diagnosticsDesc}
+              id={settingElementId(SETTING_IDS.gateway.diagnostics)}
+              title={g.diagnostics}
+            />
+          </FeatureGate>
         </div>
       )}
 

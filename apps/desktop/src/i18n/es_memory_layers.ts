@@ -9,6 +9,7 @@ export const esMemoryLayers: MemoryLayersTranslations = {
   noProvider: 'Ninguno — solo memoria integrada',
   noProviderDesc:
     'Hermes usa solo la capa integrada de abajo. Elige un proveedor externo en Ajustes › Memoria y contexto para añadir uno.',
+  noProviderFixedDesc: 'Solo se usa la capa integrada de abajo.',
   providerDesc: name => `${name} añade su propio recuerdo a cada sesión, además de la capa integrada.`,
   providerNotReadyDesc: name =>
     `${name} es el proveedor guardado, pero no aporta recuerdos hasta que esté listo. La capa integrada funciona de todos modos.`,
@@ -28,5 +29,7 @@ export const esMemoryLayers: MemoryLayersTranslations = {
   off: 'Desactivada',
   onlyFile: file => `solo ${file}`,
   builtinDesc:
-    'MEMORY.md y USER.md son la memoria propia de Hermes, independiente de cualquier proveedor externo. Ambos se cargan en las sesiones por defecto; los interruptores de memoria y perfil de usuario en Ajustes › Memoria y contexto desactivan cada uno. Un proveedor se suma a esta capa; nunca la reemplaza.'
+    'MEMORY.md y USER.md son la memoria propia de Hermes, independiente de cualquier proveedor externo. Ambos se cargan en las sesiones por defecto; los interruptores de memoria y perfil de usuario en Ajustes › Memoria y contexto desactivan cada uno. Un proveedor se suma a esta capa; nunca la reemplaza.',
+  builtinFixedDesc:
+    'Las notas sobre tu trabajo se guardan en MEMORY.md y las notas sobre ti en USER.md. Ambos se cargan en las sesiones por defecto. Para añadir, cambiar o quitar una nota, pídelo en un chat.'
 }

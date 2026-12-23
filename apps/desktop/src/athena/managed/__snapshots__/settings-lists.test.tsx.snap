@@ -592,6 +592,7 @@ exports[`Settings lists with every feature allowed > the settings search catalog
     "setting:gateway.keychain-encryption",
     "setting:gateway.diagnostics",
     "setting:about.updates",
+    "setting:about.logs",
   ],
   "subpageEntries": [
     "settings-page:config:model:main",

@@ -7,6 +7,7 @@ export const zhMemoryLayers: MemoryLayersTranslations = {
   builtinMemory: '仅内置记忆',
   noProvider: '无 — 仅内置记忆',
   noProviderDesc: 'Hermes 仅使用下方的内置层。如需添加，请在 设置 › 记忆与上下文 中选择外部提供方。',
+  noProviderFixedDesc: '仅使用下方的内置层。',
   providerDesc: name => `${name} 会在内置层之外，为每个会话添加自己的回忆。`,
   providerNotReadyDesc: name => `${name} 是已保存的提供方，但在就绪之前不会添加回忆。内置层在任何情况下都可用。`,
   providerUnknownDesc: name => `${name} 是已保存的提供方；Hermes 无法读取它是否就绪。`,
@@ -25,5 +26,7 @@ export const zhMemoryLayers: MemoryLayersTranslations = {
   off: '关闭',
   onlyFile: file => `仅 ${file}`,
   builtinDesc:
-    'MEMORY.md 和 USER.md 是 Hermes 自己的记忆，独立于任何外部提供方。两者默认都会载入会话；可在 设置 › 记忆与上下文 中用记忆和用户档案开关分别关闭。提供方是对这一层的补充，绝不会取代它。'
+    'MEMORY.md 和 USER.md 是 Hermes 自己的记忆，独立于任何外部提供方。两者默认都会载入会话；可在 设置 › 记忆与上下文 中用记忆和用户档案开关分别关闭。提供方是对这一层的补充，绝不会取代它。',
+  builtinFixedDesc:
+    '关于你工作的笔记保存在 MEMORY.md，关于你的笔记保存在 USER.md。两者默认都会载入会话。如需添加、修改或删除笔记，请在聊天中提出。'
 }

@@ -9,6 +9,7 @@ export const enMemoryLayers: MemoryLayersTranslations = {
   noProvider: 'None — built-in memory only',
   noProviderDesc:
     'Hermes uses only the built-in layer below. Choose an external provider under Settings › Memory & Context to add one.',
+  noProviderFixedDesc: 'Only the built-in layer below is used.',
   providerDesc: name => `${name} adds its own recall to every session, on top of the built-in layer.`,
   providerNotReadyDesc: name =>
     `${name} is the saved provider but adds no recall until it is ready. The built-in layer works either way.`,
@@ -28,5 +29,7 @@ export const enMemoryLayers: MemoryLayersTranslations = {
   off: 'Off',
   onlyFile: file => `${file} only`,
   builtinDesc:
-    'MEMORY.md and USER.md are Hermes’s own memory, separate from any external provider. Both load into sessions by default; the memory and user profile toggles in Settings › Memory & Context turn each off. A provider adds to this layer; it never replaces it.'
+    'MEMORY.md and USER.md are Hermes’s own memory, separate from any external provider. Both load into sessions by default; the memory and user profile toggles in Settings › Memory & Context turn each off. A provider adds to this layer; it never replaces it.',
+  builtinFixedDesc:
+    'Notes about your work are kept in MEMORY.md, and notes about you in USER.md. Both load into sessions by default. To add, change or remove a note, ask in a chat.'
 }

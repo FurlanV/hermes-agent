@@ -57,7 +57,7 @@ import {
   voiceFieldVisible
 } from './helpers'
 import { MemoryConnect } from './memory/connect'
-import { MemoryLayersSlot } from './memory/memory-layers'
+import { MemoryLayersSlot, showsMemoryLayers } from './memory/memory-layers'
 import { ProviderConfigPanel } from './memory/provider-config-panel'
 import { ModelSettings, ModelSettingsSkeleton } from './model-settings'
 import { OnboardingSettings } from './onboarding-settings'
@@ -466,6 +466,7 @@ function ConfigSettingsInner({
 
   const showEmptyState =
     visibleFields.length === 0 &&
+    !showsMemoryLayers(activeSectionId, subpage) &&
     (subpage === undefined
       ? activeSectionId !== 'chat'
       : !showModelSettings && !showDesktopSettings && !showAttachments && !showSharedMetrics)

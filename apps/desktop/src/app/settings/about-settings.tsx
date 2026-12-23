@@ -4,6 +4,7 @@ import { type ReactElement, useEffect } from 'react'
 import { AthenaAboutCredit } from '@/athena/about-credit'
 import { FeatureGate } from '@/athena/managed/feature-gate'
 import { AthenaManagedLine } from '@/athena/managed/managed-line'
+import { OpenLogsRow } from '@/athena/managed/open-logs-row'
 import { AthenaUpdateCardOr } from '@/athena/update/update-card'
 import { UpdateStatusCard, VersionHero } from '@/components/update-status'
 import { VersionDetails } from '@/components/version-details'
@@ -86,6 +87,7 @@ function AppUpdatesSettings({ includeUninstall }: AppUpdatesSettingsProps): Reac
           </>
         )}
         {version && <VersionDetails version={version} />}
+        <OpenLogsRow />
         {includeUninstall && (
           <FeatureGate entry="settings-control:uninstall">
             <UninstallSection />

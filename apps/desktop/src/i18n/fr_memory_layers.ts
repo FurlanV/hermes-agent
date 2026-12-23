@@ -9,6 +9,7 @@ export const frMemoryLayers: MemoryLayersTranslations = {
   noProvider: 'Aucun — mémoire intégrée uniquement',
   noProviderDesc:
     'Hermes utilise uniquement la couche intégrée ci-dessous. Choisissez un fournisseur externe dans Réglages › Mémoire et contexte pour en ajouter un.',
+  noProviderFixedDesc: 'Seule la couche intégrée ci-dessous est utilisée.',
   providerDesc: name => `${name} ajoute son propre rappel à chaque session, en plus de la couche intégrée.`,
   providerNotReadyDesc: name =>
     `${name} est le fournisseur enregistré, mais n’apporte aucun rappel tant qu’il n’est pas prêt. La couche intégrée fonctionne dans tous les cas.`,
@@ -28,5 +29,7 @@ export const frMemoryLayers: MemoryLayersTranslations = {
   off: 'Désactivée',
   onlyFile: file => `${file} uniquement`,
   builtinDesc:
-    'MEMORY.md et USER.md sont la mémoire propre de Hermes, indépendante de tout fournisseur externe. Les deux sont chargés dans les sessions par défaut ; les interrupteurs mémoire et profil utilisateur dans Réglages › Mémoire et contexte désactivent chacun. Un fournisseur s’ajoute à cette couche ; il ne la remplace jamais.'
+    'MEMORY.md et USER.md sont la mémoire propre de Hermes, indépendante de tout fournisseur externe. Les deux sont chargés dans les sessions par défaut ; les interrupteurs mémoire et profil utilisateur dans Réglages › Mémoire et contexte désactivent chacun. Un fournisseur s’ajoute à cette couche ; il ne la remplace jamais.',
+  builtinFixedDesc:
+    'Les notes sur votre travail sont conservées dans MEMORY.md et les notes sur vous dans USER.md. Les deux sont chargés dans les sessions par défaut. Pour ajouter, modifier ou supprimer une note, demandez-le dans une discussion.'
 }
