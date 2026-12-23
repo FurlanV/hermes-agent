@@ -996,7 +996,7 @@ export const deOverrides = {
     },
     appearance: {
       chatWidthTitle: 'Chat-Breite',
-      chatWidthDesc: 'Komfortabel bleibt in jedem Fenster gleich breit. Breit und Voll passen sich dem Fenster an. Der Regler ändert die gewählte Breite.',
+      chatWidthDesc: 'Mit % passt sich jede Breite dem Fenster an. Mit px bleibt sie in jedem Fenster gleich. Der Regler ändert die gewählte Breite.',
       chatWidthComfortable: 'Komfortabel',
       chatWidthWide: 'Breit',
       chatWidthFull: 'Voll',

@@ -336,7 +336,7 @@ export const arSettings = {
     },
     appearance: {
       chatWidthTitle: 'عرض المحادثة',
-      chatWidthDesc: 'يبقى العرض المريح ثابتًا في كل نافذة. ويتبع العرضان الواسع والكامل حجم النافذة. ويغيّر شريط التمرير العرض الذي اخترته.',
+      chatWidthDesc: 'مع % يتبع كل عرض حجم النافذة. ومع px يبقى ثابتًا في كل نافذة. ويغيّر شريط التمرير العرض الذي اخترته.',
       chatWidthComfortable: 'مريح',
       chatWidthWide: 'واسع',
       chatWidthFull: 'كامل',

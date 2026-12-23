@@ -508,7 +508,7 @@ export const jaOverrides = {
     },
     appearance: {
       chatWidthTitle: 'チャットの幅',
-      chatWidthDesc: '「標準」はどのウィンドウでも同じ幅です。「ワイド」と「全幅」はウィンドウに合わせて変わります。スライダーで選んだ幅を変更できます。',
+      chatWidthDesc: '% ではウィンドウに合わせて幅が変わります。px ではどのウィンドウでも同じ幅です。スライダーで選んだ幅を変更できます。',
       chatWidthComfortable: '標準',
       chatWidthWide: 'ワイド',
       chatWidthFull: '全幅',

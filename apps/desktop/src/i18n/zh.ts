@@ -731,7 +731,7 @@ export const zhOverrides = {
     },
     appearance: {
       chatWidthTitle: '聊天宽度',
-      chatWidthDesc: '“舒适”在任何窗口中宽度不变。“宽”和“全宽”随窗口调整。滑块可更改所选的宽度。',
+      chatWidthDesc: '使用 % 时，宽度随窗口调整。使用 px 时，宽度在任何窗口中都不变。滑块可更改所选的宽度。',
       chatWidthComfortable: '舒适',
       chatWidthWide: '宽',
       chatWidthFull: '全宽',

@@ -487,7 +487,7 @@ export const ruOverrides = {
     },
     appearance: {
       chatWidthTitle: 'Ширина чата',
-      chatWidthDesc: 'Комфортная ширина одинакова в любом окне. Широкая и полная зависят от размера окна. Ползунок меняет выбранную ширину.',
+      chatWidthDesc: 'В % ширина зависит от размера окна. В px она одинакова в любом окне. Ползунок меняет выбранную ширину.',
       chatWidthComfortable: 'Комфортная',
       chatWidthWide: 'Широкая',
       chatWidthFull: 'Полная',

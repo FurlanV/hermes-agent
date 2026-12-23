@@ -586,8 +586,8 @@ long transcript or a busy terminal.
   the chat or transfer its active highlight to a hidden primary tab.
 - The transcript and the message box share one width, `--composer-width`: 78% of
   the pane, centred. Settings > Appearance > Chat width also has Comfortable
-  (52rem) and Full, the whole pane, and lets the user resize all three
-  (`src/athena/chat-width.ts`). Tables and code scroll inside it. Lay new chat
+  (60%) and Full, the whole pane, and lets the user resize all three, in % of
+  the pane or in fixed pixels (`src/athena/chat-width.ts`). Tables and code scroll inside it. Lay new chat
   surfaces out on that variable, not on a width of their own.
 - Focused and hovered chat panes both retain full color and opacity. Only panes
   that are neither focused nor hovered recede, with 20% desaturation.

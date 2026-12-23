@@ -26,7 +26,7 @@ const SHARED_KEYS: ReadonlySet<string> = new Set([
   'hermes-desktop-user-themes-v1',
   'hermes.desktop.backdrop.v1',
   'hermes.desktop.chat-text-scale.v1',
-  'hermes.desktop.chat-width-sizes.v1',
+  'hermes.desktop.chat-width-sizes.v2',
   'hermes.desktop.chat-width.v1',
   'hermes.desktop.interfaceMode.v1',
   'hermes.desktop.textDirection',
