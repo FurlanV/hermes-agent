@@ -487,8 +487,9 @@ export const ruOverrides = {
     },
     appearance: {
       chatWidthTitle: 'Ширина чата',
-      chatWidthDesc: 'Комфортная сохраняет строки удобными для чтения в широком окне. Полная занимает всю панель.',
+      chatWidthDesc: 'Широкая оставляет небольшие поля по бокам. Комфортная сохраняет короткие строки, удобные для чтения. Полная занимает всю панель.',
       chatWidthComfortable: 'Комфортная',
+      chatWidthWide: 'Широкая',
       chatWidthFull: 'Полная',
       chatTextScaleTitle: 'Размер текста чата',
       chatTextScaleDesc:

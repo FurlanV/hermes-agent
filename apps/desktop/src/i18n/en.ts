@@ -967,8 +967,9 @@ export const en: Translations = {
     },
     appearance: {
       chatWidthTitle: 'Chat Width',
-      chatWidthDesc: 'Comfortable keeps lines short enough to read on a wide window. Full uses the whole pane.',
+      chatWidthDesc: 'Wide leaves a small margin on each side. Comfortable keeps lines short for reading. Full uses the whole pane.',
       chatWidthComfortable: 'Comfortable',
+      chatWidthWide: 'Wide',
       chatWidthFull: 'Full',
       chatTextScaleTitle: 'Chat Text Size',
       chatTextScaleDesc:

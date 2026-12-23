@@ -999,8 +999,9 @@ export const frOverrides = {
     appearance: {
       chatWidthTitle: 'Largeur du chat',
       chatWidthDesc:
-        'Confortable garde des lignes faciles à lire dans une fenêtre large. Pleine utilise tout le volet.',
+        'Large laisse une petite marge de chaque côté. Confortable garde des lignes courtes et faciles à lire. Pleine utilise tout le volet.',
       chatWidthComfortable: 'Confortable',
+      chatWidthWide: 'Large',
       chatWidthFull: 'Pleine',
       chatTextScaleTitle: 'Taille du texte du chat',
       chatTextScaleDesc:

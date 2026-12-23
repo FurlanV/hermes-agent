@@ -806,6 +806,7 @@ export interface Translations extends NoticeTranslations {
       chatWidthTitle: string
       chatWidthDesc: string
       chatWidthComfortable: string
+      chatWidthWide: string
       chatWidthFull: string
       uiScaleTitle: string
       uiScaleDesc: (percent: number) => string

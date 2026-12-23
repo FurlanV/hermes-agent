@@ -508,8 +508,9 @@ export const jaOverrides = {
     },
     appearance: {
       chatWidthTitle: 'チャットの幅',
-      chatWidthDesc: '「標準」は広いウィンドウでも読みやすい行の長さに保ちます。「全幅」はペイン全体を使います。',
+      chatWidthDesc: '「ワイド」は左右に少し余白を残します。「標準」は読みやすい短めの行に保ちます。「全幅」はペイン全体を使います。',
       chatWidthComfortable: '標準',
+      chatWidthWide: 'ワイド',
       chatWidthFull: '全幅',
       chatTextScaleTitle: 'チャットの文字サイズ',
       chatTextScaleDesc:

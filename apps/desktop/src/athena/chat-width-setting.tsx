@@ -22,6 +22,7 @@ export function ChatWidthSetting({ id }: { id: string }) {
           }}
           options={[
             { id: 'comfortable', label: copy.chatWidthComfortable },
+            { id: 'wide', label: copy.chatWidthWide },
             { id: 'full', label: copy.chatWidthFull }
           ]}
           value={useStore($chatWidth)}
