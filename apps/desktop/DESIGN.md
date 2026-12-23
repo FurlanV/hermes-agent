@@ -341,6 +341,8 @@ Holding Cmd (Ctrl off macOS) reveals small slot numbers over the target strip's
 status dots after 400ms, without changing tab widths. Hints follow the same
 binding and hovered/focused-zone resolver as the number shortcuts.
 
+Tab names keep their own case and spacing. A name that does not fit ends in an
+ellipsis and shows in full in the tooltip (`PaneTabLabel`, `OverflowTip`).
 Tab close buttons fade the label with a content mask, not a painted gradient.
 The tab reads its surface token directly so glass tint is painted only once.
 Close glyphs keep a 24px hit area, including session tabs wrapped in context menus.

@@ -1,5 +1,7 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { stubResizeObserver } from '@/test/jsdom'
 
 import { ContextMenu, ContextMenuTrigger, HERMES_CONTEXT_MENU_TRIGGER_ATTR } from './context-menu'
 import { PaneTab, PaneTabLabel } from './pane-tab'
@@ -155,5 +157,68 @@ describe('PaneTab under a context-menu trigger', () => {
 
     expect(tab?.getAttribute('data-slot')).toBe('pane-tab')
     expect(tab?.hasAttribute(HERMES_CONTEXT_MENU_TRIGGER_ATTR)).toBe(true)
+  })
+})
+
+describe('PaneTabLabel (F36)', () => {
+  beforeAll(stubResizeObserver)
+
+  /** jsdom lays nothing out: the text's own size and the room it has. */
+  const layOut = (label: HTMLElement, text: number, room: number, axis: 'Height' | 'Width' = 'Width') => {
+    Object.defineProperty(label, `scroll${axis}`, { configurable: true, value: text })
+    Object.defineProperty(label, `client${axis}`, { configurable: true, value: room })
+  }
+
+  // The tip waits 600ms before it opens. With no layout it counts as detached, so it is there but hidden.
+  const hover = (label: HTMLElement) => {
+    fireEvent.pointerEnter(label)
+
+    return act(() => new Promise<void>(resolve => setTimeout(resolve, 700)))
+  }
+
+  const NAME = 'runPipeline_GRCh38.final.nf'
+
+  it.each([true, false])('shows the name as written and ends a long one in an ellipsis (closeable: %s)', closeable => {
+    render(
+      <PaneTab onClose={closeable ? vi.fn() : undefined}>
+        <PaneTabLabel>{NAME}</PaneTabLabel>
+      </PaneTab>
+    )
+
+    const { classList } = screen.getByText(NAME)
+
+    expect(classList.contains('truncate')).toBe(true)
+    expect([...classList].filter(name => /uppercase|tracking|text-clip/.test(name))).toEqual([])
+  })
+
+  it('shows the full name in a tooltip only when it is cut', async () => {
+    render(
+      <PaneTab>
+        <PaneTabLabel>{NAME}</PaneTabLabel>
+      </PaneTab>
+    )
+    const label = screen.getByText(NAME)
+
+    layOut(label, 120, 120)
+    await hover(label)
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull()
+
+    layOut(label, 300, 170)
+    await hover(label)
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toContain(NAME)
+  })
+
+  it('measures a vertical tab along its text', async () => {
+    render(
+      <PaneTab vertical>
+        <PaneTabLabel>{NAME}</PaneTabLabel>
+      </PaneTab>
+    )
+    const label = screen.getByText(NAME)
+
+    label.style.writingMode = 'vertical-rl'
+    layOut(label, 300, 170, 'Height')
+    await hover(label)
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toContain(NAME)
   })
 })
