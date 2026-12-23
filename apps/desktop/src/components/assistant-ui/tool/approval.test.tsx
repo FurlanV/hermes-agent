@@ -140,6 +140,43 @@ describe('PendingApprovalStack', () => {
     expect(screen.getByText('chmod -R 777 /tmp/x')).toBeTruthy()
   })
 
+  describe('why a command needs approval (F36)', () => {
+    const show = (command: string, description: string) => {
+      $activeSessionId.set('sess-1')
+      setApprovalRequest({ command, description, requestId: 'apr-why', sessionId: 'sess-1' })
+      render(<PendingApprovalStack />)
+
+      return screen.getByRole('article')
+    }
+
+    const describedBy = (card: HTMLElement) =>
+      window.document.getElementById(card.getAttribute('aria-describedby') ?? '')?.textContent
+
+    it('shows the reason above the command, and describes the card with it', () => {
+      const card = show('rm -rf /srv/data', 'delete in root path')
+      const reason = screen.getByText('delete in root path')
+
+      expect(reason.compareDocumentPosition(screen.getByText('rm -rf /srv/data'))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+      expect(describedBy(card)).toBe('delete in root path')
+    })
+
+    it.each(['', '<terminal> (plugin approval rule)'])('shows the description once when the command is %j', command => {
+      const card = show(command, 'Allow SSH tunnel')
+
+      expect(screen.getAllByText('Allow SSH tunnel')).toHaveLength(1)
+      expect(card.hasAttribute('aria-describedby')).toBe(false)
+    })
+
+    it.each(['', '  '])('leaves no empty line when the description is %j', description => {
+      const card = show('rm -rf /srv/data', description)
+
+      expect(card.querySelector('p')).toBeNull()
+      expect(card.hasAttribute('aria-describedby')).toBe(false)
+    })
+  })
+
   it('falls back to the description when a request carries no command at all', () => {
     setRequest('', undefined, { requestId: 'apr-nocmd' })
     setApprovalRequest({

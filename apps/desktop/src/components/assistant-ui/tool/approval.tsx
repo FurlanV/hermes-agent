@@ -10,6 +10,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState
@@ -588,11 +589,16 @@ const CommandApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, 
 
   const details = showsDescription ? request.description.trim() : request.command.trim()
 
+  // Athena (F36): why the command needs approval, unless the card's main text says it already.
+  const reasonId = useId()
+  const reason = request.description.trim() === details ? '' : request.description.trim()
+
   // Athena (F36): Enter runs the command on its second press. Not while an answer is on its way.
   const run = useApprovalRun(busy ? '' : `${request.requestId}\n${request.command}\n${request.description}`)
 
   return (
     <article
+      aria-describedby={reason ? reasonId : undefined}
       aria-hidden={!present || undefined}
       className="min-w-0"
       data-request-id={request.requestId}
@@ -610,6 +616,11 @@ const CommandApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, 
           </span>
         )}
       </div>
+      {reason && (
+        <p className="m-0 break-words px-2.5 pt-1.5 text-xs text-(--ui-text-secondary)" id={reasonId}>
+          {reason}
+        </p>
+      )}
       {details.length > 0 && (
         <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-xs leading-relaxed text-(--ui-text-primary)">
           {details}
