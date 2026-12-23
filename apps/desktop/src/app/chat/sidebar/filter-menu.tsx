@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 
 import { sessionDotClassName } from '@/app/chat/session-status-dot'
+import { useFeatureEntry } from '@/athena/managed/features'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import {
@@ -172,6 +173,8 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
   const showAllProfiles = useStore($showAllProfiles)
   const profileNames = useStore($profiles).map(profile => normalizeProfileKey(profile.name))
   const narrowsByProfile = showAllProfiles && profileNames.length > 1
+  // Athena (S122): without them the submenu may have nothing left, and is then not shown.
+  const createsProfiles = useFeatureEntry('dialog:create-profile')
   const prFilter = useStore($sidebarPrFilter)
   const showArchived = useStore($sidebarShowArchived)
   const filtersActive = useStore($sidebarFiltersActive)
@@ -369,31 +372,37 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
             </DropdownMenuSub>
           )}
 
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>{f.profile}</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
-              {/* Scoped to one profile the rail is already the filter, so the
-                  per-profile boxes only appear where they can narrow something.
-                  The actions below stand on their own. */}
-              {narrowsByProfile && (
-                <>
-                  {profileNames.map(name => (
-                    <OptionCheckbox
-                      checked={profileFilter.includes(name)}
-                      key={name}
-                      onCheck={() => toggleSidebarProfileFilter(name)}
-                      option={{ icon: 'account', id: name, label: name }}
-                    />
-                  ))}
-                  <DropdownMenuSeparator />
-                </>
-              )}
-              <DropdownMenuItem onSelect={requestProfileCreate}>{t.profiles.newProfile}</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void runImportProfileFlow()}>
-                {t.profiles.importProfile}
-              </DropdownMenuItem>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+          {(narrowsByProfile || createsProfiles) && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>{f.profile}</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                {/* Scoped to one profile the rail is already the filter, so the
+                    per-profile boxes only appear where they can narrow something.
+                    The actions below stand on their own. */}
+                {narrowsByProfile && (
+                  <>
+                    {profileNames.map(name => (
+                      <OptionCheckbox
+                        checked={profileFilter.includes(name)}
+                        key={name}
+                        onCheck={() => toggleSidebarProfileFilter(name)}
+                        option={{ icon: 'account', id: name, label: name }}
+                      />
+                    ))}
+                    {createsProfiles && <DropdownMenuSeparator />}
+                  </>
+                )}
+                {createsProfiles && (
+                  <>
+                    <DropdownMenuItem onSelect={requestProfileCreate}>{t.profiles.newProfile}</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void runImportProfileFlow()}>
+                      {t.profiles.importProfile}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
 
           {projects.length > 1 && (
             <DropdownMenuSub>

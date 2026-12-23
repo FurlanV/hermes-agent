@@ -640,6 +640,8 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   row('S122', 'disable', 'Surfaces outside Settings', 'Profiles: create, import', [
     'keybind:profile.create',
     'dialog:create-profile',
+    'palette:profile.import',
+    'slash:import',
     ...rest('POST /api/profiles', '/api/profiles/import'),
     ...rpc('profiles.create')
   ]),
