@@ -486,6 +486,10 @@ export const ruOverrides = {
       system: { label: 'Системная', description: 'Следовать настройкам ОС' }
     },
     appearance: {
+      chatWidthTitle: 'Ширина чата',
+      chatWidthDesc: 'Комфортная сохраняет строки удобными для чтения в широком окне. Полная занимает всю панель.',
+      chatWidthComfortable: 'Комфортная',
+      chatWidthFull: 'Полная',
       chatTextScaleTitle: 'Размер текста чата',
       chatTextScaleDesc:
         'Масштабирует текст беседы и поле ввода относительно масштаба интерфейса. Размер боковых панелей и элементов управления не меняется.',

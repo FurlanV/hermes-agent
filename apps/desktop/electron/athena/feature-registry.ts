@@ -179,6 +179,7 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     APPEARANCE_LAYOUT,
     ...st(
       'appearance',
+      'chat-width',
       'user-bubble',
       'text-direction',
       'backdrop',

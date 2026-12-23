@@ -803,6 +803,10 @@ export interface Translations extends NoticeTranslations {
       reasoningCollapsedDesc: string
       chatTextScaleTitle: string
       chatTextScaleDesc: string
+      chatWidthTitle: string
+      chatWidthDesc: string
+      chatWidthComfortable: string
+      chatWidthFull: string
       uiScaleTitle: string
       uiScaleDesc: (percent: number) => string
       sessionDensityTitle: string

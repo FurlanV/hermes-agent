@@ -241,7 +241,6 @@ export class PaintedTheme {
 export async function paintedTheme(skin: string, mode: Mode): Promise<PaintedTheme> {
   const root = document.documentElement
 
-  root.removeAttribute('style')
   localStorage.setItem('hermes-desktop-theme-v2', skin)
   localStorage.setItem('hermes-desktop-mode-v1', mode)
   vi.resetModules()

@@ -966,6 +966,10 @@ export const en: Translations = {
       system: { label: 'System', description: 'Follow OS appearance' }
     },
     appearance: {
+      chatWidthTitle: 'Chat Width',
+      chatWidthDesc: 'Comfortable keeps lines short enough to read on a wide window. Full uses the whole pane.',
+      chatWidthComfortable: 'Comfortable',
+      chatWidthFull: 'Full',
       chatTextScaleTitle: 'Chat Text Size',
       chatTextScaleDesc:
         'Scales conversation text and the message editor relative to UI Scale. Sidebars and controls stay the same size.',

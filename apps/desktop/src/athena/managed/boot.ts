@@ -5,6 +5,9 @@
  * role's model list it implies, so every surface reads one live copy.
  */
 
+// Side-effect: applies the stored chat width before the first conversation paints (F36 slice 15).
+import '../chat-width'
+
 import { installAppUpdateStatusItem } from '../update/update-status-item'
 import { connectAppUpdate } from '../update/update-store'
 

@@ -995,6 +995,10 @@ export const deOverrides = {
       }
     },
     appearance: {
+      chatWidthTitle: 'Chat-Breite',
+      chatWidthDesc: 'Komfortabel hält Zeilen in breiten Fenstern gut lesbar. Voll nutzt den ganzen Bereich.',
+      chatWidthComfortable: 'Komfortabel',
+      chatWidthFull: 'Voll',
       chatTextScaleTitle: 'Chat-Textgröße',
       chatTextScaleDesc:
         'Skaliert Unterhaltungstext und Nachrichteneingabe relativ zur UI-Skalierung. Seitenleisten und Bedienelemente behalten ihre Größe.',

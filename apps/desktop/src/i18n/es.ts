@@ -998,6 +998,10 @@ export const esOverrides = {
       }
     },
     appearance: {
+      chatWidthTitle: 'Ancho del chat',
+      chatWidthDesc: 'Cómodo mantiene líneas fáciles de leer en una ventana ancha. Completo usa todo el panel.',
+      chatWidthComfortable: 'Cómodo',
+      chatWidthFull: 'Completo',
       chatTextScaleTitle: 'Tamaño del texto del chat',
       chatTextScaleDesc:
         'Ajusta el texto de la conversación y del editor respecto a la escala de la interfaz. Las barras laterales y los controles mantienen su tamaño.',

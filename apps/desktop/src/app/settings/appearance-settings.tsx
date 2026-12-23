@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { useDebounced } from '@/app/hooks/use-debounced'
+import { ChatWidthSetting } from '@/athena/chat-width-setting'
 import { FeatureGate } from '@/athena/managed/feature-gate'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { SearchField } from '@/components/ui/search-field'
@@ -876,6 +877,8 @@ export function AppearanceSettings({ subpage }: AppearanceSettingsProps = {}) {
               title={a.translucencyTitle}
             />
           )}
+
+          {show('chat-display') && <ChatWidthSetting id={settingElementId(ids.chatWidth)} />}
 
           {show('chat-display') && (
             <ListRow

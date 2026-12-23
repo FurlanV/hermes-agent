@@ -335,6 +335,10 @@ export const arSettings = {
       }
     },
     appearance: {
+      chatWidthTitle: 'عرض المحادثة',
+      chatWidthDesc: 'يحافظ العرض المريح على أسطر سهلة القراءة في النافذة الواسعة. ويستخدم العرض الكامل اللوحة كلها.',
+      chatWidthComfortable: 'مريح',
+      chatWidthFull: 'كامل',
       chatTextScaleTitle: 'حجم نص المحادثة',
       chatTextScaleDesc:
         'يضبط حجم نص المحادثة ومحرر الرسائل نسبةً إلى مقياس الواجهة. يبقى حجم الأشرطة الجانبية وعناصر التحكم كما هو.',
