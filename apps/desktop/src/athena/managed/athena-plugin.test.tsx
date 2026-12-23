@@ -23,7 +23,7 @@ import { Slot } from '@/contrib/react/slot'
 import { registry } from '@/contrib/registry'
 import { pluginSettingsHref, SETTINGS_PLUGINS_AREA } from '@/contrib/settings-pages'
 import { I18nProvider } from '@/i18n'
-import { $activeSessionId } from '@/store/session'
+import { $activeSessionId, $gatewayState } from '@/store/session'
 
 import type {
   AccountStatus,
@@ -107,9 +107,20 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
 
   beforeEach(async () => {
     unload = await loadAthenaPlugin(source)
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+    $gatewayState.set('open')
   })
 
-  afterEach(() => act(() => unload()))
+  afterEach(() => {
+    vi.useRealTimers()
+    act(() => {
+      unload()
+      $gatewayState.set('idle')
+    })
+  })
+
+  /** The app is connected and its start screen has faded out. */
+  const started = () => act(() => vi.advanceTimersByTime(1500))
 
   test('the HPC and Expedition pages have the same title bar buttons as Artifacts', () => {
     const artifacts = buttonsOn('/artifacts')
@@ -125,6 +136,7 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
     const draft = { text: 'hello' } as ComposerDraft
 
     titleBar('/')
+    started()
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect(await middleware().handler(draft)).toBeNull()
 
@@ -137,8 +149,28 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  test('the notice waits for the start screen to go, and sending waits for the notice', async () => {
+    $gatewayState.set('connecting')
+    titleBar('/')
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await middleware().handler({ text: 'hello' } as ComposerDraft)).toBeNull()
+
+    act(() => $gatewayState.set('open'))
+    act(() => vi.advanceTimersByTime(1100))
+    expect(screen.queryByRole('dialog'), 'the start screen is still fading').toBeNull()
+
+    started()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+
+    // A later drop of the connection does not take it away.
+    act(() => $gatewayState.set('connecting'))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
   test('only "I understand" closes the notice, and it has the focus', () => {
     titleBar('/')
+    started()
 
     const notice = screen.getByRole('dialog')
 
@@ -164,6 +196,7 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
         </I18nProvider>
       </HashRouter>
     )
+    started()
     expect(screen.getByRole('dialog').textContent).toContain('go to Settings › Plugins › Athena')
 
     fireEvent.click(screen.getByRole('button', { name: OPEN_DATA }))
@@ -184,6 +217,7 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
   test('a user who accepted the notice before is not asked again', () => {
     createPluginContext('athena').storage.set('first-run-ack', 1)
     titleBar('/')
+    started()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
