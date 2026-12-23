@@ -302,7 +302,7 @@ export const zhHantSettings = {
     },
     appearance: {
       chatWidthTitle: '聊天寬度',
-      chatWidthDesc: '「寬」在兩側各留少許邊距。「舒適」保持較短、易讀的行長。「全寬」使用整個窗格。',
+      chatWidthDesc: '「舒適」在任何視窗中寬度不變。「寬」與「全寬」隨視窗調整。滑桿可更改所選的寬度。',
       chatWidthComfortable: '舒適',
       chatWidthWide: '寬',
       chatWidthFull: '全寬',

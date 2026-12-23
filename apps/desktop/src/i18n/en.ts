@@ -967,7 +967,7 @@ export const en: Translations = {
     },
     appearance: {
       chatWidthTitle: 'Chat Width',
-      chatWidthDesc: 'Wide leaves a small margin on each side. Comfortable keeps lines short for reading. Full uses the whole pane.',
+      chatWidthDesc: 'Comfortable keeps the same width in every window. Wide and Full follow the window. The slider changes the width you picked.',
       chatWidthComfortable: 'Comfortable',
       chatWidthWide: 'Wide',
       chatWidthFull: 'Full',

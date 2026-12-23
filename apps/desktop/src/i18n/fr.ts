@@ -999,7 +999,7 @@ export const frOverrides = {
     appearance: {
       chatWidthTitle: 'Largeur du chat',
       chatWidthDesc:
-        'Large laisse une petite marge de chaque côté. Confortable garde des lignes courtes et faciles à lire. Pleine utilise tout le volet.',
+        'Confortable garde la même largeur dans toutes les fenêtres. Large et Pleine suivent la fenêtre. Le curseur modifie la largeur choisie.',
       chatWidthComfortable: 'Confortable',
       chatWidthWide: 'Large',
       chatWidthFull: 'Pleine',

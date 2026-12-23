@@ -3503,7 +3503,7 @@ Thirteen fixes from a design review of the Desktop (okf plan `2026-12-23-desktop
 
 **Simple mode (slices 13, 14).** It keeps a short status bar (`managed/simple-statusbar.tsx`) with only the items that opted in. Athena's own carry `data: SIMPLE_MODE_ITEM`; the capture badge is known by its source and id (`managed/simple-mode-items.ts`), so renaming it in the plugin needs a change there. The bar takes no space while no item draws. Row F36 (off) makes a role's new installs start in Simple mode: `managed/first-start.ts` runs from `entry.ts` before anything is stored and writes `athena.desktop.startMode.v1` (`waiting` for a new install, `done` for one used before), and `managed/start-mode.ts` decides once, at the first verified config with a role, in the primary window.
 
-**Chat width (slice 15).** The transcript and the message box take their width from `--composer-width`: Wide, 90% of the pane and at least 52rem, is the default. `chat-width.ts` keeps the choice in `hermes.desktop.chat-width.v1`; Comfortable (52rem) and Full (100%) set `--chat-column-width` on `<html>`. The row is in Settings › Appearance › Chat display.
+**Chat width (slice 15).** The transcript and the message box take their width from `--composer-width`: Wide, 78% of the pane and at least 40rem, is the default. Comfortable is 52rem and Full is 100%. The slider under the choice changes the size of the one in use (Comfortable 480 to 1600 pixels, the others 60 to 100%). `chat-width.ts` keeps the choice in `hermes.desktop.chat-width.v1` and the user's own sizes in `hermes.desktop.chat-width-sizes.v1`; anything but the default sets `--chat-column-width` on `<html>`. The row is in Settings › Appearance › Chat display.
 
 **Pane tabs (slice 16).** Names are shown as written. A long one ends in an ellipsis and `OverflowTip` shows it in full.
 
@@ -3523,7 +3523,7 @@ Keep the F36 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `e2e/core/interactive-prompts.spec.ts` | "Run once" approves with two Enter presses (slice 01) |
 | `electron/main.ts` | Installs `installAthenaAccount` beside the user keys (slices 07, 09) and `installSettingsMenu` in the macOS app menu (slice 18) |
 | `src/entry.ts` | Notes whether the install is new, before the app loads (slice 14) |
-| `src/styles.css` | `--dt-checkbox-border`; `--theme-text-tertiary-mix` and `--theme-text-quaternary-mix`; `--composer-width` reads `--chat-column-width`, default 90% of the pane (slices 03, 04, 15) |
+| `src/styles.css` | `--dt-checkbox-border`; `--theme-text-tertiary-mix` and `--theme-text-quaternary-mix`; `--composer-width` reads `--chat-column-width`, default 78% of the pane (slices 03, 04, 15) |
 | `src/themes/context.tsx`, `src/themes/types.ts` | Optional `checkboxBorder`, `textTertiaryMix` and `textQuaternaryMix` (slices 03, 04) |
 | `src/app/chat/composer/floating-target.ts`, `src/app/chat/composer/floating-target-approval-run.test.ts` | `keepsOwnFocus` holds for a card's Run button, so the focus stays there after the first Enter (slice 01) |
 | `src/lib/keybinds/approval-keys.ts` | `handleApprovalKey` gives Enter to `pressApprovalRun` and typed text to `typeFromApprovalRun`; a message box holding only files is not empty for Enter (slice 01) |

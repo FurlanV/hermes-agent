@@ -584,9 +584,10 @@ long transcript or a busy terminal.
 - Focusing the Sessions sidebar preserves the last active chat's visual emphasis.
   Dimming still distinguishes session panes; sidebar navigation must not desaturate
   the chat or transfer its active highlight to a hidden primary tab.
-- The transcript and the message box share one width, `--composer-width`: 90% of
+- The transcript and the message box share one width, `--composer-width`: 78% of
   the pane, centred. Settings > Appearance > Chat width also has Comfortable
-  (52rem) and Full, the whole pane (`src/athena/chat-width.ts`). Tables and code scroll inside it. Lay new chat
+  (52rem) and Full, the whole pane, and lets the user resize all three
+  (`src/athena/chat-width.ts`). Tables and code scroll inside it. Lay new chat
   surfaces out on that variable, not on a width of their own.
 - Focused and hovered chat panes both retain full color and opacity. Only panes
   that are neither focused nor hovered recede, with 20% desaturation.

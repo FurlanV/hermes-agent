@@ -999,7 +999,7 @@ export const esOverrides = {
     },
     appearance: {
       chatWidthTitle: 'Ancho del chat',
-      chatWidthDesc: 'Ancho deja un pequeño margen a cada lado. Cómodo mantiene líneas cortas y fáciles de leer. Completo usa todo el panel.',
+      chatWidthDesc: 'Cómodo mantiene el mismo ancho en cualquier ventana. Ancho y Completo se adaptan a la ventana. El control deslizante cambia el ancho elegido.',
       chatWidthComfortable: 'Cómodo',
       chatWidthWide: 'Ancho',
       chatWidthFull: 'Completo',
