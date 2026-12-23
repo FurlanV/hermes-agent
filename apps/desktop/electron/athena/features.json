@@ -1122,6 +1122,14 @@
       "config_keys": []
     },
     {
+      "id": "F36",
+      "mark": "disable",
+      "default": "off",
+      "area": "Appearance",
+      "title": "New installs start in Simple mode",
+      "config_keys": []
+    },
+    {
       "id": "F36b",
       "mark": "disable",
       "default": "off",

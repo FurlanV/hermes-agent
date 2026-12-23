@@ -687,6 +687,10 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // that finds no hermes says so and exits, and repair answers the same (upstream-setup.ts). A developer turns it
   // on to get upstream's setup back. No entries: main asks the row's own flag.
   row('R02', 'disable', 'Install', 'Upstream first-run setup and Repair install (from GitHub)'),
+  // F36: a role's new installs start in Simple mode (src/athena/managed/start-mode.ts). It is applied once, at the first
+  // sign-in, and never to an install used before that build. Off by default: everyone starts in Advanced. No entries:
+  // the window asks the row's own flag. It sits before P10 so that the rows other tests pin as the last ones stay last.
+  row('F36', 'disable', 'Appearance', 'New installs start in Simple mode'),
   // F36 slice 19: the "project" text box the Athena desktop plugin draws beside the message box. Its tags stay on the
   // laptop: no server route takes them. Off by default, and only hidden: the tags already saved are kept, and are back
   // with the row on. F36 is the row of the same plan's slice 14 (Simple mode).

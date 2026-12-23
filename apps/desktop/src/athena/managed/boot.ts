@@ -30,6 +30,7 @@ import { installHpcTrashSection } from './hpc-trash-section'
 import { connectHpcView } from './hpc-view'
 import { installModelPolicy } from './model-policy'
 import { installSimpleModeItems } from './simple-mode-items'
+import { installStartMode } from './start-mode'
 import { installToolInstallPolicy } from './tool-installs'
 
 installFeaturePolicy()
@@ -76,6 +77,8 @@ connectAppUpdate()
 installAppUpdateStatusItem()
 // F36 slice 13: the items above, and the plugin's capture badge, stay in Simple mode's short status bar.
 installSimpleModeItems()
+// F36 slice 14: with row F36 on, a new install starts in Simple mode at its first sign-in, once.
+installStartMode()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()
