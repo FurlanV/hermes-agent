@@ -4,7 +4,9 @@
 // title bar buttons, and nothing is sent until the notice is accepted.
 // F36 slice 06: the notice has no X, only its button closes it, and it promises nothing the app cannot do; the palette
 // has no data request entry until something serves them (slice 09).
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+// F36 slice 07: the status badge and the settings page show what main answers (`window.athenaDesktop.account`), and
+// say the status is unavailable when it cannot tell. The app has no sign-in, so the page says how to sign in.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
@@ -12,8 +14,12 @@ import { COMPOSER_AREAS, type ComposerDraft, type ComposerMiddleware } from '@/a
 import { ROUTES_AREA } from '@/app/routes'
 import { TitlebarControls } from '@/app/shell/titlebar-controls'
 import { createPluginContext } from '@/contrib/plugin'
+import { Slot } from '@/contrib/react/slot'
 import { registry } from '@/contrib/registry'
+import { SETTINGS_PLUGINS_AREA } from '@/contrib/settings-pages'
 import { I18nProvider } from '@/i18n'
+
+import type { AccountStatus, AccountStatusResult } from '../../../electron/athena/account-types'
 
 import { buildAthenaPlugin, HAS_ATHENA_PLUGIN, loadAthenaPlugin } from './athena-plugin.test-helper'
 
@@ -146,5 +152,76 @@ describe.skipIf(!HAS_ATHENA_PLUGIN)('the Athena plugin', () => {
 
   test('the palette has no entry that always fails', () => {
     expect(registry.getArea('palette').filter(item => item.source === 'plugin:athena')).toEqual([])
+  })
+
+  describe('the status, from main', () => {
+    const SIGNED_IN: AccountStatus = {
+      captureOn: true,
+      policyExpiresAt: '2026-12-24T10:00:00.000Z',
+      role: 'researcher',
+      signedIn: true,
+      tier: 'full'
+    }
+
+    const SIGNED_OUT: AccountStatus = { captureOn: false, policyExpiresAt: null, role: null, signedIn: false, tier: null }
+
+    const main = window as unknown as { athenaDesktop?: { account: { status: () => Promise<AccountStatusResult> } } }
+
+    /** Main answers this from now on, and the user comes back to the window. */
+    const answer = (result: AccountStatusResult) =>
+      act(async () => {
+        main.athenaDesktop = { account: { status: async () => result } }
+        window.dispatchEvent(new Event('focus'))
+      })
+
+    const settingsPage = () => {
+      const page = registry.getArea(SETTINGS_PLUGINS_AREA).find(item => item.source === 'plugin:athena')!
+
+      return render(<>{page.render!()}</>).container
+    }
+
+    afterEach(() => {
+      delete main.athenaDesktop
+    })
+
+    test('signed in, the badge names the tier and the settings page the role and the tier', async () => {
+      render(<Slot area="statusBar.right" />)
+      await answer({ ok: true, status: SIGNED_IN })
+      expect(screen.getByText('Athena: full capture').title).toContain('Role: researcher')
+
+      await answer({ ok: true, status: { ...SIGNED_IN, tier: 'metadata' } })
+      expect(screen.getByText('Athena: metadata only')).toBeTruthy()
+
+      const page = settingsPage()
+
+      await waitFor(() => expect(page.textContent).toContain('Signed in. Role: researcher. Capture tier: metadata'))
+    })
+
+    test('signed out, capture is off, and the page says how to sign in with no button that does nothing', async () => {
+      render(<Slot area="statusBar.right" />)
+      await answer({ ok: true, status: SIGNED_OUT })
+      expect(screen.getByText('Athena: capture off')).toBeTruthy()
+
+      const page = settingsPage()
+
+      expect(page.textContent).toContain('Not signed in. Capture is off.')
+      expect(page.textContent).toContain('To sign in, ask your Athena admin for a new invite')
+      expect(page.querySelectorAll('button')).toHaveLength(0)
+    })
+
+    test('a policy that turns capture off reads as off', async () => {
+      render(<Slot area="statusBar.right" />)
+      await answer({ ok: true, status: { ...SIGNED_IN, captureOn: false } })
+      expect(screen.getByText('Athena: capture off')).toBeTruthy()
+    })
+
+    test('with no CLI, or no bridge, the status is unavailable and the plugin keeps working', async () => {
+      render(<Slot area="statusBar.right" />)
+      expect(await screen.findByText('Athena: status unavailable')).toBeTruthy()
+
+      await answer({ code: 'no_cli', message: 'No command-line tool.', ok: false })
+      expect(screen.getByText('Athena: status unavailable').title).toBe('No command-line tool.')
+      expect(settingsPage().textContent).toContain('Status unavailable. No command-line tool.')
+    })
   })
 })

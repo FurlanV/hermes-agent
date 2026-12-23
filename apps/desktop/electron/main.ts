@@ -73,6 +73,7 @@ import {
 } from './app-version'
 import { runAppInstallerChecker } from './appinstaller-checker'
 import { installApplicationMenuAfterFirstWindow } from './application-menu-startup'
+import { installAthenaAccount } from './athena/account'
 import { installAthenaAppUpdate } from './athena/app-update'
 import { athenaClientConfig, installAthenaClientConfig } from './athena/client-config-ipc'
 import { installAthenaExpedition } from './athena/expedition'
@@ -14982,6 +14983,8 @@ const athenaUpstreamSetup = createUpstreamSetupGate({
 // Athena (F02 slice 28): the Capabilities page's tool switches run `athena config tool` (tool-prefs.json + apply).
 const athenaToolPrefs = installAthenaToolPrefs({ hermesHome: HERMES_HOME, ipcMain, log: rememberLog })
 installAthenaUserKeys({ cli: () => athenaToolPrefs.cli(), env: () => athenaToolPrefs.cliEnv(), ipcMain, log: rememberLog })
+// Athena (F36 slice 07): the Athena plugin's status badge and settings page ask main, which runs `athena status`.
+installAthenaAccount({ cli: () => athenaToolPrefs.cli(), env: () => athenaToolPrefs.cliEnv(), ipcMain, log: rememberLog })
 
 // Athena (F19 slice 14): what the app signs in to the HPC with and over. The HPC bridge and the HPC cluster share it,
 // so one sign-in serves both, and one connection when they name the same login host. A password the user asks to
