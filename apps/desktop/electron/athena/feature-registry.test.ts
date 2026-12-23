@@ -115,7 +115,7 @@ describe('the feature registry', () => {
 
       for (const entry of row.entries) {
         expect(entry, row.id).toMatch(
-          /^(settings|settings-control|config-field|setting|credential|keybind|route|command-center|palette|statusbar|nav|slash|error-action|deep-link|plugin|pane|dialog|rest|rpc|ipc|env|devtools|slot):[^*]*\*?$/
+          /^(settings|settings-control|config-field|setting|credential|keybind|route|command-center|palette|statusbar|nav|slash|error-action|deep-link|plugin|pane|dialog|rest|rpc|ipc|env|devtools|slot|composer|message-action):[^*]*\*?$/
         )
       }
     }

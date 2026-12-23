@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 import { useCallback, useMemo } from 'react'
 
+import { useVoiceControls } from '@/athena/managed/voice-controls'
 import { Codicon } from '@/components/ui/codicon'
 import { FanMenu, type FanMenuItem } from '@/components/ui/fan-menu'
 import { useI18n } from '@/i18n'
@@ -36,6 +37,7 @@ export function VoiceFan({ autoSpeak, disabled, state, voiceStatus, onDictate, o
   const { t } = useI18n()
   const c = t.composer
   const wake = useStore($wakeWord)
+  const { spokenReplies, wakeWord } = useVoiceControls()
 
   const phrase = wake.phrase || 'hey hermes'
   const dictating = state.voice.active || voiceStatus !== 'idle'
@@ -106,5 +108,10 @@ export function VoiceFan({ autoSpeak, disabled, state, voiceStatus, onDictate, o
     [autoSpeak, c, disabled, onToggleAutoSpeak, phrase, wakeListening, wakePending]
   )
 
-  return <FanMenu direction="vertical" hub={hub} items={items} label={c.voiceControls} />
+  const allowed = useMemo(
+    () => items.filter(item => (item.id === 'wake' ? wakeWord : spokenReplies)),
+    [items, spokenReplies, wakeWord]
+  )
+
+  return <FanMenu direction="vertical" hub={hub} items={allowed} label={c.voiceControls} />
 }

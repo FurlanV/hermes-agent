@@ -659,7 +659,6 @@
     "rpc:wake.feed": "unaudited-base",
     "rpc:wake.pause": "unaudited-base",
     "rpc:wake.resume": "unaudited-base",
-    "rpc:wake.start": "unaudited-base",
     "rpc:wake.status": "unaudited-base",
     "rpc:wake.stop": "unaudited-base",
     "rpc:worker.adopt": "unaudited-base",
@@ -780,8 +779,6 @@
     "slash:v": "unaudited-base",
     "slash:verbose": "unaudited-base",
     "slash:version": "unaudited-base",
-    "slash:voice": "unaudited-base",
-    "slash:wake": "unaudited-base",
     "slash:whoami": "unaudited-base",
     "slash:worktree": "unaudited-base"
   }

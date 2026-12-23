@@ -31,7 +31,8 @@
 // - `error-action:<action id>`: chat error-card buttons;
 // - `deep-link:<kind>[/<name>]`: OS deep links other than `open`;
 // - `plugin:<bundled plugin id>`, `pane:<id>`, `dialog:<name>`;
-// - `slot:<area>/<contribution id>`: what a plugin draws in a slot (slot-contributions.ts).
+// - `slot:<area>/<contribution id>`: what a plugin draws in a slot (slot-contributions.ts);
+// - `composer:<control>`, `message-action:<action>`: a control of the message box or under a reply (F36).
 // An id ending in `*` covers every id with that prefix (the longest match
 // wins; an exact id beats any prefix). `*` anywhere else is literal.
 //
@@ -305,19 +306,36 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     VOICE,
     VOICE_CONVERSATION,
     ...cf('voice.voice_chat_mode', 'voice.gpt_live.*'),
-    ...rest('/api/audio/voice-live/*')
+    ...rest('/api/audio/voice-live/*'),
+    // The controls (F36): the message box, its shortcut, and the wake word's listener.
+    'composer:voice-chat',
+    'composer:wake-word',
+    'keybind:composer.voice',
+    'slash:voice',
+    'slash:wake',
+    ...rpc('wake.start')
   ]),
   row('S61', 'disable', 'Voice', 'Speech-to-text provider and options', [
     VOICE,
     'settings:config:voice/transcription',
-    ...cf('stt.*')
+    ...cf('stt.*'),
+    // The microphone (F36): a release ships no engine that could transcribe.
+    'composer:dictation',
+    'keybind:composer.dictate'
   ]),
-  row('S62', 'disable', 'Voice', 'Text-to-speech provider and options', [VOICE, VOICE_SPEECH, ...cf('tts.*')]),
+  row('S62', 'disable', 'Voice', 'Text-to-speech provider and options', [
+    VOICE,
+    VOICE_SPEECH,
+    ...cf('tts.*'),
+    'message-action:read-aloud'
+  ]),
   row('S63', 'disable', 'Voice', 'Auto-TTS, max recording length, client-direct', [
     VOICE,
     VOICE_CONVERSATION,
     VOICE_SPEECH,
-    ...cf('voice.auto_tts', 'voice.max_recording_seconds', 'voice.client_direct')
+    ...cf('voice.auto_tts', 'voice.max_recording_seconds', 'voice.client_direct'),
+    'composer:spoken-replies',
+    'message-action:read-aloud'
   ]),
 
   // ── Advanced ──

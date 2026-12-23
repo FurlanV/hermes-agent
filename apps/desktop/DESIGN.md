@@ -275,6 +275,7 @@ blurred backdrop.
   (split around the hub) | `arc`. Discs are `Button` `floating` off /
   `default` on; tips face outside the fan according to its geometry. Use it where a row of rarely
   touched toggles is costing input width (the composer's voice controls).
+  With no items the hub is a plain button: no caret, nothing on hover.
 
 ## Layout
 

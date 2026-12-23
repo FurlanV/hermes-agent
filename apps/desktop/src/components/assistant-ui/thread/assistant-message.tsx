@@ -23,6 +23,7 @@ import { useComposerScope } from '@/app/chat/composer/scope'
 import { useSessionView } from '@/app/chat/session-view'
 import { SETTINGS_ROUTE } from '@/app/routes'
 import { useBillingApi } from '@/app/settings/billing/api'
+import { FeatureGate } from '@/athena/managed/feature-gate'
 import { useFeatureEntry } from '@/athena/managed/features'
 import { dispatchedTo } from '@/components/assistant-ui/thread/agent-delivery'
 import { ChangedFilesCard } from '@/components/assistant-ui/thread/changed-files-card'
@@ -1451,7 +1452,9 @@ const AssistantActionBar: FC<MessageActionProps & { durationS?: number }> = ({
           {fullResponseAvailable && (
             <CopyButton appearance="icon" buttonSize="icon" label={copy.copyFullResponse} text={getFullResponseText} />
           )}
-          <ReadAloudButton action={readAloud} />
+          <FeatureGate entry="message-action:read-aloud">
+            <ReadAloudButton action={readAloud} />
+          </FeatureGate>
           <TooltipIconButton disabled={reloadDisabled} onClick={reload} tooltip={copy.refresh}>
             <RefreshCwIcon className="size-3.5" />
           </TooltipIconButton>
@@ -1479,13 +1482,15 @@ const AssistantActionBar: FC<MessageActionProps & { durationS?: number }> = ({
                       text={getFullResponseText}
                     />
                   )}
-                  {renderActionItem(kit, {
-                    iconNode: <AudioLines className="size-3.5" />,
-                    key: 'read-aloud',
-                    label: readAloud.menuLabel,
-                    onSelect: () => readAloud.onActivate(),
-                    disabled: readAloud.disabled
-                  })}
+                  <FeatureGate entry="message-action:read-aloud">
+                    {renderActionItem(kit, {
+                      iconNode: <AudioLines className="size-3.5" />,
+                      key: 'read-aloud',
+                      label: readAloud.menuLabel,
+                      onSelect: () => readAloud.onActivate(),
+                      disabled: readAloud.disabled
+                    })}
+                  </FeatureGate>
                   {renderActionItem(kit, {
                     iconNode: <RefreshCwIcon className="size-3.5" />,
                     key: 'refresh',

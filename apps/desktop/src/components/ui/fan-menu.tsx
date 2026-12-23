@@ -162,11 +162,18 @@ export function FanMenu({ direction = 'vertical', gap = 4, hint = true, hub, ite
     }
   }, [])
 
+  // With nothing to fan out the hub is a plain button.
+  const fans = items.length > 0
+
   const show = useCallback(() => {
+    if (!fans) {
+      return
+    }
+
     clearTimers()
     measure()
     setOpen(true)
-  }, [clearTimers, measure])
+  }, [clearTimers, fans, measure])
 
   const hide = useCallback(() => {
     clearTimers()
@@ -254,8 +261,8 @@ export function FanMenu({ direction = 'vertical', gap = 4, hint = true, hub, ite
       >
         <Tip label={hub.label} side={tipAnchor ?? (open ? OPEN_HUB_TIP_SIDE[direction] : 'top')}>
           <Button
-            aria-expanded={open}
-            aria-haspopup="true"
+            aria-expanded={fans ? open : undefined}
+            aria-haspopup={fans ? 'true' : undefined}
             aria-label={hub.label}
             aria-pressed={hub.active}
             className={hub.className}
@@ -268,7 +275,7 @@ export function FanMenu({ direction = 'vertical', gap = 4, hint = true, hub, ite
             {hub.icon}
           </Button>
         </Tip>
-        {hint ? (
+        {hint && fans ? (
           <Codicon
             className={cn(
               'pointer-events-none absolute -top-px right-0 text-(--ui-text-quaternary) transition-opacity duration-100',
