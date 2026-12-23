@@ -98,6 +98,7 @@ import {
   guardedIpcMain,
   refuseRestRequest
 } from './athena/policy-seams'
+import { installSettingsMenu } from './athena/settings-menu'
 import { installAthenaToolPrefs } from './athena/tool-prefs'
 import { createUpstreamSetupGate } from './athena/upstream-setup'
 import { installAthenaUserKeys } from './athena/user-key'
@@ -6329,6 +6330,12 @@ function sendWindowStateChanged(nextIsFullscreen?: boolean, target = mainWindow)
   webContents.send('hermes:window-state-changed', state)
 }
 
+// Athena (F36 slice 18): Athena › Settings… in the macOS app menu.
+const athenaSettingsMenuItems = installSettingsMenu<BrowserWindow>({
+  activate: activateWindow, create: () => createWindow(), focused: () => BrowserWindow.getFocusedWindow(), ipcMain,
+  peers: () => instanceWindows, primary: () => mainWindow
+})
+
 function buildApplicationMenu() {
   const template: MenuItemConstructorOptions[] = []
 
@@ -6343,6 +6350,7 @@ function buildApplicationMenu() {
       submenu: [
         { label: `About ${APP_NAME}`, click: () => showAboutPanelFresh() },
         checkForUpdatesItem,
+        ...athenaSettingsMenuItems,
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },

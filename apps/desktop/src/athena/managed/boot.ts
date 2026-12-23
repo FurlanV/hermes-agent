@@ -29,6 +29,7 @@ import { installHpcStatusItem } from './hpc-status-item'
 import { installHpcTrashSection } from './hpc-trash-section'
 import { connectHpcView } from './hpc-view'
 import { installModelPolicy } from './model-policy'
+import { connectSettingsMenu } from './settings-menu'
 import { installSimpleModeItems } from './simple-mode-items'
 import { installStartMode } from './start-mode'
 import { installToolInstallPolicy } from './tool-installs'
@@ -79,6 +80,8 @@ installAppUpdateStatusItem()
 installSimpleModeItems()
 // F36 slice 14: with row F36 on, a new install starts in Simple mode at its first sign-in, once.
 installStartMode()
+// F36 slice 18: Athena › Settings… in the macOS app menu opens Settings in this window.
+connectSettingsMenu()
 
 if (typeof document !== 'undefined') {
   installHiddenRowsStyle()

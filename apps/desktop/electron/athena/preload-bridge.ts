@@ -111,6 +111,9 @@ const EXPEDITION_VIEW_OUTPUT = 'athena:expedition:view:output'
 const EXPEDITION_VIEW_STOP = 'athena:expedition:view:stop'
 // F28 slice 36: End of a chat's session from the page.
 const EXPEDITION_VIEW_END = 'athena:expedition:view:end'
+// Mirrors SETTINGS_MENU_CHANNELS in settings-menu-types.ts (F36 slice 18: Athena › Settings… in the macOS app menu).
+const SETTINGS_MENU_OPEN = 'athena:settings-menu:open'
+const SETTINGS_MENU_TAKE = 'athena:settings-menu:take'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -408,6 +411,18 @@ export function exposeAthenaBridge(): void {
           ipcRenderer.removeListener(UPDATE_CHANGED, listener)
         }
       }
+    },
+    // F36 slice 18: Athena › Settings… in the macOS app menu. `take` answers whether this window was asked, once.
+    settingsMenu: {
+      onOpen: (callback: () => void) => {
+        const listener = () => callback()
+        ipcRenderer.on(SETTINGS_MENU_OPEN, listener)
+
+        return () => {
+          ipcRenderer.removeListener(SETTINGS_MENU_OPEN, listener)
+        }
+      },
+      take: () => ipcRenderer.invoke(SETTINGS_MENU_TAKE)
     },
     // A policy decision the renderer made (slices 17 and 19); main stamps and appends it.
     policy: {
