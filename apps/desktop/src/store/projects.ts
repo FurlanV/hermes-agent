@@ -809,6 +809,11 @@ export async function moveSessionToProject(
     throw new Error(translateNow('sidebar.projects.moveNoFolder'))
   }
 
+  await moveSessionToCwd(sessionId, cwd, profile)
+}
+
+/** Athena (F24 slice 11): the move itself, also to a folder that is in no project. */
+export async function moveSessionToCwd(sessionId: string, cwd: string, profile?: null | string): Promise<void> {
   if (athenaFoldersActive()) {
     await checkFolderMove(cwd)
   }

@@ -6,6 +6,7 @@ import { openSession } from '@/app/open-session'
 import { ChatProjectItem } from '@/athena/folders/chat-project-item'
 import { ChatSessionItems } from '@/athena/managed/chat-session-items'
 import { PinMenuLabel } from '@/athena/panel/pin-label'
+import { REMOVE_ITEM_ROOM, RemoveFromProjectItem } from '@/athena/panel/remove-item'
 import {
   closeAllTreeTabs,
   closeOtherTreeTabs,
@@ -596,6 +597,7 @@ function useSessionActions({
           <MoveToProjectItems kit={kit} profile={profile} sessionId={sessionId} />
         </kit.SubContent>
       </kit.Sub>
+      <RemoveFromProjectItem kit={kit} profile={profile} sessionId={sessionId} />
       {/* Athena (F37 slice 21): the chat's HPC and Expedition sessions. Each opens a dialog, which keeps the focus. */}
       <ChatSessionItems
         kit={kit}
@@ -716,7 +718,7 @@ export function SessionActionsMenu({
       <ActionsMenu
         align={align}
         ariaLabel={t.sidebar.row.sessionActions}
-        contentClassName="w-40"
+        contentClassName={`w-40 ${REMOVE_ITEM_ROOM}`}
         items={renderItems}
         onCloseAutoFocus={onCloseAutoFocus}
         onOpenChange={onOpenChange}
@@ -743,7 +745,7 @@ export function SessionContextMenu({ children, ...actions }: SessionContextMenuP
     <>
       <ActionsContextMenu
         ariaLabel={t.sidebar.row.sessionActions}
-        contentClassName="w-40"
+        contentClassName={`w-40 ${REMOVE_ITEM_ROOM}`}
         items={renderItems}
         onCloseAutoFocus={onCloseAutoFocus}
       >

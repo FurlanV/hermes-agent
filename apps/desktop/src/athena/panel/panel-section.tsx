@@ -147,42 +147,47 @@ function ChatsSection(props: SidebarSessionsSectionProps) {
   const { onNewSessionInWorkspace, onNewSessionSplit, onReorderSessions } = props
 
   // Chats that are only in projects: "no chats yet" would be wrong, and with more to load nothing is known.
-  const elsewhere = !filtered && !failed && !props.forceEmptyState && props.projectOverview?.some(p => p.sessionCount > 0)
+  const elsewhere =
+    !filtered && !failed && !props.forceEmptyState && props.projectOverview?.some(p => p.sessionCount > 0)
+
   const ownScroll = props.open && !waiting && !props.forceEmptyState && props.sessions.length >= VIRTUALIZE_THRESHOLD
 
   return (
-    <SidebarSessionsSection
-      {...props}
-      contentClassName={cn(
-        LIST,
-        ownScroll && 'min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-fade'
-      )}
-      emptyState={
-        waiting ? (
-          <SidebarSessionSkeletons />
-        ) : elsewhere ? (
-          props.footer ? null : (
-            <OneLine>{PANEL_TEXT.noOtherChats}</OneLine>
+    // Where session-drag.ts finds the place to drop a chat that leaves its project (`chatsDropTargets`).
+    <div className="contents" data-panel-chats="">
+      <SidebarSessionsSection
+        {...props}
+        contentClassName={cn(
+          LIST,
+          ownScroll && 'min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-fade'
+        )}
+        emptyState={
+          waiting ? (
+            <SidebarSessionSkeletons />
+          ) : elsewhere ? (
+            props.footer ? null : (
+              <OneLine>{PANEL_TEXT.noOtherChats}</OneLine>
+            )
+          ) : (
+            props.emptyState
           )
-        ) : (
-          props.emptyState
-        )
-      }
-      forceEmptyState={props.forceEmptyState || waiting}
-      // The stored grouping is upstream's; the filter menu does not offer it here.
-      grouping={props.grouping === 'none' ? 'none' : 'date'}
-      label={PANEL_TEXT.chats}
-      labelMeta={undefined}
-      onNewSessionInWorkspace={onNewSessionInWorkspace && withoutProject(true, onNewSessionInWorkspace)}
-      onNewSessionSplit={onNewSessionSplit && withoutProject(true, onNewSessionSplit)}
-      onReorderSessions={
-        onReorderSessions && (ids => onReorderSessions(orderAfterDrag($sidebarSessionOrderIds.get(), ids)))
-      }
-      projectOverview={undefined}
-      projectsLoading={false}
-      // One scroll for the whole panel, except a long list: it draws only the rows in view, and needs its own.
-      rootClassName={cn('p-0', ownScroll ? 'min-h-80 flex-1 overflow-hidden' : 'shrink-0')}
-      sortable={props.sessions.length > 1}
-    />
+        }
+        forceEmptyState={props.forceEmptyState || waiting}
+        // The stored grouping is upstream's; the filter menu does not offer it here.
+        grouping={props.grouping === 'none' ? 'none' : 'date'}
+        label={PANEL_TEXT.chats}
+        labelMeta={undefined}
+        onNewSessionInWorkspace={onNewSessionInWorkspace && withoutProject(true, onNewSessionInWorkspace)}
+        onNewSessionSplit={onNewSessionSplit && withoutProject(true, onNewSessionSplit)}
+        onReorderSessions={
+          onReorderSessions && (ids => onReorderSessions(orderAfterDrag($sidebarSessionOrderIds.get(), ids)))
+        }
+        projectOverview={undefined}
+        projectsLoading={false}
+        // One scroll for the whole panel, except a long list: it draws only the rows in view, and needs its own.
+        rootClassName={cn('p-0', ownScroll ? 'min-h-80 flex-1 overflow-hidden' : 'shrink-0')}
+        sortable={props.sessions.length > 1}
+      />
+    </div>
   )
 }
