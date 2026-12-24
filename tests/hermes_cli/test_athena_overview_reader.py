@@ -161,12 +161,14 @@ def test_a_quiet_chat_is_read_and_the_next_chat_is_told(athena):
     [line] = _view(folder)["decided"]
     assert (line["text"], line["owner"], line["changed"]) == ("Leave out sample S05", "athena", True)
     assert line["sources"][0]["quote"] == "Leave out sample S05 from now on"
+    assert line["sources"][0]["title"] == "Leave out sample S05 from now on"  # no title yet: how the chat starts
 
     _Chosen.answer = staticmethod(lambda _given: [])
     athena.say("and now?", folder=folder)  # the chat that said it is not told
     athena.say("hello", "s-2", folder=folder)
     told = [request["messages"][-1]["content"] for request in _Model.requests if "messages" in request]
-    assert "System note" not in told[-2] and "- Leave out sample S05 (from" in told[-1]
+    assert "System note" not in told[-2] and \
+        '- Leave out sample S05 (from the chat "Leave out sample S05 from now on")' in told[-1]
     # Each message is read once, the ones before are there to understand them, and Athena's own note is not a message.
     assert [_words(given) for given in _asked()[1:]] == [
         [("user", "and now?"), ("assistant", "MODEL-ANSWER")], [("user", "hello"), ("assistant", "MODEL-ANSWER")]]

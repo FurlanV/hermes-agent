@@ -190,7 +190,7 @@ class Line:
 
 
 ChatTitles = Callable[[str], Optional[str]]
-"""A chat's title by its id; ``None`` when there is no such chat."""
+"""What a chat is called, by its id; ``None`` when there is no such chat."""
 
 
 def overview_on() -> bool:

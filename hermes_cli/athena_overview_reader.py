@@ -149,8 +149,8 @@ def _chat_store() -> Iterator[Any]:
 
 @contextlib.contextmanager
 def chat_titles() -> Iterator[ChatTitles]:
-    """A lookup of chat titles; ``""`` for a chat without one, or when the chats cannot be read. The store is opened
-    with the first question."""
+    """A lookup of what the left panel calls a chat: its title, or how it starts while it has none. ``""`` when the
+    chats cannot be read. The store is opened with the first question."""
     with contextlib.ExitStack() as stack:
         opened: list[Any] = []
         known: dict[str, Optional[str]] = {}
@@ -160,8 +160,8 @@ def chat_titles() -> Iterator[ChatTitles]:
                 try:
                     if not opened:
                         opened.append(stack.enter_context(_chat_store()))
-                    record = opened[0].sessions.get(session_id)
-                    known[session_id] = None if record is None else str(record.title or "")
+                    chat = opened[0].sessions.summary(session_id, compact_rows=True)
+                    known[session_id] = None if chat is None else str(chat.session.title or chat.preview or "")
                 except Exception:  # health: allow BLE001 -- a title is a label, never worth a failed answer
                     logger.debug("chat title not read for %s", session_id, exc_info=True)
                     known[session_id] = ""
