@@ -1,6 +1,8 @@
 import { JsonRpcGatewayError } from '@hermes/shared'
 import { atom } from 'nanostores'
 
+import { chatText } from '@/athena/brand-text'
+
 import { $gateway } from './gateway'
 import { refreshSessionGoal } from './goals'
 import { isSessionGone, isSessionGoneForBackgroundPolling, markSessionGone } from './runtime-gone'
@@ -683,9 +685,9 @@ function boundedError(error: unknown): string {
       ? error.message
       : isRecord(error) && typeof error.message === 'string'
         ? error.message
-        : 'Session control request failed')
+        : chatText('Session control request failed'))
 
-  return message.trim().slice(0, ERROR_LIMIT) || 'Session control request failed'
+  return message.trim().slice(0, ERROR_LIMIT) || chatText('Session control request failed')
 }
 
 function publishFailure(sessionId: string, token: number, error: unknown, clearPendingAction: boolean): void {

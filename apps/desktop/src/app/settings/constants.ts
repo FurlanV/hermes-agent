@@ -1,6 +1,6 @@
 import { REASONING_EFFORTS } from '@hermes/shared'
 
-import { brandText } from '@/athena/brand-text'
+import { brandText, chatText } from '@/athena/brand-text'
 import { isHiddenProviderGroup } from '@/athena/strings'
 import {
   Box,
@@ -612,7 +612,7 @@ export const FIELD_DESCRIPTIONS: Record<string, string> = defineFieldCopy({
     "Overrides the detected context window of the MAIN chat model only (tokens). Leave at 0 to use the selected model's detected value. Does not affect auxiliary/MoA models.",
   fallbackProviders: 'Backup provider:model entries to try if the default model fails.',
   display: {
-    personality: 'Default assistant style for new sessions.',
+    personality: chatText('Default assistant style for new sessions.'),
     showReasoning: 'Show reasoning sections when the backend provides them.'
   },
   desktop: {
@@ -655,7 +655,7 @@ export const FIELD_DESCRIPTIONS: Record<string, string> = defineFieldCopy({
     enabled: 'Create rollback snapshots before file edits.'
   },
   memory: {
-    memoryEnabled: 'Save durable memories that can help future sessions.',
+    memoryEnabled: chatText('Save durable memories that can help future sessions.'),
     userProfileEnabled: 'Maintain a compact profile of user preferences.'
   },
   context: {

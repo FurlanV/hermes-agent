@@ -5,6 +5,7 @@
 // This module imports nothing else from main, so pure modules can wrap a line without pulling in the install
 // stamp or the identity. brand-text-install.ts switches it on at startup (first import of main.ts).
 
+import { sayChat } from './chat-word'
 import { renameHermes } from './hermes-names'
 
 let product: null | string = null
@@ -22,4 +23,9 @@ export function mainBrandActive(): boolean {
 /** `text` as the running build names the app. */
 export function brandText(text: string): string {
   return product === null ? text : renameHermes(text, product)
+}
+
+/** `text` with a conversation called a chat, in the Athena build (chat-word.ts). */
+export function chatText(text: string): string {
+  return product === null ? text : sayChat(text)
 }

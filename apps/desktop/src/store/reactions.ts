@@ -1,3 +1,4 @@
+import { chatText } from '@/athena/brand-text'
 import type { ChatMessage } from '@/lib/chat-messages'
 import { $gateway } from '@/store/gateway'
 import { notifyError } from '@/store/notifications'
@@ -72,7 +73,7 @@ export async function toggleMessageReaction(
   const gateway = $gateway.get()
 
   if (!sessionId || !gateway) {
-    notifyError(new Error(!sessionId ? 'No active session' : 'Gateway not connected'), 'Could not react')
+    notifyError(new Error(!sessionId ? chatText('No active session') : 'Gateway not connected'), 'Could not react')
 
     return
   }

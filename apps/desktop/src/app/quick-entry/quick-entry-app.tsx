@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react'
 
-import { brandText } from '@/athena/brand-text'
+import { brandText, chatText } from '@/athena/brand-text'
 import { isSubmitEnter } from '@/lib/ime'
 import {
   initialQuickComposerState,
@@ -194,7 +194,7 @@ export function QuickEntryApp() {
             Send to
           </label>
           <select
-            aria-label="Target session"
+            aria-label={chatText('Target session')}
             disabled={!state.connected}
             id="quick-entry-target"
             onChange={event => dispatch({ target: event.target.value, type: 'target' })}
@@ -219,7 +219,7 @@ export function QuickEntryApp() {
               Current chat
             </option>
             <option style={QUICK_TARGET_OPTION_STYLE} value={QUICK_TARGET_NEW}>
-              New session
+              {chatText('New session')}
             </option>
             {state.sessions.map(session => (
               <option key={session.id} style={QUICK_TARGET_OPTION_STYLE} value={session.id}>

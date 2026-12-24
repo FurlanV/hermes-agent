@@ -4,7 +4,7 @@ import './athena/ipc-guard-install'
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
 import { athenaGatewayParentEnv as athenaGatewayParentEnvFor } from './athena/backend-approval-env'
-import { brandText } from './athena/brand-text'
+import { brandText, chatText } from './athena/brand-text'
 import { createGlobalRemoteSessionRoute, probeRemoteAuthMode } from './global-remote-session-route'
 import type { GatewayEndpoint } from './local-gateway'
 import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStaleGatewayRestarter, ensureLocalGateway, gatewayOwnerProfile, localGatewayDial, nativeGatewayHttpHeaders, redialLocalGateway, runGatewayEnsure, runGatewayOwnerRestart } from './local-gateway'
@@ -13519,7 +13519,7 @@ function createWindow() {
           title: brandText('Hermes desktop UI was terminated'),
           errorDescription:
             `The desktop UI process was terminated unexpectedly (reason: ${reason}${exit}). ` +
-            'Your sessions and the background gateway are unaffected — reload to continue.',
+            chatText('Your sessions and the background gateway are unaffected — reload to continue.'),
           reloadUrl: DEV_SERVER || pathToFileURL(resolveRendererIndex()).toString()
         })
       }

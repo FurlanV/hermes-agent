@@ -1,3 +1,4 @@
+import { chatText } from '@/athena/brand-text'
 import { isMissingRestEndpoint, isUnroutedRestPath } from '@/lib/gateway-rpc'
 import { maybeBackfillLegacySessionOwners } from '@/lib/legacy-session-owner-backfill'
 import { stampRowsWithOwningConnection } from '@/lib/session-owner-stamp'
@@ -709,7 +710,9 @@ export async function getAllSessionMessages(
 
     if (jsonChars > maxJsonChars) {
       throw new Error(
-        'Session transcript exceeds the Desktop safe-load limit; use the Web Dashboard export for this session.'
+        chatText(
+          'Session transcript exceeds the Desktop safe-load limit; use the Web Dashboard export for this session.'
+        )
       )
     }
 

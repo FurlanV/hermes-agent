@@ -5,6 +5,7 @@ import { type MutableRefObject, useCallback, useRef } from 'react'
 import { mergeOlderTranscriptPage } from '@/app/chat/transcript-backfill'
 import { prepareDefaultNewSession } from '@/app/session/new-session-route'
 import { invalidateContextBreakdown } from '@/app/shell/hooks/use-context-breakdown'
+import { chatText } from '@/athena/brand-text'
 import { isSlashCommandAllowed, SLASH_NOT_AVAILABLE } from '@/athena/managed/entry-points'
 import { reasoningSlashRefusal } from '@/athena/managed/model-reasoning'
 import { sessionModel } from '@/athena/managed/model-reasoning-reset'
@@ -191,8 +192,8 @@ function dispatchDisplayText(dispatch: CommandDispatch, message: string): string
 }
 
 const BUSY_KICKOFF_TEXT = {
-  queued: 'session busy — message queued to send when the current turn finishes',
-  busy: 'session busy — stop the current reply first (Stop button or Esc), then send this command'
+  queued: chatText('session busy — message queued to send when the current turn finishes'),
+  busy: chatText('session busy — stop the current reply first (Stop button or Esc), then send this command')
 } as const
 
 export function useSlashCommand(deps: SlashCommandDeps) {
@@ -778,7 +779,9 @@ export function useSlashCommand(deps: SlashCommandDeps) {
 
           if (!text) {
             renderSlashOutput(
-              'Usage: /background <prompt> — the task runs in a separate session and the result appears here when done.'
+              chatText(
+                'Usage: /background <prompt> — the task runs in a separate session and the result appears here when done.'
+              )
             )
 
             return
@@ -1275,8 +1278,8 @@ export function useSlashCommand(deps: SlashCommandDeps) {
             await refreshSessions().catch(() => undefined)
             renderSlashOutput(
               finalTitle
-                ? `Session title set: ${finalTitle}${queued ? ' (queued while session initializes)' : ''}`
-                : 'Session title cleared.'
+                ? `${chatText('Session title set')}: ${finalTitle}${queued ? chatText(' (queued while session initializes)') : ''}`
+                : chatText('Session title cleared.')
             )
           } catch (err) {
             renderSlashOutput(`error: ${err instanceof Error ? err.message : String(err)}`)

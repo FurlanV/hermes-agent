@@ -3940,7 +3940,7 @@ Keep the F36 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 
 ## The left panel in three sections (F24)
 
-Pinned, Projects and Chats in place of one list with a grouping (okf plan `2026-12-10-sidebar-projects`; slices 01, 02, 04, 06, 07 and 11 are built). Row F24 (on) has no entries. Code is in `src/athena/panel/`.
+Pinned, Projects and Chats in place of one list with a grouping (okf plan `2026-12-10-sidebar-projects`; slices 01, 02, 04, 06, 07, 11 and 19 are built). Row F24 (on) has no entries. Code is in `src/athena/panel/`.
 
 **When it shows (01).** `$panelSectionsOn` in `panel/layout.ts`: the row is on, Athena's project folders are (F18 and F18p), and the view is one profile's chats that are not archived. Search results, the all-profiles view and Archived are always Hermes' own. Hermes' chat list hands its two sections to `panel/panel-section.tsx`, which draws them as before while the switch is off.
 
@@ -3953,6 +3953,10 @@ Pinned, Projects and Chats in place of one list with a grouping (okf plan `2026-
 **Out of a project (11).** "Remove from project" in a chat's menu, or a drop on Chats, moves the chat to the folder of a new chat with no project (`panel/chat-place.ts`): the default folder of Settings, else the gateway's own, or the home folder when the gateway runs in a git repository. Hermes refuses a move while the chat works.
 
 **Words (02).** Athena does not replace Hermes' project words, so they come in the user's language. In Athena's own text a project is a "project" and "folder" is only the folder on disk; `folders/project-words.test.ts` and `tests/hermes_cli/test_athena_folder_words.py` fail on any other use. Text the agent reads is not changed.
+
+**A conversation is a chat (19).** Hermes says "session"; in the Athena build its English text says "chat". `electron/athena/chat-word.ts` has the rule, `sayChat`, and what keeps its word: a sign-in, a voice call, a browser, a command, code and a path. `brandCatalog` applies it to the English catalogs. A string written in the code needs `chatText` around it, in the page and in main. `brandText` does not change the word, because Athena's own HPC and Expedition messages pass through it, and their sessions are not chats. The command palette finds a row by both words (`foundByBothWords`). Other languages, code names, stored keys, slash commands and what the agent reads keep "session".
+
+`chat-word.test.ts` fails when a merge from Hermes brings a new text: a string in the code that says "session" with no `chatText`, a message the rule does not reach, or one that changes and speaks of signing in. For the last, read it: add its key to `SIGN_IN` in the test when it is about a chat, else to `OTHER_SESSION_KEYS`. Not covered are text the engine writes (the answer of a slash command), errors thrown for programmers, and Bot Mode's code, which is off.
 
 ### Upstream files touched (F24)
 
@@ -3967,6 +3971,9 @@ Pinned, Projects and Chats in place of one list with a grouping (okf plan `2026-
 | `src/app/chat/sidebar/session-actions-menu.tsx` | The shortcut beside Pin (slice 04); "Remove from project" (slice 11) |
 | `src/app/chat/session-drag.ts` | The Chats section takes a chat dragged out of a project (slice 11) |
 | `src/store/projects.ts` | `moveSessionToCwd`, the move itself, also to a folder in no project (slice 11) |
+| `src/app/command-palette/index.tsx` | `foundByBothWords` on the rows (slice 19) |
+| `electron/main.ts`, `electron/update-stop-remedy.ts` | Lines that call a conversation a session are wrapped in the main `chatText` (slice 19) |
+| `src/api/sessions.ts`, `src/app/artifacts/artifact-utils.ts`, `src/app/artifacts/index.tsx`, `src/app/chat/composer/hooks/use-slash-completions.ts`, `src/app/chat/session-tile.tsx`, `src/app/contrib/hooks/use-quick-entry-bridge.ts`, `src/app/quick-entry/quick-entry-app.tsx`, `src/app/session/hooks/use-prompt-actions/index.ts`, `src/app/session/hooks/use-prompt-actions/slash.ts`, `src/app/session/hooks/use-prompt-actions/submission-destination.ts`, `src/app/settings/constants.ts`, `src/components/assistant-ui/reference-kinds.ts`, `src/lib/chat-runtime.ts`, `src/lib/desktop-slash-commands.ts`, `src/store/activity.ts`, `src/store/reactions.ts`, `src/store/session-control.ts` | Lines that call a conversation a session are wrapped in `chatText` (slice 19) |
 
 ## The Athena look (F37)
 
