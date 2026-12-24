@@ -28,7 +28,7 @@ def test_location_answers_the_default(_home):
     loc = _call("folders.location")
     assert loc == {"location": "~/Documents/Athena", "path": str(_home / "Documents" / "Athena"),
                    "source": "default", "locked": False, "default": "~/Documents/Athena",
-                   "setting": "Where folders are kept"}
+                   "setting": "Where project folders are kept"}
 
 
 def test_set_location_moves_where_the_next_folder_is_made(tmp_path):
@@ -45,7 +45,7 @@ def test_set_location_moves_where_the_next_folder_is_made(tmp_path):
 def test_a_relative_location_is_refused():
     resp = server._methods["folders.set_location"](1, {"location": "relative"})
     assert resp["error"]["code"] == 5063
-    assert "Where folders are kept" in resp["error"]["message"]
+    assert "Where project folders are kept" in resp["error"]["message"]
     assert _call("folders.location")["source"] == "default"
 
 
@@ -55,6 +55,6 @@ def test_an_unwritable_location_names_the_setting(tmp_path):
     _call("folders.set_location", {"location": str(blocker)})
     resp = server._methods["folders.create"](1, {"name": "A"})
     assert resp["error"]["code"] == 5063
-    assert "Where folders are kept" in resp["error"]["message"]
+    assert "Where project folders are kept" in resp["error"]["message"]
     assert resp["error"]["data"]["source"] == "user"
     assert _call("projects.list")["projects"] == []

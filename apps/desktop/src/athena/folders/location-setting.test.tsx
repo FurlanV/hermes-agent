@@ -1,4 +1,4 @@
-// F18 slice 07: "Where folders are kept" in Settings › Sessions. It shows the backend's answer (the default location
+// F18 slice 07: "Where project folders are kept" in Settings › Sessions. It shows the backend's answer (the default location
 // until the user picks another), Change stores the user's choice through `folders.set_location`, and "Use the default"
 // clears it. With row F18 off, or in a stock build, the row is absent (upstream-when-off.tsx).
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -34,7 +34,7 @@ const DEFAULT: FoldersLocationInfo = {
   location: '~/Documents/Athena',
   locked: false,
   path: '/Users/someone/Documents/Athena',
-  setting: 'Where folders are kept',
+  setting: 'Where project folders are kept',
   source: 'default'
 }
 

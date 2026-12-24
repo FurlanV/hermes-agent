@@ -55,7 +55,7 @@ def _folders_write_context(conn, project_id: str) -> None:
 def _(params, af, conn) -> dict:
     given = [key for key in _FOLDERS_NOT_MANAGED_PARAMS if params.get(key)]
     if given:
-        raise ValueError(f"a managed folder takes no {', '.join(given)}: the backend makes its one folder")
+        raise ValueError(f"A project made here takes no {', '.join(given)}: Athena makes its one folder")
     project, folder = af.make_managed_folder(
         conn, str(params.get("name") or ""), location=params.get("location") or None,
         description=params.get("description"), icon=params.get("icon"), color=params.get("color"),
@@ -102,7 +102,7 @@ def _folders_require(af, conn, params: dict):
     Athena never writes into a directory it does not own."""
     folder = af.managed_folder(conn, str(params.get("id") or ""))
     if folder is None:
-        raise ValueError("not a managed folder: Athena adds files only to folders it made")
+        raise ValueError("Athena adds files only to projects whose folder it made.")
     return folder
 
 
@@ -260,7 +260,7 @@ def _folders_delete_chats(path: str, params: dict) -> list[str]:
         resp = _methods["session.delete"](None, {"session_id": sid, **scope})
         error = resp.get("error")
         if error and error.get("code") != 4007:  # 4007: already gone
-            raise RuntimeError(f"A chat of the folder could not be deleted ({error.get('message')}). "
+            raise RuntimeError(f"A chat of the project could not be deleted ({error.get('message')}). "
                                "Try again once its turn has ended.")
         deleted.append(sid)
     return deleted

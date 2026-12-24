@@ -72,8 +72,8 @@ export const FILES_TEXT = {
   addFiles: 'Add files',
   addFailed: (name: string, reason: string) => `${name} was not added: ${reason}.`,
   added: (count: number) => (count === 1 ? '1 file added' : `${count} files added`),
-  noRemote: 'Files can be added only on the computer the folder is on.',
-  pickTitle: 'Add files to the folder',
+  noRemote: 'Files can be added only on the computer the project’s folder is on.',
+  pickTitle: 'Add files to the project',
   removeFailed: 'The file could not be removed'
 } as const
 

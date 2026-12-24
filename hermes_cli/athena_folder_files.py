@@ -49,7 +49,7 @@ class FolderMissing(ValueError):
     reason = "folder_missing"
 
     def __init__(self, path: str):
-        super().__init__(f"The folder's disk folder is missing: {path}")
+        super().__init__(f"The project's folder is missing: {path}")
         self.path = path
 
     def data(self) -> dict[str, Any]:
@@ -129,7 +129,7 @@ def files_root(folder_path: str) -> str:
     if not disk_folder_present(folder_path):
         raise FolderMissing(folder_path)
     if os.path.islink(folder_path):
-        raise FolderFileError(f"The folder's disk folder is a link: {folder_path}", reason="folder_unusable",
+        raise FolderFileError(f"The project's folder is a link: {folder_path}", reason="folder_unusable",
                               path=folder_path)
     root = os.path.join(folder_path, FILES_DIR)
     if os.path.islink(root) or (os.path.lexists(root) and not os.path.isdir(root)):
@@ -335,7 +335,7 @@ def _relative_parts(path: str) -> list[str]:
     parts = text.split("/")
     if (not text or text.startswith("/") or os.path.splitdrive(text)[0]
             or any(p in ("", ".", "..") or _hidden_name(p) for p in parts)):
-        raise FolderFileError(f"Not a file of this folder: {path}", reason="bad_path", path=str(path))
+        raise FolderFileError(f"Not a file of this project: {path}", reason="bad_path", path=str(path))
     return parts
 
 
@@ -367,5 +367,5 @@ def remove_file(folder_path: str, path: str) -> None:
     full = os.path.join(root, *_relative_parts(path))
     root_key = _key(root)
     if not _inside(os.path.dirname(full), root_key) or _listed(full, root, root_key) is None:
-        raise FolderFileError(f"No such file in this folder: {path}", reason="not_found", path=str(path))
+        raise FolderFileError(f"No such file in this project: {path}", reason="not_found", path=str(path))
     os.unlink(full)

@@ -83,7 +83,7 @@ def _unwritable(location: str, path: str, source: str, why: str) -> FolderLocati
     by_admin = source == "admin"
     where = "It is set by your administrator" if by_admin else "Change it in Settings › Sessions"
     return FolderLocationError(
-        f'The folder could not be made: "{SETTING_NAME}" ({path}) cannot be written ({why}). {where}.',
+        f'The project could not be made: "{SETTING_NAME}" ({path}) cannot be written ({why}). {where}.',
         location=location, source=source)
 
 
@@ -120,7 +120,7 @@ def make_managed_folder(
     use: bool = False,
 ) -> tuple[pdb.Project, ManagedFolder]:
     """Make a managed folder named ``name`` and register its project. It is made under ``location``
-    when a caller names one, else under the setting "Where folders are kept"
+    when a caller names one, else under the setting "Where project folders are kept"
     (:func:`hermes_cli.athena_folders_location.location_for_new_folder`). ``use`` also makes it the
     active project.
 
@@ -128,7 +128,7 @@ def make_managed_folder(
     for an empty name; either way nothing is left behind."""
     name = str(name or "").strip()
     if not name:
-        raise ValueError("folder name must not be empty")
+        raise ValueError("project name must not be empty")
     chosen = location_for_new_folder(location)
     location, source = chosen.location, chosen.source
     ensure_schema(conn)
@@ -157,7 +157,7 @@ def make_managed_folder(
         raise
     project = pdb.get_project(conn, pid)
     if project is None:  # deleted by another writer in the moment since
-        raise ValueError(f"folder {name!r} was removed while it was being made")
+        raise ValueError(f"The project {name!r} was removed while it was being made")
     return project, ManagedFolder(pid, path, str(location), created)
 
 
@@ -189,7 +189,7 @@ class FolderDeleteRefused(ValueError):
     reason = "delete_refused"
 
     def __init__(self, path: str, why: str):
-        super().__init__(f"The folder's disk folder was not deleted ({why}): {path}")
+        super().__init__(f"The project's folder was not deleted ({why}): {path}")
         self.path = path
 
     def data(self) -> dict[str, Any]:

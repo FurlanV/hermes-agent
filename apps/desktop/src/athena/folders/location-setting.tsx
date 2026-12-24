@@ -1,5 +1,5 @@
 /**
- * F18, project folders: the setting "Where folders are kept" (slice 07), in Settings › Sessions beside upstream's
+ * F18, project folders: the setting "Where project folders are kept" (slice 07), in Settings › Sessions beside upstream's
  * default project directory. It applies to folders made afterwards; folders already made stay where they are.
  *
  * The backend makes a folder's directory, so the backend holds the setting (`athena.folders.location` in the
@@ -31,14 +31,14 @@ import { $adminFoldersLocation, $foldersLocation, loadFoldersLocation, setFolder
 export const LOCATION_TEXT = {
   admin: 'Set by your administrator',
   change: 'Change',
-  changed: 'New folders will be made here. Folders you already have stay where they are.',
-  failed: 'Could not change where folders are kept',
-  intro: 'New folders are made here. Changing it does not move the folders you already have.',
+  changed: 'New projects will be kept here. Projects you already have stay where they are.',
+  failed: 'Could not change where project folders are kept',
+  intro: 'Each new project gets a folder here. Changing this does not move the projects you already have.',
   reset: 'Use the default',
-  title: 'Where folders are kept'
+  title: 'Where project folders are kept'
 } as const
 
-/** Whether Settings shows "Where folders are kept". */
+/** Whether Settings shows "Where project folders are kept". */
 export function useFoldersLocationSetting(): boolean {
   const on = useAthenaFolders()
   const allowed = useFeatureEntry(FOLDERS_LOCATION_CONTROL)

@@ -1,6 +1,6 @@
 /**
- * F18, project folders: the create dialog of the Athena build (slice 05). It asks only for a name and says "Folder";
- * the backend makes the disk folder under "Where folders are kept". "Use an existing folder" is the second option and
+ * F18, project folders: the create dialog of the Athena build (slice 05). It asks only for a name;
+ * the backend makes the project's folder under "Where project folders are kept". "Use an existing folder" is the second option and
  * opens upstream's project dialog, which picks a folder on disk as today.
  *
  * `ProjectDialog` (upstream's `project-dialog.tsx`) renders this instead of its own dialog while
@@ -24,11 +24,11 @@ import { $existingFolderChoice, chooseExistingFolder, createFolder } from './sto
 export const FOLDER_TEXT = {
   cancel: 'Cancel',
   create: 'Create',
-  createFailed: 'Could not make the folder',
-  description: 'Type a name. Athena makes the folder for its chats and files.',
+  createFailed: 'Could not make the project',
+  description: 'Type a name. Athena makes a folder for the project’s files.',
   existing: 'Use an existing folder',
-  namePlaceholder: 'Folder name',
-  title: 'New folder'
+  namePlaceholder: 'Project name',
+  title: 'New project'
 } as const
 
 /** Whether the open project dialog is Athena's name-only create dialog. */

@@ -25,14 +25,14 @@ import {
 export const INSTRUCTIONS_TEXT = {
   blocked: (line: string) =>
     line
-      ? `Not saved. The agent would get no folder information at all with this line, so change it: "${line}"`
-      : 'Not saved. The agent would get no folder information at all with these instructions. Change their wording.',
+      ? `Not saved. The agent would get no project information at all with this line, so change it: "${line}"`
+      : 'Not saved. The agent would get no project information at all with these instructions. Change their wording.',
   failed: 'The instructions could not be saved',
-  hint: 'Every new chat in this folder follows these. Chats that are already open keep what they started with.',
+  hint: 'Every new chat in this project follows these. Chats that are already open keep what they started with.',
   label: 'Instructions',
   placeholder: 'For example: answer in French, and give page numbers for every quote.',
   save: 'Save',
-  saved: 'Saved. New chats in this folder will follow them.',
+  saved: 'Saved. New chats in this project will follow them.',
   storedRefused:
     'The agent does not get these instructions: this version of Athena refuses some of their wording. Change and save them again.',
   tooLong: `Not saved. Instructions can be up to ${MAX_INSTRUCTIONS_CHARS} characters.`

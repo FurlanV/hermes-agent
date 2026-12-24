@@ -1,4 +1,4 @@
-"""Athena folders (F18): where new managed folders are made, "Where folders are kept".
+"""Athena folders (F18): where new managed folders are made, "Where project folders are kept".
 
 The backend makes a folder's directory, so the backend reads this setting. It lives in the
 Profile's ``config.yaml``, as hermes keeps any behaviour (no environment variable):
@@ -29,7 +29,7 @@ from typing import Any, Optional
 
 DEFAULT_LOCATION = "~/Documents/Athena"
 """Where folders are kept when nothing else says (owner decision 2 of F18)."""
-SETTING_NAME = "Where folders are kept"
+SETTING_NAME = "Where project folders are kept"
 """The setting's name as the Desktop shows it; error messages name it."""
 USER_KEY = "athena.folders.location"
 """The user's own choice in the Profile's ``config.yaml``."""
@@ -132,7 +132,7 @@ def resolve_location(config: Optional[dict[str, Any]] = None) -> FoldersLocation
 
 def _locked_message(current: FoldersLocation) -> str:
     return (f'"{SETTING_NAME}" is set by your administrator ({current.location}) and cannot be changed. '
-            "New folders are made there.")
+            "New projects are kept there.")
 
 
 def location_for_new_folder(requested: Optional[str] = None,

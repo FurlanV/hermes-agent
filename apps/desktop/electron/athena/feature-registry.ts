@@ -725,10 +725,10 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // left panel and the new-chat actions are upstream's.
   // - `rpc:folders.*` (slice 05): the backend's managed-folder RPCs (`folders.create`, `folders.list`), beside
   //   `projects.*`; the create dialog that asks only for a name calls them.
-  // - `settings-control:folders-location` (slice 07): "Where folders are kept" in Settings › Sessions.
+  // - `settings-control:folders-location` (slice 07): "Where project folders are kept" in Settings › Sessions.
   // - `route:/folder` (slice 08): the folder page, a managed folder's files and "New chat" in the main area. Its
   //   file RPCs (`folders.files.*`, slices 08, 09) and `folders.delete` (slice 13) are under `rpc:folders.*`.
-  row('F18', 'keep', 'Projects', 'Project folders', [
+  row('F18', 'keep', 'Projects', 'Projects: page, files and instructions', [
     ...rpc('folders.*'),
     'settings-control:folders-location',
     'route:/folder'

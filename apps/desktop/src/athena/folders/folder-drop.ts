@@ -20,7 +20,7 @@ import { useManagedFolder } from './folder-menu'
 import { useAthenaFolders } from './gate'
 
 export const DROP_TEXT = {
-  notManaged: 'Files can be added only to folders Athena made. This one is a folder on your disk.'
+  notManaged: 'Files can be added only to projects whose folder Athena made. This project uses a folder of yours.'
 } as const
 
 /** The in-app drag MIME (the project tree's files): `{ path }[]` as JSON (`use-composer-actions.ts`). */

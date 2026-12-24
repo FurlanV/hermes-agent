@@ -1142,7 +1142,7 @@
     },
     {
       "name": "folders.location",
-      "summary": "\"Where folders are kept\": the location new folders are made in, and who set it.",
+      "summary": "\"Where project folders are kept\": the location new folders are made in, and who set it.",
       "params": [
         {
           "name": "params",
@@ -1178,7 +1178,7 @@
     },
     {
       "name": "folders.set_location",
-      "summary": "Store the user's \"Where folders are kept\"; refused (5063) when it is not a full path or an administrator locked it.",
+      "summary": "Store the user's \"Where project folders are kept\"; refused (5063) when it is not a full path or an administrator locked it.",
       "params": [
         {
           "name": "params",

@@ -19,7 +19,7 @@ import { athenaFoldersActive, useAthenaFolders } from './gate'
 import { $managedFolders, type ManagedFolderInfo } from './store'
 
 export const GONE_TEXT = {
-  missing: (path: string) => `This folder's disk folder is missing: ${path}`
+  missing: (path: string) => `This project’s folder is missing: ${path}`
 } as const
 
 /** The managed folder whose disk folder is `path`, if any. */

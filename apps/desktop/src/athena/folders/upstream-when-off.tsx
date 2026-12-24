@@ -30,11 +30,10 @@ import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-type
 import { FOLDER_TEXT } from './folder-create-dialog'
 import { useFolderNewChatGuard } from './folder-gone'
 import { FolderInstructions } from './folder-instructions'
-import { FOLDER_MENU_TEXT, useFolderSidebarText } from './folder-menu'
+import { FOLDER_MENU_TEXT } from './folder-menu'
 import { FolderPage, folderPagePath, installFolderPages, openFolderPage } from './folder-page'
 import { athenaFoldersActive } from './gate'
 import { FoldersLocationSetting } from './location-setting'
-import { folderErrorCopy, moveTextNow, useFolderI18n } from './move-words'
 import { $managedFolders } from './store'
 
 const en = TRANSLATIONS.en.sidebar
@@ -121,13 +120,13 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
     run: () => {
       openProjectCreate()
       render(<ProjectDialog />)
-      expect(screen.queryByText(FOLDER_TEXT.title)).toBeNull()
+      expect(screen.queryByText(FOLDER_TEXT.description)).toBeNull()
       expect(screen.queryByRole('button', { name: FOLDER_TEXT.existing })).toBeNull()
     }
   },
   {
-    // Slice 07: Settings › Sessions has no "Where folders are kept".
-    name: 'Settings has no "Where folders are kept"',
+    // Slice 07: Settings › Sessions has no "Where project folders are kept".
+    name: 'Settings has no "Where project folders are kept"',
     run: () => {
       const { container } = render(<FoldersLocationSetting />)
 
@@ -203,11 +202,6 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
       })
   },
   {
-    // Slice 08: the left panel's words for projects are upstream's.
-    name: 'the left panel says "project"',
-    run: () => expect(renderHook(() => useFolderSidebarText(en)).result.current).toBe(en)
-  },
-  {
     // Slice 30: a new chat in a folder starts as upstream's (no check of its disk folder first).
     name: 'new-chat actions in a folder are upstream’s',
     run: () =>
@@ -230,18 +224,5 @@ export const UPSTREAM_WHEN_OFF_CHECKS: UpstreamCheck[] = [
 
         expect(container.innerHTML).toBe('')
       })
-  },
-  {
-    // Slice 32: moving a chat keeps upstream's words ("Move to project"), also on the gone-folder card.
-    name: 'moving a chat says "project"',
-    run: () => {
-      const { t } = renderHook(() => useFolderI18n()).result.current
-      const card = TRANSLATIONS.en.assistant.thread.errorCodes.workspace_unavailable
-
-      expect(t.sidebar.projects.moveToProject).toBe(en.projects.moveToProject)
-      expect(t.sidebar.projects.moveNoProjects).toBe(en.projects.moveNoProjects)
-      expect(moveTextNow('moveNoFolder')).toBe(en.projects.moveNoFolder)
-      expect(folderErrorCopy('workspace_unavailable', card)).toBe(card)
-    }
   }
 ]

@@ -1,5 +1,5 @@
-// F18 slice 05: in the Athena build with row F18 on, "New project" opens a dialog that asks only for a name and says
-// "Folder". Create calls the backend's `folders.create` (which makes the disk folder and records the project as
+// F18 slice 05: in the Athena build with row F18 on, "New project" opens a dialog that asks only for a name.
+// Create calls the backend's `folders.create` (which makes the disk folder and records the project as
 // managed), and the new folder shows in the left panel, entered, so a new chat starts in its disk folder. "Use an
 // existing folder" opens upstream's dialog, which picks folders on disk as today. With row F18 off, or in a stock
 // build, the dialog is upstream's (upstream-when-off.tsx) and `folders.*` is refused at the JSON-RPC seam.
@@ -111,11 +111,11 @@ describe('row F18 on, Athena build', () => {
     restore = applyFoldersConfig({})
   })
 
-  test('the create dialog asks only for a name and says Folder', () => {
+  test('the create dialog asks only for a name', () => {
     openProjectCreate()
     render(<ProjectDialog />)
 
-    expect(screen.getByText(FOLDER_TEXT.title)).toBeTruthy()
+    expect(screen.getByText(FOLDER_TEXT.description)).toBeTruthy()
     expect(screen.getByPlaceholderText(FOLDER_TEXT.namePlaceholder)).toBeTruthy()
     expect(screen.queryByText(en.foldersLabel)).toBeNull()
     expect(screen.queryByRole('button', { name: en.addFolder })).toBeNull()
@@ -151,7 +151,7 @@ describe('row F18 on, Athena build', () => {
 
   test('a refused create keeps the dialog open and says why', async () => {
     const request = vi.fn(async () => {
-      throw new Error('The folder could not be made: "Where folders are kept" (/x) cannot be written (denied).')
+      throw new Error('The project could not be made: "Where project folders are kept" (/x) cannot be written (denied).')
     })
 
     activeGateway.mockReturnValue({ connectionState: 'open', request } as never)
@@ -179,7 +179,7 @@ describe('row F18 on, Athena build', () => {
     expect(await screen.findByText(en.foldersLabel)).toBeTruthy()
     expect(screen.getByRole('button', { name: en.addFolder })).toBeTruthy()
     expect((screen.getByPlaceholderText(en.namePlaceholder) as HTMLInputElement).value).toBe('Mine')
-    expect(screen.queryByText(FOLDER_TEXT.title)).toBeNull()
+    expect(screen.queryByText(FOLDER_TEXT.description)).toBeNull()
     expect(request).not.toHaveBeenCalled()
   })
 
@@ -189,13 +189,13 @@ describe('row F18 on, Athena build', () => {
     fireEvent.click(screen.getByRole('button', { name: FOLDER_TEXT.existing }))
     act(() => closeProjectDialog())
     act(() => openProjectCreate())
-    expect(screen.getByText(FOLDER_TEXT.title)).toBeTruthy()
+    expect(screen.getByText(FOLDER_TEXT.description)).toBeTruthy()
   })
 
   test('rename and add-folder stay upstream\'s', () => {
     $projectDialog.set({ mode: 'rename', name: 'X', projectId: 'p_1' })
     render(<ProjectDialog />)
-    expect(screen.queryByText(FOLDER_TEXT.title)).toBeNull()
+    expect(screen.queryByText(FOLDER_TEXT.description)).toBeNull()
     expect(screen.getByText(en.renameTitle)).toBeTruthy()
   })
 

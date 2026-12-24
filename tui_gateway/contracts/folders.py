@@ -71,7 +71,7 @@ class FoldersLocationInfo(Result):
 
 
 method("folders.location", params=ProfileParams, result=FoldersLocationInfo,
-       doc='"Where folders are kept": the location new folders are made in, and who set it.')
+       doc='"Where project folders are kept": the location new folders are made in, and who set it.')
 
 
 class FoldersSetLocationParams(ProfileParams):
@@ -81,7 +81,7 @@ class FoldersSetLocationParams(ProfileParams):
 
 
 method("folders.set_location", params=FoldersSetLocationParams, result=FoldersLocationInfo,
-       doc='Store the user\'s "Where folders are kept"; refused (5063) when it is not a full path or an '
+       doc='Store the user\'s "Where project folders are kept"; refused (5063) when it is not a full path or an '
            "administrator locked it.")
 
 

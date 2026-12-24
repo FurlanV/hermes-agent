@@ -46,13 +46,13 @@ export const FOLDERS_CREATE_RPC = 'folders.create'
 /** The RPC that lists the managed folders of the profile (F18 slice 05). */
 export const FOLDERS_LIST_RPC = 'folders.list'
 
-/** "Where folders are kept" in Settings › Sessions (F18 slice 07). */
+/** "Where project folders are kept" in Settings › Sessions (F18 slice 07). */
 export const FOLDERS_LOCATION_CONTROL = 'settings-control:folders-location'
 
 /** The RPC that answers where new folders are made, and who set it (F18 slice 07). */
 export const FOLDERS_LOCATION_RPC = 'folders.location'
 
-/** The RPC that stores the user's "Where folders are kept" (F18 slice 07). */
+/** The RPC that stores the user's "Where project folders are kept" (F18 slice 07). */
 export const FOLDERS_SET_LOCATION_RPC = 'folders.set_location'
 
 /** The RPC that lists a managed folder's files and says whether its disk folder is there (F18 slices 08, 30). */

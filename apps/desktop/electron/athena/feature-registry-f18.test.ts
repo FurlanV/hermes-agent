@@ -57,7 +57,7 @@ describe('feature rows F18p and F18, project folders', () => {
         title: 'Projects: project tree, project dialog and project RPCs',
         config_keys: []
       },
-      { id: 'F18', mark: 'keep', default: 'on', area: 'Projects', title: 'Project folders', config_keys: [] }
+      { id: 'F18', mark: 'keep', default: 'on', area: 'Projects', title: 'Projects: page, files and instructions', config_keys: [] }
     ])
   })
 

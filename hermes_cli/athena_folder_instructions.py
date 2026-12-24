@@ -73,7 +73,7 @@ def check(text: str) -> None:
     if found:
         line = first_refused_line(text)
         where = f": {line!r}" if line else ""
-        raise InstructionsRefused(f"The agent would get no folder context file with these instructions{where}",
+        raise InstructionsRefused(f"The agent would get no project context file with these instructions{where}",
                                   reason="instructions_blocked", findings=found, line=line)
 
 
@@ -89,7 +89,7 @@ def set_instructions(conn, project_id: str, text: Any) -> str:
     removes them. Only for a managed folder (``ValueError`` otherwise)."""
     from hermes_cli import athena_folders as af
     if af.managed_folder(conn, project_id) is None:
-        raise ValueError("not a managed folder: only folders Athena made have instructions")
+        raise ValueError("Only projects whose folder Athena made have instructions.")
     value = normalize(text)
     check(value)
     ensure_schema(conn)

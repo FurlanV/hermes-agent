@@ -22,9 +22,9 @@ import { $managedFolders } from './store'
 
 export const DELETE_TEXT = {
   also: 'Also delete its files and chats',
-  alsoHint: (path: string) => `Deletes ${path} with everything in it, and every chat in the folder.`,
+  alsoHint: (path: string) => `Deletes the folder ${path} with everything in it, and every chat in the project.`,
   confirm: 'Delete',
-  keep: 'The disk folder and its files stay. Its chats move to Home.',
+  keep: 'The project’s folder and its files stay on your disk. Its chats stay too, in no project.',
   title: (name: string) => `Delete "${name}"?`
 } as const
 

@@ -18,7 +18,6 @@ import { type SessionTileDelegate, setSessionTileDelegate } from '@/store/sessio
 import { FOLDERS_DELETE_RPC } from '../../../electron/athena/project-folders-types'
 
 import { DELETE_TEXT } from './folder-delete-dialog'
-import { FOLDER_WORDS } from './folder-menu'
 import {
   answerFolderRpcs,
   en,
@@ -145,7 +144,7 @@ describe('row F18 on, Athena build', () => {
     const dialog = await openDelete(mine)
 
     expect(within(dialog).queryByRole('checkbox')).toBeNull()
-    expect(dialog.textContent).toContain(FOLDER_WORDS.deleteConfirm)
+    expect(dialog.textContent).toContain(en.projects.deleteConfirm)
     fireEvent.click(within(dialog).getByRole('button', { name: en.projects.menuDelete }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('projects.delete', { id: MINE_ID, profile: 'default' }))
   })

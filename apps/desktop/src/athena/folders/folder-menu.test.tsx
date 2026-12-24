@@ -1,13 +1,13 @@
 // F18 slice 08, in upstream's left panel: a managed folder's menu has "Add files…", which opens the system picker and
-// copies the picked files in; a project made from an existing disk folder has no "Add files…". The left panel's words
-// say "folder". With row F18 off, or in a stock build, the menu and the words are upstream's.
-import { cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react'
+// copies the picked files in; a project made from an existing disk folder has no "Add files…". With row
+// F18 off, or in a stock build, the menu is upstream's.
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { atom } from 'nanostores'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { FOLDERS_FILES_ADD_RPC } from '../../../electron/athena/project-folders-types'
 
-import { FOLDER_MENU_TEXT, useFolderSidebarText } from './folder-menu'
+import { FOLDER_MENU_TEXT } from './folder-menu'
 import { answerFolderRpcs, en, lab, LAB_ID, mine, openProjectMenu, resetFolderTree } from './folder-tree-fixture'
 import { applyFoldersConfig } from './folders-fixture'
 
@@ -74,14 +74,6 @@ describe('row F18 on, Athena build', () => {
     await screen.findByRole('menuitem', { name: en.projects.menuRename })
     expect(screen.queryByRole('menuitem', { name: FOLDER_MENU_TEXT.addFiles })).toBeNull()
   })
-
-  test('the left panel says "folder"', () => {
-    const { result } = renderHook(() => useFolderSidebarText(en))
-
-    expect(result.current.projects.newButton).toBe('New folder')
-    expect(result.current.projects.sectionLabel).toBe('Folders')
-    expect(result.current.projects.back).toBe('All folders')
-  })
 })
 
 describe.each([
@@ -92,12 +84,11 @@ describe.each([
     restore = applyFoldersConfig(features, options)
   })
 
-  test('the menu and the words are upstream’s', async () => {
+  test('the menu is upstream’s', async () => {
     answerFolderRpcs(activeGateway)
     openProjectMenu(lab)
 
     await screen.findByRole('menuitem', { name: en.projects.menuRename })
     expect(screen.queryByRole('menuitem', { name: FOLDER_MENU_TEXT.addFiles })).toBeNull()
-    expect(renderHook(() => useFolderSidebarText(en)).result.current).toBe(en)
   })
 })

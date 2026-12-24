@@ -1,5 +1,5 @@
 /**
- * F18, project folders: the renderer's cache of "Where folders are kept" (slice 07). The backend holds and applies the
+ * F18, project folders: the renderer's cache of "Where project folders are kept" (slice 07). The backend holds and applies the
  * setting (`folders.location`, `folders.set_location`); this keeps its last answer for the Settings row and the create
  * dialog.
  */
@@ -22,7 +22,7 @@ export interface FoldersLocationInfo {
   locked: boolean
   /** `location` made absolute. */
   path: string
-  /** The setting's name, "Where folders are kept". */
+  /** The setting's name, "Where project folders are kept". */
   setting: string
   source: 'admin' | 'default' | 'user'
 }

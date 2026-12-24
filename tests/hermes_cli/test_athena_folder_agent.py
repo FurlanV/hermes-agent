@@ -152,7 +152,7 @@ def test_a_location_that_cannot_be_written_is_an_error_and_leaves_nothing(athena
         before = [p.id for p in pdb.list_projects(conn, include_archived=True)]
     result = _tool("create", name="Lab")
     assert result["success"] is False
-    assert "could not be made" in result["error"] and "Where folders are kept" in result["error"]
+    assert "could not be made" in result["error"] and "Where project folders are kept" in result["error"]
     with pdb.connect_closing() as conn:
         assert [p.id for p in pdb.list_projects(conn, include_archived=True)] == before
     assert blocker.read_text() == "x"

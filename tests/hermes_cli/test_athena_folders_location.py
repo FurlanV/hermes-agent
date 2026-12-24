@@ -1,4 +1,4 @@
-"""Athena folders (F18 slice 07): "Where folders are kept", read by the backend that makes the directories."""
+"""Athena folders (F18 slice 07): "Where project folders are kept", read by the backend that makes the directories."""
 
 from __future__ import annotations
 

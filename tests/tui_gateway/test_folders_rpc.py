@@ -60,9 +60,9 @@ def test_an_unwritable_location_answers_with_the_setting_and_no_project(tmp_path
     blocker.write_text("x")
     err = _error("folders.create", {"name": "A", "location": str(blocker)})
     assert err["code"] == 5063
-    assert "Where folders are kept" in err["message"]
+    assert "Where project folders are kept" in err["message"]
     assert err["data"]["reason"] == "location_unwritable"
-    assert err["data"]["setting"] == "Where folders are kept"
+    assert err["data"]["setting"] == "Where project folders are kept"
     assert _call("projects.list")["projects"] == []
 
 

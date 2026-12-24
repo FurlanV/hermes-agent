@@ -13,7 +13,7 @@
  *   has no text copy, is marked (`FileTextMark`, slice 15). Under the list, the folder's instructions
  *   (`FolderInstructions`, slice 11). No chats: they stay in the left panel.
  * - **A disk folder that is gone (slice 30).** The page says so with the path, offers no "New chat" and no "Add
- *   files", and offers "Check again" and "Remove folder" (the project only, upstream's `deleteProject`: nothing on
+ *   files", and offers "Check again" and "Remove project" (the project only, upstream's `deleteProject`: nothing on
  *   disk is touched). It asks the backend when it opens and when the window gets focus, so a folder put back works
  *   again without a restart. Nothing is ever made at the old path.
  * - **Managed folders cache.** `installFolderPages` also keeps `$managedFolders` in step with the project list.
@@ -57,18 +57,18 @@ export const FOLDER_PAGE_ID = 'athena-folder-page'
 
 export const FOLDER_PAGE_TEXT = {
   checkAgain: 'Check again',
-  empty: 'No files yet. Add files, or drop them on the folder in the left panel.',
+  empty: 'No files yet. Add files, or drop them on the project in the left panel.',
   missingHint:
-    'It was moved or deleted outside Athena. Put it back to use the folder again, or remove the folder: its chats stay listed, and nothing on disk is deleted.',
-  missingTitle: "This folder's disk folder is missing",
+    'It was moved or deleted outside Athena. Put it back to use the project again, or remove the project: its chats stay listed, and nothing on disk is deleted.',
+  missingTitle: 'This project’s folder is missing',
   newChat: 'New chat',
-  notAFolder: 'This project has no folder page.',
+  notAFolder: 'This project has no page.',
   onDisk: 'On disk',
   remove: 'Remove',
-  removeConfirm: 'This deletes the copy in the folder. The file you added it from is not touched.',
-  removeFolder: 'Remove folder',
+  removeConfirm: 'This deletes the copy in the project’s folder. The file you added it from is not touched.',
+  removeFolder: 'Remove project',
   removeFolderConfirm:
-    'This removes the folder from Athena. Its chats stay listed under Home. Nothing on disk is deleted.',
+    'This removes the project from Athena. Its chats stay, in no project. Nothing on disk is deleted.',
   removeTitle: (path: string) => `Remove "${path}"?`,
   removeFolderTitle: (name: string) => `Remove "${name}"?`
 } as const
@@ -327,7 +327,7 @@ function registerPage(): () => void {
     id: FOLDER_PAGE_ID,
     render: () => <FolderPage />,
     source: 'athena',
-    title: 'Folder'
+    title: 'Project'
   })
 }
 

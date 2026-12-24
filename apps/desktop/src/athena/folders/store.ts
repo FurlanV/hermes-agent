@@ -70,7 +70,7 @@ export async function refreshManagedFolders(): Promise<void> {
 
 /**
  * Make a managed folder named `name` (the backend picks the disk folder), make it the active project and enter it.
- * Throws the backend's error (an unwritable location names the "Where folders are kept" setting).
+ * Throws the backend's error (an unwritable location names the "Where project folders are kept" setting).
  */
 export async function createFolder(name: string): Promise<null | ProjectInfo> {
   const created = await createProject({

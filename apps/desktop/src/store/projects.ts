@@ -10,7 +10,7 @@ import {
   type SidebarProjectTree
 } from '@/app/chat/sidebar/projects/workspace-groups'
 import { athenaFoldersActive, projectDialogAllowed, projectUpdateRpc } from '@/athena/folders/gate'
-import { checkFolderMove, moveTextNow } from '@/athena/folders/move-words'
+import { checkFolderMove } from '@/athena/folders/move-words'
 import { newChatScope, setProjectTreeOwner } from '@/athena/folders/new-chat-scope'
 import type { HermesGitBaseBranch, HermesGitBranch } from '@/global'
 import { getHermesConfig, hermesApi, type HermesGateway, type SessionInfo } from '@/hermes'
@@ -806,7 +806,7 @@ export async function moveSessionToProject(
   const cwd = projectRootCwd($projectTree.get().find(node => node.id === projectId))
 
   if (!cwd) {
-    throw new Error(moveTextNow('moveNoFolder'))
+    throw new Error(translateNow('sidebar.projects.moveNoFolder'))
   }
 
   if (athenaFoldersActive()) {

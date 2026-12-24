@@ -1,4 +1,4 @@
-// F18 slice 29: a folders location an administrator set for the role. Locked, "Where folders are kept" shows the
+// F18 slice 29: a folders location an administrator set for the role. Locked, "Where project folders are kept" shows the
 // admin's location with "Set by your administrator" and no way to change it, also before the backend has heard of the
 // lock (the signed config already says it). Unlocked, the backend's answer (the admin's location as the default, or
 // the user's own choice) shows as in slice 07. In a stock build nothing of it shows.
@@ -27,7 +27,7 @@ const ANSWER: FoldersLocationInfo = {
   location: '~/Documents/Athena',
   locked: false,
   path: '/Users/someone/Documents/Athena',
-  setting: 'Where folders are kept',
+  setting: 'Where project folders are kept',
   source: 'default'
 }
 

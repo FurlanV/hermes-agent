@@ -1,10 +1,10 @@
-// F18 slice 32: moving a chat into a folder. In the Athena build with row F18 on, the chat's menu reads "Move to
-// folder" and no text of the move says "project"; before the menu, a drag (both `moveSessionToProject`) or the
-// composer's folder picker (`changeSessionCwd`) moves a chat into a managed folder, the backend is asked for the
-// folder's files (which writes its context file again), and a folder whose disk folder is gone is refused with slice
-// 30's message, the chat staying where it was. A project made from an existing disk folder moves as today. With row
-// F18 off, or in a stock build, everything is upstream's.
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+// F18 slice 32: moving a chat into a project. In the Athena build with row F18 on, the chat's menu reads upstream's
+// "Move to project" (F24 slice 02); before the menu, a drag (both `moveSessionToProject`) or the composer's folder
+// picker (`changeSessionCwd`) moves a chat into a managed folder, the backend is asked for the folder's files (which
+// writes its context file again), and a project whose folder is gone is refused with slice 30's message, the chat
+// staying where it was. A project made from an existing disk folder moves as today. With row F18 off, or in a stock
+// build, everything is upstream's.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { atom } from 'nanostores'
 import { type MutableRefObject, useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -20,7 +20,6 @@ import { $sessions } from '@/store/session'
 import { GONE_TEXT } from './folder-gone'
 import { answerFolderRpcs, folderDisk, LAB_ID, LAB_PATH, mine, MINE_ID, resetFolderTree } from './folder-tree-fixture'
 import { applyFoldersConfig, type FoldersConfigOptions } from './folders-fixture'
-import { MOVE_TEXT, MOVE_WORDS, moveTextNow, useFolderI18n } from './move-words'
 
 vi.mock('@/store/gateway', () => ({
   $gateway: atom(null),
@@ -112,28 +111,18 @@ describe('in the Athena build with row F18 on', () => {
     restore = applyFoldersConfig({})
   })
 
-  test('the chat menu reads "Move to folder" and its submenu lists the folders', async () => {
+  test('the chat menu reads "Move to project" and its submenu lists the projects', async () => {
     openSessionMenu()
     await screen.findByRole('menu')
-    expect(screen.queryByRole('menuitem', { name: en.sidebar.projects.moveToProject })).toBeNull()
-    fireEvent.click(screen.getByRole('menuitem', { name: MOVE_WORDS.moveToProject }))
+    fireEvent.click(screen.getByRole('menuitem', { name: en.sidebar.projects.moveToProject }))
     expect(await screen.findByRole('menuitem', { name: 'Lab' })).toBeTruthy()
   })
 
-  test('no text of the move says "project"', () => {
-    const { t } = renderHook(() => useFolderI18n()).result.current
-
-    for (const text of [
-      t.sidebar.projects.moveToProject,
-      t.sidebar.projects.moveNoProjects,
-      moveTextNow('moveNoFolder')
-    ]) {
-      expect(text).not.toMatch(/project/i)
-    }
-
+  test('the card for a chat whose folder is gone says "Move to project"', () => {
     const card = errorCardText(en.assistant.thread, { code: 'workspace_unavailable', layer: 'local' } as never)
-    expect(card.body).toBe(MOVE_TEXT.workspaceGone)
-    expect(`${card.title} ${card.body}`).not.toMatch(/project/i)
+
+    expect(card.body).toBe(en.assistant.thread.errorCodes.workspace_unavailable.body)
+    expect(card.body).toContain(en.sidebar.projects.moveToProject)
   })
 
   test('a move into a managed folder asks for its files first, then moves', async () => {
@@ -154,7 +143,7 @@ describe('in the Athena build with row F18 on', () => {
     folderDisk.status = 'missing'
     openSessionMenu()
     await screen.findByRole('menu')
-    fireEvent.click(screen.getByRole('menuitem', { name: MOVE_WORDS.moveToProject }))
+    fireEvent.click(screen.getByRole('menuitem', { name: en.sidebar.projects.moveToProject }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Lab' }))
     await waitFor(() => expect(errors().join('\n')).toContain(GONE_TEXT.missing(LAB_PATH)))
     expect(methods()).not.toContain('session.workspace.move')
@@ -200,7 +189,6 @@ describe.each(OFF_BUILDS)('%s', (_name, features, options) => {
     await moveSessionToProject('chat-1', LAB_ID, 'default')
     expect(methods()).toContain('session.workspace.move')
     expect(methods().filter(m => m.startsWith('folders.'))).toEqual([])
-    expect(moveTextNow('moveNoFolder')).toBe(en.sidebar.projects.moveNoFolder)
 
     const card = errorCardText(en.assistant.thread, { code: 'workspace_unavailable', layer: 'local' } as never)
     expect(card.body).toBe(en.assistant.thread.errorCodes.workspace_unavailable.body)
