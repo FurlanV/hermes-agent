@@ -56,6 +56,14 @@ describe('a job on the HPC', () => {
     expect(hpcJobTime(job({ elapsed: '1-02:03:04', timeLimit: '7-00:00:00' }))).toBe('1 day 2 h, limit 7 days')
   })
 
+  test('running, where no column says so: "so far"', () => {
+    const running = { elapsed: 760, look: 'running', phase: 'running', soFar: true } as const
+
+    expect(jobTimeWords({ ...running, limit: 7200 })).toBe('12 min so far, limit 2 h')
+    expect(jobTimeWords(running)).toBe('12 min so far')
+    expect(jobTimeWords({ ...running, elapsed: null, limit: 7200 })).toBe('Limit 2 h')
+  })
+
   test.each(['UNLIMITED', '', 'NOT_SET'])('running with no limit (%s): only the time it has run', timeLimit => {
     expect(hpcJobTime(job({ timeLimit }))).toBe('12 min')
   })

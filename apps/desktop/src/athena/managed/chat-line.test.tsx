@@ -236,10 +236,19 @@ describe('jobs of the chat', () => {
     expect(line()).toBeNull()
 
     await seen('4103', false)
-    expect(line()!.textContent).toBe('annotate-cohorts is running on HPC, 12 minShow')
+    expect(line()!.textContent).toBe('Running from this chat: annotate-cohorts on HPC, 12 minShow')
 
     await seen('4103', true)
     expect(line()).toBeNull()
+  })
+
+  test('says "Also" while the card of another job of the chat is on screen', async () => {
+    await boot({ cards: ['4103', '4104'], jobs: [job('4103', 'annotate-cohorts'), job('4104', 'qc')] })
+    await seen('4103', false)
+    expect(line()!.textContent).toBe('Also running from this chat: annotate-cohorts on HPC, 12 minShow')
+
+    await seen('4104', false)
+    expect(line()!.textContent).toBe('Running from this chat: 2 jobsShow')
   })
 
   test('no line for a job that ended, and none for another chat`s', async () => {
@@ -263,7 +272,7 @@ describe('jobs of the chat', () => {
       await seen(id, false)
     }
 
-    expect(line()!.textContent).toBe('3 jobs are running or waitingShow')
+    expect(line()!.textContent).toBe('Running or waiting from this chat: 3 jobsShow')
 
     const revealed: string[] = []
 
@@ -286,7 +295,7 @@ describe('jobs of the chat', () => {
 
   test('a job whose call is not loaded is told too, and "Show" opens the HPC page', async () => {
     await boot({ jobs: [job('4001', 'old-one')] })
-    expect(line()!.textContent).toContain('old-one is running on HPC')
+    expect(line()!.textContent).toContain('Running from this chat: old-one on HPC')
     await press('Show')
     expect(JSON.stringify($routeRequest.get())).toContain(HPC_PAGE_ROUTE)
   })

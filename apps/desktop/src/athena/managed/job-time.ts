@@ -2,8 +2,9 @@
  * How long a job has run, or ran, in plain words (F37 slice 09): one set of words for the HPC page, the Expedition
  * page and the job card in a chat. Pure.
  *
- * - Running: "12 min, limit 2 h", or "12 min" when it has no limit or the limit is not known. Never how much is
- *   left or done: the cluster knows a job's time limit, not how much of its work is done.
+ * - Running: "12 min, limit 2 h", or "12 min" when it has no limit or the limit is not known; with `soFar`, "12 min so
+ *   far, limit 2 h". Never how much is left or done: the cluster knows a job's time limit, not how much of its work is
+ *   done.
  * - Ended: "Took 41 min" when it finished, "Stopped after 47 min" when it failed or was cancelled, "Ran 5 min" when
  *   its state is a word Athena does not know.
  * - Waiting: Slurm's reason, or that it has not started.
@@ -26,6 +27,7 @@ export const JOB_TIME = {
   oneTaskRan: (time: string) => `One task ran ${time}`,
   ran: (time: string) => `Ran ${time}`,
   reason: (reason: string) => `Reason: ${reason}`,
+  soFar: (time: string) => `${time} so far`,
   stopped: (time: string) => `Stopped after ${time}`,
   took: (time: string) => `Took ${time}`
 } as const
@@ -86,17 +88,19 @@ export interface JobTime {
   phase: HpcViewJob['phase']
   /** Why it waits, as Slurm writes it. */
   reason?: string
+  /** Say that the time still runs, where no column says it. */
+  soFar?: boolean
 }
 
 /** The words for a job's time; '' when nothing is known. */
-export function jobTimeWords({ array, elapsed, limit = null, look, phase, reason }: JobTime): string {
+export function jobTimeWords({ array, elapsed, limit = null, look, phase, reason, soFar }: JobTime): string {
   if (phase === 'waiting') {
     return reason ? JOB_TIME.reason(reason) : JOB_TIME.notStarted
   }
 
   if (phase === 'running') {
     const words = [
-      elapsed === null ? '' : timeWords(elapsed),
+      elapsed === null ? '' : soFar ? JOB_TIME.soFar(timeWords(elapsed)) : timeWords(elapsed),
       limit === null ? '' : JOB_TIME.limit(timeWords(limit))
     ]
       .filter(Boolean)

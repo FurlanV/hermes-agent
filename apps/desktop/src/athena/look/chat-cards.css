@@ -1,0 +1,95 @@
+/* The cards in a chat that have buttons: a job (../managed/job-card.tsx), the line above the message box
+   (../managed/chat-line.tsx) and a request for the user's answer (tool/approval.tsx). */
+
+/* Their buttons are 32px high, as on the pages. */
+:root[data-athena-look] :is([data-slot='athena-job-acts'], [data-slot='tool-approval-actions']) {
+  gap: 0.5rem;
+}
+
+:root[data-athena-look]
+  :is([data-slot='athena-job-acts'], [data-slot='tool-approval-actions'])
+  [data-size='sm'][data-variant] {
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  gap: 0.4375rem;
+  height: 2rem;
+  padding-inline: 0.8125rem;
+}
+
+/* A quiet one: no fill, and the words in grey. */
+:root[data-athena-look] [data-slot='athena-job-acts'] [data-size='sm'][data-variant='ghost'],
+:root[data-athena-look] [data-slot='tool-approval-actions'] [data-size='sm'][data-variant='secondary'] {
+  color: var(--ui-text-secondary);
+  padding-inline: 0.5rem;
+}
+
+:root[data-athena-look]
+  [data-slot='tool-approval-actions']
+  [data-size='sm'][data-variant='secondary']:not(:hover, [data-state='open']) {
+  background: none;
+}
+
+/* A job, on the sheet itself. The line is inside the 12px and 15px. */
+:root[data-athena-look] [data-slot='athena-job'] {
+  margin-block: 0.875rem 1.125rem;
+}
+
+:root[data-athena-look] [data-slot='athena-job']:first-child {
+  margin-top: 0;
+}
+
+:root[data-athena-look] [data-slot='athena-job-card'] {
+  background: none;
+  border-radius: 0.75rem;
+  padding: 0.6875rem 0.875rem;
+}
+
+:root[data-athena-look] [data-slot='athena-job-name'] {
+  font-size: 0.875rem;
+}
+
+:root[data-athena-look] [data-slot='athena-job-name'] ~ p {
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-athena-look] [data-slot='athena-job-tag'] {
+  gap: 0.3125rem;
+}
+
+:root[data-athena-look] [data-slot='athena-job-tag'] + * {
+  margin-inline-start: 0.125rem;
+}
+
+:root[data-athena-look] [data-slot='athena-job-why'] {
+  background: var(--ui-bg-quaternary);
+  border-radius: 0.5rem;
+  margin-top: 0.6875rem;
+  padding: 0.5625rem 0.75rem;
+}
+
+:root[data-athena-look] [data-slot='athena-job-why'] ~ [data-slot='athena-job-acts'] {
+  margin-top: 0.6875rem;
+}
+
+/* The line above the box starts 18px inside it, as the box's own words do. It has the sheet's colour, also behind the
+   box's round corners, because the chat scrolls behind it. */
+:root[data-athena-look] [data-slot='athena-chat-line'] {
+  background: var(--athena-sheet);
+  border-radius: 0;
+  margin-block-end: -0.875rem;
+  padding: 0.25rem 1.125rem 1.375rem;
+}
+
+:root[data-athena-look] [data-slot='athena-chat-line-dot'] {
+  --at-work: var(--status-info-soft);
+  box-shadow: 0 0 0 3px var(--at-work);
+  height: 0.4375rem;
+  width: 0.4375rem;
+}
+
+:root[data-athena-look] [data-slot='athena-chat-line'] [data-size='xs'][data-variant='ghost'] {
+  font-size: inherit;
+  line-height: inherit;
+  padding: 0;
+}

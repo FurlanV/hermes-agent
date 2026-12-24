@@ -98,14 +98,14 @@ describe('an HPC job', () => {
     expect(screen.getByRole('status').textContent).toBe('')
 
     act(() => readJobs([job({ phase: 'waiting', reason: 'Priority', state: 'PENDING' })]))
-    expect(card().textContent).toContain(`${NAME}HPC · job 4103 · Reason: Priority`)
+    expect(card().textContent).toContain(`${NAME}HPC · job 4103 · reason: Priority`)
     expect(screen.getByRole('status').textContent).toBe(`${NAME}: Waiting`)
     // A job that waits has written nothing.
     expect(screen.queryByRole('button', { name: 'Output' })).toBeNull()
     screen.getByRole('button', { name: 'Cancel' })
 
     act(() => readJobs([job()], { at: Date.now() + 1 }))
-    expect(card().textContent).toContain('HPC · job 4103 · 12 min, limit 2 h')
+    expect(card().textContent).toContain('HPC · job 4103 · 12 min so far, limit 2 h')
     expect(screen.getByRole('status').textContent).toBe(`${NAME}: Running`)
     expect(screen.queryByRole('progressbar')).toBeNull()
     screen.getByRole('button', { name: 'Output' })
@@ -119,7 +119,7 @@ describe('an HPC job', () => {
     expect(screen.getByRole('status').firstChild).toBe(said)
 
     act(() => readJobs([job({ elapsed: '00:47:00', phase: 'ended', state: 'COMPLETED' })], { at: Date.now() + 3 }))
-    expect(card().textContent).toContain('HPC · job 4103 · Took 47 min')
+    expect(card().textContent).toContain('HPC · job 4103 · took 47 min')
     expect(screen.getByRole('status').textContent).toBe(`${NAME}: Finished`)
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
     screen.getByRole('button', { name: 'Output' })
@@ -187,7 +187,7 @@ describe('an HPC job', () => {
   ])('that failed says why, without opening anything: %o', (end, why) => {
     readJobs([job({ elapsed: '00:47:00', phase: 'ended', ...end })])
     show()
-    expect(card().textContent).toContain('Stopped after 47 min')
+    expect(card().textContent).toContain('stopped after 47 min')
     expect(card().textContent).toContain(why)
     screen.getByRole('button', { name: 'Full output' })
     expect(asked()).toEqual([])
@@ -314,7 +314,7 @@ describe('an Expedition run', () => {
       overviewFixture({ started_at: new Date(Date.now() - 720_000).toISOString(), state: 'running' })
     )
     show(expeditionCallFixture())
-    expect(card().textContent).toContain('fit-modelExpedition · 12 min, limit 4 h')
+    expect(card().textContent).toContain('fit-modelExpedition · 12 min so far, limit 4 h')
     expect(card().textContent).toContain('Running')
     act(() =>
       $expeditionOverview.set(

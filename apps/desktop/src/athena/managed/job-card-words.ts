@@ -13,7 +13,7 @@ import { EXPEDITION_RUN_STATE_WORDS, RUN_LOOKS } from './expedition-jobs-section
 import type { JobCall } from './job-calls'
 import type { JobCounts, JobRecord } from './job-records'
 import { type JobLook, slurmJobLook, slurmJobWord } from './job-state-mark'
-import { jobTimeWords, slurmSeconds, timeWords } from './job-time'
+import { type JobTime, jobTimeWords, slurmSeconds, timeWords } from './job-time'
 
 export const JOB_CARD = {
   ask: 'Ask Athena to fix it',
@@ -134,7 +134,7 @@ export interface JobCardFailure {
 export interface JobCardWords {
   failure: JobCardFailure | null
   look: JobLook | null
-  /** "HPC · job 4103 · 12 min, limit 2 h". */
+  /** "HPC · job 4103 · 12 min so far, limit 2 h". */
   meta: string
   name: string
   /** null: nothing was read of it yet. */
@@ -155,6 +155,13 @@ export const taskTime = (task: HpcViewTask): string => {
   return look === 'waiting' || elapsed === null
     ? ''
     : jobTimeWords({ elapsed, look, phase: look === 'running' ? 'running' : 'ended' })
+}
+
+/** The time inside the card's second line: "12 min so far, limit 2 h", "stopped after 47 min". */
+const cardTime = (time: JobTime): string => {
+  const words = jobTimeWords({ ...time, soFar: true })
+
+  return words.charAt(0).toLowerCase() + words.slice(1)
 }
 
 /** The card's words for a job, from what was last read of it. */
@@ -183,12 +190,10 @@ export function jobCardWords(call: JobCall, record: JobRecord | undefined): JobC
     return {
       failure: look === 'failed' ? { task: null, why: record.failure ?? '' } : null,
       look,
-      meta: said(jobTimeWords({ elapsed: record.elapsed, limit: call.limit, look, phase })),
+      meta: said(cardTime({ elapsed: record.elapsed, limit: call.limit, look, phase })),
       name,
       phase,
-      state: look
-        ? LOOK_WORDS[look]
-        : (EXPEDITION_RUN_STATE_WORDS[record.state as ExpeditionRunState] ?? record.state),
+      state: look ? LOOK_WORDS[look] : (EXPEDITION_RUN_STATE_WORDS[record.state as ExpeditionRunState] ?? record.state),
       tasks: []
     }
   }
@@ -206,7 +211,9 @@ export function jobCardWords(call: JobCall, record: JobRecord | undefined): JobC
       failure: counts.failed
         ? {
             task: failed?.id ?? null,
-            why: failed ? `Job ${taskNumber(failed.id)}: ${hpcFailureWords(failed, { limit: record.limit ?? call.limit, memory: call.memory })}` : ''
+            why: failed
+              ? `Job ${taskNumber(failed.id)}: ${hpcFailureWords(failed, { limit: record.limit ?? call.limit, memory: call.memory })}`
+              : ''
           }
         : null,
       look: sure ? look : null,
@@ -227,7 +234,7 @@ export function jobCardWords(call: JobCall, record: JobRecord | undefined): JobC
         : null,
     look,
     meta: said(
-      jobTimeWords({
+      cardTime({
         elapsed: record.elapsed,
         limit: record.limit ?? call.limit,
         look,

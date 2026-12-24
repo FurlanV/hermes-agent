@@ -124,7 +124,10 @@ export function JobCard({ before, call }: { before?: ReactNode; call: JobCall })
   const { failure, phase } = words
   const outputOf = failure?.task ?? call.id
   const lastLine = failure ? lines[where === 'hpc' ? hpcJobKey(outputOf) : call.key] : undefined
-  const canEnd = readable && phase !== 'ended' && (where === 'hpc' || (level === 'full' && record?.state !== 'stopping'))
+
+  const canEnd =
+    readable && phase !== 'ended' && (where === 'hpc' || (level === 'full' && record?.state !== 'stopping'))
+
   // A job that waits has written nothing: the HPC page has no Output for it either.
   const hasOutput = readable && phase !== null && phase !== 'waiting'
 
@@ -147,7 +150,7 @@ export function JobCard({ before, call }: { before?: ReactNode; call: JobCall })
   }
 
   return (
-    <div className="my-1 min-w-0">
+    <div className="my-1 min-w-0" data-slot="athena-job">
       {before}
       <div
         aria-label={words.name}
@@ -160,11 +163,13 @@ export function JobCard({ before, call }: { before?: ReactNode; call: JobCall })
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-48 flex-1">
-            <p className="text-body font-medium wrap-anywhere text-foreground">{words.name}</p>
+            <p className="text-body font-medium wrap-anywhere text-foreground" data-slot="athena-job-name">
+              {words.name}
+            </p>
             <p className="text-label text-(--ui-text-secondary)">{words.meta}</p>
             {asRead ? <p className="text-label text-(--ui-text-secondary)">{asRead}</p> : null}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5" data-slot="athena-job-acts">
             <JobStateTag look={words.look} text={words.state} />
             {words.tasks.length > 0 ? (
               <Button
@@ -202,7 +207,10 @@ export function JobCard({ before, call }: { before?: ReactNode; call: JobCall })
         {failure ? (
           <>
             {failure.why || lastLine ? (
-              <div className="mt-2.5 grid gap-1 rounded-lg bg-(--ui-bg-quinary) px-3 py-2 text-label text-foreground">
+              <div
+                className="mt-2.5 grid gap-1 rounded-lg bg-(--ui-bg-quinary) px-3 py-2 text-label text-foreground"
+                data-slot="athena-job-why"
+              >
                 {failure.why ? <p>{failure.why}</p> : null}
                 {lastLine ? (
                   <p className="font-mono wrap-anywhere" title={JOB_CARD.lastLine}>
@@ -211,12 +219,13 @@ export function JobCard({ before, call }: { before?: ReactNode; call: JobCall })
                 ) : null}
               </div>
             ) : null}
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <div className="mt-2.5 flex flex-wrap gap-1.5" data-slot="athena-job-acts">
               <Button
                 onClick={() =>
                   requestComposerInsert(fixMessage(call, words, lastLine), {
                     mode: 'block',
-                    target: root.current?.closest<HTMLElement>('[data-composer-target]')?.dataset.composerTarget ?? 'active'
+                    target:
+                      root.current?.closest<HTMLElement>('[data-composer-target]')?.dataset.composerTarget ?? 'active'
                   })
                 }
                 size="sm"
