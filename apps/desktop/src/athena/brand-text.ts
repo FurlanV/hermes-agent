@@ -5,7 +5,7 @@
  *
  * - `brandCatalog` maps a whole translation catalog; `resolveTranslations` (`src/i18n/registry.ts`) calls it, so
  *   React's `t`, `translateNow` and backend language packs all pass through it.
- *   While the Athena look is on it also gives a new chat one hint in place of Hermes's seven (`withOneHint`, F37).
+ *   While the Athena look is on it also gives the few texts of `LOOK_TEXT` their own words (F37).
  * - `brandText` is for one string written directly in upstream code: the line is wrapped, the text stays upstream's.
  */
 import { KEEP_KEYS, renameHermes } from '../../electron/athena/hermes-names'
@@ -104,19 +104,27 @@ function mapTree(value: unknown, key: string, locale: string): unknown {
 /** The hint in a new chat's message box while the look is on: always the same one. */
 export const NEW_CHAT_HINT = 'Ask a question or describe a task'
 
-const ONE_HINT: readonly string[] = [NEW_CHAT_HINT]
+/** The hint once the chat has messages. */
+export const REPLY_HINT = `Reply to ${athenaStrings.product}`
 
-/** English only. A getter, because the catalog is kept and row F37 can change while the app runs. */
-function withOneHint(catalog: unknown): void {
-  const composer = isPlainObject(catalog) ? catalog.composer : null
+/** What the wireframes say in place of Hermes's words: one hint in place of a list. */
+const LOOK_TEXT: Readonly<Record<string, readonly string[] | string>> = {
+  'composer.followUpPlaceholders': [REPLY_HINT],
+  'composer.newSessionPlaceholders': [NEW_CHAT_HINT]
+}
 
-  if (isPlainObject(composer) && Array.isArray(composer.newSessionPlaceholders)) {
-    const hints: unknown = composer.newSessionPlaceholders
+/** English only. Getters, because the catalog is kept and row F37 can change while the app runs. */
+function withLookText(catalog: unknown): void {
+  for (const [path, text] of Object.entries(LOOK_TEXT)) {
+    const keys = path.split('.')
+    const key = keys.pop()!
+    const parent = keys.reduce<unknown>((tree, name) => (isPlainObject(tree) ? tree[name] : undefined), catalog)
 
-    Object.defineProperty(composer, 'newSessionPlaceholders', {
-      enumerable: true,
-      get: () => ($athenaLook.get() ? ONE_HINT : hints)
-    })
+    if (isPlainObject(parent) && key in parent) {
+      const own = parent[key]
+
+      Object.defineProperty(parent, key, { enumerable: true, get: () => ($athenaLook.get() ? text : own) })
+    }
   }
 }
 
@@ -129,7 +137,7 @@ export function brandCatalog<T>(catalog: T, locale: string): T {
   const branded = mapTree(catalog, '', locale)
 
   if (locale === 'en') {
-    withOneHint(branded)
+    withLookText(branded)
   }
 
   return branded as T

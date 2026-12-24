@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 import { useEffect, useRef, useState } from 'react'
 
+import { useChatHint } from '@/athena/look/chat-hint'
 import { useI18n } from '@/i18n'
 import { $backendTransitions, backendTransitionLabel, transitionProfileKey } from '@/store/backend-transition'
 import { resetBrowseState } from '@/store/composer-input-history'
@@ -32,6 +33,7 @@ export function useComposerPlaceholder({
 }: UseComposerPlaceholderOptions): string {
   const { t } = useI18n()
   const { inPage } = useComposerScope() // Athena (F37)
+  const chatHint = useChatHint() // Athena (F37)
   const activeProfile = useStore($activeGatewayProfile)
   const transition = useStore($backendTransitions)[transitionProfileKey(profile || activeProfile)] ?? null
   const newSessionPlaceholders = t.composer.newSessionPlaceholders
@@ -75,5 +77,5 @@ export function useComposerPlaceholder({
       ? reconnecting
         ? t.composer.placeholderReconnecting
         : t.composer.placeholderStarting
-      : (inPage?.placeholder ?? restingPlaceholder)
+      : (inPage?.placeholder ?? chatHint ?? restingPlaceholder)
 }

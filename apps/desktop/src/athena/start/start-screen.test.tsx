@@ -11,9 +11,10 @@ import { I18nProvider } from '@/i18n'
 import { TRANSLATIONS } from '@/i18n/catalog'
 import { resetAppLocaleRegistry, resolveTranslations } from '@/i18n/registry'
 import { $projectDialog } from '@/store/projects'
+import { $messages } from '@/store/session'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
-import { NEW_CHAT_HINT, setAthenaBrandForTests } from '../brand-text'
+import { NEW_CHAT_HINT, REPLY_HINT, setAthenaBrandForTests } from '../brand-text'
 import branding from '../branding.json'
 import { $packageAccess, $toolPrefs } from '../catalog/tool-prefs'
 import { $clientConfig, setClientConfigSnapshot } from '../managed/client-config'
@@ -282,6 +283,16 @@ describe('the hint in a new chat', () => {
     expect(TRANSLATIONS.en.composer.newSessionPlaceholders).toHaveLength(7)
 
     await show()
+    expect(messageBox().getAttribute('data-placeholder')).toBe(NEW_CHAT_HINT)
+  })
+
+  test('is another one once the chat has messages, and goes back when it is emptied', async () => {
+    await show()
+    act(() => $messages.set([{ id: 'u1', parts: [{ text: 'hello', type: 'text' }], role: 'user' }]))
+    expect(messageBox().getAttribute('data-placeholder')).toBe(REPLY_HINT)
+    expect(REPLY_HINT).toBe('Reply to Athena')
+
+    act(() => $messages.set([]))
     expect(messageBox().getAttribute('data-placeholder')).toBe(NEW_CHAT_HINT)
   })
 

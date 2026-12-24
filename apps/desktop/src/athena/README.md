@@ -4000,7 +4000,7 @@ A calmer look and projects as the way work is organised (okf plan `2026-12-23-de
 
 **Capabilities rows (10).** With the look on, `CatalogCardView` in `catalog/catalog-page.tsx` draws `CatalogRow`; with it off, the card of before. Both share the same badges, notices and control, so a new notice shows in both. "Sends:" is on the row only when `sentData(entry)` is not null, cut at two lines, and all of it is in the details.
 
-**Message box (11).** `look/composer.css` styles the docked box; `use-composer-metrics.ts` keeps it on two rows while the look is on. `--composer-fallback-height` is the height of an empty box, so the start-up placeholder does not jump. The popped-out box and the HUD keep their own layout.
+**Message box (11).** `look/composer.css` styles the docked box; `use-composer-metrics.ts` keeps it on two rows while the look is on. `--composer-fallback-height` is the height of an empty box, so the start-up placeholder does not jump. The popped-out box and the HUD keep their own layout. The empty box says "Reply to Athena" once the chat has messages: `LOOK_TEXT` in `brand-text.ts` has the few texts the look words its own way, in English only.
 
 **Conversation (12).** `look/conversation.css` gives `--ui-chat-bubble-background` the theme's bubble colour in both modes, and the Message Bubble setting still thins it. The message row keeps the full column width, which the pinned message needs; only the bubble inside it shrinks. `--athena-bubble-text` keeps 4.5:1 in every built-in theme.
 
@@ -4075,7 +4075,7 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/app/chat/session-drag.ts` | A drop on a project goes through `sayMove` (slice 25) |
 | `src/components/ui/pane-tab.tsx` | `PaneTabLabel` takes a `tip` (slice 24) |
 | `src/store/projects.ts` | A new chat's project is `newChatScope`; which profile's projects are loaded (slice 24); `CreateProjectInput.params` for Athena's create call (slice 32) |
-| `src/app/chat/composer/scope.tsx`, `src/app/chat/composer/hooks/use-composer-popout.ts`, `src/app/chat/composer/hooks/use-composer-placeholder.ts` | `inPage`: a box in a page never pops out and has its own placeholder (slice 23) |
+| `src/app/chat/composer/scope.tsx`, `src/app/chat/composer/hooks/use-composer-popout.ts`, `src/app/chat/composer/hooks/use-composer-placeholder.ts` | `inPage`: a box in a page never pops out and has its own placeholder (slice 23); one hint in a new chat and one in a chat with messages, from `look/chat-hint.ts` (slice 11) |
 | `src/app/session/hooks/use-background-queue-drain.ts`, `src/store/dead-session-prune.ts` | A project page's draft key is not a chat (slice 23) |
 | `agent/system_prompt.py` (repo root) | `_context_files_part` adds `project_prompt(cwd)` (slice 32) |
 | `apps/shared/src/gateway-contract.generated.ts`, `apps/shared/src/gateway-contract.openrpc.json`, `tests/hermes_cli/serve_handler_ledger.json`, `website/docs/developer-guide/programmatic-integration.md` (repo root) | Generated again for `folders.check` and the new parameters (slice 32) |
