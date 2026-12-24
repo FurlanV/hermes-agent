@@ -4,18 +4,20 @@
 import { AssistantRuntimeProvider, type ThreadMessageLike, useExternalStoreRuntime } from '@assistant-ui/react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import { ChatBar } from '@/app/chat/composer'
 import { I18nProvider } from '@/i18n'
 import { TRANSLATIONS } from '@/i18n/catalog'
 import { resetAppLocaleRegistry, resolveTranslations } from '@/i18n/registry'
+import { $projectDialog } from '@/store/projects'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
 import { NEW_CHAT_HINT, setAthenaBrandForTests } from '../brand-text'
 import branding from '../branding.json'
 import { $packageAccess, $toolPrefs } from '../catalog/tool-prefs'
 import { $clientConfig, setClientConfigSnapshot } from '../managed/client-config'
+import { installFeaturePolicy } from '../managed/feature-policy'
 import { $hpcCluster } from '../managed/hpc-cluster'
 import { AthenaSplash } from '../splash'
 
@@ -133,9 +135,9 @@ describe('the start screen', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(START_QUESTION)
     expect(names()).toEqual([
       'Summarize papers',
+      'Start a project',
       'Explore a data file',
-      'Check my HPC jobs',
-      'Look up a gene or variant'
+      'Check my HPC jobs'
     ])
     // What a screen reader says: the title as the name, the line as the description.
     expect(
@@ -143,9 +145,24 @@ describe('the start screen', () => {
     ).not.toBeNull()
   })
 
-  test.each([0, 1, 2, 3])('task %i fills the message box, the cursor at its end, and sends nothing', async index => {
+  test('"Start a project" opens the dialog that makes one, and leaves the message box alone', async () => {
     await show()
-    fireEvent.click(tasks()[index]!)
+    fireEvent.click(screen.getByRole('button', { name: 'Start a project' }))
+
+    expect($projectDialog.get()?.mode).toBe('create')
+    expect(messageBox().textContent).toBe('')
+    $projectDialog.set(null)
+  })
+
+  test.each([
+    'Summarize papers',
+    'Explore a data file',
+    'Check my HPC jobs',
+    'Look up a gene or variant'
+  ])('"%s" fills the message box, the cursor at its end, and sends nothing', async name => {
+    // Without projects the last one is there too.
+    await show({ features: { F18: 'off' } })
+    fireEvent.click(screen.getByRole('button', { name }))
     await settle()
 
     const text = messageBox().textContent!
@@ -190,16 +207,29 @@ describe('which tasks are there', () => {
     hpc(state)
     await show(setup)
 
-    expect(names()).toEqual(['Summarize papers', 'Explore a data file', 'Look up a gene or variant'])
+    expect(names()).toEqual(['Summarize papers', 'Start a project', 'Explore a data file', 'Look up a gene or variant'])
+  })
+
+  test.each(['F18', 'F18p'])('projects are off for the role (row %s): no "Start a project"', async row => {
+    onTestFinished(installFeaturePolicy())
+    await show({ features: { [row]: 'off' } })
+
+    expect(names()).toEqual([
+      'Summarize papers',
+      'Explore a data file',
+      'Check my HPC jobs',
+      'Look up a gene or variant'
+    ])
+    expect(screen.queryByRole('button', { name: /^Project: / })).toBeNull()
   })
 
   test('only tasks with a capability the role has', async () => {
     await show({ tools: ['python'] })
-    expect(names()).toEqual(['Explore a data file'])
+    expect(names()).toEqual(['Start a project', 'Explore a data file'])
   })
 
   test('none: the question alone', async () => {
-    await show({ tools: [] })
+    await show({ features: { F18: 'off' }, tools: [] })
     expect(names()).toEqual([])
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(START_QUESTION)
   })
@@ -225,7 +255,7 @@ describe('which tasks are there', () => {
       title: id
     })
 
-    const shown = availableStarters({ can: () => true, hpcSetUp: true }, ['a', 'b', 'c', 'd', 'e'].map(starter))
+    const shown = availableStarters({ can: () => true, hpcSetUp: true, projects: true }, ['a', 'b', 'c', 'd', 'e'].map(starter))
 
     expect(shown.map(({ id }) => id)).toEqual(['a', 'b', 'c', 'd'])
   })

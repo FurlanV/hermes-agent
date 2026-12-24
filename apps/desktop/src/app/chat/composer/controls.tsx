@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 import type { ReadableAtom } from 'nanostores'
 
+import { NewChatProjectButton } from '@/athena/folders/new-chat-project-button'
 import { FeatureGate } from '@/athena/managed/feature-gate'
 import { useVoiceControls } from '@/athena/managed/voice-controls'
 import { Button } from '@/components/ui/button'
@@ -158,6 +159,7 @@ export function ComposerControls({
         <>
           {hideModelPill ? null : (
             <div className="contents" data-slot="composer-pills">
+              <NewChatProjectButton compact={compactModelPill} disabled={disabled} />
               <ModelPill compact={compactModelPill} disabled={disabled} model={state.model} />
               {compactModelPill ? null : <ReasoningPill disabled={disabled} model={state.model} />}
             </div>

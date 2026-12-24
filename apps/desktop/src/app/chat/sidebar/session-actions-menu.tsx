@@ -3,6 +3,7 @@ import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 
 import { openSession } from '@/app/open-session'
+import { ChatProjectItem } from '@/athena/folders/chat-project-item'
 import { useFolderI18n } from '@/athena/folders/move-words'
 import { ChatSessionItems } from '@/athena/managed/chat-session-items'
 import {
@@ -583,6 +584,7 @@ function useSessionActions({
       />
       <kit.Separator />
       {workItems.map(item => renderActionItem(kit, item))}
+      <ChatProjectItem kit={kit} sessionId={sessionId} />
       <kit.Sub>
         <kit.SubTrigger disabled={!sessionId}>
           <Codicon name="folder" size="0.875rem" />

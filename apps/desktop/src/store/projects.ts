@@ -11,6 +11,7 @@ import {
 } from '@/app/chat/sidebar/projects/workspace-groups'
 import { athenaFoldersActive, projectDialogAllowed, projectUpdateRpc } from '@/athena/folders/gate'
 import { checkFolderMove, moveTextNow } from '@/athena/folders/move-words'
+import { newChatScope, setProjectTreeOwner } from '@/athena/folders/new-chat-scope'
 import type { HermesGitBaseBranch, HermesGitBranch } from '@/global'
 import { getHermesConfig, hermesApi, type HermesGateway, type SessionInfo } from '@/hermes'
 import { translateNow } from '@/i18n'
@@ -166,7 +167,7 @@ export function goToProject(id: string, options?: { newSession?: boolean }): voi
 // stored cwd is often a home-dir fallback, so every new chat landed there
 // instead of the configured default (#71873, #80213, #77496).
 export function resolveNewSessionCwd(profile?: string): string {
-  const scope = $projectScope.get()
+  const scope = newChatScope(profile) // Athena (F37 slice 24): the project whose page is open, not the entered one.
 
   // Inside Home, "no folder" is the point: a new chat must stay detached rather
   // than silently attaching to the configured default dir and leaving Home.
@@ -497,7 +498,8 @@ function tagProjectSessionConnection(project: SidebarProjectTree, owner: Project
   }
 }
 
-function applyProjectTreePayload(res: ProjectTreePayload, owner: ProjectRowOwner): void {
+function applyProjectTreePayload(res: ProjectTreePayload, owner: ProjectRowOwner & { profile?: string }): void {
+  setProjectTreeOwner(owner) // Athena (F37 slice 24)
   const scoped = new Set(res.scoped_session_ids ?? [])
   // The tree refreshes on every sessions.changed and window focus, and most of
   // those answers are unchanged. Keep unchanged nodes by reference so the

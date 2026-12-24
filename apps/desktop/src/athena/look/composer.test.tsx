@@ -90,11 +90,15 @@ describe('the rows of the message box', () => {
     expect(rows(view.container)).toBe(TWO_ROWS)
   })
 
-  test('the model and the reasoning effort are in one group, before send', () => {
+  test('a new chat’s project, the model and the reasoning effort are in one group, before send', () => {
     const { container } = render(<Box />)
     const pills = container.querySelector('[data-slot="composer-pills"]')!
     const send = container.querySelector('[data-slot="composer-send"]')!
-    expect(pills.querySelectorAll('button')).toHaveLength(2)
+    expect([...pills.querySelectorAll('button')].map(button => button.dataset.testid ?? 'model')).toEqual([
+      'new-chat-project',
+      'model',
+      'reasoning-pill'
+    ])
     expect(pills.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

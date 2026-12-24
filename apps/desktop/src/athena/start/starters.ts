@@ -1,16 +1,20 @@
 /**
  * The starters of an empty chat (F37 slice 07): tasks a user can begin from. A starter with `text` puts it in the
- * message box and sends nothing; one with `run` opens something. Only those the user can do are offered, the first
- * four, so the last one is there when another is not.
+ * message box and sends nothing; one with `run` opens something for the chat it is in (its runtime id, null before it
+ * has one). Only those the user can do are offered, the first four, so the last one is there when another is not.
  */
 
-import { BarChart3, FileText, type IconComponent, Search, Server } from '@/lib/icons'
+import { BarChart3, FileText, FolderOpen, type IconComponent, Search, Server } from '@/lib/icons'
+
+import { startProject } from '../folders/new-chat-project'
 
 export interface StarterAbilities {
   /** Whether one of these capabilities (ids of the catalog) is allowed for the role and on for new chats. */
   can: (...capabilities: string[]) => boolean
   /** Whether the HPC cluster is on for the role and set up by the user. */
   hpcSetUp: boolean
+  /** Whether projects are on for the role. */
+  projects: boolean
 }
 
 export type Starter = {
@@ -19,7 +23,7 @@ export type Starter = {
   id: string
   line: string
   title: string
-} & ({ run: () => void; text?: never } | { run?: never; text: string })
+} & ({ run: (runtimeId: null | string) => void; text?: never } | { run?: never; text: string })
 
 const SHOWN = 4
 
@@ -32,6 +36,14 @@ export const STARTERS: readonly Starter[] = [
     line: 'Compare methods and findings',
     text: 'Summarize these papers and compare their methods and findings:',
     title: 'Summarize papers'
+  },
+  {
+    available: ({ projects }) => projects,
+    icon: FolderOpen,
+    id: 'project',
+    line: 'Keep chats and files together',
+    run: startProject,
+    title: 'Start a project'
   },
   {
     available: ({ can }) => can('python', 'terminal'),

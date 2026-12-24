@@ -11,11 +11,13 @@ import { useEffect, useId, useMemo } from 'react'
 
 import { requestComposerFocus, requestComposerInsert } from '@/app/chat/composer/focus'
 import { useComposerScope } from '@/app/chat/composer/scope'
+import { useSessionView } from '@/app/chat/session-view'
 
 import logoUrl from '../assets/source/sickkids-logo.svg'
 import branding from '../branding.json'
 import { catalogCards, toolsMode } from '../catalog/catalog'
 import { $packageAccess, $toolPrefs, loadPackageAccess, loadToolPrefs } from '../catalog/tool-prefs'
+import { $newChatProjectOn } from '../folders/new-chat-scope'
 import { useClientConfig } from '../managed/client-config'
 import { $hpcSetUp } from '../managed/hpc-connection'
 
@@ -29,6 +31,7 @@ function useStarterAbilities(): StarterAbilities {
   const prefs = useStore($toolPrefs)
   const access = useStore($packageAccess)
   const hpcSetUp = useStore($hpcSetUp)
+  const projects = useStore($newChatProjectOn)
 
   // The user's own switches: main keeps them, and only the Capabilities page reads them otherwise.
   useEffect(() => {
@@ -43,18 +46,19 @@ function useStarterAbilities(): StarterAbilities {
     // Tools are not managed: the config does not say what the role may use, and nothing is refused.
     const open = toolsMode(config) === 'off'
 
-    return { can: (...ids) => open || ids.some(id => on.has(id)), hpcSetUp }
-  }, [access, hpcSetUp, prefs, snapshot])
+    return { can: (...ids) => open || ids.some(id => on.has(id)), hpcSetUp, projects }
+  }, [access, hpcSetUp, prefs, projects, snapshot])
 }
 
 function StarterButton({ starter }: { starter: Starter }) {
   const id = useId()
   const { target } = useComposerScope()
+  const runtimeId = useStore(useSessionView().$runtimeId)
   const Icon = starter.icon
 
   function start() {
     if (starter.run) {
-      starter.run()
+      starter.run(runtimeId)
 
       return
     }

@@ -24,6 +24,7 @@ import {
 
 import { ShellMenuItems } from '@/app/context-menu/shell-menu-items'
 import { TITLEBAR_DRAG_HANDLE_WIDTH } from '@/app/shell/titlebar'
+import { ChatHeaderProject, ChatTabLabel } from '@/athena/folders/chat-project'
 import { ChatHeader } from '@/athena/managed/chat-header'
 import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { useZoneLandmark } from '@/athena/managed/landmarks'
@@ -771,6 +772,7 @@ export function TreeGroup({
                 belowControls={tabsBelowControls}
                 data-zone-tabstrip={node.id}
                 inTitlebar={tabsInTitlebar}
+                lead={<ChatHeaderProject paneId={activeId} />}
                 newTab={ownNewTab(activeId)}
                 onCloseTab={paneId => (closeableTab(paneId) ? () => closeTab(paneId) : undefined)}
                 onPointerDownCapture={() => noteActiveTreeGroup(node.id)}
@@ -919,7 +921,7 @@ export function TreeGroup({
                           </TabKeyHint>
                         </span>
                       ) : null}
-                      <PaneTabLabel>{tabLabel(paneId)}</PaneTabLabel>
+                      <ChatTabLabel paneId={paneId}>{tabLabel(paneId)}</ChatTabLabel>
                     </PaneTab>
                   )
 

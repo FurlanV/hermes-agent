@@ -123,7 +123,7 @@ describe('row F18 on, Athena build', () => {
     expect((screen.getByRole('button', { name: FOLDER_TEXT.create }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  test('Create makes a managed folder that shows in the left panel, entered, and a new chat starts in it', async () => {
+  test('Create makes a managed folder that shows in the left panel, entered, and a new chat of its page starts in it', async () => {
     const request = gateway()
 
     openProjectCreate()
@@ -141,7 +141,11 @@ describe('row F18 on, Athena build', () => {
     expect($projectTree.get()).toEqual([expect.objectContaining({ id: created.id, label: 'Grant: 2027', path: PATH })])
     expect($activeProjectId.get()).toBe(created.id)
     expect($projectScope.get()).toBe(created.id)
+    // A new chat starts in the project whose page is open, and in none from another place.
+    expect(resolveNewSessionCwd()).toBe('')
+    window.location.hash = `#/folder?id=${created.id}`
     expect(resolveNewSessionCwd()).toBe(PATH)
+    window.location.hash = ''
     await waitFor(() => expect($managedFolders.get().get(created.id)).toEqual(folder))
   })
 

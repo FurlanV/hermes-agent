@@ -374,7 +374,9 @@ binding and hovered/focused-zone resolver as the number shortcuts.
 In Simple mode a chat zone has no tabs (row F37b): its header shows the chat's
 name, `text-body` at 600, on the zone's own surface, 20px from its edge. The name
 opens the chat's menu, or the list of what is open when that is more than one
-thing. `ChatHeader` owns it; the rest of the row moves the window.
+thing. `ChatHeader` owns it; the rest of the row moves the window. A chat in a project
+has the project before its name, `text-body` at 400 in the tertiary colour, then "›".
+The project is cut before the name is.
 
 Tab names keep their own case and spacing. A name that does not fit ends in an
 ellipsis and shows in full in the tooltip (`PaneTabLabel`, `OverflowTip`).
@@ -412,8 +414,8 @@ Tables in answers have hairlines and no box (`src/athena/look/conversation.css`)
   master/detail empties with an icon and action. Don't hand-roll a third
   centered empty.
 - **An empty chat (Athena look):** the logo, one question and up to four starter
-  tasks (`src/athena/start/`). A task fills the message box and never sends. The
-  question is the one text at 28px, as it stands alone.
+  tasks (`src/athena/start/`). A task fills the message box and never sends, or opens
+  a dialog ("Start a project"). The question is the one text at 28px, as it stands alone.
 - **Confirmation:** `ConfirmDialog` is the only way we ask "are you sure". It
   opens focused on Confirm, so `Enter` confirms and `Esc` cancels, and it owns
   the pending → done → close beat and the inline error — a call site passes an
@@ -665,9 +667,10 @@ long transcript or a busy terminal.
   the pane or in fixed pixels (`src/athena/chat-width.ts`). Tables and code scroll inside it. Lay new chat
   surfaces out on that variable, not on a width of their own.
 - With the Athena look (row F37) the docked message box always has two rows: the text,
-  then attach, model and reasoning at the left and send at the right, so nothing moves
-  while typing. 28px controls, a 32px square send button, 12px corners, a hairline,
-  `--shadow-composer` and a solid fill; approval cards share them. Focus darkens the
+  then attach, a new chat's project, model and reasoning at the left and send at the
+  right, so nothing moves while typing. The project's name is cut before the model's.
+  28px controls, a 32px square send button, 12px corners, a hairline, `--shadow-composer`
+  and a solid fill; approval cards share them. Focus darkens the
   hairline (`--athena-composer-focus`, 3:1). The popped-out box and the HUD keep their
   own layout (`src/athena/look/composer.css`).
 - With the Athena look, an empty chat shows the box in the middle, between the question
