@@ -1150,7 +1150,7 @@
       "mark": "keep",
       "default": "on",
       "area": "Appearance",
-      "title": "The chat's name instead of tabs, in Simple mode",
+      "title": "The chat's name instead of tabs",
       "config_keys": []
     },
     {
@@ -1159,6 +1159,14 @@
       "default": "on",
       "area": "Chat",
       "title": "Job cards in the chat",
+      "config_keys": []
+    },
+    {
+      "id": "F37d",
+      "mark": "keep",
+      "default": "on",
+      "area": "Projects",
+      "title": "Projects: overview",
       "config_keys": []
     },
     {

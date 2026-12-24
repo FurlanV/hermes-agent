@@ -699,12 +699,17 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // F37: the Athena look (src/athena/look). While it is on, <html> has `data-athena-look` and look.css applies; off, the
   // Desktop looks as it did before. No entries: the window asks the row's own flag, as for F36.
   row('F37', 'keep', 'Appearance', 'The Athena look'),
-  // F37b: in Simple mode a chat shows its name in place of tabs (src/athena/managed/chat-name.ts). Off, Simple has the
-  // tabs of Advanced again. It does not depend on F37. No entries: the window asks the row's own flag.
-  row('F37b', 'keep', 'Appearance', "The chat's name instead of tabs, in Simple mode"),
+  // F37b: a chat shows its name in place of tabs, in Simple and in Advanced (src/athena/managed/chat-name.ts). Off, both
+  // have Hermes' tabs. It does not depend on F37. No entries: the window asks the row's own flag.
+  row('F37b', 'keep', 'Appearance', "The chat's name instead of tabs"),
   // F37c: a job started from a chat is a card in it (src/athena/managed/job-card.tsx). Independent of F37. No entries:
   // the window asks the row's own flag.
   row('F37c', 'keep', 'Chat', 'Job cards in the chat'),
+  // F37d: a project's overview, as the user writes it on the project's page (the fork's `hermes_cli/athena_overview.py`).
+  // Off, the page has no overview and chats are told none (`athena.overview.enabled` in managed scope); what was written
+  // is kept. It needs Athena's folders (F18). An overview that Athena writes by itself (F37 slice 28) sends chats to a
+  // model: it needs a row of its own, off at first.
+  row('F37d', 'keep', 'Projects', 'Projects: overview', [...rpc('overview.*')]),
   // F18: project folders. Two rows, both on by default; an admin can turn either off per role. The names are in
   // `project-folders-types.ts`. They sit before P10 so that P10, F28, F27, F23, F19 and F20 stay the last rows.
   // F18p is upstream's Projects as the fork ships it: every project JSON-RPC (`rpc:projects.*`, refused at the

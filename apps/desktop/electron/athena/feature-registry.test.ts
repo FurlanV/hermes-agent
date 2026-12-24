@@ -36,6 +36,7 @@ const LATER_ROWS = [
   'F37',
   'F37b',
   'F37c',
+  'F37d',
   'F18p',
   'F18',
   'F24',
@@ -83,6 +84,20 @@ describe('the feature registry', () => {
     expect(FEATURE_ROWS.find(row => row.id === 'R02')).toMatchObject({ area: 'Install', entries: [], mark: 'disable' })
     expect(featureStates({}).flag('R02')).toBe(false)
     expect(featureStates({ features: { R02: 'on' } }).flag('R02')).toBe(true)
+  })
+
+  test('F37d, the overview of a project: on by default, and off it refuses the overview RPCs only', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F37d')).toMatchObject({ area: 'Projects', mark: 'keep' })
+    expect(rowsForEntry('rpc:overview.set')).toEqual(['F37d'])
+    expect(featureEntryFilter({})('rpc:overview.get')).toBe(true)
+
+    const off = featureEntryFilter({ features: { F37d: 'off' } })
+
+    expect([off('rpc:overview.get'), off('rpc:overview.set'), off('rpc:folders.instructions.get')]).toEqual([
+      false,
+      false,
+      true
+    ])
   })
 
   test('P10, Backup & Transfer: backup off by default, on by its flag; the transfer to Hermes Cloud stays S84', () => {
