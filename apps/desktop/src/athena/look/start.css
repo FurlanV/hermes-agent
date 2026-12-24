@@ -59,7 +59,7 @@
 :root[data-athena-look] [data-slot='athena-start-tasks'] {
   display: grid;
   gap: 0.25rem 0.75rem;
-  margin-top: 1.375rem;
+  margin-top: 0.75rem;
   width: 100%;
 }
 
@@ -78,6 +78,7 @@
 
 :root[data-athena-look] [data-slot='athena-starter'] [id$='-line'] {
   font-size: 0.8125rem;
+  line-height: 1.3125rem;
 }
 
 /* The pane's own width, not the window's: a chat can be one of several side by side. */

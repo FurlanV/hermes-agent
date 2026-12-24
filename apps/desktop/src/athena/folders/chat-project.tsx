@@ -53,7 +53,7 @@ export function ChatHeaderProject({ paneId }: { paneId: string }) {
     <span className="flex min-w-12 shrink-[99999] items-center text-(--ui-text-tertiary)" data-slot="chat-project">
       {managed.has(project.id) ? (
         <Button
-          className="min-w-0 shrink font-normal hover:text-foreground [-webkit-app-region:no-drag]"
+          className="min-w-0 shrink font-normal text-(--ui-text-tertiary) hover:text-foreground [-webkit-app-region:no-drag]"
           onClick={() => void openFolderPage(project.id)}
           size="sm"
           type="button"

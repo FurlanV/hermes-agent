@@ -299,15 +299,16 @@ export function ProjectLayout({ name, notice, onRemove, projectId, view }: Proje
 
   useProjectBarMenu(projectId)
 
+  // 2rem at both sides: the scrollbar's room is the rest of the right one.
   return (
     <div className="@container/project h-full overflow-y-auto [scrollbar-gutter:stable]" data-slot="athena-project">
-      <header className="px-8 pt-[calc(var(--titlebar-height)+0.125rem)] pb-4">
+      <header className="ps-8 pe-6 pt-[calc(var(--titlebar-height)+0.125rem)] pb-4">
         <h1 className="text-page-title break-words text-foreground">{name}</h1>
         <p className="mt-0.5 min-h-5 text-body text-(--ui-text-secondary)">{countWords(chats, view)}</p>
       </header>
-      {notice ? <div className="px-8 pb-7">{notice}</div> : null}
+      {notice ? <div className="ps-8 pe-6 pb-7">{notice}</div> : null}
       {ready ? (
-        <div className="grid items-start gap-x-9 gap-y-6 px-8 pb-7 @min-[48rem]/project:grid-cols-[minmax(0,1fr)_16.75rem]">
+        <div className="grid items-start gap-x-9 gap-y-6 ps-8 pe-6 pb-7 @min-[48rem]/project:grid-cols-[minmax(0,1fr)_16.75rem]">
           <ProjectChatBox path={view.folder.path} projectId={projectId} />
           <div className="grid min-w-0 gap-6">
             <ProjectRunning chats={chats} />
