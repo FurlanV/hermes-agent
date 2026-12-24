@@ -13,6 +13,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
+import { $titlebarArrangement } from '@/athena/look/titlebar-tools'
 import { AthenaExpeditionSessionDialog } from '@/athena/managed/expedition-session-dialog'
 import { AthenaExpeditionSubmitDialog } from '@/athena/managed/expedition-submit-dialog'
 import { isFeatureAllowed, useFeatureEntry } from '@/athena/managed/features'
@@ -1251,7 +1252,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
   const shownTool = shownInMode(interfaceMode)
   const paneToolCount = rightTitlebarTools.filter(tool => !tool.hidden && shownTool(tool)).length
   const leftExtraCount = leftTitlebarTools.filter(tool => !tool.hidden && shownTool(tool)).length
-  const clusters = titlebarAppActionsClusterCounts(appActionsSide, leftExtraCount, 0, interfaceMode)
+  const arrangement = useStore($titlebarArrangement)
+  const clusters = titlebarAppActionsClusterCounts(appActionsSide, leftExtraCount, 0, interfaceMode, arrangement)
   const systemToolsWidth = titlebarToolsWidthCss(clusters.right)
 
   const titlebarToolsWidth =

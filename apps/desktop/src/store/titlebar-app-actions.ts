@@ -33,6 +33,8 @@ export const TITLEBAR_FIXED_TOOLS = {
   'flip-panes': { tier: 'advanced' },
   hud: { tier: 'advanced' },
   layout: {},
+  // Athena (F37): the menu that holds layout, HUD and swap sides under the look.
+  more: { tier: 'advanced' },
   'right-sidebar': { tier: 'advanced' },
   settings: {},
   sidebar: {}
@@ -41,20 +43,28 @@ export const TITLEBAR_FIXED_TOOLS = {
 export type TitlebarFixedToolId = keyof typeof TITLEBAR_FIXED_TOOLS
 
 /** The app actions that follow `side`; the sidebar toggle is always left, flip and the right-sidebar toggle always right. */
-const APP_ACTION_IDS: readonly TitlebarFixedToolId[] = ['settings', 'layout', 'hud']
-const RIGHT_FIXED_IDS: readonly TitlebarFixedToolId[] = ['flip-panes', 'right-sidebar']
+export interface TitlebarArrangement {
+  appActions: readonly TitlebarFixedToolId[]
+  rightFixed: readonly TitlebarFixedToolId[]
+}
+
+export const TITLEBAR_ARRANGEMENT: TitlebarArrangement = {
+  appActions: ['settings', 'layout', 'hud'],
+  rightFixed: ['flip-panes', 'right-sidebar']
+}
 
 /** Button counts for the two titlebar clusters, for the mode that is rendering them. */
 export function titlebarAppActionsClusterCounts(
   side: TitlebarAppActionsSide,
   leftExtras = 0,
   rightExtras = 0,
-  mode: InterfaceMode = DEFAULT_INTERFACE_MODE
+  mode: InterfaceMode = DEFAULT_INTERFACE_MODE,
+  arrangement: TitlebarArrangement = TITLEBAR_ARRANGEMENT
 ): { left: number; right: number } {
   const shown = shownInMode(mode)
   const sidebar = 1
-  const appActions = APP_ACTION_IDS.filter(id => shown(TITLEBAR_FIXED_TOOLS[id])).length
-  const rightFixed = RIGHT_FIXED_IDS.filter(id => shown(TITLEBAR_FIXED_TOOLS[id])).length
+  const appActions = arrangement.appActions.filter(id => shown(TITLEBAR_FIXED_TOOLS[id])).length
+  const rightFixed = arrangement.rightFixed.filter(id => shown(TITLEBAR_FIXED_TOOLS[id])).length
 
   if (side === 'left') {
     return { left: sidebar + appActions + leftExtras, right: rightFixed + rightExtras }

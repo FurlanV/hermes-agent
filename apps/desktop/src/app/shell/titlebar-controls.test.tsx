@@ -4,6 +4,8 @@ import { useEffect } from 'react'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { $clientConfig } from '@/athena/managed/client-config'
+import { managedSnapshot } from '@/athena/managed/managed-models-fixture'
 import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
 import { $narrowOverlayPaneIds } from '@/components/pane-shell/narrow-overlay-state'
 import { $narrowViewport } from '@/components/pane-shell/tree/store'
@@ -194,10 +196,13 @@ describe('TitlebarControls fixed clusters', () => {
 
 describe('titlebar app-action cluster', () => {
   beforeEach(() => {
+    // Hermes' own arrangement; the one of the Athena look is tested in src/athena/look/titlebar-tools.test.tsx.
+    $clientConfig.set({ ...managedSnapshot([]), variant: 'stock' })
     vi.stubGlobal('hermesDesktop', { ...window.hermesDesktop, hud: { open: vi.fn() } })
   })
 
   afterEach(() => {
+    $clientConfig.set(null)
     $narrowViewport.set(false)
     $narrowOverlayPaneIds.set(new Set())
     setTitlebarAppActionsSide('right')

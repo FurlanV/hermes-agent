@@ -354,6 +354,10 @@ and the right-sidebar toggle sit on the right; haptics remain in settings.
 In Simple interface mode only sidebar, settings and the layout editor render,
 and the reserved cluster width shrinks with them (`TITLEBAR_FIXED_TOOLS` is the
 one table both the buttons and the width reservation read).
+Under the Athena look (`src/athena/look/titlebar-tools.tsx`) the app actions are
+Settings and, in Advanced, a "More" menu with layout editor, swap sides, HUD and
+Reset layout, each named and with its shortcut; only the right-sidebar toggle
+stays fixed on the right. A new title bar action goes in that menu.
 Holding Cmd (Ctrl off macOS) reveals small slot numbers over the target strip's
 status dots after 400ms, without changing tab widths. Hints follow the same
 binding and hovered/focused-zone resolver as the number shortcuts.
