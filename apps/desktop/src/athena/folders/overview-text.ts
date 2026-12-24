@@ -24,6 +24,9 @@ export const OVERVIEW_TEXT = {
     open: 'What still needs an answer',
     question: 'What you want to find out'
   },
+  /** In the question before a chat is deleted. The number stays with its word. */
+  forget: (lines: number) =>
+    `Also remove what Athena wrote from it in the project’s overview (${lines}\u00a0${lines === 1 ? 'line' : 'lines'})`,
   failed: 'The overview could not be saved',
   hideChanges: 'Hide what changed',
   hint: 'One point on each line. A chat that is open reads the change with your next message.',
@@ -37,6 +40,8 @@ export const OVERVIEW_TEXT = {
   moreSources: (count: number) => `+${count} ${count === 1 ? 'source' : 'sources'}`,
   note: 'Every chat in this project reads it',
   notDone: 'That did not work',
+  notForgotten:
+    'The chat was not deleted, because the lines in the overview could not be removed. Try again, or clear the checkbox.',
   notLast: 'Not undone: Athena has changed the overview again. Look at it, then undo.',
   openChat: (title: string) => `Open the chat ${title}`,
   openPage: (name: string) => `Open ${name} in the browser`,

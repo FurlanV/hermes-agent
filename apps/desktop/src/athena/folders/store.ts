@@ -53,7 +53,7 @@ export function isManagedFolder(projectId: string): boolean {
   return $managedFolders.get().has(projectId)
 }
 
-/** A `folders.*` request on the active gateway, for the open profile. */
+/** A `folders.*` request on the active gateway, for the open profile unless `params` names another. */
 export async function foldersRequest<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   let gateway = activeGateway()
 
@@ -65,7 +65,7 @@ export async function foldersRequest<T>(method: string, params: Record<string, u
     throw new Error('Not connected')
   }
 
-  const profile = projectProfile()
+  const profile = params.profile ?? projectProfile()
 
   return gateway.request<T>(method, profile ? { ...params, profile } : params)
 }

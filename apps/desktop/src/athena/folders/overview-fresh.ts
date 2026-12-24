@@ -1,7 +1,7 @@
 /**
  * Keeps the overview on a project's page up to date (F37 slice 28). Athena writes in it in the background and tells
  * nobody, so the page asks: when it opens, when the window gets focus, when a turn of one of the project's chats ends,
- * and every 15 seconds, or every 4 while Athena reads. Not while the page cannot be seen, while the user writes in the
+ * when lines were taken out with a deleted chat, and every 15 seconds, or every 4 while Athena reads. Not while the page cannot be seen, while the user writes in the
  * overview, or while a call of it is under way.
  */
 
@@ -10,7 +10,7 @@ import { type RefObject, useCallback, useEffect, useState } from 'react'
 
 import { $workingSessionIds } from '@/store/session-states'
 
-import { refreshOverview } from './overview'
+import { $overviewsStale, refreshOverview } from './overview'
 import { projectChatsStore } from './project-chats'
 
 export const OVERVIEW_EVERY_MS = 15_000
@@ -69,12 +69,15 @@ export function useFreshOverview({ on, projectId, section, working, writing }: F
       }
     })
 
+    const offStale = $overviewsStale.listen(again)
+
     window.addEventListener('focus', again)
     document.addEventListener('visibilitychange', again)
 
     return () => {
       window.clearInterval(timer)
       offTurns()
+      offStale()
       window.removeEventListener('focus', again)
       document.removeEventListener('visibilitychange', again)
     }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { openSession } from '@/app/open-session'
 import { ChatProjectItem } from '@/athena/folders/chat-project-item'
+import { useForgetChat } from '@/athena/folders/overview-forget'
 import { ChatSessionItems } from '@/athena/managed/chat-session-items'
 import { sayMove } from '@/athena/panel/moved'
 import { PinMenuLabel } from '@/athena/panel/pin-label'
@@ -654,6 +655,7 @@ function useSessionActions({
 
   const deleteDialog = (
     <DeleteSessionDialog
+      chat={{ id: sessionId, profile }}
       onConfirm={() => {
         onDelete?.()
       }}
@@ -667,6 +669,8 @@ function useSessionActions({
 }
 
 interface DeleteSessionDialogProps {
+  // Athena (F37 slice 28): what it wrote from this chat can go with it.
+  chat: { id: string; profile?: string }
   open: boolean
   onOpenChange: (open: boolean) => void
   onConfirm: () => void
@@ -678,19 +682,20 @@ interface DeleteSessionDialogProps {
 // session is irreversible and the desktop used to fire it instantly on click
 // (#61470); this mirrors the CLI's y/N guard. onConfirm is the fire-and-forget
 // delete call; ConfirmDialog owns the busy/done beat and Enter-to-confirm.
-function DeleteSessionDialog({ open, onOpenChange, onConfirm, sessionTitle }: DeleteSessionDialogProps) {
+function DeleteSessionDialog({ chat, open, onOpenChange, onConfirm, sessionTitle }: DeleteSessionDialogProps) {
   const { t } = useI18n()
   const r = t.sidebar.row
+  const forget = useForgetChat(chat, onConfirm)
 
   return (
     <ConfirmDialog
+      {...forget}
       busyLabel={r.deleting}
       confirmLabel={t.common.delete}
       description={r.deleteDesc(sessionTitle)}
       destructive
       doneLabel={r.deleted}
       onClose={() => onOpenChange(false)}
-      onConfirm={onConfirm}
       open={open}
       title={r.deleteTitle}
     />

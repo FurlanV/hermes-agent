@@ -8,7 +8,14 @@ import { $sessions } from '@/store/session'
 import { $sessionStates } from '@/store/session-states'
 
 import { applyFoldersConfig } from './folders-fixture'
-import { $projectOverviews, OVERVIEW_GET_RPC, OVERVIEW_UNDO_RPC, refreshOverview, undoOverview } from './overview'
+import {
+  $projectOverviews,
+  forgetChatLines,
+  OVERVIEW_GET_RPC,
+  OVERVIEW_UNDO_RPC,
+  refreshOverview,
+  undoOverview
+} from './overview'
 import { OVERVIEW_ID as ID, line, overviewAnswer, writer } from './overview-fixture'
 import { OVERVIEW_EVERY_MS, OVERVIEW_WORKING_MS } from './overview-fresh'
 import { ProjectOverviewSection, OVERVIEW_TEXT as TEXT } from './project-overview'
@@ -124,6 +131,16 @@ test('it asks when a turn of one of the project’s chats ends', async () => {
   turn('elsewhere', true)
   turn('elsewhere', false)
   await pass(0)
+  expect(asked()).toBe(2)
+})
+
+test('it asks when lines were taken out with a deleted chat', async () => {
+  await show()
+  request.mockResolvedValueOnce({ lines: 1 })
+  await act(async () => void (await forgetChatLines({ id: 'mine' }, false)))
+  expect(asked()).toBe(1)
+  request.mockResolvedValueOnce({ lines: 1 })
+  await act(async () => void (await forgetChatLines({ id: 'mine' }, true)))
   expect(asked()).toBe(2)
 })
 

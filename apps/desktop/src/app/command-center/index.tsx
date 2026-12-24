@@ -2,6 +2,7 @@ import { compactNumber } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { useForgetChat } from '@/athena/folders/overview-forget'
 import { useFeatureFilter } from '@/athena/managed/features'
 import { LogSearchField, useLogSearch } from '@/components/chat/log-search'
 import { LogTail } from '@/components/chat/log-tail'
@@ -188,6 +189,8 @@ export function CommandCenterView({
 
   const [query, setQuery] = useState('')
   const [pendingDelete, setPendingDelete] = useState<SessionInfo | null>(null)
+  // Athena (F37 slice 28): what it wrote from this chat can go with it.
+  const forget = useForgetChat(pendingDelete, () => void (pendingDelete && onDeleteSession(pendingDelete.id)))
   const [loadMorePending, setLoadMorePending] = useState(false)
   const [status, setStatus] = useState<StatusResponse | null>(null)
   const [logs, setLogs] = useState<string[]>([])
@@ -602,13 +605,13 @@ export function CommandCenterView({
       </OverlaySplitLayout>
       {pendingDelete && (
         <ConfirmDialog
+          {...forget}
           busyLabel={t.sidebar.row.deleting}
           confirmLabel={t.common.delete}
           description={t.sidebar.row.deleteDesc(sessionTitle(pendingDelete))}
           destructive
           doneLabel={t.sidebar.row.deleted}
           onClose={() => setPendingDelete(null)}
-          onConfirm={() => void onDeleteSession(pendingDelete.id)}
           open
           title={t.sidebar.row.deleteTitle}
         />

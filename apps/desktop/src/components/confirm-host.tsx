@@ -47,6 +47,7 @@ export function ConfirmHost() {
           ))}
         </dl>
       )}
+      {shown.children}
     </ConfirmDialog>
   )
 }

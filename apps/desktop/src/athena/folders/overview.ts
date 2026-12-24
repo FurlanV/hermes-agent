@@ -10,10 +10,12 @@
  * - `refreshOverview(id)` asks for it; `saveOverview`, `undoOverview`, `answerSuggestion`, `pauseOverview` and
  *   `readEarlierChats` change it. Changes of a project go one after the other, and an answer that a later call has
  *   overtaken is left out.
+ * - `forgetChatLines(chat, remove)`: what Athena wrote from one chat, before that chat is deleted.
  */
 
 import {
   JsonRpcGatewayError,
+  type OverviewForgetChatResult,
   type OverviewLine,
   type OverviewResult,
   type OverviewSource,
@@ -33,6 +35,7 @@ import { foldersRequest } from './store'
 export type { OverviewLine, OverviewSource, OverviewSuggestion, OverviewUpdate, OverviewWriter }
 
 export const OVERVIEW_FEATURE = 'F37d'
+export const OVERVIEW_FORGET_CHAT_RPC = 'overview.forget_chat'
 export const OVERVIEW_GET_RPC = 'overview.get'
 export const OVERVIEW_PAUSE_RPC = 'overview.pause'
 export const OVERVIEW_READ_EARLIER_RPC = 'overview.read_earlier'
@@ -67,6 +70,9 @@ export class OverviewRefusal extends Error {
 export const $overviewOn = computed($clientConfig, snapshot => rowIsOn(snapshot, OVERVIEW_FEATURE))
 
 export const $projectOverviews = atom<Readonly<Record<string, ProjectOverview>>>({})
+
+/** Counts the times lines were taken out of overviews elsewhere in the app: an overview that is shown asks again. */
+export const $overviewsStale = atom(0)
 
 const isPart = (value: unknown): value is OverviewPart => OVERVIEW_PARTS.includes(value as OverviewPart)
 
@@ -196,4 +202,26 @@ export function pauseOverview(projectId: string, paused: boolean): Promise<Proje
 /** Have Athena read the project's chats from before, too. It does so in the background: the answer says `working`. */
 export function readEarlierChats(projectId: string): Promise<ProjectOverview> {
   return change(projectId, OVERVIEW_READ_EARLIER_RPC)
+}
+
+/** A chat, as a list of chats has it. */
+export interface OverviewChat {
+  id: string
+  profile?: null | string
+}
+
+/** How many lines Athena wrote from this chat alone, in the overview of any project; with `remove`, take them out. */
+export async function forgetChatLines({ id, profile }: OverviewChat, remove: boolean): Promise<number> {
+  const params = { remove, session_id: id }
+
+  const { lines } = await foldersRequest<OverviewForgetChatResult>(
+    OVERVIEW_FORGET_CHAT_RPC,
+    profile ? { ...params, profile } : params
+  )
+
+  if (remove) {
+    $overviewsStale.set($overviewsStale.get() + 1)
+  }
+
+  return lines
 }
