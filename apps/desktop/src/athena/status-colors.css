@@ -27,22 +27,25 @@
 }
 
 :root[data-athena-look] {
-  --status-success: #1b6e3c;
-  --status-success-soft: color-mix(in srgb, #10a060 12%, transparent);
-  --status-warning: #8a5300;
-  --status-warning-soft: color-mix(in srgb, #f0b429 20%, transparent);
-  --status-danger: #b42318;
-  --status-danger-soft: color-mix(in srgb, #e5484d 11%, transparent);
+  --status-success: #157a52;
+  --status-success-soft: #e5f4ed;
+  --status-warning: #855800;
+  --status-warning-soft: #fdf3dc;
+  --status-danger: #b3261e;
+  --status-danger-soft: #fceceb;
+  --status-info-soft: #e8f1f9;
   /* Hermes asks for these two with a fallback and never defines them. */
   --ui-warning: var(--status-warning);
   --ui-danger: var(--status-danger);
 }
 
 :root.dark[data-athena-look] {
-  --status-success: #6fd394;
-  --status-success-soft: color-mix(in srgb, #6fd394 15%, transparent);
-  --status-warning: #f0b858;
-  --status-warning-soft: color-mix(in srgb, #f0b858 15%, transparent);
-  --status-danger: #ff9c94;
-  --status-danger-soft: color-mix(in srgb, #ff9c94 15%, transparent);
+  --status-success: #5ed3a2;
+  --status-success-soft: #123b33;
+  --status-warning: #f0c264;
+  --status-warning-soft: #3a3020;
+  --status-danger: #ff9a93;
+  --status-danger-soft: #40232b;
+  --status-info: #2cc0ea;
+  --status-info-soft: #143653;
 }

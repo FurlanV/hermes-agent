@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { contrastRatio } from '@hermes/shared/color'
+import { contrastRatio, parseColor } from '@hermes/shared/color'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
@@ -189,8 +189,22 @@ test.each(['light', 'dark'] as Mode[])('other skins keep their own text strength
 })
 
 describe.each(['light', 'dark'] as const)('the frame and the sheet of the look (F37) in %s mode', mode => {
-  const css = withoutComments(readFileSync(path.join(src, 'athena/look/sheet.css'), 'utf8'))
-  const look = async (skin: string) => (await paintedTheme(skin, mode)).with(declared(css, ':root[data-athena-look]'))
+  const css = ['sheet.css', 'colors.css']
+    .map(file =>
+      withoutComments(readFileSync(path.join(src, 'athena/look', file), 'utf8')).replaceAll(' !important', '')
+    )
+    .join('\n')
+
+  const look = async (skin: string) => {
+    const painted = await paintedTheme(skin, mode)
+    const roots = mode === 'dark' ? [':root', ':root.dark'] : [':root']
+    const selectors = ['', `[data-hermes-theme='${skin}']`].flatMap(own =>
+      roots.map(r => `${r}[data-athena-look]${own}`)
+    )
+
+    return painted.with(Object.assign({}, ...selectors.map(selector => declared(css, selector))))
+  }
+
   const FRAME = 'var(--athena-frame)'
   const SHEET = 'var(--athena-sheet)'
 
@@ -211,6 +225,33 @@ describe.each(['light', 'dark'] as const)('the frame and the sheet of the look (
 
         expect(painted.contrast(color, layers), `${ink} on ${layers.join(' + ')}`).toBeGreaterThanOrEqual(AA)
       }
+    }
+  })
+
+  test('Athena has the colours of the wireframes', async () => {
+    const painted = await look('athena')
+
+    const wireframe: [layers: string[], light: string, dark: string][] = [
+      [[FRAME], '#f1f4f8', '#081828'],
+      [[SHEET], '#ffffff', '#0d2238'],
+      [[SHEET, 'var(--ui-text-primary)'], '#0b1f33', '#e8f1fa'],
+      [[SHEET, 'var(--ui-text-secondary)'], '#4c5d6f', '#b3c3d3'],
+      [[SHEET, 'var(--ui-text-tertiary)'], '#637385', '#93a6b9'],
+      [[SHEET, 'var(--ui-stroke-tertiary)'], '#e3e8ee', '#1e3852'],
+      [[SHEET, 'var(--ui-bg-quaternary)'], '#f5f7fa', '#122a43'],
+      [[FRAME, 'var(--ui-row-active-background)'], '#e1e8f0', '#17324c'],
+      [[SHEET, 'var(--ui-accent-secondary)'], '#005ba8', '#2cc0ea'],
+      [[SHEET, 'var(--theme-bubble-seed)'], '#e8f1f9', '#143653']
+    ]
+
+    for (const [layers, light, dark] of wireframe) {
+      const want = parseColor(mode === 'dark' ? dark : light)!
+      const got = parseColor(painted.hex(...layers))!
+
+      expect(
+        Math.max(...want.map((channel, i) => Math.abs(channel - got[i]!))),
+        layers.join(' + ')
+      ).toBeLessThanOrEqual(5)
     }
   })
 

@@ -2,6 +2,7 @@
    Not in a cascade layer, so a rule here wins over Tailwind's classes without `!important`.
    One file per part of the app; look-css.test.ts checks the selectors. */
 
+@import './colors.css';
 @import './composer.css';
 @import './conversation.css';
 @import './nav.css';

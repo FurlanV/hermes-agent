@@ -1,0 +1,58 @@
+/* The colours of the wireframes (F37). The first two blocks are shares of the theme's text and accent colours, so every
+   theme gets them; with Athena's own they come out as the wireframes' hex values, given beside each. */
+:root[data-athena-look] {
+  --ui-text-primary: var(--ui-base);
+  /* #4c5d6f */
+  --ui-text-secondary: color-mix(in srgb, var(--ui-accent) 4.5%, color-mix(in srgb, var(--ui-base) 72%, transparent));
+  /* #637385, and a little darker: 4.5:1 on the selected row too. */
+  --ui-text-tertiary: color-mix(in srgb, var(--ui-accent) 6.5%, color-mix(in srgb, var(--ui-base) 63%, transparent));
+  --ui-text-quaternary: var(--ui-text-tertiary);
+  /* Every line, #e3e8ee. */
+  --ui-stroke-secondary: color-mix(in srgb, var(--ui-accent) 4.5%, color-mix(in srgb, var(--ui-base) 7%, transparent));
+  --ui-stroke-tertiary: var(--ui-stroke-secondary);
+  --sidebar-edge-border: var(--ui-stroke-secondary);
+  /* Quiet fills: buttons, fields and boxes, #f5f7fa. */
+  --ui-bg-quaternary: color-mix(in srgb, var(--ui-accent) 2.5%, color-mix(in srgb, var(--ui-base) 1.5%, transparent));
+  --ui-bg-quinary: var(--ui-bg-quaternary);
+  /* A row that is open or under the pointer, #e1e8f0. */
+  --ui-row-active-background: color-mix(
+    in srgb,
+    var(--ui-accent) 4.5%,
+    color-mix(in srgb, var(--ui-base) 2.5%, transparent)
+  );
+  --ui-row-hover-background: var(--ui-row-active-background);
+  --ui-control-active-background: var(--ui-row-active-background);
+  --ui-control-hover-background: var(--ui-row-active-background);
+  --athena-button: var(--ui-bg-quaternary);
+}
+
+:root.dark[data-athena-look] {
+  /* #b3c3d3, #93a6b9, #1e3852, #122a43 and #17324c. */
+  --ui-text-secondary: color-mix(in srgb, var(--ui-accent) 4.5%, color-mix(in srgb, var(--ui-base) 79%, transparent));
+  --ui-text-tertiary: color-mix(in srgb, var(--ui-accent) 4.5%, color-mix(in srgb, var(--ui-base) 64.5%, transparent));
+  --ui-stroke-secondary: color-mix(in srgb, var(--ui-accent) 5%, color-mix(in srgb, var(--ui-base) 8.5%, transparent));
+  --ui-bg-quaternary: color-mix(in srgb, var(--ui-accent) 3.5%, color-mix(in srgb, var(--ui-base) 2%, transparent));
+  --ui-row-active-background: color-mix(
+    in srgb,
+    var(--ui-accent) 9%,
+    color-mix(in srgb, var(--ui-base) 5%, transparent)
+  );
+  --athena-button: var(--ui-row-active-background);
+}
+
+/* Athena's own theme, as long as the user has not picked another accent. The theme writes these on <html> itself, so
+   they need `!important`. The dark accent and page are a step lighter than the brand's, which are for print. */
+:root[data-athena-look][data-hermes-theme='athena'] {
+  --theme-bubble-seed: #e8f1f9 !important;
+  --look-frame: #f1f4f8 !important;
+}
+
+:root.dark[data-athena-look][data-hermes-theme='athena'] {
+  --theme-bubble-seed: #143653 !important;
+  --look-frame: #081828 !important;
+  --look-sheet: #0d2238 !important;
+  --theme-primary: #2cc0ea !important;
+  --theme-midground: #2cc0ea !important;
+  --dt-primary-foreground: #06182a !important;
+  --ui-row-active-background: #17324c;
+}
