@@ -108,6 +108,7 @@ async function renderPage(tools: Record<string, unknown> = TOOLS) {
 }
 
 async function expandSources(card: HTMLElement) {
+  fireEvent.click(within(card).getByRole('button', { name: 'Disease evidence' })) // the row's details hold the sources
   await act(async () => {
     fireEvent.click(within(card).getByRole('button', { name: /^Sources \(3\)$/ }))
   })
@@ -207,6 +208,7 @@ describe('the Capabilities page', { timeout: 30_000 }, () => {
     await renderPage()
     const echo = (await screen.findByText(BUNDLED_CATALOG.entries['stub-echo'].title)).closest<HTMLElement>('[data-slot="athena-catalog-card"]')!
 
+    fireEvent.click(within(echo).getByRole('button', { expanded: false }))
     expect(within(echo).queryByRole('button', { name: /Sources/ })).toBeNull()
     expect(echo.querySelector('[data-slot="athena-catalog-parts"]')).toBeNull()
   })

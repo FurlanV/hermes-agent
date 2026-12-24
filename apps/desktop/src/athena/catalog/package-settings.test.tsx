@@ -88,7 +88,7 @@ async function openDetails() {
   })
   const card = await screen.findByText('Settings echo')
   const root = card.closest<HTMLElement>('[data-slot="athena-catalog-card"]')!
-  await act(async () => fireEvent.click(within(root).getByRole('button', { name: 'Details' })))
+  await act(async () => fireEvent.click(within(root).getByRole('button', { name: 'Settings echo' })))
 
   return root
 }

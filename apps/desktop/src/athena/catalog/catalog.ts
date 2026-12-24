@@ -488,12 +488,12 @@ export function statusBanner(entry: CatalogEntry): null | { kind: 'deprecated' |
   return null
 }
 
-/** The card's "Sends:" line: what leaves the laptop, from the entry's reviewed permissions. */
-export function sendsLine(entry: CatalogEntry): string {
-  const data = entry.permissions.data.filter(Boolean)
+/** What leaves the laptop, from the entry's reviewed permissions; null: nothing beyond the chat. */
+export const sentData = (entry: CatalogEntry): null | string =>
+  entry.permissions.data.filter(text => text?.trim()).join('; ') || null
 
-  return data.length ? `Sends: ${data.join('; ')}` : 'Sends: nothing beyond your chat'
-}
+/** The card's "Sends:" line. */
+export const sendsLine = (entry: CatalogEntry): string => `Sends: ${sentData(entry) ?? 'nothing beyond your chat'}`
 
 const SETTING_TYPES: ReadonlySet<string> = new Set(['choice', 'number', 'text', 'toggle'])
 

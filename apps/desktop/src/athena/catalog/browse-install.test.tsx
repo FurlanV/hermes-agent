@@ -142,7 +142,7 @@ describe('Browse and Installed', { timeout: 30_000 }, () => {
     expect(within(card('files')!).getByText('Built-in')).toBeTruthy()
     expect(within(card('files')!).queryByRole('button', { name: /Install/ })).toBeNull()
 
-    fireEvent.click(within(remote).getByRole('button', { name: 'Details' }))
+    fireEvent.click(within(remote).getByRole('button', { name: 'Remote echo' }))
     expect(within(remote).getByText('echo, reverse')).toBeTruthy()
     expect(within(remote).getByText(/Echo "hello" back to me\./)).toBeTruthy()
     expect(remote.querySelector('[data-slot="athena-catalog-scopes"]')?.textContent).toContain('Reverse (public)')
@@ -179,7 +179,9 @@ describe('Remove, deprecated and withdrawn (F03 slice 21)', { timeout: 30_000 },
     await browse()
     await act(async () => fireEvent.click(within(card('remote-echo')!).getByRole('button', { name: 'Install Remote echo' })))
     await act(async () => fireEvent.click(screen.getByRole('tab', { name: 'Installed' })))
+    fireEvent.click(within(card('files')!).getByRole('button', { name: 'Files' }))
     expect(within(card('files')!).queryByRole('button', { name: /Remove/ })).toBeNull()
+    fireEvent.click(within(card('remote-echo')!).getByRole('button', { name: 'Remote echo' }))
     await act(async () => fireEvent.click(within(card('remote-echo')!).getByRole('button', { name: 'Remove Remote echo' })))
     expect(tools.package).toHaveBeenLastCalledWith('remote-echo', 'remove')
     await waitFor(() => expect(cardIds()).not.toContain('remote-echo'))

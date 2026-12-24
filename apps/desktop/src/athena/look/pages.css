@@ -1,4 +1,4 @@
-/* Athena's HPC and Expedition pages (F37 slice 09). */
+/* Athena's own pages (F37 slices 09 and 10): HPC, Expedition and Capabilities. */
 
 /* A section's own controls ("Only from Athena", Refresh, "Empty trash") sit at the right of its title. */
 :root[data-athena-look] [data-slot='athena-page-section'] {
@@ -43,4 +43,11 @@
 :root[data-athena-look] [data-slot='athena-page-sections']:not(:has([data-short] li:nth-child(4))) > [data-short] {
   flex-basis: 23rem;
   align-content: start;
+}
+
+/* Capabilities: the learned skills follow the tools' rows, a hairline above each and no box. */
+:root[data-athena-look] [data-slot='athena-learned-skills'] [data-skill] {
+  border-width: 1px 0 0;
+  border-radius: 0;
+  padding: 0.5rem 0 0;
 }

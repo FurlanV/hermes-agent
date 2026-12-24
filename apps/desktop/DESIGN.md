@@ -440,6 +440,13 @@ the time in words from `job-time.ts` ("12 min, limit 2 h", never a bar), then th
 between rows, no box; under 30rem a row stacks. Refresh is an icon button with its name as tooltip
 (`JobsRefreshButton`), at the right of the section's title. The cluster's own words go in tooltips and details.
 
+## Tools on the Capabilities page
+
+Installed and Browse draw a tool as one row (`CatalogRow` in `src/athena/catalog/catalog-page.tsx`): icon, name,
+summary, switch, with hairlines and no box. The name is the button that opens the details in place. "Sends:" is on the
+row, at most two lines, whenever data leaves the laptop; all of it is in the details. Whatever needs the user (an
+update to review, a key, withdrawn, suspended) is under the row and never waits in the details.
+
 ## Chat, tools & boot surfaces
 
 - The transcript and composer are built on `@assistant-ui/react`. Extend the
