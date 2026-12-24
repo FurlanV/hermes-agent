@@ -16,11 +16,11 @@ import { $routeRequest } from '@/store/recovery-requests'
 import { _resetLegacyDiscardForTests } from '@/store/session'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
-import type { ExpeditionState } from '../../../electron/athena/expedition-types'
+import { EXPEDITION_NETWORK_SENTENCE, type ExpeditionState } from '../../../electron/athena/expedition-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { useAppRouteGuard } from './entry-point-guards'
-import { $expedition } from './expedition'
+import { $expedition, $expeditionTest } from './expedition'
 import { EXPEDITION_JOBS, installExpeditionJobsSections } from './expedition-jobs-section'
 import {
   $expeditionPageOn,
@@ -30,6 +30,9 @@ import {
   ExpeditionPage,
   installExpeditionPage
 } from './expedition-page'
+import { EXPEDITION_SETTINGS } from './expedition-settings'
+import { EXPEDITION_SETTINGS_HREF } from './expedition-settings-page'
+import { expeditionStatusSentence } from './expedition-status-item'
 import { EXPEDITION_PAGE_PACE_MS, useExpeditionPageReads } from './expedition-view'
 import { installFeaturePolicy } from './feature-policy'
 import { HPC_PAGE } from './hpc-page'
@@ -168,6 +171,7 @@ afterEach(() => {
   offs = []
   $clientConfig.set(null)
   $expedition.set(null)
+  $expeditionTest.set({ running: false })
   $routeRequest.set(null)
   clearNotifications()
   vi.useRealTimers()
@@ -392,14 +396,91 @@ describe('the page', () => {
     expect(screen.getAllByRole('button', { name: EXPEDITION_JOBS.output }).length).toBeGreaterThan(0)
   })
 
-  test('with no key the page says so and asks nothing', async () => {
-    await boot()
-    $expedition.set({ ...STATE, connection: undefined, key: { canSave: true, saved: false } })
-    await show()
+  // F37 slice 08: before setup, one card and one button.
+  describe('before setup', () => {
+    const { setup } = EXPEDITION_PAGE
+    const NO_KEY: ExpeditionState = { ...STATE, connection: undefined, key: { canSave: true, saved: false } }
+    const UNCHECKED: ExpeditionState = { ...STATE, connection: undefined }
 
-    expect(screen.getByTestId('athena-expedition-page-notice').textContent).toContain(EXPEDITION_PAGE.notSetUp)
-    expect(view.overview).not.toHaveBeenCalled()
-    expect(view.jobs).not.toHaveBeenCalled()
+    const card = () => screen.queryByTestId('athena-setup-card')
+    const steps = () => within(card()!).getAllByRole('listitem')
+    const buttons = () => within(screen.getByTestId('athena-expedition-page')).getAllByRole('button')
+
+    test('with no key: the steps, the network it needs and one button to Settings; nothing is asked', async () => {
+      await boot()
+      $expedition.set(NO_KEY)
+      await show()
+
+      expect(card()!.textContent).toContain(EXPEDITION_NETWORK_SENTENCE)
+      expect(steps().map(step => step.dataset.done)).toEqual(['false', 'false'])
+      // No "Pause agent" and no second settings button.
+      expect(buttons().map(button => button.textContent)).toEqual([setup.keyAction])
+      expect(screen.queryByTestId('athena-expedition-page-state')).toBeNull()
+      expect(screen.queryByTestId('athena-expedition-page-notice')).toBeNull()
+      expect(view.overview).not.toHaveBeenCalled()
+      expect(view.jobs).not.toHaveBeenCalled()
+
+      await press(setup.keyAction)
+      expect($routeRequest.get()?.path).toBe(EXPEDITION_SETTINGS_HREF)
+    })
+
+    test('a key saved: its step is ticked, and the one button checks it; then the page is there', async () => {
+      await boot()
+      $expedition.set(UNCHECKED)
+
+      const test = vi.fn(async () => ({ ok: true, state: STATE, username: 'researcher1' }))
+      Object.assign((window as unknown as { athenaDesktop: object }).athenaDesktop, { expedition: { test } })
+      await show()
+
+      expect(steps().map(step => step.dataset.done)).toEqual(['true', 'false'])
+      expect(buttons().map(button => button.textContent)).toEqual([setup.checkAction])
+      expect(test).not.toHaveBeenCalled()
+
+      await press(setup.checkAction)
+      await flush()
+      expect(test).toHaveBeenCalledTimes(1)
+      expect(card()).toBeNull()
+      expect(screen.getByRole('button', { name: EXPEDITION_PAGE.pause })).not.toBeNull()
+    })
+
+    test('a check main did not answer is said in the card', async () => {
+      await boot()
+      $expedition.set(UNCHECKED)
+      Object.assign((window as unknown as { athenaDesktop: object }).athenaDesktop, {
+        expedition: { test: vi.fn(async () => {
+          throw new Error('gone')
+        }) }
+      })
+      await show()
+      await press(setup.checkAction)
+
+      expect(within(card()!).getByRole('alert').textContent).toBe(EXPEDITION_SETTINGS.testFailed)
+    })
+
+    test('no workbench named: the first step is the administrator`s, and there is still one button', async () => {
+      await boot()
+      $expedition.set({ ...NO_KEY, baseUrl: null })
+      await show()
+
+      expect(steps()[0]!.textContent).toContain(EXPEDITION_SETTINGS.notConfiguredHint)
+      expect(buttons().map(button => button.textContent)).toEqual([EXPEDITION_PAGE.openSettings])
+    })
+
+    test.each<[string, ExpeditionState]>([
+      ['a refused key', { ...STATE, connection: undefined, key: { canSave: true, refused: true, saved: true } }],
+      ['a lost connection', { ...STATE, connection: { failure: 'unreachable', state: 'unreachable' } }],
+      ['the check at launch', { ...STATE, connection: { state: 'checking' } }]
+    ])('%s is not a setup step: the page keeps its own words', async (_name, next) => {
+      await boot()
+      $expedition.set(next)
+      await show()
+
+      expect(card()).toBeNull()
+      expect(screen.getByTestId('athena-expedition-page-state').textContent).toBe(expeditionStatusSentence(next))
+      expect(screen.queryByTestId('athena-expedition-page-notice')?.textContent.includes(EXPEDITION_PAGE.keyRefused)).toBe(
+        next.key.refused
+      )
+    })
   })
 })
 

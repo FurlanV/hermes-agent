@@ -8,8 +8,8 @@
  *   path (in-app links and OS deep links too) and the row is not there.
  * - The header follows `$expedition`, as the status item does: the state in words, the workbench's user, the
  *   workbench's address, "Pause agent" or "Resume agent", and "Expedition settings" (Settings › Expedition).
- * - With no workbench or no key the page says so and offers "Open Expedition settings"; a refused key says so too. The
- *   sections then ask nothing.
+ * - Until a key is saved and checked once, the page has the title and the setup card (setup-card.tsx). A refused key is
+ *   not a setup step: the page says so, and the sections ask nothing.
  * - The sections are added with `registerExpeditionPageSection`, with no edit here: the overview (10) and Jobs and runs
  *   (20) in slice 35 (expedition-jobs-section.tsx), Agent sessions (30) and Trash (40) in slice 36
  *   (expedition-sessions-section.tsx). Each is told whether main has a key it may send and the role's
@@ -30,13 +30,23 @@ import { requestRoute } from '@/store/recovery-requests'
 import { SIDEBAR_NAV_PREFS_AREA, type SidebarNavPrefsContribution } from '@/store/sidebar-nav'
 
 import type { ExpeditionLevel } from '../../../electron/athena/expedition-config'
+import { EXPEDITION_NETWORK_SENTENCE } from '../../../electron/athena/expedition-types'
 import { EXPEDITION_PAGE_ROUTE } from '../../../electron/athena/expedition-view-types'
 
-import { $expedition, $expeditionOn, type ExpeditionState, pauseExpedition } from './expedition'
+import {
+  $expedition,
+  $expeditionOn,
+  $expeditionTest,
+  type ExpeditionState,
+  pauseExpedition,
+  testExpedition
+} from './expedition'
+import { EXPEDITION_SETTINGS } from './expedition-settings'
 import { openExpeditionSettings } from './expedition-settings-page'
 import { EXPEDITION_STATUS_DOT, expeditionItemState, expeditionStatusSentence } from './expedition-status-item'
 import { $expeditionLevel } from './expedition-view'
 import { HPC_PAGE_ID } from './hpc-page'
+import { SetupCard, SetupHeader } from './setup-card'
 
 export { EXPEDITION_PAGE_ROUTE }
 
@@ -47,13 +57,23 @@ export const EXPEDITION_PAGE = {
   address: 'Workbench',
   keyRefused:
     'The workbench refused the saved key, so Athena does not send it. Make a new key and save it, or test this one, in Settings.',
-  notSetUp: 'Expedition is not set up yet. Save your workbench key in Settings to use it.',
   openSettings: 'Open Expedition settings',
   pause: 'Pause agent',
   pauseFailed: 'Athena could not change the pause. Try again.',
   pausedHint: "The agent's Expedition tools are paused. This page still works: it is yours.",
   resume: 'Resume agent',
   settings: 'Expedition settings',
+  setup: {
+    check: 'Check that it works',
+    checkAction: 'Check the key',
+    checkHint: 'Athena asks the workbench once whether it takes the key.',
+    checking: 'Checking…',
+    key: 'Save your workbench key',
+    keyAction: 'Add workbench key',
+    keyHint: 'The Settings page shows how to make a key.',
+    title: 'Set up Expedition',
+    workbench: 'Your administrator names the workbench'
+  },
   title: 'Expedition',
   user: 'User name'
 } as const
@@ -191,7 +211,49 @@ function ExpeditionPageHeader({ state }: { state: ExpeditionState }) {
   )
 }
 
-/** A line of the page with one button: not set up, or the key refused. */
+/** Set up: a workbench, a saved key, and the workbench was asked about it (whatever it answered). */
+const expeditionSetUp = (state: ExpeditionState): boolean =>
+  !['not_checked', 'not_set_up'].includes(expeditionItemState(state))
+
+/** What the page shows until then: the key, then the first check. */
+function ExpeditionSetup({ state }: { state: ExpeditionState }) {
+  const { setup } = EXPEDITION_PAGE
+  const test = useStore($expeditionTest)
+  const saved = state.key.saved
+
+  return (
+    <SetupCard
+      error={saved && test.outcome === 'error' ? EXPEDITION_SETTINGS.testFailed : null}
+      note={EXPEDITION_NETWORK_SENTENCE}
+      steps={[
+        // Only while there is none: the user cannot do this one, and a key is of no use before it.
+        ...(state.baseUrl === null
+          ? [
+              {
+                action: EXPEDITION_PAGE.openSettings,
+                done: false,
+                hint: EXPEDITION_SETTINGS.notConfiguredHint,
+                label: setup.workbench,
+                run: openExpeditionSettings
+              }
+            ]
+          : []),
+        { action: setup.keyAction, done: saved, hint: setup.keyHint, label: setup.key, run: openExpeditionSettings },
+        {
+          action: test.running ? setup.checking : setup.checkAction,
+          busy: test.running,
+          done: false,
+          hint: setup.checkHint,
+          label: setup.check,
+          run: () => void testExpedition()
+        }
+      ]}
+      title={setup.title}
+    />
+  )
+}
+
+/** A line of the page with one button: the key was refused. */
 function ExpeditionPageNotice({ text }: { text: string }) {
   return (
     <div
@@ -218,14 +280,15 @@ export function ExpeditionPage() {
   }
 
   const ready = expeditionPageReady(state)
+  const setUp = expeditionSetUp(state)
 
   return (
     <PageSearchShell data-testid="athena-expedition-page" searchHidden>
       <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
-        <ExpeditionPageHeader state={state} />
+        {setUp ? <ExpeditionPageHeader state={state} /> : <SetupHeader title={EXPEDITION_PAGE.title} />}
         <div className="flex flex-col gap-6 px-6 pb-6">
-          {state.baseUrl === null || !state.key.saved ? (
-            <ExpeditionPageNotice text={EXPEDITION_PAGE.notSetUp} />
+          {!setUp ? (
+            <ExpeditionSetup state={state} />
           ) : (
             <>
               {state.key.refused ? <ExpeditionPageNotice text={EXPEDITION_PAGE.keyRefused} /> : null}

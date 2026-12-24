@@ -478,7 +478,10 @@ describe('the Jobs section of the HPC page', () => {
   })
 
   test('not connected: the section says so in one line, with no Connect of its own, and no list is read', async () => {
-    await boot({ cluster: { signedIn: false } })
+    await boot()
+    // Connected before, so the page is past its setup card.
+    await act(async () => cluster.set({ signedIn: false }))
+    view.api.jobs.mockClear()
     await show()
 
     const section = screen.getByTestId('athena-hpc-jobs-not-connected')

@@ -1,11 +1,11 @@
 // F20 slice 05: the HPC page. A row "HPC" in the left navigation, below Artifacts, opens a page at `/hpc`; the row
 // lights up while the page is open, and a reload goes back to the page. The header follows the connection as the
-// status item does (the state in words, the user name, the login host, "Pause agent", "HPC settings"). Not set up,
-// the page offers "Open HPC settings"; not connected, a Connect button, and it asks the cluster nothing. Later
-// slices add sections with `registerHpcPageSection`. The status item's popover gains "Open HPC". With row F19 or
+// status item does (the state in words, the user name, the login host, "Pause agent", "HPC settings"). Until it is
+// set up the page has the title and one card with the steps and one button (F37 slice 08); not connected later on, a
+// Connect button, and it asks the cluster nothing. Later slices add sections with `registerHpcPageSection`. The status item's popover gains "Open HPC". With row F19 or
 // F20 off, or in a stock build, there is no row, no page and no "Open HPC", and `/hpc` does not open.
 // Main is a stand-in (`window.athenaDesktop.hpcCluster`). The sidebar, the restore and the status bar are the app's.
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -113,6 +113,8 @@ interface Setup {
   cluster?: Parameters<typeof fakeCluster>[0]
   f19?: 'off'
   f20?: 'off'
+  /** The user has not connected since the cluster was set up. Default: they have, once. */
+  fresh?: true
   variant?: 'stock'
 }
 
@@ -145,6 +147,18 @@ async function boot(setup: Setup = {}) {
   offs = [installFeaturePolicy(), installModelPolicy(), installHpcStatusItem(), installHpcPage()]
   setClientConfigSnapshot(snapshot(setup))
   await flush()
+
+  const { saved = true, signedIn = false } = setup.cluster ?? {}
+
+  await act(async () => {
+    if (setup.fresh) {
+      cluster.set({ saved: false })
+      cluster.set({ saved })
+    } else if (saved && !signedIn) {
+      cluster.set({ signedIn: true })
+      cluster.set({ signedIn: false })
+    }
+  })
 }
 
 const change = (setup: Setup) => act(async () => setClientConfigSnapshot(snapshot(setup)))
@@ -441,19 +455,59 @@ describe('the page', () => {
     expect($routeRequest.get()?.path).toBe(HPC_SETTINGS_HREF)
   })
 
-  test('not set up: the page says so and offers "Open HPC settings"; no pause, no Connect, no section', async () => {
+  const card = () => screen.queryByTestId('athena-setup-card')
+  const steps = () => within(card()!).getAllByRole('listitem')
+  const buttons = () => within(screen.getByTestId('athena-hpc-page')).getAllByRole('button')
+
+  test('not set up: one card and one button, which opens the settings; no state, no pause, no section', async () => {
     const Section = vi.fn(() => null)
     await boot({ cluster: { saved: false } })
     offs.push(registerHpcPageSection({ id: 'jobs', order: 10, Section, title: 'Jobs' }))
     show()
 
-    expect(notice()?.textContent).toContain(HPC_PAGE.notSetUp)
-    expect(screen.queryByRole('button', { name: HPC_STATUS.pause })).toBeNull()
-    expect(screen.queryByRole('button', { name: HPC_STATUS.connect })).toBeNull()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(HPC_PAGE.title)
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(HPC_PAGE.setup.title)
+    expect(steps().map(step => step.dataset.done)).toEqual(['false', 'false'])
+    expect(screen.queryByTestId('athena-hpc-page-state')).toBeNull()
+    expect(notice()).toBeNull()
     expect(Section).not.toHaveBeenCalled()
+    expect(buttons().map(button => button.textContent)).toEqual([HPC_PAGE.setup.folderAction])
 
-    await press(HPC_PAGE.openSettings)
+    await press(HPC_PAGE.setup.folderAction)
     expect($routeRequest.get()?.path).toBe(HPC_SETTINGS_HREF)
+  })
+
+  test('the folder added: its step is ticked, and the one button connects', async () => {
+    await boot({ fresh: true })
+    show()
+
+    expect(steps().map(step => step.dataset.done)).toEqual(['true', 'false'])
+    expect(steps()[0]!.textContent).toContain('(done)')
+    expect(buttons().map(button => button.textContent)).toEqual([HPC_PAGE.setup.connect])
+    expect(cluster.api.test).not.toHaveBeenCalled()
+
+    await press(HPC_PAGE.setup.connect)
+    expect(cluster.api.test).toHaveBeenCalledTimes(1)
+    expect($localModelsDialog.get().open).toBe(true)
+  })
+
+  test('connected once, it is set up: a later sign-out is not a setup step, and deleted settings are', async () => {
+    await boot({ fresh: true })
+    show()
+    expect(card()).not.toBeNull()
+
+    await act(async () => cluster.set({ signedIn: true }))
+    expect(card()).toBeNull()
+    expect(state().getAttribute('data-athena-hpc-state')).toBe('connected')
+
+    await act(async () => cluster.set({ signedIn: false }))
+    expect(card()).toBeNull()
+    expect(notice()?.textContent).toContain(HPC_PAGE.notConnected)
+
+    await act(async () => cluster.set({ saved: false }))
+    expect(card()).not.toBeNull()
+    await act(async () => cluster.set({ saved: true }))
+    expect(steps().map(step => step.dataset.done)).toEqual(['true', 'false'])
   })
 
   test('not connected: a Connect button, and the page asks the cluster nothing', async () => {

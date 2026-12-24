@@ -8,8 +8,8 @@
  *   that row (entry-point-guards.ts).
  * - The header follows `$hpcConnection`, as the status item does: the state in words, the user name, the login
  *   host, "Pause agent" or "Resume agent", and "HPC settings" (Settings › HPC cluster).
- * - Not set up, the page says so and offers "Open HPC settings". Not connected, it shows a Connect button. The page
- *   itself asks the cluster nothing; what it shows is what main already sends.
+ * - Not set up, the page has the title and the setup card (setup-card.tsx): add your project folder, then connect.
+ *   Not connected later on, it shows a Connect button. The page itself asks the cluster nothing; what it shows is what main already sends.
  * - Later slices add the sections (Jobs, Agent sessions, Trash) with `registerHpcPageSection`, with no edit here.
  *   Each section is told whether the HPC is connected, and asks the cluster nothing while it is not.
  * - "Open HPC" in the status item's popover is contributed from here (`HPC_STATUS_AREAS.actions`).
@@ -38,7 +38,7 @@ import { HPC_PAGE_ROUTE } from '../../../electron/athena/hpc-view-types'
 
 import { $clientConfig } from './client-config'
 import { $hpcCluster, $hpcClusterOn } from './hpc-cluster'
-import { $hpcConnection, $hpcViewOn, connectToHpc, pauseHpcAgent } from './hpc-connection'
+import { $hpcConnection, $hpcSetUp, $hpcViewOn, connectToHpc, type HpcConnection, pauseHpcAgent } from './hpc-connection'
 import { openHpcSettings } from './hpc-settings-page'
 import {
   HPC_STATUS,
@@ -47,6 +47,7 @@ import {
   hpcStatusSentence,
   useCloseHpcStatusPopover
 } from './hpc-status-item'
+import { SetupCard, SetupHeader } from './setup-card'
 
 export { HPC_PAGE_ROUTE }
 
@@ -55,10 +56,17 @@ export const HPC_PAGE_ID = 'athena-hpc-page'
 
 export const HPC_PAGE = {
   notConnected: 'You are not connected to the HPC.',
-  notSetUp: 'The HPC cluster is not set up yet. Add your project folder in Settings to use it.',
   open: 'Open HPC',
-  openSettings: 'Open HPC settings',
   settings: 'HPC settings',
+  setup: {
+    connect: 'Connect',
+    connectHint: 'Sign in with your HPC user name and password.',
+    connecting: 'Connecting…',
+    folder: 'Add your project folder',
+    folderAction: 'Add project folder',
+    folderHint: 'The folder on the cluster where Athena works for you.',
+    title: 'Set up HPC'
+  },
   title: 'HPC'
 } as const
 
@@ -188,7 +196,37 @@ function HpcPageHeader() {
   )
 }
 
-/** A line of the page with one button: not set up, or not connected. */
+/** What the page shows until the cluster is set up: the project folder, then the first connection. */
+function HpcSetup({ connection }: { connection: HpcConnection }) {
+  const { setup } = HPC_PAGE
+  const connecting = connection.state === 'connecting'
+
+  return (
+    <SetupCard
+      steps={[
+        {
+          action: setup.folderAction,
+          done: connection.cluster,
+          hint: setup.folderHint,
+          label: setup.folder,
+          run: openHpcSettings
+        },
+        {
+          action: connecting ? setup.connecting : setup.connect,
+          busy: connecting,
+          // Local models may have signed in before the folder was added: it is one sign-in.
+          done: connection.state === 'connected',
+          hint: setup.connectHint,
+          label: setup.connect,
+          run: connectToHpc
+        }
+      ]}
+      title={setup.title}
+    />
+  )
+}
+
+/** A line of the page with one button: not connected, or the connection was lost. */
 function HpcPageNotice({ action, onAction, text }: { action: string; onAction: () => void; text: string }) {
   return (
     <div
@@ -207,6 +245,7 @@ function HpcPageNotice({ action, onAction, text }: { action: string; onAction: (
 export function HpcPage() {
   const on = useStore($hpcPageOn)
   const connection = useStore($hpcConnection)
+  const setUp = useStore($hpcSetUp)
   const sections = useHpcPageSections()
 
   if (!on) {
@@ -218,10 +257,10 @@ export function HpcPage() {
   return (
     <PageSearchShell data-testid="athena-hpc-page" searchHidden>
       <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
-        <HpcPageHeader />
+        {setUp ? <HpcPageHeader /> : <SetupHeader title={HPC_PAGE.title} />}
         <div className="flex flex-col gap-6 px-6 pb-6">
-          {!connection.cluster ? (
-            <HpcPageNotice action={HPC_PAGE.openSettings} onAction={openHpcSettings} text={HPC_PAGE.notSetUp} />
+          {!setUp ? (
+            <HpcSetup connection={connection} />
           ) : (
             <>
               {connection.state === 'not_connected' || connection.state === 'lost' ? (
