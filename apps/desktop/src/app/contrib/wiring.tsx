@@ -14,6 +14,7 @@ import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEff
 import { useLocation, useNavigate } from 'react-router'
 
 import { $titlebarArrangement } from '@/athena/look/titlebar-tools'
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { AthenaChatSessionDialog } from '@/athena/managed/chat-session-dialog'
 import { AthenaExpeditionSessionDialog } from '@/athena/managed/expedition-session-dialog'
 import { AthenaExpeditionSubmitDialog } from '@/athena/managed/expedition-submit-dialog'
@@ -24,6 +25,7 @@ import { AthenaHpcSessionDialog } from '@/athena/managed/hpc-session-dialog'
 import { AthenaLocalModelsDialog } from '@/athena/managed/local-models-dialog'
 import { useManagedReasoningReset } from '@/athena/managed/model-reasoning-reset'
 import { useManagedModelSwitch } from '@/athena/managed/model-switch'
+import { newChatOptions } from '@/athena/managed/new-chat'
 import { formatRefValue } from '@/components/assistant-ui/directive-text'
 import { StartupOverlay } from '@/components/boot-failure-overlay'
 import { ConfirmHost } from '@/components/confirm-host'
@@ -613,7 +615,11 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       const owner = options?.owner
       setWorkspaceScope('sessions')
 
-      if (options?.openTab && mainChatOccupied(activeSessionIdRef.current, $selectedStoredSessionId.get())) {
+      if (
+        options?.openTab &&
+        !$chatNameInsteadOfTabs.get() && // Athena (F37b)
+        mainChatOccupied(activeSessionIdRef.current, $selectedStoredSessionId.get())
+      ) {
         void openNewSessionTile('center', {
           cwd: path,
           listed: false,
@@ -1021,7 +1027,10 @@ export function ContribWiring({ children }: { children: ReactNode }) {
   }, [])
 
   // The tab-strip "+" and ⌘T share one action (see `openNewSessionTab`).
-  const openNewSessionTab = useCallback(() => openNewSessionTabAction(openNewSessionTile), [openNewSessionTile])
+  const openNewSessionTab = useCallback(
+    () => openNewSessionTabAction(openNewSessionTile, () => selectSidebarItem({ action: 'new-session' })),
+    [openNewSessionTile, selectSidebarItem]
+  )
 
   // Archive the selected session (rebindable `session.archive` hotkey).
   const archiveSelectedSession = useCallback(() => {
@@ -1040,7 +1049,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
     archiveSelectedSession,
     openNewSessionTab,
     requestGateway,
-    startFreshSession: startFreshSessionDraft,
+    startFreshSession: () => startFreshSessionDraft(newChatOptions()),
     toggleCommandCenter,
     toggleSelectedPin
   })

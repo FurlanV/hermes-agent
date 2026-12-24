@@ -589,6 +589,8 @@ export const arChrome = {
     notExpressible: 'هذا الترتيب متشابك — لا يمكن تمثيله كتقسيمات متداخلة بعد',
     zoneCount: count => `${count} مناطق`,
     tabCount: count => `${count} تبويبات`,
+    openCount: count => `${count} مفتوحة`,
+    closeItem: title => `إغلاق ${title}`,
     tabActions: title => `إجراءات ${title}`
   },
   contextMenu: {

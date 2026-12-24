@@ -7,6 +7,7 @@
 import { atom, computed, type ReadableAtom } from 'nanostores'
 
 import { SIDEBAR_COLLAPSE_MEDIA_QUERY } from '@/app/layout-constants'
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { setPluginEnabled } from '@/contrib/plugins-store'
 import { registry } from '@/contrib/registry'
 import { translateNow } from '@/i18n'
@@ -2152,7 +2153,13 @@ export function setTreeGroupTabStrip(groupId: string, tabStrip: TabStripMode | u
  * eligibility of any tab verb — the whole point of the command is to reach a
  * zone showing no chrome, so it must not require the chrome it restores.
  */
-const tabStripTargetGroup = () => tabTargetGroup(candidate => shownPanesInGroup(candidate).length > 0)
+const tabStripTargetGroup = () =>
+  tabTargetGroup(
+    candidate =>
+      shownPanesInGroup(candidate).length > 0 &&
+      // Athena (F37b): a chat zone in Simple mode shows a name and has no strip to toggle.
+      !($chatNameInsteadOfTabs.get() && hostsSessionDropTarget(candidate.panes))
+  )
 
 /** Is the toggle's target zone currently showing a strip? Null when no zone
  *  qualifies — the ⌘K row reads this to describe what pressing it will do. */

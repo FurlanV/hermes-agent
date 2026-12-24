@@ -4,6 +4,9 @@ import { useEffect, useState } from 'react'
 
 import { useDebounced } from '@/app/hooks/use-debounced'
 import { ChatWidthSetting } from '@/athena/chat-width-setting'
+import { rowIsOn } from '@/athena/look/look'
+import { CHAT_NAME_FEATURE } from '@/athena/managed/chat-name'
+import { $clientConfig } from '@/athena/managed/client-config'
 import { FeatureGate } from '@/athena/managed/feature-gate'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { SearchField } from '@/components/ui/search-field'
@@ -425,6 +428,8 @@ export function AppearanceSettings({ subpage }: AppearanceSettingsProps = {}) {
   const interfaceMode = useStore($interfaceMode)
   const sessionListDensity = useStore($sessionListDensity)
   const tabStripDefault = useStore($tabStripDefault)
+  // Athena (F37b): Simple mode shows a chat's name instead of tabs.
+  const chatNameRow = rowIsOn(useStore($clientConfig), CHAT_NAME_FEATURE)
   const titlebarAppActionsSide = useStore($titlebarAppActionsSide)
   const zoomPercent = useStore($zoomPercent)
   const chatTextScale = useStore($chatTextScale)
@@ -764,7 +769,7 @@ export function AppearanceSettings({ subpage }: AppearanceSettingsProps = {}) {
                   value={tabStripDefault}
                 />
               }
-              description={a.tabStripDesc}
+              description={chatNameRow ? `${a.tabStripDesc} ${a.tabStripAdvancedOnly}` : a.tabStripDesc}
               id={settingElementId(ids.tabStrip)}
               title={a.tabStripTitle}
             />

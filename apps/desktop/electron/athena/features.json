@@ -1146,6 +1146,14 @@
       "config_keys": []
     },
     {
+      "id": "F37b",
+      "mark": "keep",
+      "default": "on",
+      "area": "Appearance",
+      "title": "The chat's name instead of tabs, in Simple mode",
+      "config_keys": []
+    },
+    {
       "id": "F37c",
       "mark": "keep",
       "default": "on",

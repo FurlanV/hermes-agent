@@ -519,6 +519,7 @@ export const ruOverrides = {
       tabStripTitle: 'Панель вкладок',
       tabStripDesc:
         'Показывать вкладки над зоной. Автоматически скрываются для одной панели, если не открыта другая зона чата или плитки.',
+      tabStripAdvancedOnly: 'Действует в расширенном режиме. В простом режиме вместо вкладок показано название чата.',
       tabStripAuto: 'Авто',
       tabStripAlways: 'Всегда',
       tabStripNever: 'Никогда',
@@ -3564,6 +3565,8 @@ export const ruOverrides = {
     notExpressible: 'эта расстановка зацеплена (pinwheel) — пока не выразима как вложенные разделения',
     zoneCount: count => `${count} ${RU_NOUN(count, 'зона', 'зоны', 'зон')}`,
     tabCount: count => `${count} ${RU_NOUN(count, 'вкладка', 'вкладки', 'вкладок')}`,
+    openCount: count => `Открыто: ${count}`,
+    closeItem: title => `Закрыть «${title}»`,
     tabActions: title => `Действия: ${title}`
   },
   contextMenu: {

@@ -25,7 +25,8 @@ vi.mock('@/store/session-states', () => ({
   setSessionTileWorkspaceScope: (...args: unknown[]) => setSessionTileWorkspaceScope(...args)
 }))
 
-vi.mock('@/store/windows', () => ({
+vi.mock('@/store/windows', async original => ({
+  ...(await original<Record<string, unknown>>()),
   canOpenSessionWindow: () => canOpenSessionWindow(),
   openSessionInNewWindow: (...args: unknown[]) => openSessionInNewWindow(...args)
 }))

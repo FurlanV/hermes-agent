@@ -10,6 +10,7 @@ import {
   olderPageReader
 } from '@/app/chat/transcript-backfill'
 import { defaultNewSessionTarget, prepareDefaultNewSession } from '@/app/session/new-session-route'
+import { newChatOptions } from '@/athena/managed/new-chat'
 import { revealTreePane } from '@/components/pane-shell/tree/store'
 import { setWorkspaceScope } from '@/components/pane-shell/workspace-scope'
 import {
@@ -904,11 +905,11 @@ export function useSessionActions({
   )
 
   const selectSidebarItem = useCallback(
-    (item: SidebarNavItem) => {
+    (item: Partial<SidebarNavItem>) => {
       if (item.action === 'new-session') {
         prepareDefaultNewSession()
         setWorkspaceScope('sessions')
-        startFreshSessionDraft()
+        startFreshSessionDraft(newChatOptions())
 
         return
       }

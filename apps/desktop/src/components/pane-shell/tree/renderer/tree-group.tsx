@@ -24,6 +24,8 @@ import {
 
 import { ShellMenuItems } from '@/app/context-menu/shell-menu-items'
 import { TITLEBAR_DRAG_HANDLE_WIDTH } from '@/app/shell/titlebar'
+import { ChatHeader } from '@/athena/managed/chat-header'
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { useZoneLandmark } from '@/athena/managed/landmarks'
 import { ActionsContextMenu, type MenuKit, renderActionItem } from '@/components/ui/actions-menu'
 import { Codicon } from '@/components/ui/codicon'
@@ -138,7 +140,8 @@ function ZoneMenu({
   minimized?: boolean
   nodeId: string
   /** Whether the strip is on screen — the Hide/Show row toggles against what
-   *  the user can see, not against the stored mode (a zone on auto has none). */
+   *  the user can see, not against the stored mode (a zone on auto has none).
+   *  Undefined = this zone never has one (Athena, F37b): no row. */
   stripVisible?: boolean
   /** Domain verbs for the right-clicked pane, resolved when the menu opens. */
   tabMenuPrefix?: (kit: MenuKit) => ReactNode
@@ -211,7 +214,7 @@ function ZoneMenu({
           )
         })()}
         <kit.Separator />
-        {renderActionItem(kit, {
+        {stripVisible !== undefined && renderActionItem(kit, {
           icon: stripVisible ? 'eye-closed' : 'eye',
           key: 'zone-tabstrip',
           label: (
@@ -476,6 +479,8 @@ export function TreeGroup({
   })
 
   const pageHeader = paneChrome(active).headerContent
+  // Athena (F37b): in Simple mode a chat zone shows its chat's name in place of the strip.
+  const showsName = useStore($chatNameInsteadOfTabs) && !sidebarGroup && !node.minimized && !compactTabs
 
   // What the strip's "+" makes. The pane you are LOOKING AT answers first (a
   // Browser tab makes another Browser, even stacked into the chat strip), then
@@ -554,7 +559,7 @@ export function TreeGroup({
   const stripVisible = tabStripVisibleForZone({
     active: activeId,
     isCollapsePane,
-    mode: node.tabStrip,
+    mode: showsName ? 'always' : node.tabStrip,
     paneFor,
     shown
   })
@@ -572,6 +577,9 @@ export function TreeGroup({
   // A minimized group IS its header, so it shows one regardless.
   const headerVisible =
     !isEmpty && !verticalCollapse && (Boolean(node.minimized) || stripVisible || Boolean(pageHeader))
+
+  // The name sits on the zone's own surface; a page's band keeps the strip's.
+  const nameHeader = headerVisible && showsName && !pageHeader
 
   const topHeaderHeight = titlebarHeight + (tabsBelowControls && headerVisible ? tabStripHeight : 0)
 
@@ -652,7 +660,7 @@ export function TreeGroup({
     minimizeLabel,
     minimized: node.minimized,
     nodeId: node.id,
-    stripVisible,
+    stripVisible: showsName ? undefined : stripVisible,
     tabMenuPrefix: (kit: MenuKit) => paneChrome(paneFor(targetPane())).tabMenuPrefix?.(kit),
     targetPane
   }
@@ -729,7 +737,7 @@ export function TreeGroup({
           bounds, strip refs, focus ownership and split geometry as the body. */}
       {(headerVisible || (topEdge && !verticalCollapse)) && (
         <div
-          className="relative flex min-w-0 shrink-0 bg-(--ui-sidebar-surface-background)"
+          className={cn('relative flex min-w-0 shrink-0', !nameHeader && 'bg-(--ui-sidebar-surface-background)')}
           data-panel-header=""
           style={topEdge ? { height: topHeaderHeight } : undefined}
         >
@@ -756,6 +764,22 @@ export function TreeGroup({
               tabActions={paneId => paneChrome(paneFor(paneId)).tabActions?.()}
               tabs={shown.map(id => ({ id, label: tabLabel(id), title: tabText(id) }))}
             />
+          ) : nameHeader ? (
+            <ZoneMenu {...zoneMenu}>
+              <ChatHeader
+                activeId={activeId}
+                belowControls={tabsBelowControls}
+                data-zone-tabstrip={node.id}
+                inTitlebar={tabsInTitlebar}
+                newTab={ownNewTab(activeId)}
+                onCloseTab={paneId => (closeableTab(paneId) ? () => closeTab(paneId) : undefined)}
+                onPointerDownCapture={() => noteActiveTreeGroup(node.id)}
+                onSelectTab={activateTab}
+                tabActions={paneId => paneChrome(paneFor(paneId)).tabActions?.()}
+                tabs={shown.map(id => ({ id, label: tabLabel(id), title: tabText(id) }))}
+                wrapName={paneChrome(active).tabWrap}
+              />
+            </ZoneMenu>
           ) : headerVisible ? (
             <ZoneMenu {...zoneMenu}>
               <PaneTabStrip

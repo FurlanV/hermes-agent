@@ -699,6 +699,9 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // F37: the Athena look (src/athena/look). While it is on, <html> has `data-athena-look` and look.css applies; off, the
   // Desktop looks as it did before. No entries: the window asks the row's own flag, as for F36.
   row('F37', 'keep', 'Appearance', 'The Athena look'),
+  // F37b: in Simple mode a chat shows its name in place of tabs (src/athena/managed/chat-name.ts). Off, Simple has the
+  // tabs of Advanced again. It does not depend on F37. No entries: the window asks the row's own flag.
+  row('F37b', 'keep', 'Appearance', "The chat's name instead of tabs, in Simple mode"),
   // F37c: a job started from a chat is a card in it (src/athena/managed/job-card.tsx). Independent of F37. No entries:
   // the window asks the row's own flag.
   row('F37c', 'keep', 'Chat', 'Job cards in the chat'),

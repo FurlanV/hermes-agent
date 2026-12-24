@@ -14,6 +14,7 @@
  *   - `window` (⇧⌘-click) — pop into its own window; falls back to `tab` when
  *     the bridge has no session-window support.
  */
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import type { WorkspaceMode } from '@/contrib/types'
 import { $activeSessionId, $selectedStoredSessionId, markSessionRead, requestSessionResume } from '@/store/session'
 import { noteUserSessionOpen } from '@/store/session-open-intent'
@@ -168,7 +169,9 @@ export function openSession(
     // active. Force the tab path so it first focuses an existing target, then
     // spends the scoped blank draft before stacking a new tab.
     spendBlankDraft =
-      Boolean(botWorkspaceScope) || mainChatOccupied($activeSessionId.get(), $selectedStoredSessionId.get())
+      Boolean(botWorkspaceScope) ||
+      // Athena (F37b): without tabs, a chat opens in place of the one in front.
+      (!$chatNameInsteadOfTabs.get() && mainChatOccupied($activeSessionId.get(), $selectedStoredSessionId.get()))
     resolved = spendBlankDraft ? 'tab' : 'in-place'
   }
 

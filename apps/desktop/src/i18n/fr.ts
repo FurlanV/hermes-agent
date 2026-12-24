@@ -1034,6 +1034,7 @@ export const frOverrides = {
       tabStripTitle: "Barre d'onglets",
       tabStripDesc:
         "Affiche les onglets au-dessus d'une zone. Le mode automatique les masque lorsqu'une zone ne contient qu'un seul panneau.",
+      tabStripAdvancedOnly: 'S’applique au mode Avancé. Le mode Simple affiche le nom de la discussion.',
       tabStripAuto: 'Automatique',
       tabStripAlways: 'Toujours',
       tabStripNever: 'Jamais',
@@ -4918,6 +4919,8 @@ export const frOverrides = {
     notExpressible: "cet agencement s'entrelace (roue) — pas encore exprimable comme des divisions imbriquées",
     zoneCount: count => `${count} zones`,
     tabCount: count => `${count} onglet${count === 1 ? '' : 's'}`,
+    openCount: count => `${count} ouverts`,
+    closeItem: title => `Fermer ${title}`,
     tabActions: title => `Actions pour ${title}`
   },
   contextMenu: {

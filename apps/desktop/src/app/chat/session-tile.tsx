@@ -25,6 +25,7 @@ import { blobToDataUrl } from '@/app/session/hooks/use-prompt-actions/utils'
 import { probeStoredSession, resolveStoredSession } from '@/app/session/hooks/use-session-actions/utils'
 import { ModelMenuPanel } from '@/app/shell/model-menu-panel'
 import { ReasoningMenuPanel } from '@/app/shell/reasoning-menu-panel'
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { formatRefValue } from '@/components/assistant-ui/directive-text'
 import { CenteredThreadSpinner } from '@/components/assistant-ui/thread/status'
 import { findGroupOfPane } from '@/components/pane-shell/tree/model'
@@ -961,7 +962,7 @@ const hideWorkspaceTabBar = () => {
 
 const workspaceTabTarget = (storedSessionId: string): SessionTabMenuTarget => ({
   onClose: () => closeTreePane('workspace'),
-  onHideTabBar: hideWorkspaceTabBar,
+  onHideTabBar: $chatNameInsteadOfTabs.get() ? undefined : hideWorkspaceTabBar,
   storedSessionId,
   tabPaneId: 'workspace'
 })

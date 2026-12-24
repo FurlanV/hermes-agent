@@ -4,6 +4,7 @@
  * with an `action` id render that action's live keybind as their hotkey hint.
  */
 
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { useContributions } from '@/contrib/react/use-contributions'
 import type { IconComponent } from '@/lib/icons'
 
@@ -35,6 +36,8 @@ export function usePaletteContributions(): Array<PaletteContribution & { key: st
   return useContributions(PALETTE_AREA)
     .map(c => ({ key: `${c.source ?? 'core'}:${c.id}`, ...(c.data as PaletteContribution) }))
     .filter(item => Boolean(item.label && item.run))
+    // Athena (F37b): no "Toggle tabs" where a chat shows its name instead.
+    .filter(item => item.action !== 'view.toggleTabStrip' || !$chatNameInsteadOfTabs.get())
 }
 
 /**
