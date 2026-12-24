@@ -78,7 +78,8 @@ afterEach(() => {
 })
 
 describe.each([
-  ['the Athena build with the build defaults', {}, 'athena'],
+  // The three-section panel (F24) has no grouping to choose: panel/panel-section.test.tsx.
+  ["the Athena build with Hermes's own sections", { F24: 'off' }, 'athena'],
   ['a stock build whose config turns F18p off', { F18p: 'off' }, 'stock']
 ] as const)('Projects in %s', (_name, features, variant) => {
   beforeEach(() => {

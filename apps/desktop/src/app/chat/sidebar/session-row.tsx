@@ -8,6 +8,7 @@ import { ProfileTag } from '@/app/chat/profile-tag'
 import { startSessionDrag } from '@/app/chat/session-drag'
 import { PlatformAvatar } from '@/app/messaging/platform-icon'
 import { openSession } from '@/app/open-session'
+import { usePinLead } from '@/athena/panel/pin'
 import { formatMessageTimestamp } from '@/components/assistant-ui/thread/timestamp'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
@@ -285,13 +286,18 @@ function SidebarSessionRowImpl({
   // this row: only rows whose own fraction changes repaint on todo events.
   const todoProgress = useStoreSelector($todoProgressBySession, progress => (card ? progress[session.id] : undefined))
 
+  // Athena (F24): a pinned row's pin, where an idle dot would be.
+  const pinLead = usePinLead(session, isPinned && dotState === 'idle' && !branchStem)
+
   // An archived session has no live status to paint, so the archive glyph takes
   // the lead slot the dot would occupy instead of adding a column of its own.
   const lead = session.archived ? (
     <SidebarRowLeadGlyph className="text-(--ui-text-quaternary)">
       <Codicon name="archive" size="0.75rem" />
     </SidebarRowLeadGlyph>
-  ) : null
+  ) : (
+    pinLead
+  )
 
   // The trailing metadata sits in normal flow and the kebab lifts out of it,
   // so this cluster's intrinsic width IS the metadata's. In the one-line row

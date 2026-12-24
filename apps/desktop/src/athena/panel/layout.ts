@@ -7,7 +7,7 @@
  */
 
 import { useStore } from '@nanostores/react'
-import { computed } from 'nanostores'
+import { atom, computed } from 'nanostores'
 
 import { $sidebarShowArchived } from '@/store/layout'
 import { $profiles, $profileScope, ALL_PROFILES } from '@/store/profile'
@@ -25,3 +25,6 @@ export const $panelSectionsOn = computed(
 )
 
 export const usePanelSections = (): boolean => useStore($panelSectionsOn)
+
+/** The Projects section, open or closed. Pinned and Chats keep Hermes's own atoms, which a restart also opens again. */
+export const $projectsSectionOpen = atom(true)

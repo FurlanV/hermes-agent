@@ -3,6 +3,7 @@ import { useStore } from '@nanostores/react'
 import { sessionDotClassName } from '@/app/chat/session-status-dot'
 import { $projectTreeOn } from '@/athena/folders/gate'
 import { useFeatureEntry } from '@/athena/managed/features'
+import { usePanelSections } from '@/athena/panel/layout'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import {
@@ -196,8 +197,12 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
   // Fold the level in view: project rows, or the date/status buckets. Project
   // rows default open, so "all collapsed" means every one of them has been
   // explicitly shut. Never sweeps Pinned or Cron.
-  const foldIds =
-    grouping === 'project'
+  // Athena (F24): the three-section panel has both, whatever the stored grouping.
+  const sections = usePanelSections()
+
+  const foldIds = sections
+    ? [...projects.filter(project => !project.isNoProject).map(project => project.id), ...listGroupIds]
+    : grouping === 'project'
       ? projects.map(project => project.id)
       : grouping === 'date' || grouping === 'status'
         ? listGroupIds
@@ -261,25 +266,27 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
 
       <DropdownMenuContent align="start" className="min-w-52">
         <DropdownMenuGroup>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger hideChevron>
-              {f.grouping}
-              <span className="ml-auto flex items-center gap-1 pl-4 text-(--ui-text-tertiary)">
-                {groupingLabel}
-                <Codicon name="chevron-right" size="1rem" />
-              </span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuRadioGroup
-                onValueChange={value => setSidebarGrouping(value as SidebarGrouping)}
-                value={grouping}
-              >
-                {groupings.map(option => (
-                  <OptionRadio key={option.id} option={option} />
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+          {!sections && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger hideChevron>
+                {f.grouping}
+                <span className="ml-auto flex items-center gap-1 pl-4 text-(--ui-text-tertiary)">
+                  {groupingLabel}
+                  <Codicon name="chevron-right" size="1rem" />
+                </span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup
+                  onValueChange={value => setSidebarGrouping(value as SidebarGrouping)}
+                  value={grouping}
+                >
+                  {groupings.map(option => (
+                    <OptionRadio key={option.id} option={option} />
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
 
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>{f.ordering}</DropdownMenuSubTrigger>
@@ -311,7 +318,7 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
             </DropdownMenuSub>
           )}
 
-          {grouping === 'project' && (
+          {(sections || grouping === 'project') && (
             <OptionCheckbox
               checked={showAllSessions}
               onCheck={() => setSidebarShowAllSessions(!showAllSessions)}

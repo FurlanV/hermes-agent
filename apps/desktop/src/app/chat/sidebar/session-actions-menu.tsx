@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { openSession } from '@/app/open-session'
 import { ChatProjectItem } from '@/athena/folders/chat-project-item'
 import { ChatSessionItems } from '@/athena/managed/chat-session-items'
+import { PinMenuLabel } from '@/athena/panel/pin-label'
 import {
   closeAllTreeTabs,
   closeOtherTreeTabs,
@@ -389,7 +390,9 @@ function useSessionActions({
     spec({
       disabled: !onPin,
       icon: 'pin',
-      label: pinned ? r.unpin : r.pin,
+      key: 'pin',
+      // Athena (F24): with the shift-click shortcut beside it, on a row of the three-section panel.
+      label: surface === 'row' ? <PinMenuLabel label={pinned ? r.unpin : r.pin} /> : pinned ? r.unpin : r.pin,
       onSelect: () => {
         triggerHaptic('selection')
         onPin?.()

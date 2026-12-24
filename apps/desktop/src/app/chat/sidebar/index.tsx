@@ -9,6 +9,8 @@ import { PlatformAvatar } from '@/app/messaging/platform-icon'
 import { useSidebarDisplayScope } from '@/app/session/hooks/bot-mode-fetch-scope'
 import { enterFolder, useFolderSidebar } from '@/athena/folders/sidebar'
 import { PanelFoot } from '@/athena/look/panel-foot'
+import { usePanelChats } from '@/athena/panel/chats'
+import { usePanelSections } from '@/athena/panel/layout'
 import { PanelSection } from '@/athena/panel/panel-section'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
@@ -478,7 +480,9 @@ export function ChatSidebar({
   // The active sort key as an id order. The flat list applies it within its
   // dividers; groups apply it to their own lanes.
   const sortOrderIds = useStore($sidebarSessionRankIds)
-  const agentsGrouped = grouping === 'project'
+  // Athena (F24): Pinned, Projects and Chats. The project tree is on, and what follows the main list is the Chats'.
+  const sections = usePanelSections()
+  const agentsGrouped = !sections && grouping === 'project'
   const showAllSessions = useStore($sidebarShowAllSessions)
   const pinnedSessionIds = useStore($pinnedSessionIds)
   const unconfirmedPinWrites = useStore($unconfirmedPinWrites)
@@ -791,7 +795,7 @@ export function ChatSidebar({
   // Workspace grouping is a `project -> repo -> lane -> sessions` tree computed
   // authoritatively on the backend (projects.tree). Parents reorder via
   // workspaceParentOrderIds; worktrees within a parent via workspaceOrderIds.
-  const worktreeGroupingActive = agentsGrouped && !showArchived
+  const worktreeGroupingActive = (sections || agentsGrouped) && !showArchived
   const gatewayReady = gatewayState === 'open'
 
   // The backend project tree is a structural snapshot, NOT a per-message feed.
@@ -1376,7 +1380,13 @@ export function ChatSidebar({
 
   // The flat Sessions list always shows ALL recent sessions; Projects is a
   // parallel grouped view, not a filter on this one — nothing is hidden here.
-  const displayAgentSessions = agentSessions
+  const displayAgentSessions = usePanelChats(
+    sections && !inProject,
+    agentSessions,
+    projectOverview,
+    ownerKey,
+    removedSessionIds
+  )
 
   // Pagination is scope-aware. In "All profiles" mode it tracks the global
   // unified set; scoped to one profile it tracks that profile's own truncation
@@ -1511,7 +1521,7 @@ export function ChatSidebar({
 
   const showSessionSections = hasSessionArea({
     cronJobs: showsAdvancedChrome ? cronJobs.length : 0,
-    loading: showSessionSkeletons || Boolean(sessionsLoadError) || filtersActive,
+    loading: showSessionSkeletons || Boolean(sessionsLoadError) || filtersActive || sections,
     messaging: messagingGroups.length,
     profileGroups: profileGroups?.length ?? 0,
     projects: projectModel.length,
@@ -1984,7 +1994,7 @@ export function ChatSidebar({
             )}
 
             {!trimmedQuery &&
-              !worktreeGroupingActive &&
+              (sections || !worktreeGroupingActive) &&
               messagingGroups.map(group => {
                 const visible = messagingVisible[group.sourceId] ?? NON_SESSION_INITIAL_ROWS
                 const shownSessions = group.sessions.slice(0, visible)
@@ -2041,7 +2051,7 @@ export function ChatSidebar({
                 )
               })}
 
-            {!trimmedQuery && !worktreeGroupingActive && showsAdvancedChrome && cronJobs.length > 0 && (
+            {!trimmedQuery && (sections || !worktreeGroupingActive) && showsAdvancedChrome && cronJobs.length > 0 && (
               <SidebarCronJobsSection
                 jobs={cronJobs}
                 label={s.cronJobs}
