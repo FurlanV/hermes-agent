@@ -2,7 +2,8 @@
  * A project's page in the Athena look (F37 slice 23): the arrangement of folder-page.tsx while row F37 is on.
  *
  * - The name, and how many chats and files there are. The chats themselves are in the left panel.
- * - The message box: what is sent starts a chat in the project (project-chat-box.tsx).
+ * - The message box: what is sent starts a chat in the project (project-chat-box.tsx). Under it the overview
+ *   (project-overview.tsx).
  * - At the right, or below when the page itself is under 768px wide: what runs now (project-running.tsx), the files
  *   with a place to drop more, and the instructions. A part with nothing in it says so, and what comes there: the page
  *   has the same shape from the first day.
@@ -33,6 +34,7 @@ import { $folderInstructions, loadFolderInstructions } from './instructions'
 import { useProjectBarMenu } from './project-bar-menu'
 import { ProjectChatBox } from './project-chat-box'
 import { type ProjectChats, projectChatsStore } from './project-chats'
+import { ProjectOverviewSection } from './project-overview'
 import { EmptyPart, Heading, Quiet } from './project-parts'
 import { ProjectRunning } from './project-running'
 
@@ -281,7 +283,10 @@ export function ProjectLayout({ name, notice, onRemove, projectId, view }: Proje
       {notice ? <div className="ps-8 pe-6 pb-7">{notice}</div> : null}
       {ready ? (
         <div className="grid items-start gap-x-9 gap-y-6 ps-8 pe-6 pb-7 @min-[48rem]/project:grid-cols-[minmax(0,1fr)_16.75rem]">
-          <ProjectChatBox path={view.folder.path} projectId={projectId} />
+          <div className="grid min-w-0 gap-6">
+            <ProjectChatBox path={view.folder.path} projectId={projectId} />
+            <ProjectOverviewSection projectId={projectId} />
+          </div>
           <div className="grid min-w-0 gap-6">
             <ProjectRunning chats={chats} />
             <Files chats={chats} onRemove={onRemove} projectId={projectId} view={view} />

@@ -36,6 +36,7 @@ import { PROJECT_CHAT_PLACEHOLDER } from './project-chat-box'
 import { useProjectChatStart } from './project-chat-start'
 import { projectDraftScope } from './project-draft'
 import { FILES_SHOWN, PROJECT_PAGE } from './project-layout'
+import { OVERVIEW_TEXT } from './project-overview'
 import { PROJECT_RUNNING } from './project-running'
 import { $managedFolders } from './store'
 
@@ -353,7 +354,7 @@ describe('the message box', () => {
 })
 
 describe('the parts of the page', () => {
-  const parts = [PROJECT_RUNNING.title, PROJECT_PAGE.files, INSTRUCTIONS_TEXT.label]
+  const parts = [OVERVIEW_TEXT.title, PROJECT_RUNNING.title, PROJECT_PAGE.files, INSTRUCTIONS_TEXT.label]
 
   test('the name, the counts, what runs, the files and the instructions; no chats', async () => {
     gateway()
@@ -617,6 +618,6 @@ describe('running now', () => {
     gateway()
     renderPage()
     await box()
-    expect(headings()).toEqual([PROJECT_PAGE.files, INSTRUCTIONS_TEXT.label])
+    expect(headings()).toEqual([OVERVIEW_TEXT.title, PROJECT_PAGE.files, INSTRUCTIONS_TEXT.label])
   })
 })
