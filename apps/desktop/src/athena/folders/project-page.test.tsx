@@ -16,7 +16,14 @@ import { $composerPopout, $composerPopoutGesturesEnabled } from '@/store/compose
 import { $activeGatewayProfile, $profiles, setShowAllProfiles } from '@/store/profile'
 import { $projects, $projectTree, $startWorkSessionRequest } from '@/store/projects'
 import { $routeRequest } from '@/store/recovery-requests'
-import { $gatewayState, $sessions, setCurrentModel, setCurrentProvider } from '@/store/session'
+import {
+  $gatewayState,
+  $sessions,
+  setCurrentModel,
+  setCurrentModelSource,
+  setCurrentModelTransient,
+  setCurrentProvider
+} from '@/store/session'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
 import type { HpcViewJob } from '../../../electron/athena/hpc-view-types'
@@ -54,6 +61,11 @@ vi.mock('@/lib/desktop-fs', async importOriginal => ({
   isDesktopFsRemoteMode: vi.fn(() => false),
   revealDesktopPath: vi.fn(async () => undefined),
   selectDesktopPaths: vi.fn(async () => [])
+}))
+
+vi.mock('@/hermes', async importOriginal => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  getGlobalModelInfo: vi.fn(async () => ({ model: 'model-default', provider: 'athena' }))
 }))
 
 const gw = await import('@/store/gateway')
@@ -244,6 +256,7 @@ beforeEach(() => {
   $gatewayState.set('open')
   setCurrentModel('model-a')
   setCurrentProvider('athena')
+  setCurrentModelSource('')
   chats(3)
   disk = {
     files: [file('notes.docx', LAST_CHAT - HOUR), file('2026/table.csv', LAST_CHAT + HOUR)],
@@ -342,6 +355,24 @@ describe('the message box', () => {
     await box()
     expect(container.querySelector('[data-slot="composer-dock"]')!.hasAttribute('data-popped-out')).toBe(false)
     expect(container.querySelector('[data-slot="composer-drag-region"]')).toBeNull()
+  })
+
+  test('with no model stored for new chats it names the default one, not the one of the open chat', async () => {
+    gateway()
+    setCurrentModel('')
+    setCurrentProvider('')
+    setCurrentModelTransient('model-of-the-chat')
+    renderPage()
+
+    expect(await screen.findByRole('button', { name: /: model-default$/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /model-of-the-chat/ })).toBeNull()
+
+    act(() => {
+      setCurrentModel('model-picked')
+      setCurrentProvider('athena')
+      setCurrentModelSource('manual')
+    })
+    expect(await screen.findByRole('button', { name: /: model-picked/ })).toBeTruthy()
   })
 
   test("what is written for a chat's box does not land here", async () => {

@@ -12,7 +12,7 @@ import { AssistantRuntimeProvider, type ThreadMessage, useExternalStoreRuntime }
 import { useStore } from '@nanostores/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { atom, computed } from 'nanostores'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 
 import { ChatBar } from '@/app/chat/composer'
 import { type ComposerScope, ComposerScopeProvider, ComposerSurfaceProvider } from '@/app/chat/composer/scope'
@@ -25,6 +25,7 @@ import { useModelControls } from '@/app/session/hooks/use-model-controls'
 import { ModelMenuPanel, type ModelSelection } from '@/app/shell/model-menu-panel'
 import { ReasoningMenuPanel } from '@/app/shell/reasoning-menu-panel'
 import { formatRefValue } from '@/components/assistant-ui/directive-text'
+import { getGlobalModelInfo } from '@/hermes'
 import type { ChatMessage } from '@/lib/chat-messages'
 import { createComposerAttachmentScope } from '@/store/composer'
 import { $activeConnectionId } from '@/store/connections'
@@ -51,11 +52,19 @@ const $no = atom(false)
 const $noId = atom<null | string>(null)
 const $noMessages = atom<ChatMessage[]>([])
 
-/** The model new chats start with. `$currentModel` is the open chat's, so what is stored is read again when it moves. */
 const $picked = atom(0)
 
-const $newChatModel = computed([$currentModel, $currentProvider, $currentModelSource, $picked], () =>
-  getComposerModelSelection()
+/** The default model of the profile, read when no model is stored for new chats. */
+const $default = atom({ model: '', provider: '' })
+
+/** The model new chats start with. `$currentModel` is the open chat's, so what is stored is read again when it moves. */
+const $newChatModel = computed(
+  [$default, $currentModel, $currentProvider, $currentModelSource, $picked],
+  (fallback): { model: string; provider: string } => {
+    const stored = getComposerModelSelection()
+
+    return stored.model ? stored : fallback
+  }
 )
 
 /** What the box and its menus read in place of a chat. */
@@ -92,6 +101,28 @@ function Box({ path, projectId, scope }: ProjectChatBoxProps & { scope: Composer
   const profile = useStore($activeGatewayProfile)
   const gatewayOpen = useStore($gatewayState) === 'open'
   const { model, provider } = useStore($newChatModel)
+
+  // The app stores the default model only while no chat is open (use-model-controls.ts), and the first chat of a new
+  // install opens before that. Without this the box would never name its model.
+  const unnamed = gatewayOpen && !model
+
+  useEffect(() => {
+    if (!unnamed) {
+      return
+    }
+
+    let stale = false
+
+    void getGlobalModelInfo(profile)
+      .then(info => !stale && $default.set({ model: info.model ?? '', provider: info.provider ?? '' }))
+      .catch(() => undefined)
+
+    return () => {
+      stale = true
+    }
+  }, [profile, unnamed])
+
+  useEffect(() => () => $default.set({ model: '', provider: '' }), [profile])
 
   const composer = useComposerActions({
     activeSessionId: null,
