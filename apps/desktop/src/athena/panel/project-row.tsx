@@ -6,6 +6,7 @@
 
 import { useStore } from '@nanostores/react'
 import { createContext, useContext, useMemo } from 'react'
+import { useLocation } from 'react-router'
 
 import { sessionBucketId, type SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import { Tip } from '@/components/ui/tooltip'
@@ -14,6 +15,7 @@ import { $projects } from '@/store/projects'
 import { $sessions } from '@/store/session'
 import { $removedSessionIds } from '@/store/session-removal'
 
+import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
 import type { ChatJobs } from '../managed/job-attention'
 import { $jobsByChat } from '../managed/job-attention-store'
 
@@ -23,6 +25,8 @@ import { PANEL_TEXT } from './text'
 export interface PanelProject {
   count: number
   failed: boolean
+  /** Its page is open. */
+  onPage?: boolean
 }
 
 interface Loaded {
@@ -68,21 +72,26 @@ export function usePanelProjects(
   const chats = useStore($sessions)
   const jobs = useStore($jobsByChat)
   const removed = useStore($removedSessionIds)
+  const { pathname, search } = useLocation()
+  const page = pathname === FOLDER_PAGE_ROUTE ? new URLSearchParams(search).get('id') : null
 
   return useMemo(
     () =>
       new Map(
         projects.map(project => [
           project.id,
-          panelProject(project, previews?.[project.id] ?? [], hidden?.counts[project.id] ?? 0, {
-            chats,
-            isHidden: hidden?.isHidden ?? (() => false),
-            jobs,
-            removed
-          })
+          {
+            ...panelProject(project, previews?.[project.id] ?? [], hidden?.counts[project.id] ?? 0, {
+              chats,
+              isHidden: hidden?.isHidden ?? (() => false),
+              jobs,
+              removed
+            }),
+            onPage: project.id === page
+          }
         ])
       ),
-    [chats, hidden, jobs, previews, projects, removed]
+    [chats, hidden, jobs, page, previews, projects, removed]
   )
 }
 

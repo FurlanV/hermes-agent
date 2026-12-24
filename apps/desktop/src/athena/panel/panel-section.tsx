@@ -2,7 +2,7 @@
  * F24: the one place Hermes's chat list (`app/chat/sidebar/index.tsx`) hands its sections to Athena. It passes the
  * pinned chats, then the project tree with the chats, with the props its own section takes.
  *
- * With the row off, in an entered project and outside `$panelSectionsOn`, both are drawn as Hermes draws them. Else:
+ * With the row off and outside `$panelSectionsOn`, both are drawn as Hermes draws them. Else:
  * - no pinned chat: no Pinned section, only the place to drop one (`PinDropZone`);
  * - the project tree and the chats become two sections, Projects (without the Home bucket) and Chats.
  */
@@ -36,15 +36,28 @@ import { PanelContext } from './context'
 import { $projectsSectionOpen, usePanelSections } from './layout'
 import { PinDropZone } from './pin'
 import { PanelProjectsContext, useHiddenOrMoved, usePanelProjects } from './project-row'
+import { leaveProjectOf, useProjectEntered, withoutProject } from './scope'
 import { PANEL_TEXT } from './text'
 
 export function PanelSection(props: SidebarSessionsSectionProps) {
   const sections = usePanelSections()
 
-  if (!sections || props.projectContent) {
+  if (!sections) {
     return <SidebarSessionsSection {...props} />
   }
 
+  return <Sections {...props} onResumeSession={resumeFromPanel(props.onResumeSession)} />
+}
+
+/** A chat opened here takes the user out of a project it is not in. */
+const resumeFromPanel =
+  (resume: SidebarSessionsSectionProps['onResumeSession']): SidebarSessionsSectionProps['onResumeSession'] =>
+  (id, session) => {
+    leaveProjectOf(session)
+    resume(id, session)
+  }
+
+function Sections(props: SidebarSessionsSectionProps) {
   if (props.pinned && !props.sessions.length) {
     return <PinDropZone />
   }
@@ -92,6 +105,7 @@ function ProjectsSection(props: SidebarSessionsSectionProps) {
   const projects = useMemo(() => panelProjects(projectOverview ?? [], orderIds), [orderIds, projectOverview])
   const says = usePanelProjects(projects, projectOverviewPreviews, projectOverviewHidden)
   const isHidden = useHiddenOrMoved(projectOverviewHidden?.isHidden)
+  const enter = useProjectEntered(projectOverview ?? [], props.onEnterProject)
 
   return (
     <PanelProjectsContext.Provider value={says}>
@@ -113,6 +127,7 @@ function ProjectsSection(props: SidebarSessionsSectionProps) {
           </div>
         }
         label={PANEL_TEXT.projects}
+        onEnterProject={enter}
         onToggle={() => $projectsSectionOpen.set(!open)}
         open={open}
         projectOverview={projects}
@@ -129,7 +144,7 @@ function ChatsSection(props: SidebarSessionsSectionProps) {
   const filtered = useStore($sidebarFiltersActive)
   const failed = useStore($sessionsLoadError)
   const waiting = treeAwaited(props)
-  const { onReorderSessions } = props
+  const { onNewSessionInWorkspace, onNewSessionSplit, onReorderSessions } = props
 
   // Chats that are only in projects: "no chats yet" would be wrong, and with more to load nothing is known.
   const elsewhere = !filtered && !failed && !props.forceEmptyState && props.projectOverview?.some(p => p.sessionCount > 0)
@@ -158,6 +173,8 @@ function ChatsSection(props: SidebarSessionsSectionProps) {
       grouping={props.grouping === 'none' ? 'none' : 'date'}
       label={PANEL_TEXT.chats}
       labelMeta={undefined}
+      onNewSessionInWorkspace={onNewSessionInWorkspace && withoutProject(true, onNewSessionInWorkspace)}
+      onNewSessionSplit={onNewSessionSplit && withoutProject(true, onNewSessionSplit)}
       onReorderSessions={
         onReorderSessions && (ids => onReorderSessions(orderAfterDrag($sidebarSessionOrderIds.get(), ids)))
       }

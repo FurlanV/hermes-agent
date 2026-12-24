@@ -17,6 +17,7 @@ import type { SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { $sidebarShowAllSessions } from '@/store/layout'
+import { notifyError } from '@/store/notifications'
 import type { AgentProfileRoute } from '@/store/profile'
 import { fetchProjectSessions, projectProfile } from '@/store/projects'
 
@@ -187,7 +188,7 @@ export function ProjectOverviewRow({
     setExpanding(true)
     fetchProjectSessions(project.id, { supersedable: false })
       .then(tree => void (tree && setExpanded(tree)))
-      .catch(() => onEnter?.(project.id))
+      .catch(err => (panel ? notifyError(err, s.projectLoadFailed) : onEnter?.(project.id)))
       .finally(() => setExpanding(false))
   }
 
@@ -208,6 +209,7 @@ export function ProjectOverviewRow({
 
   const labelLink = (
     <SidebarRowLink
+      aria-current={panel?.onPage ? 'page' : undefined}
       // The glyph is aria-hidden and the tooltip only speaks on hover, so the
       // link's own name carries the auto cue — screen readers get it too.
       aria-label={
@@ -215,7 +217,7 @@ export function ProjectOverviewRow({
           ? `${s.projects.enter(project.label)} (${s.projects.autoDiscovered})`
           : s.projects.enter(project.label)
       }
-      labelClassName={cn('hover:text-foreground hover:underline', isActive && 'text-foreground')}
+      labelClassName={cn('hover:text-foreground hover:underline', (isActive || panel?.onPage) && 'text-foreground')}
       onClick={() => onEnter?.(project.id)}
       overflowTip={panel && !project.isAuto ? project.label : undefined}
     >
@@ -262,6 +264,7 @@ export function ProjectOverviewRow({
         </>
       }
       className={cn(
+        panel?.onPage && 'bg-(--ui-row-active-background)',
         dragging && 'cursor-grabbing bg-(--ui-sidebar-surface-background)',
         panel && '[&_button[aria-expanded]>.codicon]:opacity-100'
       )}

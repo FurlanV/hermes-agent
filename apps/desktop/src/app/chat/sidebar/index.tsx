@@ -12,6 +12,7 @@ import { PanelFoot } from '@/athena/look/panel-foot'
 import { usePanelChats } from '@/athena/panel/chats'
 import { usePanelSections } from '@/athena/panel/layout'
 import { PanelSection } from '@/athena/panel/panel-section'
+import { usePanelScope, withoutProject } from '@/athena/panel/scope'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -93,7 +94,7 @@ import {
   normalizeProfileKey,
 } from '@/store/profile'
 import { $profileRailVisible } from '@/store/profile-rail-prefs'
-import { $projectScope, ALL_PROJECTS, exitProjectScope } from '@/store/project-scope'
+import { ALL_PROJECTS, exitProjectScope } from '@/store/project-scope'
 import {
   $activeProjectId,
   $newProjectDropPlacement,
@@ -547,7 +548,7 @@ export function ChatSidebar({
   const removedSessionIds = useStore($removedSessionIds)
   const reposScanning = useStore($reposScanning)
   const activeProjectId = useStore($activeProjectId)
-  const projectScope = useStore($projectScope)
+  const projectScope = usePanelScope(sections)
   const gatewayState = useStore($gatewayState)
   const dismissedAutoProjects = useStore($dismissedAutoProjectIds)
   const newSessionCombo = useStore($bindings)['session.new']?.[0]
@@ -1381,7 +1382,7 @@ export function ChatSidebar({
 
   // The flat Sessions list always shows ALL recent sessions; Projects is a
   // parallel grouped view, not a filter on this one — nothing is hidden here.
-  const displayAgentSessions = usePanelChats(sections && !inProject, agentSessions, projectOverview, overviewPreviews)
+  const displayAgentSessions = usePanelChats(sections, agentSessions, projectOverview, overviewPreviews)
 
   // Pagination is scope-aware. In "All profiles" mode it tracks the global
   // unified set; scoped to one profile it tracks that profile's own truncation
@@ -1929,12 +1930,12 @@ export function ChatSidebar({
                                 }
                               : undefined
                           }
-                          onNewSessionSplit={agentsGrouped ? undefined : onNewSessionSplit}
+                          onNewSessionSplit={agentsGrouped ? undefined : withoutProject(sections, onNewSessionSplit)}
                           onPlainClick={() => {
                             if (agentsGrouped) {
                               openProjectCreate()
                             } else {
-                              onNewSessionInWorkspace(null)
+                              withoutProject(sections, onNewSessionInWorkspace)(null)
                             }
                           }}
                         />

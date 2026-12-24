@@ -104,9 +104,9 @@ export function preparePanel(chats: SessionInfo[] = CHATS, features: Record<stri
 
 const noop = () => {}
 
-export function renderPanel(handlers: Partial<React.ComponentProps<typeof ChatSidebar>> = {}) {
+export function renderPanel(handlers: Partial<React.ComponentProps<typeof ChatSidebar>> = {}, at = '/') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <SidebarProvider>
         <ChatSidebar
           currentView="chat"
