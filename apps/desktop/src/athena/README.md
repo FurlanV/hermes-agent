@@ -3986,7 +3986,7 @@ A calmer look and projects as the way work is organised (okf plan `2026-12-23-de
 
 **Headings (04).** `look/panel.css` restyles `SidebarPanelLabel`, `SidebarDateDivider` and the layout picker's labels as small grey words, for every pane that uses them. The arrow of a heading that opens and closes is always visible. A component inside a tooltip loses its own `data-slot` to the tooltip's, so the menu rows are found by `data-sidebar`.
 
-**Start screen (07) and message box in the middle (16).** On an empty chat `AthenaSplash` draws `start/start-screen.tsx`: a question and the tasks of `start/starters.ts`. Each starter has `available` and either `text`, which goes in the message box and is not sent, or `run`; the first four available are shown. `look/start-composer.tsx` measures the pane and shifts the docked message box between the question and the tasks. It is the same box, not a second one. Nothing is shifted when the box is popped out or the pane is too short. The start screen must keep the slots `athena-start-question` and `athena-start-tasks`.
+**Start screen (07) and message box in the middle (16).** On an empty chat `AthenaSplash` draws `start/start-screen.tsx`: Athena's name with the hospital's logo small before it, a question, and the tasks of `start/starters.ts`. Each starter has `available` and either `text`, which goes in the message box and is not sent, or `run`; the first four available are shown. `look/start-composer.tsx` measures the pane and shifts the docked message box between the question and the tasks. It is the same box, not a second one. Nothing is shifted when the box is popped out or the pane is too short. The start screen must keep the slots `athena-start-question` and `athena-start-tasks`. While it is there the chat has `data-athena-start`, and `start.css` gives all three one column of 47.5rem, in the middle or at the bottom. The chat width from Settings begins with the first message.
 
 **Setup card (08).** Until HPC or Expedition is set up, its page shows its title and one card (`managed/setup-card.tsx`) with ticked steps and one button to the first step not done. It does not depend on F37. `$hpcSetUp` (`managed/hpc-connection.ts`) remembers a first connection on this computer (`athena.hpc.connected-before`) and forgets it when the settings are deleted. A lost connection or a refused key keeps its own message.
 
@@ -4027,12 +4027,12 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `DESIGN.md` | The tokens, sizes and shapes of the look, and the rules of its parts |
 | `src/lib/utils.ts` | `cn()` knows Athena's five text sizes, so it keeps them beside a text colour (slice 06) |
 | `src/components/ui/search-field.tsx` | `data-slot` and `data-variant` on the container (slice 02) |
+| `src/components/pane-shell/tree/renderer/tree-split.tsx` | `sheetAttributes` marks each column as frame or sheet (slice 03) |
 | `electron/main.ts` | Installs `athenaWindowChrome`: the height of the title bar's overlay and the place of the macOS buttons (slice 03) |
 | `src/app/shell/use-touch-titlebar.ts`, `src/components/pane-shell/tree/renderer/zone-header-layout.ts` | The bar is `LOOK_TITLEBAR_HEIGHT` with the look on (slice 03) |
 | `src/components/pane-shell/tree/renderer/narrow-overlays.test.tsx`, `src/app/chat/composer/reasoning-pill.test.tsx` | Run in the stock variant (slices 03, 11) |
 | `src/app/shell/titlebar-icon.tsx` | The icons of `look/titlebar-icons.ts` with the look on (slice 13) |
 | `src/app/chat/composer/reasoning-pill.tsx` | The effort in words with the look on (slice 11) |
-| `src/components/pane-shell/tree/renderer/tree-split.tsx` | `sheetAttributes` marks each column as frame or sheet (slice 03) |
 | `src/themes/context.tsx` | Paints `--look-frame` and `--look-sheet`; the window's background is the sheet with the row on, and repaints with it (slice 03) |
 | `src/app/shell/sidebar-label.tsx` | `data-slot="sidebar-panel-label"` (slice 04) |
 | `src/app/chat/sidebar/chrome.tsx` | `data-slot` on the date heading and the group row (slice 04) |

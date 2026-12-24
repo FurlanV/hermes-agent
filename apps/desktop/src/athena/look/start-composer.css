@@ -8,9 +8,8 @@
   translate: -50% calc(-1 * var(--athena-start-lift));
 }
 
-/* The box is in the gap, so the screen keeps no other room for it. */
-:root[data-athena-look] [data-athena-start-box] :has(> [data-slot='athena_splash']) {
-  padding-top: 0;
+:root[data-athena-look] [data-athena-start-box] [data-slot='athena_splash'] {
+  padding-bottom: var(--athena-start-below);
 }
 
 :root[data-athena-look] [data-athena-start-box] [data-slot='athena-start-question'] {

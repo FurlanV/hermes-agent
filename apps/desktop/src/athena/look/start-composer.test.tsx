@@ -5,27 +5,31 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { $clientConfig } from '../managed/client-config'
 
 import { lookConfig } from './look-fixture'
-import { START_BOX_ATTRIBUTE, StartComposer, startGap } from './start-composer'
+import { START_ATTRIBUTE, START_BOX_ATTRIBUTE, StartComposer, startGap } from './start-composer'
 
 const SCREEN = 278
 const EMPTY = { dock: 94, emptyDock: 94, pane: 800, screen: SCREEN }
 
 describe('the room for the box', () => {
-  test('a gap as high as the dock, and the distance to the question', () => {
-    expect(startGap(EMPTY)).toEqual({ crowded: false, gap: 94 + 24 })
+  test('a gap as high as the dock and the distance to the question, and more room below than above', () => {
+    expect(startGap(EMPTY)).toEqual({ below: 70, crowded: false, gap: 94 + 26 })
   })
 
   test('a pane too short for all of it leaves the box at the bottom', () => {
-    expect(startGap({ ...EMPTY, pane: 467 })).toBeNull()
-    expect(startGap({ ...EMPTY, pane: 468 })).not.toBeNull()
+    expect(startGap({ ...EMPTY, pane: 437 })).toBeNull()
+    expect(startGap({ ...EMPTY, pane: 438 })).toEqual({ below: 0, crowded: false, gap: 94 + 26 })
+  })
+
+  test('with little room it does not stand against the top', () => {
+    expect(startGap({ ...EMPTY, pane: 438 + 30 })).toEqual({ below: 15, crowded: false, gap: 94 + 26 })
   })
 
   test('text does not send the box to the bottom: it takes the room of the tasks', () => {
     const grown = { ...EMPTY, dock: 270, pane: 560 }
     const fit = startGap(grown)!
-    expect(fit.crowded).toBe(true)
+    expect(fit).toMatchObject({ below: 0, crowded: true })
     // The screen still fits, so nothing scrolls.
-    expect(72 + SCREEN + fit.gap).toBe(grown.pane)
+    expect(40 + SCREEN + fit.gap).toBe(grown.pane)
   })
 })
 
@@ -36,10 +40,15 @@ describe('the box in an empty chat', () => {
 
   let resized: () => void = () => {}
 
-  /** The question's bottom is at 300 with the gap, the pane starts at 0. */
-  const rects: Record<string, () => { bottom: number; height: number; top: number }> = {
+  /** The question's bottom is at 300 with the gap, the pane starts at 0. The screen has the room below it inside. */
+  const rects: Record<string, (part: Element) => { bottom: number; height: number; top: number }> = {
     'athena-start-question': () => ({ bottom: 300, height: 80, top: 220 }),
-    athena_splash: () => ({ bottom: 220 + SCREEN, height: SCREEN, top: 220 }),
+    athena_splash: part => {
+      const chat = part.closest<HTMLElement>('[data-chat-surface]')!
+      const height = SCREEN + (parseFloat(chat.style.getPropertyValue('--athena-start-below')) || 0)
+
+      return { bottom: 220 + height, height, top: 220 }
+    },
     'composer-bounds': () => ({ bottom: paneHeight, height: paneHeight, top: 0 })
   }
 
@@ -64,10 +73,13 @@ describe('the box in an empty chat', () => {
       return (this.hasAttribute('hidden') ? [] : [{}]) as unknown as DOMRectList
     })
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      return (rects[this.getAttribute('data-slot') ?? '']?.() ?? { bottom: 0, height: 0, top: 0 }) as DOMRect
+      return (rects[this.getAttribute('data-slot') ?? '']?.(this) ?? { bottom: 0, height: 0, top: 0 }) as DOMRect
     })
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
       return this.dataset.slot === 'composer-dock' ? dockHeight : dockHeight - 10
+    })
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.closest(`[${START_ATTRIBUTE}]`) ? 760 : 1200
     })
   })
 
@@ -112,8 +124,8 @@ describe('the box in an empty chat', () => {
     input.focus()
 
     expect(chat.getAttribute(START_BOX_ATTRIBUTE)).toBe('')
-    // 800 to the bottom of the pane, 300 + 24 to the top of the dock, 94 high.
-    expect(lift(chat)).toBe('382px')
+    // 800 to the bottom of the pane, 300 + 26 to the top of the dock, 94 high.
+    expect(lift(chat)).toBe('380px')
 
     rerender(<Chat empty={false} />)
     expect(chat.hasAttribute(START_BOX_ATTRIBUTE)).toBe(false)
@@ -123,7 +135,11 @@ describe('the box in an empty chat', () => {
     expect(document.activeElement).toBe(input)
 
     expect(animate).toHaveBeenCalledTimes(1)
-    expect(animate.mock.calls[0]![0][0]).toEqual({ translate: '-50% -382px' })
+    // From the column of the start screen to the chat's own width.
+    expect(animate.mock.calls[0]![0]).toEqual([
+      { translate: '-50% -380px', width: '760px' },
+      { translate: '-50% 0', width: '1200px' }
+    ])
     expect(animate.mock.calls[0]![1].duration).toBeLessThanOrEqual(200)
   })
 
@@ -137,12 +153,22 @@ describe('the box in an empty chat', () => {
 
   test('falls back to the bottom when the pane gets short, and comes back', () => {
     const chat = render(<Chat />).getByTestId('chat')
-    paneHeight = 440
+    paneHeight = 430
     act(() => resized())
     expect(chat.hasAttribute(START_BOX_ATTRIBUTE)).toBe(false)
     paneHeight = 800
     act(() => resized())
     expect(chat.hasAttribute(START_BOX_ATTRIBUTE)).toBe(true)
+  })
+
+  test('has the column of the question and the tasks at the bottom too, until the first message', () => {
+    paneHeight = 400
+    const { getByTestId, rerender } = render(<Chat />)
+    const chat = getByTestId('chat')
+    expect(chat.hasAttribute(START_BOX_ATTRIBUTE)).toBe(false)
+    expect(chat.hasAttribute(START_ATTRIBUTE)).toBe(true)
+    rerender(<Chat empty={false} />)
+    expect(chat.hasAttribute(START_ATTRIBUTE)).toBe(false)
   })
 
   test('is left alone while popped out, and returns to the middle when docked', async () => {
@@ -164,12 +190,14 @@ describe('the box in an empty chat', () => {
       </>
     )
 
-    expect(lift(getByTestId('new'))).toBe('382px')
+    expect(lift(getByTestId('new'))).toBe('380px')
     expect(lift(getByTestId('old'))).toBe('')
   })
 
   test('stays at the bottom with row F37 off', () => {
     $clientConfig.set(lookConfig('off'))
-    expect(render(<Chat />).getByTestId('chat').hasAttribute(START_BOX_ATTRIBUTE)).toBe(false)
+    const chat = render(<Chat />).getByTestId('chat')
+    expect(chat.hasAttribute(START_BOX_ATTRIBUTE)).toBe(false)
+    expect(chat.hasAttribute(START_ATTRIBUTE)).toBe(false)
   })
 })

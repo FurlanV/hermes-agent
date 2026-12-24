@@ -675,9 +675,12 @@ long transcript or a busy terminal.
   hairline (`--athena-composer-focus`, 3:1). The popped-out box and the HUD keep their
   own layout (`src/athena/look/composer.css`).
 - With the Athena look, an empty chat shows the box in the middle, between the question
-  and the starters. It is the docked box, shifted up; it slides down in 180ms with the
-  first message, or at once with reduced motion. In a pane too short for all of it, it
-  stays at the bottom (`src/athena/look/start-composer.tsx`).
+  and the starters. All three are one column of 47.5rem at most: one middle, one left and
+  one right edge at every width, and what the box and the starters hold begins on one
+  line. The width from Settings begins with the first message. It is the docked box,
+  shifted up; it slides down in 180ms with the first message, or at once with reduced
+  motion. In a pane too short for all of it, it stays at the bottom, in the same column
+  (`src/athena/look/start-composer.tsx`, `start.css`).
 - Focused and hovered chat panes both retain full color and opacity. Only panes
   that are neither focused nor hovered recede, with 20% desaturation.
 - Register global shortcuts through the shared layer, not ad-hoc listeners.
