@@ -6,6 +6,7 @@
  */
 
 import { useStore } from '@nanostores/react'
+import { IconChevronRight } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -29,7 +30,7 @@ function useChatOfPane(paneId: string): null | string {
       : null
 }
 
-/** "SHANK3 cohorts ›", before the chat's name. A project made from a folder of the user's has no page to open. */
+/** "SHANK3 cohorts" and a chevron, before the chat's name. A project made from a folder of the user's has no page to open. */
 export function ChatHeaderProject({ paneId }: { paneId: string }) {
   const project = useChatProject(useChatOfPane(paneId))
   const managed = useStore($managedFolders)
@@ -60,9 +61,7 @@ export function ChatHeaderProject({ paneId }: { paneId: string }) {
       ) : (
         <span className="flex min-w-0 items-center px-2.5">{name}</span>
       )}
-      <span aria-hidden className="shrink-0">
-        ›
-      </span>
+      <IconChevronRight aria-hidden className="size-3.25 shrink-0" stroke={1.6} />
     </span>
   )
 }

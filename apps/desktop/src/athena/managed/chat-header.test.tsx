@@ -62,6 +62,8 @@ const pressEnter = (control: HTMLElement) => {
   fireEvent.keyDown(control, { key: 'Enter' })
 }
 
+const header = () => globalThis.document.querySelector<HTMLElement>('[data-slot="chat-header"]')!
+
 const tablists = () => globalThis.document.querySelectorAll('[role="tablist"]').length
 
 const allow = (features: Record<string, string>) =>
@@ -139,30 +141,50 @@ describe('in Simple mode', () => {
   it('the name shows even where the user had hidden the strip', () => {
     show(group(['workspace', 'preview:a'], { active: 'workspace', id: 'main', tabStrip: 'never' }))
 
-    expect(screen.getByRole('button', { name: /Annotate both cohorts/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /2 open/ })).toBeTruthy()
   })
 
-  it('the name opens the chat’s own menu from the keyboard, with nothing about a tab bar', async () => {
+  it.each([
+    ['the button at the end of the row', 'on', 'Actions for Annotate both cohorts'],
+    ['the name, without the look,', 'off', 'Annotate both cohorts']
+  ])('%s opens the chat’s own menu from the keyboard, with nothing about a tab bar', async (_, F37, name) => {
+    allow({ F37 })
     show(group(['workspace'], { active: 'workspace', id: 'main' }))
-    pressEnter(screen.getByRole('button', { name: 'Annotate both cohorts' }))
+    expect(within(header()).getAllByRole('button')).toHaveLength(1)
+    pressEnter(screen.getByRole('button', { name }))
 
     const menu = within(await screen.findByRole('menu'))
 
-    for (const name of [/Rename/, /^Pin/, /Archive/]) {
-      expect(menu.getByRole('menuitem', { name })).toBeTruthy()
+    for (const item of [/Rename/, /^Pin/, /Archive/]) {
+      expect(menu.getByRole('menuitem', { name: item })).toBeTruthy()
     }
 
     expect(menu.queryByRole('menuitem', { name: /tab bar|Hide tabs/i })).toBeNull()
   })
 
-  it('a chat with nothing sent has a name and no menu, and gains the menu with its first message', () => {
+  it('a chat with nothing sent has no name and no menu, and gains both with its first message', () => {
     $selectedStoredSessionId.set(null)
     show(group(['workspace'], { active: 'workspace', id: 'main' }))
-    expect(screen.queryByRole('button', { name: 'Annotate both cohorts' })).toBeNull()
-    expect(screen.getByText('Annotate both cohorts')).toBeTruthy()
+    expect(header().textContent).toBe('')
+    expect(within(header()).queryByRole('button')).toBeNull()
 
     act(() => $selectedStoredSessionId.set('s1'))
-    expect(screen.getByRole('button', { name: 'Annotate both cohorts' })).toBeTruthy()
+    expect(header().textContent).toBe('Annotate both cohorts')
+    expect(screen.getByRole('button', { name: 'Actions for Annotate both cohorts' })).toBeTruthy()
+  })
+
+  it('a chat with nothing sent has its name without the look, and no menu', () => {
+    allow({ F37: 'off' })
+    $selectedStoredSessionId.set(null)
+    show(group(['workspace'], { active: 'workspace', id: 'main' }))
+    expect(header().textContent).toBe('Annotate both cohorts')
+    expect(within(header()).queryByRole('button')).toBeNull()
+  })
+
+  it('with more than one thing open the button is about the one in front', () => {
+    show(group(['workspace', 'session-tile:s2'], { active: 'workspace', id: 'main' }))
+    expect(screen.getByRole('button', { name: /2 open/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Actions for Annotate both cohorts' })).toBeTruthy()
   })
 
   it('everything open is reached and closed from the keyboard', async () => {

@@ -94,7 +94,7 @@ describe('the header in Simple mode', () => {
     disposers.push(applyFoldersConfig())
     show()
 
-    expect(header().textContent).toBe('Lab›Annotate both cohorts')
+    expect(header().textContent).toBe('LabAnnotate both cohorts')
     fireEvent.click(within(header() as HTMLElement).getByRole('button', { name: 'Lab' }))
     expect(openFolderPage).toHaveBeenCalledWith(LAB_ID)
   })
@@ -104,7 +104,7 @@ describe('the header in Simple mode', () => {
     chat({ cwd: mine.path })
     show()
 
-    expect(header().textContent).toBe('Mine›Annotate both cohorts')
+    expect(header().textContent).toBe('MineAnnotate both cohorts')
     expect(within(header() as HTMLElement).queryByRole('button', { name: 'Mine' })).toBeNull()
   })
 

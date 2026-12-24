@@ -1,8 +1,9 @@
 /**
  * F37b: the top of a chat in Simple mode, in place of the tab strip (`chat-name.ts` says when).
  *
- * - One thing open: the chat's name, which opens the chat's own menu (rename, pin, archive…). A chat with nothing sent
- *   yet has no menu, so its name is plain text.
+ * - One thing open: the chat's name. Under the look, the button with three dots at the row's end opens the chat's own
+ *   menu (rename, pin, archive…), and a chat with nothing sent yet has no name and no menu. Without the look, the name
+ *   itself opens the menu.
  * - More than one: the name opens the list of what is open. A row goes to it, closes it, or opens its menu.
  *
  * Whatever is in front and can leave the zone (a file preview, a chat opened beside another) also has a close button.
@@ -10,6 +11,7 @@
  */
 
 import { useStore } from '@nanostores/react'
+import { IconDots } from '@tabler/icons-react'
 import { type ComponentProps, type ReactElement, type ReactNode, useState } from 'react'
 
 import { CompactTabPicker } from '@/components/pane-shell/tree/renderer/compact-tab-picker'
@@ -21,6 +23,8 @@ import { OverflowTip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { $selectedStoredSessionId } from '@/store/session'
+
+import { useAthenaLook } from '../look/look'
 
 interface OpenItem {
   id: string
@@ -47,17 +51,22 @@ interface ChatHeaderProps extends ComponentProps<'div'> {
 }
 
 function ChatName({ actions, item }: { actions?: TabActionsMenu; item: OpenItem }) {
+  const look = useAthenaLook()
   const [open, setOpen] = useState(false)
 
   // A name too long for the row ends in an ellipsis and shows in full in the tooltip.
   const name = (
     <OverflowTip label={item.label} placement="toolbar">
-      <span className="truncate text-body font-semibold">{item.label}</span>
+      <span className={cn('truncate text-body', look ? 'font-medium' : 'font-semibold')}>{item.label}</span>
     </OverflowTip>
   )
 
-  if (!actions) {
-    return <span className="flex min-w-0 items-center px-2.5 text-foreground">{name}</span>
+  if (look || !actions) {
+    return (
+      <span className="flex min-w-0 items-center px-2.5 text-foreground" data-slot="chat-name">
+        {name}
+      </span>
+    )
   }
 
   return actions({
@@ -72,6 +81,28 @@ function ChatName({ actions, item }: { actions?: TabActionsMenu; item: OpenItem 
       >
         {name}
         <Codicon className="text-(--ui-text-tertiary)" name="chevron-down" size="0.75rem" />
+      </Button>
+    )
+  })
+}
+
+/** The chat's menu, at the end of the row. */
+function ChatMenu({ actions, item }: { actions: TabActionsMenu; item: OpenItem }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+
+  return actions({
+    onOpenChange: setOpen,
+    open,
+    trigger: (
+      <Button
+        aria-label={t.zones.tabActions(item.title)}
+        className="text-(--ui-text-tertiary) [-webkit-app-region:no-drag]"
+        data-slot="chat-menu"
+        size="icon-titlebar"
+        variant="ghost"
+      >
+        <IconDots className="size-4.25" stroke={1.6} />
       </Button>
     )
   })
@@ -92,8 +123,9 @@ export function ChatHeader({
   ...props
 }: ChatHeaderProps) {
   const { t } = useI18n()
+  const look = useAthenaLook()
   // The chat's menu appears with its first message, without the zone drawing again.
-  useStore($selectedStoredSessionId)
+  const started = Boolean(useStore($selectedStoredSessionId))
 
   const active = tabs.find(tab => tab.id === activeId)
 
@@ -103,6 +135,8 @@ export function ChatHeader({
 
   // Closing the chat in the workspace only empties it, so that is in its menu and not a button.
   const close = activeId === 'workspace' ? undefined : onCloseTab(activeId)
+  const actions = look ? tabActions(activeId) : undefined
+  const unnamed = look && activeId === 'workspace' && tabs.length === 1 && !started
 
   return (
     <div
@@ -113,25 +147,27 @@ export function ChatHeader({
         belowControls && 'absolute inset-x-0 bottom-0',
         className
       )}
+      data-beside-controls={inTitlebar ? '' : undefined}
       data-slot="chat-header"
     >
       {lead}
-      {wrapName(
-        <span className="flex min-w-0 items-center">
-          {tabs.length > 1 ? (
-            <CompactTabPicker
-              activeId={activeId}
-              compact={{ countLabel: t.zones.openCount(tabs.length), onCloseTab }}
-              newTab={null}
-              onSelect={onSelectTab}
-              tabActions={tabActions}
-              tabs={tabs}
-            />
-          ) : (
-            <ChatName actions={tabActions(activeId)} item={active} />
-          )}
-        </span>
-      )}
+      {!unnamed &&
+        wrapName(
+          <span className="flex min-w-0 items-center">
+            {tabs.length > 1 ? (
+              <CompactTabPicker
+                activeId={activeId}
+                compact={{ countLabel: t.zones.openCount(tabs.length), onCloseTab }}
+                newTab={null}
+                onSelect={onSelectTab}
+                tabActions={tabActions}
+                tabs={tabs}
+              />
+            ) : (
+              <ChatName actions={tabActions(activeId)} item={active} />
+            )}
+          </span>
+        )}
       {close && (
         <PaneStripGlyph
           icon={<Codicon name="close" size="0.8125rem" />}
@@ -146,6 +182,8 @@ export function ChatHeader({
           onSelect={newTab.onSelect}
         />
       )}
+      {look && <span aria-hidden className="min-w-12 flex-1" />}
+      {actions && <ChatMenu actions={actions} item={active} />}
     </div>
   )
 }

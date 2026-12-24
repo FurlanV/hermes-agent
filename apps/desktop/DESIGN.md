@@ -385,11 +385,13 @@ status dots after 400ms, without changing tab widths. Hints follow the same
 binding and hovered/focused-zone resolver as the number shortcuts.
 
 In Simple mode a chat zone has no tabs (row F37b): its header shows the chat's
-name, `text-body` at 600, on the zone's own surface, 20px from its edge. The name
-opens the chat's menu, or the list of what is open when that is more than one
-thing. `ChatHeader` owns it; the rest of the row moves the window. A chat in a project
-has the project before its name, `text-body` at 400 in the tertiary colour, then "›".
-The project is cut before the name is.
+name, `text-body` at 500, on the zone's own surface, 20px from its edge. The button
+with three dots, 16px from the other edge, opens the chat's menu. With more than one
+thing open the name opens the list of them. A chat with nothing sent has no name and no
+menu. `ChatHeader` owns it; the rest of the row moves the window. A chat in a project
+has the project before its name, `text-body` at 400 in the tertiary colour, then a 13px
+chevron. The project is cut before the name is. With row F37 off the name is at 600,
+always there, and opens the menu itself.
 
 Tab names keep their own case and spacing. A name that does not fit ends in an
 ellipsis and shows in full in the tooltip (`PaneTabLabel`, `OverflowTip`).
