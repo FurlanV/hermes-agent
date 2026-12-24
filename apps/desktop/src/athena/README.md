@@ -4031,7 +4031,7 @@ A calmer look and projects as the way work is organised (okf plan `2026-12-23-de
 
 **The overview the user writes (28, first part).** Row F37d (on). Under the message box of a project's page, `folders/project-overview.tsx` has four parts: Question, Now, Decided and Open. An empty part says what goes there, and a click writes in it; Edit opens all four, a point on each line. `folders/overview.ts` asks `overview.get` and `overview.set` (fork, `hermes_cli/athena_overview.py`), which keep the lines in the project store with an owner. A chat gets the overview as a note on its first message in the project, and again with the next message after it changed: never in the system prompt, so the prompt cache holds. The backend tells chats only in a managed install (`athena.brand`), as for the project's files.
 
-**Athena keeps it up to date (28, second part).** Off until an administrator chooses models for it (client config `overview.models`; athena's applier writes them to managed scope, `athena.overview.models`). Backend only, in four modules:
+**Athena keeps it up to date (28, second part).** Off until an administrator chooses models for it (client config `overview.models`; athena's applier writes them to managed scope, `athena.overview.models`). In the backend, four modules:
 
 - `hermes_cli/athena_overview_reader.py`: which chats, when, which model. A chat is read once it was quiet for 3 minutes, or after 12 turns without a pause. The model is the first one the administrator chose that may read that chat; a chat that used the HPC or Expedition needs one that is allowed there too, else it is left out. Hidden and archived chats, subagents and scheduled runs are never read; chats from before, only when the user asks.
 - `hermes_cli/athena_overview_writer.py`: one request, answered with a few changes and never with a text. Code drops a change unless its quote is in the message it names, the user's own words support a question, decision or open point, and every number was in what the model was given. Hermes's auxiliary client falls back to the chat's model on an error; the `pre_auxiliary_call` hook of `athena_folder_hooks.py` refuses any model but the chosen one.
@@ -4039,6 +4039,8 @@ A calmer look and projects as the way work is organised (okf plan `2026-12-23-de
 - `hermes_cli/athena_overview.py`: the store and the note. A chat gets the whole overview once, with the source of each line, then only what changed, and nothing of what it said itself.
 
 A deleted chat's words leave the overview with it (`on_session_delete`); its lines stay and say so.
+
+On the page, in `src/athena/folders/`: `project-overview.tsx` shows each line with its source, what the last update changed, Undo, and a suggestion under a line of the user. `overview-sources.tsx` opens the chat, shows the file in its folder (never runs it) or opens the address. `overview-menu.tsx` puts Pause and "Build the overview from earlier chats…" in the page's menu, only when an administrator chose a model. `overview-fresh.ts` says when the page asks again, as Athena tells nobody that it wrote. `overview-forget.tsx` is the checkbox in the question before a chat is deleted.
 
 **A project for a new chat (24).** `folders/new-chat-scope.ts` says when the message box has the project button and which project a new chat starts in: the one whose page is open, else none. `folders/new-chat-project.ts` holds the choice, and both the button (`new-chat-project-button.tsx`) and the send read it, so they cannot differ. `folders/chat-project.tsx` puts the project before the chat's name in the header and in the tab's tip, and `chat-project-item.tsx` in the chat's menu.
 
@@ -4094,7 +4096,7 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/store/session-states.test.ts` | One test runs in the stock variant, which has tabs (slice 14) |
 | `src/app/chat/session-tile.tsx`, `src/app/context-menu/shell-menu-items.tsx`, `src/app/command-palette/contrib.ts` | No Hide or Toggle tabs where there are none (slice 14) |
 | `src/app/chat/sidebar/session-actions-menu.test.tsx` | `isHudWindow` in the window mock (slice 14); mocks the project item (slice 24) |
-| `src/app/chat/sidebar/session-actions-menu.tsx` | "HPC session…" and "Expedition session…" after Move to project (slice 21); the chat's project (slice 24); Move to project goes through `sayMove` (slice 25) |
+| `src/app/chat/sidebar/session-actions-menu.tsx` | "HPC session…" and "Expedition session…" after Move to project (slice 21); the chat's project (slice 24); Move to project goes through `sayMove` (slice 25); `useForgetChat` in the question before a delete (slice 28) |
 | `src/app/settings/appearance-settings.tsx` | Tab Strip says that a chat shows its name instead (slice 14) |
 | `src/i18n/types.ts`, `src/i18n/en.ts`, `src/i18n/de.ts`, `src/i18n/es.ts`, `src/i18n/fr.ts`, `src/i18n/ja.ts`, `src/i18n/ru.ts`, `src/i18n/zh.ts`, `src/i18n/ar_chrome.ts`, `src/i18n/ar_settings.ts`, `src/i18n/zh-hant_chrome.ts`, `src/i18n/zh-hant_settings.ts` | `tabStripNotChats`, `openCount`, `closeItem` (slice 14) |
 | `src/components/assistant-ui/thread/message-parts.tsx` | A call that started a job is drawn as `JobCard` while row F37c is on (slice 20) |
@@ -4109,6 +4111,8 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/components/ui/pane-tab.tsx` | `PaneTabLabel` takes a `tip` (slice 24) |
 | `src/store/projects.ts` | A new chat's project is `newChatScope`; which profile's projects are loaded (slice 24); `CreateProjectInput.params` for Athena's create call (slice 32) |
 | `src/app/chat/composer/scope.tsx`, `src/app/chat/composer/hooks/use-composer-popout.ts`, `src/app/chat/composer/hooks/use-composer-placeholder.ts` | `inPage`: a box in a page never pops out and has its own placeholder (slice 23); one hint in a new chat and one in a chat with messages, from `look/chat-hint.ts` (slice 11) |
+| `src/app/command-center/index.tsx`, `src/app/settings/sessions-settings.tsx` | `useForgetChat` and `forgetChat` in the question before a chat is deleted (slice 28) |
+| `src/components/confirm-host.tsx`, `src/store/confirm.ts` | `children`: a choice inside a question that a function asks (slice 28) |
 | `src/app/session/hooks/use-background-queue-drain.ts`, `src/store/dead-session-prune.ts` | A project page's draft key is not a chat (slice 23) |
 | `agent/system_prompt.py` (repo root) | `_context_files_part` adds `project_prompt(cwd)` (slice 32) |
-| `apps/shared/src/gateway-contract.generated.ts`, `apps/shared/src/gateway-contract.openrpc.json`, `tests/hermes_cli/serve_handler_ledger.json`, `website/docs/developer-guide/programmatic-integration.md` (repo root) | Generated again for `folders.check` and the new parameters (slice 32) |
+| `apps/shared/src/gateway-contract.generated.ts`, `apps/shared/src/gateway-contract.openrpc.json`, `tests/hermes_cli/serve_handler_ledger.json`, `website/docs/developer-guide/programmatic-integration.md` (repo root) | Generated again for `folders.check` and the new parameters (slice 32), and for `overview.*` (slice 28) |

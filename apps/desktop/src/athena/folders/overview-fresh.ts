@@ -1,8 +1,8 @@
 /**
  * Keeps the overview on a project's page up to date (F37 slice 28). Athena writes in it in the background and tells
  * nobody, so the page asks: when it opens, when the window gets focus, when a turn of one of the project's chats ends,
- * when lines were taken out with a deleted chat, and every 15 seconds, or every 4 while Athena reads. Not while the page cannot be seen, while the user writes in the
- * overview, or while a call of it is under way.
+ * when lines were taken out with a deleted chat, and every 15 seconds, or every 4 while Athena reads. Not while the page
+ * cannot be seen, while the user writes in the overview, or while a call of it is under way.
  */
 
 import { JSON_RPC_METHOD_NOT_FOUND, JsonRpcGatewayError } from '@hermes/shared'

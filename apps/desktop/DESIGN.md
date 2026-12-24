@@ -455,6 +455,11 @@ that is always in view. The steps inside it have the same cell for their icons.
   tertiary `text-label` line what comes there (`EmptyPart` in
   `src/athena/folders/project-parts.tsx`). No icon, no box, not centered; the action that
   fills it is at the right of the heading.
+- **What Athena wrote (project overview):** a line looks the same whoever wrote it. Its source
+  follows it on the same line, `text-label` in the tertiary colour, and is a link without
+  an underline until hover. A change is a small "changed" in the info colour, only while
+  the user asks to see it. A suggestion is a filled block under the line, with Accept and
+  Dismiss. No dot, badge or notification says that Athena wrote.
 - **An empty chat (Athena look):** Athena's name, one question and up to four starter
   tasks (`src/athena/start/`). A task fills the message box and never sends, or opens
   a dialog ("Start a project"). The question is the one text at 28px, as it stands alone.
