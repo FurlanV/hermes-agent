@@ -47,6 +47,7 @@ import {
   stopExpeditionRun,
   useExpeditionPageReads
 } from './expedition-view'
+import { type JobLook, JobStateMark } from './job-state-mark'
 
 /** The ids of the sections. */
 export const EXPEDITION_OVERVIEW_ID = 'overview'
@@ -109,6 +110,20 @@ export const EXPEDITION_RUN_STATE_WORDS: Readonly<Record<ExpeditionRunState, str
   succeeded: 'Succeeded',
   timed_out: 'Timed out',
   unknown: 'Unknown'
+}
+
+/** A run's state as the mark both tables share (F36 slice 17); null: the word alone. */
+const RUN_LOOKS: Readonly<Record<ExpeditionRunState, JobLook | null>> = {
+  failed: 'failed',
+  running: 'running',
+  scheduling: 'waiting',
+  skipped: 'cancelled',
+  starting: 'running',
+  stopped: 'cancelled',
+  stopping: 'running',
+  succeeded: 'completed',
+  timed_out: 'failed',
+  unknown: null
 }
 
 /** The states of a run that has not ended: it can be stopped. */
@@ -202,7 +217,11 @@ function NotReady() {
 function RunState({ run }: { run: Pick<ExpeditionWireRun, 'state'> | undefined }) {
   return (
     <span data-expedition-run-state={run?.state ?? 'none'}>
-      {run ? EXPEDITION_RUN_STATE_WORDS[run.state] : EXPEDITION_JOBS.noRuns}
+      {run ? (
+        <JobStateMark look={RUN_LOOKS[run.state]} text={EXPEDITION_RUN_STATE_WORDS[run.state]} />
+      ) : (
+        EXPEDITION_JOBS.noRuns
+      )}
     </span>
   )
 }

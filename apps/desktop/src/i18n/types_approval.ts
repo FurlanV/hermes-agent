@@ -5,6 +5,7 @@ export interface ApprovalCopy {
   timedOutSystemLine: string
   openSafetySettings: string
   run: string
+  runAgain: string
   command: string
   commandDetails: string
   moreOptions: string

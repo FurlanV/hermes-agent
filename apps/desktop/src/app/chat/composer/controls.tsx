@@ -1,6 +1,8 @@
 import { useStore } from '@nanostores/react'
 import type { ReadableAtom } from 'nanostores'
 
+import { FeatureGate } from '@/athena/managed/feature-gate'
+import { useVoiceControls } from '@/athena/managed/voice-controls'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { Tip, TipKeybindLabel } from '@/components/ui/tooltip'
@@ -94,12 +96,14 @@ export function ComposerControls({
   const { t } = useI18n()
   const c = t.composer
   const hudMode = useStore($hudMode)
+  const voice = useVoiceControls()
 
   if (conversation.active) {
     return <ConversationPill {...conversation} disabled={disabled} />
   }
 
-  const showVoicePrimary = !busy && !hasComposerPayload
+  // Without voice chat an empty box shows Send, disabled: typing enables the same button, so nothing moves.
+  const showVoicePrimary = voice.voiceChat && !busy && !hasComposerPayload
   // Steer is just send: a payload keeps the Send affordance mid-turn (it answers
   // a waiting card). Stop only when the composer is empty and a turn is running.
   const showStop = busy && !hasComposerPayload
@@ -116,8 +120,10 @@ export function ComposerControls({
   // even the menu goes: at `minimal` the row is the send button and nothing
   // else, which is the one thing that must survive every width.
   const foldedVoice = hudMode || foldVoice
+  const voiceToggles = voice.dictation || voice.spokenReplies || voice.wakeWord
 
-  const voiceControls = foldedVoice ? (
+  // The fan hangs off the mic, so without dictation the other toggles go in the menu too.
+  const voiceControls = !(voiceToggles || (foldedVoice && voice.voiceChat)) ? null : foldedVoice || !voice.dictation ? (
     <VoiceMenu
       autoSpeak={autoSpeak}
       disabled={disabled}
@@ -322,7 +328,9 @@ function ConversationPill({
     <div className="ml-auto flex shrink-0 items-center gap-(--composer-control-gap)">
       {/* Keep the ear visible during voice chat — shown paused, since the
           conversation holds the mic (the one time wake must not listen). */}
-      <WakeWordButton disabled={disabled} pausedForVoice />
+      <FeatureGate entry="composer:wake-word">
+        <WakeWordButton disabled={disabled} pausedForVoice />
+      </FeatureGate>
       <Tip label={muted ? c.unmuteMic : c.muteMic} placement="control">
         <Button
           aria-label={muted ? c.unmuteMic : c.muteMic}

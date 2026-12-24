@@ -39,8 +39,7 @@ interface SearchFieldProps {
 /**
  * Shared search field used everywhere (sessions sidebar, pages, overlays,
  * command center, cron). No box — borderless until focus, then an underline.
- * Rests at low opacity until focused or filled. Width/placement come from
- * `containerClassName`.
+ * Width/placement come from `containerClassName`.
  */
 export function SearchField({
   placeholder,
@@ -74,14 +73,10 @@ export function SearchField({
         // min-w-0 is load-bearing: without it the content-sized input sets the
         // container's flex min-width and the field bulldozes its siblings
         // instead of shrinking to fit its context.
-        'inline-flex min-w-0 max-w-full items-center gap-1.5 transition-[color,border-color,opacity]',
+        'inline-flex min-w-0 max-w-full items-center gap-1.5 transition-[color,border-color]',
         boxed
           ? 'w-full gap-2 rounded-full border border-(--ui-stroke-tertiary) bg-(--ui-bg-quinary) px-3.5 py-2 hover:border-(--ui-stroke-secondary) has-[>input:focus]:border-ring'
-          : cn(
-              'border-b border-transparent px-0.5 has-[>input:focus]:border-ring',
-              // Recede until the user reaches for it.
-              !value && 'opacity-30 focus-within:opacity-100'
-            ),
+          : 'border-b border-transparent px-0.5 has-[>input:focus]:border-ring',
         containerClassName
       )}
     >

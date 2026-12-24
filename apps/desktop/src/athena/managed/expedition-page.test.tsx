@@ -273,6 +273,19 @@ describe('the page', () => {
     expect(screen.getByTestId(`athena-expedition-run-${FAILED.id}`).textContent).toContain('ran out of memory')
   })
 
+  // F36 slice 17: the HPC page's mark, with the page's own words.
+  test('a run`s state is a mark with its word, and a failed run has the failed look', async () => {
+    await boot()
+    await show()
+
+    const mark = (id: string) => screen.getByTestId(`athena-expedition-run-${id}`).querySelector('[data-job-look]')!
+
+    expect(mark(RUNNING.id).getAttribute('data-job-look')).toBe('running')
+    expect(mark(RUNNING.id).textContent).toBe('Running')
+    expect(mark(FAILED.id).getAttribute('data-job-look')).toBe('failed')
+    expect(mark(FAILED.id).textContent).toBe('Failed')
+  })
+
   test('Output shows the end of the run`s log as main read it, in a dialog', async () => {
     await boot()
     await show()

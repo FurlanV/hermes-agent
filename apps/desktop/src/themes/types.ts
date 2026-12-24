@@ -19,6 +19,10 @@ export interface DesktopThemeColors {
   cardForeground: string
   muted: string
   mutedForeground: string
+  /** Share of the foreground in secondary text (`--ui-text-tertiary`), such as `65%`. Default in styles.css. */
+  textTertiaryMix?: string
+  /** The same for `--ui-text-quaternary`. */
+  textQuaternaryMix?: string
   popover: string
   popoverForeground: string
   primary: string
@@ -29,6 +33,8 @@ export interface DesktopThemeColors {
   accentForeground: string
   border: string
   input: string
+  /** Outline of an unchecked checkbox. Falls back to `input`. */
+  checkboxBorder?: string
   /** Generic focus ring — buttons, inputs, etc. */
   ring: string
   /**

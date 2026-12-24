@@ -8,6 +8,7 @@ export const jaMemoryLayers: MemoryLayersTranslations = {
   noProvider: 'なし — 組み込みメモリのみ',
   noProviderDesc:
     'Hermes は下の組み込みレイヤーのみを使用します。追加するには、設定 › メモリとコンテキストで外部プロバイダーを選択してください。',
+  noProviderFixedDesc: '下の組み込みレイヤーのみを使用します。',
   providerDesc: name => `${name} は組み込みレイヤーに加えて、すべてのセッションに独自の想起を追加します。`,
   providerNotReadyDesc: name =>
     `${name} は保存済みのプロバイダーですが、準備ができるまで想起は追加されません。組み込みレイヤーはどちらの場合も機能します。`,
@@ -28,5 +29,7 @@ export const jaMemoryLayers: MemoryLayersTranslations = {
   off: 'オフ',
   onlyFile: file => `${file} のみ`,
   builtinDesc:
-    'MEMORY.md と USER.md は外部プロバイダーとは別の Hermes 自身のメモリです。どちらも既定でセッションに読み込まれ、設定 › メモリとコンテキストのメモリとユーザープロファイルの切り替えでそれぞれオフにできます。プロバイダーはこのレイヤーに追加されるもので、置き換えることはありません。'
+    'MEMORY.md と USER.md は外部プロバイダーとは別の Hermes 自身のメモリです。どちらも既定でセッションに読み込まれ、設定 › メモリとコンテキストのメモリとユーザープロファイルの切り替えでそれぞれオフにできます。プロバイダーはこのレイヤーに追加されるもので、置き換えることはありません。',
+  builtinFixedDesc:
+    '作業に関するメモは MEMORY.md に、あなたに関するメモは USER.md に保存されます。どちらも既定でセッションに読み込まれます。メモの追加、変更、削除はチャットで依頼してください。'
 }

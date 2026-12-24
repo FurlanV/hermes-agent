@@ -997,6 +997,12 @@ export const frOverrides = {
       }
     },
     appearance: {
+      chatWidthTitle: 'Largeur du chat',
+      chatWidthDesc:
+        'En %, chaque largeur suit la fenêtre. En px, elle reste la même dans toutes les fenêtres. Le curseur modifie la largeur choisie.',
+      chatWidthComfortable: 'Confortable',
+      chatWidthWide: 'Large',
+      chatWidthFull: 'Pleine',
       chatTextScaleTitle: 'Taille du texte du chat',
       chatTextScaleDesc:
         'Ajuste le texte des conversations et de la saisie par rapport à l’échelle de l’interface. Les barres latérales et les contrôles gardent leur taille.',

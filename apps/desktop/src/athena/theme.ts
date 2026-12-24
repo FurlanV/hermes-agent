@@ -34,7 +34,18 @@ export function mix(top: string, base: string, amount: number): string {
     .join('')}`
 }
 
-function palette(seeds: Seeds, destructive: string): DesktopThemeColors {
+/**
+ * What the two appearances do not share. `quietText` is the share of the foreground in secondary text (54% and 36% in
+ * other skins), 4.5:1 on the page, the sidebar and the grey panels. Both steps get it: most uses of the fainter one
+ * carry words too.
+ */
+interface Tuning {
+  destructive: string
+  destructiveForeground: string
+  quietText: string
+}
+
+function palette(seeds: Seeds, { destructive, destructiveForeground, quietText }: Tuning): DesktopThemeColors {
   const { accent, accentForeground, background, foreground } = seeds
   const surface = mix(foreground, background, 0.04)
   const border = mix(foreground, background, 0.16)
@@ -46,6 +57,8 @@ function palette(seeds: Seeds, destructive: string): DesktopThemeColors {
     cardForeground: foreground,
     muted: surface,
     mutedForeground: mix(foreground, background, 0.7),
+    textTertiaryMix: quietText,
+    textQuaternaryMix: quietText,
     popover: background,
     popoverForeground: foreground,
     primary: accent,
@@ -56,12 +69,15 @@ function palette(seeds: Seeds, destructive: string): DesktopThemeColors {
     accentForeground: foreground,
     border,
     input: background,
+    // At least 3:1 on every surface a checkbox sits on. `input` stays the page colour: the composer's ring, the
+    // switch and the scheduled-jobs page are mixed from it, and all three get heavy with this one.
+    checkboxBorder: mix(foreground, background, 0.55),
     ring: accent,
     midground: accent,
     midgroundForeground: accentForeground,
     composerRing: accent,
     destructive,
-    destructiveForeground: '#ffffff',
+    destructiveForeground,
     sidebarBackground: surface,
     sidebarBorder: border,
     userBubble: mix(accent, background, 0.12),
@@ -73,8 +89,17 @@ export const athenaTheme: DesktopTheme = {
   name: 'athena',
   label: branding.display,
   description: `${branding.organization} colours, system fonts`,
-  colors: palette(branding.colors.light, '#c62828'),
-  darkColors: palette(branding.colors.dark, '#d32f2f'),
+  colors: palette(branding.colors.light, {
+    destructive: '#c62828',
+    destructiveForeground: '#ffffff',
+    quietText: '65%'
+  }),
+  // The red is error text more often than it is a fill, so it is light enough to read on the navy.
+  darkColors: palette(branding.colors.dark, {
+    destructive: '#f07171',
+    destructiveForeground: branding.colors.dark.background,
+    quietText: '54%'
+  }),
   typography: {
     fontSans: `${branding.fontStack}, ${EMOJI_FALLBACK}`,
     fontUrl: ''

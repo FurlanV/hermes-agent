@@ -966,6 +966,11 @@ export const en: Translations = {
       system: { label: 'System', description: 'Follow OS appearance' }
     },
     appearance: {
+      chatWidthTitle: 'Chat Width',
+      chatWidthDesc: 'With %, each width follows the window. With px, it stays the same in every window. The slider changes the width you picked.',
+      chatWidthComfortable: 'Comfortable',
+      chatWidthWide: 'Wide',
+      chatWidthFull: 'Full',
       chatTextScaleTitle: 'Chat Text Size',
       chatTextScaleDesc:
         'Scales conversation text and the message editor relative to UI Scale. Sidebars and controls stay the same size.',

@@ -9,6 +9,8 @@ export interface MemoryLayersTranslations {
   builtinMemory: string
   noProvider: string
   noProviderDesc: string
+  /** Athena: the same row where no provider can be chosen (S57 off). */
+  noProviderFixedDesc: string
   providerDesc: (name: string) => string
   providerNotReadyDesc: (name: string) => string
   providerUnknownDesc: (name: string) => string
@@ -27,4 +29,6 @@ export interface MemoryLayersTranslations {
   off: string
   onlyFile: (file: string) => string
   builtinDesc: string
+  /** Athena: the same row where the layer cannot be turned off (S55 off). */
+  builtinFixedDesc: string
 }

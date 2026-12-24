@@ -1,9 +1,12 @@
 import { AssistantRuntimeProvider, type ThreadMessage, useExternalStoreRuntime } from '@assistant-ui/react'
 import { act, cleanup, fireEvent, render as renderUi, screen, waitFor } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { onComposerFocusRequest } from '@/app/chat/composer/focus'
 import { RICH_INPUT_SLOT } from '@/app/chat/composer/rich-editor'
+import { useKeybinds } from '@/app/hooks/use-keybinds'
 import type { HermesGateway } from '@/hermes'
 import { handleApprovalKey, releaseApprovalKey } from '@/lib/keybinds/approval-keys'
 import { $gateway } from '@/store/gateway'
@@ -13,6 +16,7 @@ import {
   approvalKindFields,
   type ApprovalRequest,
   clearAllPrompts,
+  clearApprovalRequest,
   sessionApprovalRequests,
   setApprovalRequest
 } from '@/store/prompts'
@@ -60,6 +64,24 @@ function mockGateway() {
 
   return request
 }
+
+/** A key event with the time it was pressed at, which is what tells two presses apart. */
+function stamped(type: 'keydown' | 'keyup', init: KeyboardEventInit, at: number) {
+  const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })
+  Object.defineProperty(event, 'timeStamp', { value: at })
+
+  return event
+}
+
+/** One Enter as the app's key handler sees it, at `at` milliseconds. */
+function pressEnter({ at, repeat, target = document.body }: { at: number; repeat?: boolean; target?: Element }) {
+  const listener = (event: Event) => handleApprovalKey(event as KeyboardEvent)
+  target.addEventListener('keydown', listener)
+  act(() => void target.dispatchEvent(stamped('keydown', { key: 'Enter', repeat }, at)))
+  target.removeEventListener('keydown', listener)
+}
+
+const runButton = () => screen.getByRole('button', { name: /^(Run|Press Enter)/ }) as HTMLButtonElement
 
 beforeEach(() => {
   resetServerRequestsForTests()
@@ -116,6 +138,43 @@ describe('PendingApprovalStack', () => {
     render(<PendingApprovalStack />)
 
     expect(screen.getByText('chmod -R 777 /tmp/x')).toBeTruthy()
+  })
+
+  describe('why a command needs approval (F36)', () => {
+    const show = (command: string, description: string) => {
+      $activeSessionId.set('sess-1')
+      setApprovalRequest({ command, description, requestId: 'apr-why', sessionId: 'sess-1' })
+      render(<PendingApprovalStack />)
+
+      return screen.getByRole('article')
+    }
+
+    const describedBy = (card: HTMLElement) =>
+      window.document.getElementById(card.getAttribute('aria-describedby') ?? '')?.textContent
+
+    it('shows the reason above the command, and describes the card with it', () => {
+      const card = show('rm -rf /srv/data', 'delete in root path')
+      const reason = screen.getByText('delete in root path')
+
+      expect(reason.compareDocumentPosition(screen.getByText('rm -rf /srv/data'))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+      expect(describedBy(card)).toBe('delete in root path')
+    })
+
+    it.each(['', '<terminal> (plugin approval rule)'])('shows the description once when the command is %j', command => {
+      const card = show(command, 'Allow SSH tunnel')
+
+      expect(screen.getAllByText('Allow SSH tunnel')).toHaveLength(1)
+      expect(card.hasAttribute('aria-describedby')).toBe(false)
+    })
+
+    it.each(['', '  '])('leaves no empty line when the description is %j', description => {
+      const card = show('rm -rf /srv/data', description)
+
+      expect(card.querySelector('p')).toBeNull()
+      expect(card.hasAttribute('aria-describedby')).toBe(false)
+    })
   })
 
   it('falls back to the description when a request carries no command at all', () => {
@@ -295,25 +354,25 @@ describe('PendingApprovalStack', () => {
     expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
   })
 
-  it('keeps a failed request in front and releases held Enter until the user retries', async () => {
+  it('keeps a failed request in front, and the retry needs both presses again', async () => {
     const rpc = mockGateway()
     rpc.mockRejectedValueOnce(new Error('Disconnected'))
     setRequest('first')
     render(<PendingApprovalStack />)
-    act(() => {
-      handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }))
-    })
-    await waitFor(() => expect((screen.getByRole('button', { name: /Run/ }) as HTMLButtonElement).disabled).toBe(false))
-    act(() => {
-      handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true }))
-    })
+    pressEnter({ at: 0 })
+    pressEnter({ at: 1000 })
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(runButton().disabled).toBe(false))
+    pressEnter({ at: 1500, repeat: true })
+    pressEnter({ at: 3000 })
     expect(rpc).toHaveBeenCalledTimes(1)
     expect($approvalRequest.get()?.command).toBe('first')
-    fireEvent.click(screen.getByRole('button', { name: /Run/ }))
+    pressEnter({ at: 4000 })
     await waitFor(() => expect($approvalRequest.get()).toBeNull())
+    expect(rpc.mock.calls.filter(([method]) => method === 'approval.respond')).toHaveLength(2)
   })
 
-  it('drains exact cards with held Enter without answering a draft or background session', async () => {
+  it('gives each waiting card its own two presses, without answering a draft or background session', async () => {
     const rpc = mockGateway()
     $activeSessionId.set('sess-1')
 
@@ -332,34 +391,30 @@ describe('PendingApprovalStack', () => {
     expect(document.querySelectorAll('[data-slot="card-stack-edge"]')).toHaveLength(1)
     const draft = screen.getByRole('textbox')
     fireEvent.change(draft, { target: { value: 'keep this' } })
-    const typing = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
-    draft.addEventListener('keydown', event => handleApprovalKey(event as KeyboardEvent))
-    fireEvent(draft, typing)
+    pressEnter({ at: 0, target: draft })
+    pressEnter({ at: 1000, target: draft })
     expect(rpc).not.toHaveBeenCalled()
 
+    const answered = () => rpc.mock.calls.filter(([method]) => method === 'approval.respond').map(call => call[1])
+
     for (const [index, id] of ['a', 'b', 'c'].entries()) {
-      act(() => {
-        handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', repeat: index > 0, cancelable: true }))
-      })
+      const at = (index + 1) * 10_000
+
+      pressEnter({ at })
+      expect(answered()).toHaveLength(index)
+      expect(document.activeElement).toBe(runButton())
+      pressEnter({ at: at + 1000 })
+      await waitFor(() => expect(answered()).toHaveLength(index + 1))
+      expect(answered()[index]).toEqual({ all: false, choice: 'once', request_id: id, session_id: 'sess-1' })
       await waitFor(() =>
-        expect(rpc).toHaveBeenCalledWith(
-          'approval.respond',
-          {
-            all: false,
-            choice: 'once',
-            request_id: id,
-            session_id: 'sess-1'
-          },
-          // #55433: the respond RPC carries an explicit deadline covering the backend's approvals window.
-          APPROVAL_RESPOND_REQUEST_TIMEOUT_MS,
-          undefined
-        )
+        expect(screen.queryAllByRole('button', { name: /^(Run|Press Enter)/ })).toHaveLength(index === 2 ? 0 : 1)
       )
-      await waitFor(() => expect(screen.queryAllByRole('button', { name: /Run/ })).toHaveLength(index === 2 ? 0 : 1))
+      // Still held: the next card must not take these.
+      pressEnter({ at: at + 2000, repeat: true })
+      pressEnter({ at: at + 3000, repeat: true })
+      expect(answered()).toHaveLength(index + 1)
     }
 
-    releaseApprovalKey()
-    expect(rpc.mock.calls.filter(([method]) => method === 'approval.respond')).toHaveLength(3)
     expect(
       sessionApprovalRequests('sess-2')
         .get()
@@ -368,7 +423,7 @@ describe('PendingApprovalStack', () => {
     expect((draft as HTMLInputElement).value).toBe('keep this')
   })
 
-  it('answers only the front live server request on each held Enter event', async () => {
+  it('answers only the front live server request on each second Enter', async () => {
     const rpc = mockGateway()
     const responses = ['a', 'b', 'c'].map(id => ({ id, respond: liveApproval(`srq-${id}`) }))
     $activeSessionId.set('sess-1')
@@ -386,9 +441,11 @@ describe('PendingApprovalStack', () => {
     render(<PendingApprovalStack />)
 
     for (const [index, { id, respond }] of responses.entries()) {
-      act(() => {
-        handleApprovalKey(new KeyboardEvent('keydown', { key: 'Enter', repeat: index > 0, cancelable: true }))
-      })
+      const at = index * 10_000
+
+      pressEnter({ at })
+      expect(respond).not.toHaveBeenCalled()
+      pressEnter({ at: at + 1000 })
       await waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith({ choice: 'once' }))
       expect(hasOpenServerRequest(`srq-${id}`)).toBe(false)
 
@@ -404,6 +461,283 @@ describe('PendingApprovalStack', () => {
 
     expect(rpc).not.toHaveBeenCalledWith('approval.respond', expect.anything())
     expect($approvalRequest.get()).toBeNull()
+  })
+})
+
+describe('Enter on a waiting command (F36)', () => {
+  /** The message box, a page behind it, and the stack, with the app's own key dispatcher on the window. */
+  function renderChat() {
+    const typed: string[] = []
+
+    function Chat() {
+      useKeybinds({
+        archiveSelectedSession: vi.fn(),
+        openNewSessionTab: vi.fn(),
+        requestGateway: vi.fn(),
+        startFreshSession: vi.fn(),
+        toggleCommandCenter: vi.fn(),
+        toggleSelectedPin: vi.fn()
+      })
+
+      const box = useRef<HTMLDivElement>(null)
+
+      useEffect(
+        () =>
+          onComposerFocusRequest(({ typeChar }) => {
+            typed.push(typeChar ?? '')
+            box.current!.textContent += typeChar ?? ''
+            box.current!.focus()
+          }),
+        []
+      )
+
+      return (
+        <div data-slot="composer-root">
+          <div contentEditable data-slot={RICH_INPUT_SLOT} data-testid="box" ref={box} suppressContentEditableWarning />
+        </div>
+      )
+    }
+
+    render(
+      <MemoryRouter>
+        <PendingApprovalStack />
+        <Chat />
+      </MemoryRouter>
+    )
+
+    const box = screen.getByTestId('box')
+
+    return { box, typed }
+  }
+
+  /** One key on the focused element, with what a browser does next: a button is clicked by Enter and Space. */
+  function key(name: string, at: number, init: KeyboardEventInit = {}) {
+    const target = document.activeElement ?? document.body
+    const code = { ' ': 'Space', '/': 'Slash' }[name] ?? (name.length === 1 ? `Key${name.toUpperCase()}` : name)
+    const down = stamped('keydown', { code, key: name, ...init }, at)
+    act(() => void target.dispatchEvent(down))
+
+    if (!down.defaultPrevented && target instanceof HTMLButtonElement && (name === 'Enter' || name === ' ')) {
+      fireEvent.click(target)
+    }
+
+    if (!init.repeat) {
+      act(() => void (document.activeElement ?? document.body).dispatchEvent(stamped('keyup', { key: name }, at + 20)))
+    }
+
+    return down
+  }
+
+  const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 20)))
+
+  let respond: ReturnType<typeof liveApproval>
+
+  beforeEach(() => {
+    mockGateway()
+    respond = liveApproval()
+    setRequest('rm -rf build', undefined, { requestId: 'apr-1', serverRequestId: 'srq-approval' })
+  })
+
+  it.each([
+    ['the empty message box', true],
+    ['the page', false]
+  ])('selects Run from %s and says so, and a second Enter runs the command once', async (_from, fromBox) => {
+    const { box } = renderChat()
+
+    if (fromBox) {
+      act(() => box.focus())
+    }
+
+    key('Enter', 0)
+    await settle()
+    expect(respond).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(runButton())
+    expect(runButton().textContent).toBe('Press Enter again to run')
+
+    key('Enter', 700)
+    await waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith({ choice: 'once' }))
+    await waitFor(() => expect(document.activeElement).toBe(box))
+
+    key('Enter', 2000)
+    await settle()
+    expect(respond).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not take focus when it appears', () => {
+    const { box } = renderChat()
+
+    act(() => box.focus())
+    act(() => setRequest('second', undefined, { requestId: 'apr-2' }))
+    expect(document.activeElement).toBe(box)
+    expect(runButton().textContent).toContain('Run')
+  })
+
+  it('never runs on a held Enter, however long', async () => {
+    renderChat()
+    key('Enter', 0)
+
+    for (let at = 500; at < 5000; at += 500) {
+      key('Enter', at, { repeat: true })
+    }
+
+    // Released and pressed again at once: still the same burst.
+    key('Enter', 4700)
+    await settle()
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it('does not count presses that follow each other quickly', async () => {
+    renderChat()
+
+    for (const at of [0, 200, 400, 600, 800]) {
+      key('Enter', at)
+    }
+
+    await settle()
+    expect(respond).not.toHaveBeenCalled()
+    key('Enter', 1400)
+    await waitFor(() => expect(respond).toHaveBeenCalledTimes(1))
+  })
+
+  it.each([{ shiftKey: true }, { metaKey: true }, { ctrlKey: true }, { altKey: true }])(
+    'does not run on Enter with %o',
+    async modifier => {
+      renderChat()
+      key('Enter', 0)
+      key('Enter', 1000, modifier)
+      await settle()
+      expect(respond).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['h', ' ', 'X', '/'])('sends %j typed on the selected Run to the message box', async letter => {
+    const { box, typed } = renderChat()
+    act(() => box.focus())
+    key('Enter', 0)
+    key(letter, 700, { shiftKey: letter === 'X' })
+    key('i', 750)
+
+    expect(typed[0]).toBe(letter)
+    expect(document.activeElement).toBe(box)
+    // A box with text sends on Enter; the card is left alone.
+    expect(key('Enter', 2000).defaultPrevented).toBe(false)
+    await settle()
+    expect(respond).not.toHaveBeenCalled()
+    expect(runButton().textContent).toContain('Run')
+  })
+
+  it.each(['text', 'files'])('leaves the card alone when the message box holds %s', async what => {
+    const { box } = renderChat()
+
+    if (what === 'text') {
+      box.textContent = 'hello'
+    } else {
+      const files = document.createElement('div')
+      files.dataset.slot = 'composer-attachments'
+      box.parentElement!.append(files)
+    }
+
+    act(() => box.focus())
+    expect(key('Enter', 0).defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(box)
+    expect(key('Enter', 1000).defaultPrevented).toBe(false)
+    await settle()
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it('leaves the card alone while an input method is composing', async () => {
+    const { box } = renderChat()
+    act(() => box.focus())
+    key('Enter', 0, { isComposing: true })
+    expect(document.activeElement).toBe(box)
+    key('Enter', 1000, { isComposing: true })
+    await settle()
+    expect(respond).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['focus moved to the message box and back', (box: HTMLElement) => (box.focus(), runButton().focus())],
+    // Leaving the window blurs the focused element, which stays the active one.
+    ['the window lost focus', () => fireEvent.blur(runButton())]
+  ])('starts over when %s', async (_why, leave) => {
+    const { box } = renderChat()
+    key('Enter', 0)
+    act(() => void leave(box))
+    expect(runButton().textContent).toContain('Run')
+
+    key('Enter', 2000)
+    await settle()
+    expect(respond).not.toHaveBeenCalled()
+    key('Enter', 3000)
+    await waitFor(() => expect(respond).toHaveBeenCalledTimes(1))
+  })
+
+  it('does not run the next card when the selected one is answered elsewhere', async () => {
+    const next = liveApproval('srq-next')
+    setApprovalRequest({
+      command: 'rm -rf dist',
+      description: 'd',
+      requestId: 'apr-2',
+      serverRequestId: 'srq-next',
+      sessionId: 'sess-1'
+    })
+    renderChat()
+    key('Enter', 0)
+    act(() => clearApprovalRequest('sess-1', 'apr-1'))
+    key('Enter', 2000)
+    await settle()
+    expect(respond).not.toHaveBeenCalled()
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('starts over when the selected card shows another command', async () => {
+    const rpc = mockGateway()
+    clearAllPrompts()
+    // Requests without an id share one card, so its Run button keeps the focus.
+    setRequest('ls')
+    renderChat()
+    key('Enter', 0)
+    const button = runButton()
+    act(() => setRequest('rm -rf /'))
+    expect(screen.getByText('rm -rf /')).toBeTruthy()
+    expect(runButton()).toBe(button)
+    expect(button.textContent).toContain('Run')
+
+    key('Enter', 2000)
+    await settle()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it.each(['Enter', ' '])('takes Tab as the first press: %j then runs the command', async pressed => {
+    renderChat()
+    act(() => runButton().focus())
+    fireEvent(runButton(), stamped('keyup', { key: 'Tab' }, 0))
+    expect(runButton().textContent).toContain('Run')
+    key(pressed, 200)
+    await settle()
+    expect(respond).not.toHaveBeenCalled()
+    key('Enter', 1000)
+    await waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith({ choice: 'once' }))
+  })
+
+  it('denies with Escape from the message box and from the selected Run', async () => {
+    const { box } = renderChat()
+    key('Enter', 0)
+    key('Escape', 100)
+    await waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith({ choice: 'deny' }))
+    await waitFor(() => expect(document.activeElement).toBe(box))
+
+    const second = liveApproval('srq-2')
+    act(() => setRequest('ls', undefined, { requestId: 'apr-2', serverRequestId: 'srq-2' }))
+    key('Escape', 1000)
+    await waitFor(() => expect(second).toHaveBeenCalledExactlyOnceWith({ choice: 'deny' }))
+  })
+
+  it('runs at once on a click, before or after the first Enter', async () => {
+    renderChat()
+    key('Enter', 0)
+    fireEvent.click(runButton())
+    await waitFor(() => expect(respond).toHaveBeenCalledExactlyOnceWith({ choice: 'once' }))
   })
 })
 

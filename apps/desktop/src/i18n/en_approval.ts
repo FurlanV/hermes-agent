@@ -9,6 +9,7 @@ export const enApproval: ApprovalCopy = {
     'Approval timed out — the command was not run. Ask Hermes to try again, or raise the limit in Settings → Safety → Approval timeout.',
   openSafetySettings: 'Open Safety settings',
   run: 'Run',
+  runAgain: 'Press Enter again to run',
   command: 'Command',
   commandDetails: 'Command details',
   moreOptions: 'More approval options',

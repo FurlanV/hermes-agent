@@ -28,7 +28,7 @@ const PLAN = path.join(
 )
 
 /** Rows added after the F02 audit, in registry order (the audit table does not list them). */
-const LATER_ROWS = ['F05', 'R02', 'P10', 'F28', 'F27', 'F23', 'F19', 'F20']
+const LATER_ROWS = ['F05', 'R02', 'F36', 'F36b', 'P10', 'F28', 'F27', 'F23', 'F19', 'F20']
 const AUDIT_ROWS = FEATURE_ROWS.filter(row => !LATER_ROWS.includes(row.id))
 
 const exported = () => `${JSON.stringify(exportedFeatureRegistry(), null, 2)}\n`
@@ -115,7 +115,7 @@ describe('the feature registry', () => {
 
       for (const entry of row.entries) {
         expect(entry, row.id).toMatch(
-          /^(settings|settings-control|config-field|setting|credential|keybind|route|command-center|palette|statusbar|nav|slash|error-action|deep-link|plugin|pane|dialog|rest|rpc|ipc|env|devtools):[^*]*\*?$/
+          /^(settings|settings-control|config-field|setting|credential|keybind|route|command-center|palette|statusbar|nav|slash|error-action|deep-link|plugin|pane|dialog|rest|rpc|ipc|env|devtools|slot|composer|message-action):[^*]*\*?$/
         )
       }
     }

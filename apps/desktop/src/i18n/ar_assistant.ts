@@ -288,6 +288,7 @@ export const arAssistant = {
       gatewayDisconnected: 'البوابة غير متصلة',
       sendFailed: 'فشل الإرسال',
       run: 'تشغيل',
+      runAgain: 'اضغط Enter مرة أخرى للتشغيل',
       command: 'الأمر',
       moreOptions: 'خيارات إضافية',
       allowSession: 'السماح لهذه الجلسة',

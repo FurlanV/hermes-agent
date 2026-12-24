@@ -358,8 +358,12 @@ function applyTheme(theme: DesktopTheme, mode: 'light' | 'dark', chatFontFamily 
     '--dt-accent-foreground': c.accentForeground,
     '--dt-border': c.border,
     '--dt-input': c.input,
+    '--dt-checkbox-border': c.checkboxBorder ?? c.input,
     '--dt-ring': c.ring,
     '--dt-muted': c.muted,
+    // Setting '' removes the property, which brings the default in styles.css back.
+    '--theme-text-tertiary-mix': c.textTertiaryMix ?? '',
+    '--theme-text-quaternary-mix': c.textQuaternaryMix ?? '',
     '--dt-midground-foreground': c.midgroundForeground ?? readableInk(midground),
     // A LOUD fill of the brand colour, for the rare surface that has to read as
     // the app speaking rather than as chrome. `primary` alone can't do that job:

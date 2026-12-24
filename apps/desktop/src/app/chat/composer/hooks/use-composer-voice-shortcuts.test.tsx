@@ -2,6 +2,8 @@ import { act, cleanup, render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { setFeatureFilter } from '@/athena/managed/features'
+
 import { markActiveComposer, requestComposerDictation, requestVoiceToggle } from '../focus'
 import { ComposerScopeProvider, ComposerSurfaceProvider, MAIN_COMPOSER_SCOPE } from '../scope'
 
@@ -128,6 +130,7 @@ function renderComposers(children: ReactNode) {
 
 afterEach(() => {
   cleanup()
+  setFeatureFilter(null)
   document.body.innerHTML = ''
   mocks.dictate.mockClear()
   mocks.endConversation.mockClear()
@@ -175,5 +178,16 @@ describe('composer voice shortcuts', () => {
     })
     expect(mocks.dictate).toHaveBeenCalledTimes(2)
     expect(mocks.conversationEnabled).toContain(true)
+  })
+
+  it('starts no voice conversation while voice chat is off (Athena, S60)', async () => {
+    setFeatureFilter(entry => entry !== 'composer:voice-chat')
+    renderComposers(mountComposer('main', false))
+
+    await act(async () => {
+      requestVoiceToggle('active')
+      await new Promise(resolve => window.setTimeout(resolve, 0))
+    })
+    expect(mocks.conversationEnabled).not.toContain(true)
   })
 })

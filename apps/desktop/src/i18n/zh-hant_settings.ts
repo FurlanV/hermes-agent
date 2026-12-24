@@ -301,6 +301,11 @@ export const zhHantSettings = {
       system: { label: '跟隨系統', description: '跟隨作業系統外觀' }
     },
     appearance: {
+      chatWidthTitle: '聊天寬度',
+      chatWidthDesc: '使用 % 時，寬度隨視窗調整。使用 px 時，寬度在任何視窗中都不變。滑桿可更改所選的寬度。',
+      chatWidthComfortable: '舒適',
+      chatWidthWide: '寬',
+      chatWidthFull: '全寬',
       chatTextScaleTitle: '聊天文字大小',
       chatTextScaleDesc: '相對於介面縮放調整對話文字和訊息輸入框的字級。側邊欄與控制項大小保持不變。',
       title: '外觀',

@@ -9,7 +9,7 @@ const COMPACT_KEY = /^[\p{L}\p{N}⌘⌥⇧⌃↵⇥⌫↑↓←→@/?]$/u
 const kbdSurface = [
   'border-[color-mix(in_srgb,var(--ui-stroke-secondary)_75%,transparent)]',
   'bg-[color-mix(in_srgb,var(--ui-bg-elevated)_94%,var(--dt-foreground)_6%)]',
-  'text-[color-mix(in_srgb,var(--dt-foreground)_58%,transparent)]',
+  'text-[color-mix(in_srgb,var(--dt-foreground)_calc(var(--theme-text-tertiary-mix)_+_4%),transparent)]',
   'shadow-[0_1px_0_0_color-mix(in_srgb,var(--ui-stroke-tertiary)_85%,transparent),0_1px_2px_0_color-mix(in_srgb,var(--dt-foreground)_7%,transparent)]'
 ]
 
@@ -21,7 +21,7 @@ const kbdVariants = cva(
         default: kbdSurface,
         ghost: [
           ...kbdSurface,
-          'text-[color-mix(in_srgb,var(--dt-foreground)_38%,transparent)]',
+          'text-[color-mix(in_srgb,var(--dt-foreground)_calc(var(--theme-text-quaternary-mix)_+_2%),transparent)]',
           'bg-[color-mix(in_srgb,var(--ui-bg-elevated)_72%,var(--dt-foreground)_3%)]',
           'border-[color-mix(in_srgb,var(--ui-stroke-tertiary)_80%,transparent)]'
         ],

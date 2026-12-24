@@ -1,5 +1,6 @@
 import { getActiveComposer } from '@/app/chat/composer/focus'
 import { RICH_INPUT_SLOT } from '@/app/chat/composer/rich-editor'
+import { composerHoldsFiles, pressApprovalRun, typeFromApprovalRun } from '@/athena/approval-enter'
 import { queryAllVisible } from '@/components/pane-shell/pane-visibility'
 
 import { isEditableTarget } from './combo'
@@ -27,6 +28,11 @@ function activeApprovalStack(): HTMLElement | undefined {
 
 /** One dispatch per keydown, never one listener per card or per session. */
 export function handleApprovalKey(event: KeyboardEvent): boolean {
+  // Athena (F36): text typed on a selected Run goes to the message box.
+  if (typeFromApprovalRun(event)) {
+    return true
+  }
+
   if (
     event.defaultPrevented ||
     event.isComposing ||
@@ -43,7 +49,11 @@ export function handleApprovalKey(event: KeyboardEvent): boolean {
   const stack = activeApprovalStack()
   const target = event.target instanceof HTMLElement ? event.target : null
   const runTarget = target?.closest<HTMLElement>('[data-approval-run]')
-  const emptyComposer = target?.closest(`[data-slot="${RICH_INPUT_SLOT}"]`) && !target.textContent?.trim()
+
+  const emptyComposer =
+    target?.closest(`[data-slot="${RICH_INPUT_SLOT}"]`) &&
+    !target.textContent?.trim() &&
+    (event.key !== 'Enter' || !composerHoldsFiles(target))
 
   // A held key must have begun on THIS stack, not in a composer, terminal,
   // dialog, or another session that happened to disappear while it was held.
@@ -87,7 +97,8 @@ export function handleApprovalKey(event: KeyboardEvent): boolean {
 
   // While the first reply is in flight, repeat does nothing. Once the exact
   // card is removed, the next keydown sees the next card. No implicit allow-all.
-  if (button && !button.disabled) {
+  // Athena (F36): Enter runs a command only on its second, separate press.
+  if (button && !button.disabled && !pressApprovalRun(event, button)) {
     button.click()
   }
 

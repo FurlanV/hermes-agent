@@ -3,6 +3,7 @@ import { useStore } from '@nanostores/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
+import { FeatureGate } from '@/athena/managed/feature-gate'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import {
@@ -262,14 +263,16 @@ export function ProfileSwitcher({ compact = false }: { compact?: boolean }) {
             />
           ))}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setCreateOpen(true)}>
-            <Codicon aria-hidden="true" name="add" size="0.875rem" />
-            <span className="truncate">{p.newProfile}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void runImportProfileFlow()}>
-            <Codicon aria-hidden="true" name="cloud-download" size="0.875rem" />
-            <span className="truncate">{p.importProfile}</span>
-          </DropdownMenuItem>
+          <FeatureGate entry="dialog:create-profile">
+            <DropdownMenuItem onSelect={() => setCreateOpen(true)}>
+              <Codicon aria-hidden="true" name="add" size="0.875rem" />
+              <span className="truncate">{p.newProfile}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void runImportProfileFlow()}>
+              <Codicon aria-hidden="true" name="cloud-download" size="0.875rem" />
+              <span className="truncate">{p.importProfile}</span>
+            </DropdownMenuItem>
+          </FeatureGate>
           <DropdownMenuItem onSelect={() => navigate(PROFILES_ROUTE)}>
             <Codicon aria-hidden="true" name="settings-gear" size="0.875rem" />
             <span className="truncate">{p.manageProfiles}</span>

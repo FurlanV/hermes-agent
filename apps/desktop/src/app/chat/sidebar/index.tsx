@@ -232,15 +232,15 @@ const SIDEBAR_NAV: SidebarNavItem[] = [
     route: MESSAGING_ROUTE,
     keybindActionId: 'nav.messaging'
   },
-  // Artifacts and Scheduled jobs are outputs of running Hermes the developer
-  // way; Capabilities and Messaging are how anyone sets it up.
+  // Scheduled jobs is an output of running Hermes the developer way;
+  // Capabilities and Messaging are how anyone sets it up. Athena (F36): the
+  // files a chat made are for everyone, so Artifacts shows in both modes.
   {
     id: 'artifacts',
     label: '',
     icon: props => <Codicon name="files" {...props} />,
     route: ARTIFACTS_ROUTE,
-    keybindActionId: 'nav.artifacts',
-    tier: 'advanced'
+    keybindActionId: 'nav.artifacts'
   },
   {
     id: 'cron',
@@ -564,7 +564,7 @@ export function ChatSidebar({
     return () => window.removeEventListener(SESSION_SEARCH_FOCUS_EVENT, onFocus)
   }, [])
 
-  // Flash the ⌘N hint full-opacity (no transition) for the press, so hitting
+  // Dip the ⌘N hint (no transition) for the press, so hitting
   // the shortcut visibly pings its affordance in the sidebar.
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout> | undefined
@@ -1553,6 +1553,7 @@ export function ChatSidebar({
 
   return (
     <Sidebar
+      aria-label={t.ui.sidebar.title}
       className={cn(
         // Visibility is the layout tree's job (a hidden zone is display:none;
         // the narrow overlay renders the live instance) — the sidebar always
@@ -1564,6 +1565,7 @@ export function ChatSidebar({
       collapsible="none"
       data-tip-region=""
       data-tour="sessions-sidebar"
+      role="navigation"
     >
       <SidebarContent className="gap-0 overflow-hidden bg-transparent px-2.5">
         <SidebarGroup className="shrink-0 p-0 pb-2 pt-[calc(var(--titlebar-height)+0.375rem)]">
@@ -1662,7 +1664,7 @@ export function ChatSidebar({
                     </span>
                     {isNewSession && (
                       <KbdGroup
-                        className={cn('ml-auto opacity-55', newSessionKbdFlash && 'opacity-100!')}
+                        className={cn('ml-auto', newSessionKbdFlash && 'opacity-55')}
                         keys={newSessionKbd}
                         size="sm"
                       />

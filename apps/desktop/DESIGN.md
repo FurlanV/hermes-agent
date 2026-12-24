@@ -109,7 +109,9 @@ approvals and both toast placements share its gesture handling and geometry.
 The Cursor-reference treatment uses one 96%-scale silhouette 7px above the
 front, 220ms promotion, and 180ms upward clearance; no rotation or lateral throw
 on button/keyboard decisions. Consumers supply the existing surface tokens and
-own the exact-request response. Gestures never grant approval. Departing cards
+own the exact-request response. Gestures never grant approval, and Enter grants
+it only on a second, separate press: the first selects Run
+(`src/athena/approval-enter.ts`). Departing cards
 are immediately inert; toasts can expand to the full live list. One persistent
 transcript-level host owns approvals, independent of tool rows and assistant
 message boundaries. Prepared approvals can precede tool.start: execution must
@@ -151,12 +153,18 @@ renderer and Electron's first window paint.
 | --- | --- |
 | `--ui-stroke-primary…quaternary` | hairlines, in descending strength |
 | `--ui-stroke-tertiary` | the default in-panel divider / list hairline — and every bordered surface in the transcript |
+| `--dt-checkbox-border` | the outline of an unchecked checkbox. Follows `--dt-input` unless the skin sets `checkboxBorder` (Athena does, for 3:1) |
 | `--stroke-nous` | the overlay hairline (pairs with `shadow-nous`) |
 | `--ui-text-primary / -secondary / -tertiary` | text hierarchy |
+| `--theme-text-tertiary-mix`, `--theme-text-quaternary-mix` | how much of the foreground the two quiet text steps keep: 54% and 36%, unless the skin sets `textTertiaryMix` / `textQuaternaryMix`. `--dt-muted-foreground` and the key caps follow |
 | `--ui-bg-quaternary` | soft control fill (secondary button) |
 | `--ui-widget-surface-background` | fill for inline chat widgets (`WIDGET_SHELL_CLASS`) |
 | `--chrome-action-hover` | hover fill for quiet controls |
 | `--theme-primary`, `--ui-accent` | brand/accent |
+
+Words need 4.5:1. The tertiary step is the faintest that has it in Athena, so do not
+put `opacity-*` or `/80` on top of it for text, a placeholder or a shortcut hint.
+`src/athena/text-contrast.test.tsx` works the ratios out from the theme.
 
 Never hardcode `border-gray-*`, `bg-white`, `text-black`, etc. The two tiles in
 `BrandMark` (white in light mode, `#0d1117` in dark) are the sanctioned literals
@@ -189,6 +197,11 @@ already see or infer? If not, skip the tip; keep an `aria-label` for a11y.
 Tip unlabeled chrome when the job (or a keybind / truncated path / host /
 other detail) is not already on screen — toolbar / titlebar / statusbar icons,
 `TipKeybindLabel` shortcuts, ownership chips, unlabeled icon grids.
+
+**One `main` per page** (Athena, F36). The zone holding the workspace is `main`, so
+a page in it draws no `<main>`; a full-screen overlay's content (`OverlayMain`,
+`Panel`) is `main` instead while it is open. The left panel is a named `nav`. An
+icon-only status bar item is named by its `title`, else its `toggleLabel`.
 
 Do **not** tip:
 
@@ -267,6 +280,7 @@ blurred backdrop.
   (split around the hub) | `arc`. Discs are `Button` `floating` off /
   `default` on; tips face outside the fan according to its geometry. Use it where a row of rarely
   touched toggles is costing input width (the composer's voice controls).
+  With no items the hub is a plain button: no caret, nothing on hover.
 
 ## Layout
 
@@ -332,6 +346,8 @@ Holding Cmd (Ctrl off macOS) reveals small slot numbers over the target strip's
 status dots after 400ms, without changing tab widths. Hints follow the same
 binding and hovered/focused-zone resolver as the number shortcuts.
 
+Tab names keep their own case and spacing. A name that does not fit ends in an
+ellipsis and shows in full in the tooltip (`PaneTabLabel`, `OverflowTip`).
 Tab close buttons fade the label with a content mask, not a painted gradient.
 The tab reads its surface token directly so glass tint is painted only once.
 Close glyphs keep a 24px hit area, including session tabs wrapped in context menus.
@@ -568,6 +584,11 @@ long transcript or a busy terminal.
 - Focusing the Sessions sidebar preserves the last active chat's visual emphasis.
   Dimming still distinguishes session panes; sidebar navigation must not desaturate
   the chat or transfer its active highlight to a hidden primary tab.
+- The transcript and the message box share one width, `--composer-width`: 78% of
+  the pane, centred. Settings > Appearance > Chat width also has Comfortable
+  (60%) and Full, the whole pane, and lets the user resize all three, in % of
+  the pane or in fixed pixels (`src/athena/chat-width.ts`). Tables and code scroll inside it. Lay new chat
+  surfaces out on that variable, not on a width of their own.
 - Focused and hovered chat panes both retain full color and opacity. Only panes
   that are neither focused nor hovered recede, with 20% desaturation.
 - Register global shortcuts through the shared layer, not ad-hoc listeners.

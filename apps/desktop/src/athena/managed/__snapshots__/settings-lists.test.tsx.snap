@@ -563,6 +563,7 @@ exports[`Settings lists with every feature allowed > the settings search catalog
     "setting:appearance.backdrop",
     "setting:appearance.file-browser",
     "setting:appearance.composer-popout",
+    "setting:appearance.chat-width",
     "setting:appearance.user-bubble",
     "setting:appearance.text-direction",
     "setting:appearance.hide-thread-timeline",
@@ -592,6 +593,7 @@ exports[`Settings lists with every feature allowed > the settings search catalog
     "setting:gateway.keychain-encryption",
     "setting:gateway.diagnostics",
     "setting:about.updates",
+    "setting:about.logs",
   ],
   "subpageEntries": [
     "settings-page:config:model:main",

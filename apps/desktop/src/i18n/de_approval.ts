@@ -8,6 +8,7 @@ export const deApproval: Partial<ApprovalCopy> = {
     'Die Freigabe ist abgelaufen — der Befehl wurde nicht ausgeführt. Bitten Sie Hermes, es erneut zu versuchen, oder erhöhen Sie das Limit unter Einstellungen → Sicherheit → Freigabe-Timeout.',
   openSafetySettings: 'Sicherheitseinstellungen öffnen',
   run: 'Ausführen',
+  runAgain: 'Zum Ausführen erneut Enter drücken',
   command: 'Befehl',
   moreOptions: 'Weitere Genehmigungsoptionen',
   allowSession: 'Diese Session erlauben',

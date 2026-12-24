@@ -30,7 +30,9 @@
 // - `slash:<command>`: answered "Not available in Athena";
 // - `error-action:<action id>`: chat error-card buttons;
 // - `deep-link:<kind>[/<name>]`: OS deep links other than `open`;
-// - `plugin:<bundled plugin id>`, `pane:<id>`, `dialog:<name>`.
+// - `plugin:<bundled plugin id>`, `pane:<id>`, `dialog:<name>`;
+// - `slot:<area>/<contribution id>`: what a plugin draws in a slot (slot-contributions.ts);
+// - `composer:<control>`, `message-action:<action>`: a control of the message box or under a reply (F36).
 // An id ending in `*` covers every id with that prefix (the longest match
 // wins; an exact id beats any prefix). `*` anywhere else is literal.
 //
@@ -177,6 +179,7 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     APPEARANCE_LAYOUT,
     ...st(
       'appearance',
+      'chat-width',
       'user-bubble',
       'text-direction',
       'backdrop',
@@ -304,19 +307,36 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     VOICE,
     VOICE_CONVERSATION,
     ...cf('voice.voice_chat_mode', 'voice.gpt_live.*'),
-    ...rest('/api/audio/voice-live/*')
+    ...rest('/api/audio/voice-live/*'),
+    // The controls (F36): the message box, its shortcut, and the wake word's listener.
+    'composer:voice-chat',
+    'composer:wake-word',
+    'keybind:composer.voice',
+    'slash:voice',
+    'slash:wake',
+    ...rpc('wake.start')
   ]),
   row('S61', 'disable', 'Voice', 'Speech-to-text provider and options', [
     VOICE,
     'settings:config:voice/transcription',
-    ...cf('stt.*')
+    ...cf('stt.*'),
+    // The microphone (F36): a release ships no engine that could transcribe.
+    'composer:dictation',
+    'keybind:composer.dictate'
   ]),
-  row('S62', 'disable', 'Voice', 'Text-to-speech provider and options', [VOICE, VOICE_SPEECH, ...cf('tts.*')]),
+  row('S62', 'disable', 'Voice', 'Text-to-speech provider and options', [
+    VOICE,
+    VOICE_SPEECH,
+    ...cf('tts.*'),
+    'message-action:read-aloud'
+  ]),
   row('S63', 'disable', 'Voice', 'Auto-TTS, max recording length, client-direct', [
     VOICE,
     VOICE_CONVERSATION,
     VOICE_SPEECH,
-    ...cf('voice.auto_tts', 'voice.max_recording_seconds', 'voice.client_direct')
+    ...cf('voice.auto_tts', 'voice.max_recording_seconds', 'voice.client_direct'),
+    'composer:spoken-replies',
+    'message-action:read-aloud'
   ]),
 
   // ── Advanced ──
@@ -492,10 +512,12 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     ...st('gateway', 'keychain-encryption'),
     ...ipc('hermes:secret-storage:set')
   ]),
+  // On Settings › About since F36, so that the Gateways page leaves the navigation while no gateway row is on. On that
+  // page upstream's own Open logs row asks for this entry too.
   row('S88', 'keep', 'Gateways', 'Diagnostics › Open logs', [
-    GATEWAY,
-    GATEWAY_CONNECTION,
-    ...st('gateway', 'diagnostics')
+    'settings:about',
+    ABOUT_UPDATES,
+    ...st('about', 'logs')
   ]),
   row('S89', 'disable', 'Gateways', 'Saved connections', [
     GATEWAY,
@@ -639,6 +661,8 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   row('S122', 'disable', 'Surfaces outside Settings', 'Profiles: create, import', [
     'keybind:profile.create',
     'dialog:create-profile',
+    'palette:profile.import',
+    'slash:import',
     ...rest('POST /api/profiles', '/api/profiles/import'),
     ...rpc('profiles.create')
   ]),
@@ -664,6 +688,14 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // that finds no hermes says so and exits, and repair answers the same (upstream-setup.ts). A developer turns it
   // on to get upstream's setup back. No entries: main asks the row's own flag.
   row('R02', 'disable', 'Install', 'Upstream first-run setup and Repair install (from GitHub)'),
+  // F36: a role's new installs start in Simple mode (src/athena/managed/start-mode.ts). It is applied once, at the first
+  // sign-in, and never to an install used before that build. Off by default: everyone starts in Advanced. No entries:
+  // the window asks the row's own flag. It sits before P10 so that the rows other tests pin as the last ones stay last.
+  row('F36', 'disable', 'Appearance', 'New installs start in Simple mode'),
+  // F36 slice 19: the "project" text box the Athena desktop plugin draws beside the message box. Its tags stay on the
+  // laptop: no server route takes them. Off by default, and only hidden: the tags already saved are kept, and are back
+  // with the row on. F36 is the row of the same plan's slice 14 (Simple mode).
+  row('F36b', 'disable', 'Message box', 'Project tag', ['slot:composer.actions/athena:project-tag']),
   // P10 (v0.23.4 upgrade, 80e7764720): Settings › Backup & Transfer. "Back up this agent" downloads a zip of the whole
   // profile: every conversation (state.db) and its credentials (.env, auth.json). Off by default; an admin turns it
   // on per role. Its transfer half is S84's. Command Center › Maintenance has its own backup (POST /api/ops/backup),

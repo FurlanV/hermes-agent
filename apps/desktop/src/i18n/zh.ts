@@ -730,6 +730,11 @@ export const zhOverrides = {
       system: { label: '跟随系统', description: '跟随系统外观' }
     },
     appearance: {
+      chatWidthTitle: '聊天宽度',
+      chatWidthDesc: '使用 % 时，宽度随窗口调整。使用 px 时，宽度在任何窗口中都不变。滑块可更改所选的宽度。',
+      chatWidthComfortable: '舒适',
+      chatWidthWide: '宽',
+      chatWidthFull: '全宽',
       chatTextScaleTitle: '聊天文字大小',
       chatTextScaleDesc: '相对于界面缩放调整对话文字和消息输入框的字号。侧边栏和控件大小保持不变。',
       title: '外观',

@@ -335,6 +335,11 @@ export const arSettings = {
       }
     },
     appearance: {
+      chatWidthTitle: 'عرض المحادثة',
+      chatWidthDesc: 'مع % يتبع كل عرض حجم النافذة. ومع px يبقى ثابتًا في كل نافذة. ويغيّر شريط التمرير العرض الذي اخترته.',
+      chatWidthComfortable: 'مريح',
+      chatWidthWide: 'واسع',
+      chatWidthFull: 'كامل',
       chatTextScaleTitle: 'حجم نص المحادثة',
       chatTextScaleDesc:
         'يضبط حجم نص المحادثة ومحرر الرسائل نسبةً إلى مقياس الواجهة. يبقى حجم الأشرطة الجانبية وعناصر التحكم كما هو.',

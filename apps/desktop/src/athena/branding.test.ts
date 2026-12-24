@@ -1,4 +1,3 @@
-// @vitest-environment node
 // The Athena branding contract: branding.json drives the `athena` identity
 // variant (ca.sickkids.athena, "Athena", no feed) and its install stamp
 // (updater owned externally). Identity and stamp are evaluated in fresh Node
@@ -8,12 +7,16 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { render } from '@testing-library/react'
+import { createElement } from 'react'
 import { describe, expect, test } from 'vitest'
 
 import { PROVIDER_GROUPS } from '@/app/settings/constants'
+import { Checkbox } from '@/components/ui/checkbox'
 import { BUILTIN_THEMES, DEFAULT_SKIN_NAME } from '@/themes/presets'
 
 import branding from './branding.json'
+import { paintedTheme } from './painted-theme-fixture'
 import { athenaStrings, isHiddenProvider } from './strings'
 import { athenaTheme } from './theme'
 
@@ -190,6 +193,31 @@ describe('athena theme', () => {
       [colors.destructiveForeground, colors.destructive]
     ]) {
       expect(contrast(ink, surface), `${ink} on ${surface}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  // An unchecked checkbox is its outline: WCAG 1.4.11 asks for 3:1 with what is around it.
+  test.each(['light', 'dark'] as const)('%s checkbox outline can be seen on every surface (3:1)', async mode => {
+    const painted = await paintedTheme('athena', mode)
+    const { container } = render(createElement(Checkbox))
+    const outline = painted.ink(container.querySelector('[data-slot=checkbox]')!.className, { utility: 'border' })
+
+    for (const surfaces of [
+      ['var(--dt-background)'],
+      ['var(--dt-card)'],
+      ['var(--dt-sidebar-bg)'],
+      ['var(--dt-background)', 'var(--dt-popover)'],
+      ['var(--dt-background)', 'var(--ui-bg-tertiary)']
+    ]) {
+      expect(painted.contrast(outline.color, surfaces), surfaces.join(' + ')).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  test('other skins keep the checkbox outline they had', async () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const painted = await paintedTheme('nous', mode)
+
+      expect(painted.value('var(--dt-checkbox-border)')).toBe(painted.value('var(--dt-input)'))
     }
   })
 })

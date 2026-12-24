@@ -7,6 +7,7 @@
 //   node desktop-plugin-hash.mjs           print the hash
 //   node desktop-plugin-hash.mjs --check   exit 1 when desktop-plugins.json does not list it
 //   node desktop-plugin-hash.mjs --write   make it the only hash listed for "athena"
+//   node desktop-plugin-hash.mjs --source  print the built plugin.js (for tests that load the real plugin)
 //
 // ATHENA_REPO points at the athena checkout (default ~/Documents/Projects/sickkids/athena); it needs
 // `npm install` done in client/desktop-plugins/athena.
@@ -21,7 +22,7 @@ const allowlistFile = path.resolve(here, '../managed/desktop-plugins.json')
 const athenaRepo = process.env.ATHENA_REPO ?? path.join(homedir(), 'Documents/Projects/sickkids/athena')
 const pluginDir = path.join(athenaRepo, 'client/desktop-plugins/athena')
 
-function buildAndHash() {
+function buildPlugin() {
   if (!existsSync(path.join(pluginDir, 'node_modules', 'esbuild'))) {
     throw new Error(`no built toolchain at ${pluginDir} (run npm install there, or set ATHENA_REPO)`)
   }
@@ -36,13 +37,14 @@ function buildAndHash() {
     symlinkSync(path.join(pluginDir, 'node_modules'), path.join(work, 'node_modules'), 'dir')
     execFileSync(process.execPath, ['build.mjs'], { cwd: work, stdio: ['ignore', 'ignore', 'inherit'] })
 
-    return createHash('sha256').update(readFileSync(path.join(work, 'dist/athena/plugin.js'))).digest('hex')
+    return readFileSync(path.join(work, 'dist/athena/plugin.js'))
   } finally {
     rmSync(work, { force: true, recursive: true })
   }
 }
 
-const hash = buildAndHash()
+const source = buildPlugin()
+const hash = createHash('sha256').update(source).digest('hex')
 const allowlist = JSON.parse(readFileSync(allowlistFile, 'utf8'))
 const athena = allowlist.plugins.find(plugin => plugin.id === 'athena')
 
@@ -57,6 +59,8 @@ if (process.argv.includes('--write')) {
   }
 
   console.log(`desktop-plugins.json lists the athena plugin (${hash})`)
+} else if (process.argv.includes('--source')) {
+  process.stdout.write(source)
 } else {
   console.log(hash)
 }

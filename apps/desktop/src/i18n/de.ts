@@ -995,6 +995,11 @@ export const deOverrides = {
       }
     },
     appearance: {
+      chatWidthTitle: 'Chat-Breite',
+      chatWidthDesc: 'Mit % passt sich jede Breite dem Fenster an. Mit px bleibt sie in jedem Fenster gleich. Der Regler ändert die gewählte Breite.',
+      chatWidthComfortable: 'Komfortabel',
+      chatWidthWide: 'Breit',
+      chatWidthFull: 'Voll',
       chatTextScaleTitle: 'Chat-Textgröße',
       chatTextScaleDesc:
         'Skaliert Unterhaltungstext und Nachrichteneingabe relativ zur UI-Skalierung. Seitenleisten und Bedienelemente behalten ihre Größe.',

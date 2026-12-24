@@ -7,6 +7,7 @@ import { SessionStatusDot } from '@/app/chat/session-status-dot'
 import { PALETTE_AREA, type PaletteContribution, paletteToggle } from '@/app/command-palette/contrib'
 import { type StatusbarItem } from '@/app/shell/statusbar-controls'
 import { FeatureGate } from '@/athena/managed/feature-gate'
+import { SimpleStatusbar } from '@/athena/managed/simple-statusbar'
 import { InlinePreviewDirective } from '@/components/assistant-ui/inline-preview-directive'
 import { IdleMount } from '@/components/idle-mount'
 import { $layoutEditMode, toggleLayoutEditMode } from '@/components/pane-shell/edit-mode'
@@ -57,7 +58,13 @@ import { TRANSCRIPT_DIRECTIVE_AREA, type TranscriptDirectiveContribution } from 
 import { setYoloEnabled } from '@/lib/yolo-session'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { watchDeadSessionPrune } from '@/store/dead-session-prune'
-import { $interfaceMode, $showsAdvancedChrome, setModeContext, toggleSimpleMode } from '@/store/interface-mode'
+import {
+  $interfaceMode,
+  $showsAdvancedChrome,
+  $statusbarAthenaOnly,
+  setModeContext,
+  toggleSimpleMode
+} from '@/store/interface-mode'
 import {
   $fileBrowserOpen,
   $sidebarOpen,
@@ -786,6 +793,7 @@ registerPaneCloser('files', () =>
 export function ContribController() {
   const sidebarOpen = useStore($sidebarOpen)
   const statusbarVisible = useStore($statusbarVisible)
+  const statusbarAthenaOnly = useStore($statusbarAthenaOnly)
 
   usePresenceRoute()
 
@@ -850,7 +858,8 @@ export function ContribController() {
           <FeatureGate entry="dialog:portal-terms">
             <TermsButterbar />
           </FeatureGate>
-          {statusbarVisible && <WiredPane part="statusbar" />}
+          {/* Athena (F36): in Simple mode, only the items that opted in. */}
+          {statusbarVisible && (statusbarAthenaOnly ? <SimpleStatusbar /> : <WiredPane part="statusbar" />)}
         </div>
       </ContribWiring>
     </SidebarProvider>

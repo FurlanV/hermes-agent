@@ -35,6 +35,7 @@ import {
   pauseHpcAgent
 } from './hpc-connection'
 import { statusLine } from './local-models-status'
+import { SIMPLE_MODE_ITEM } from './simple-mode-items'
 
 export const HPC_STATUS = {
   connect: 'Connect',
@@ -277,6 +278,7 @@ export function installHpcStatusItem(): () => void {
 
   const remove = registry.register({
     area: 'statusBar.right',
+    data: SIMPLE_MODE_ITEM,
     id: HPC_STATUS_ITEM_ID,
     order: 90,
     render: () => <HpcStatusItem />,

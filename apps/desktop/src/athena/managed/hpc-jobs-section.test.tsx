@@ -383,6 +383,25 @@ describe('the Jobs section of the HPC page', () => {
     expect(view.api.jobs.mock.calls.every(([options]) => options === undefined)).toBe(true)
   })
 
+  // F36 slice 17. jsdom draws nothing: the classes are what keeps the buttons in view.
+  test('a failed job is marked, and a narrow table keeps its buttons and leaves out two columns', async () => {
+    await boot({ jobs: [RUNNING, FAILED, DONE, job('989', { phase: 'ended', state: 'WARP' })] })
+    await show()
+
+    const look = (id: string) => row(id).querySelector('[data-job-look]')?.getAttribute('data-job-look')
+
+    expect(['1001', '991', '990', '989'].map(look)).toEqual(['running', 'failed', 'completed', undefined])
+    expect(cells('989')[2]).toBe('WARP')
+
+    const [, name, , , partition, chat, actions] = row('1001').querySelectorAll('td')
+
+    expect(actions!.className).toContain('sticky right-0')
+    expect(partition!.className).toContain('@max-[43.75rem]:hidden')
+    expect(chat!.className).toContain('@max-[43.75rem]:hidden')
+    expect(name!.getAttribute('title')).toBe('align\nPartition: short')
+    expect(within(actions as HTMLElement).getByRole('button', { name: HPC_JOBS.openChat })).not.toBeNull()
+  })
+
   test('"Only from Athena" leaves the jobs Athena submitted', async () => {
     await boot()
     await show()

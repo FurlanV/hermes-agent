@@ -998,6 +998,11 @@ export const esOverrides = {
       }
     },
     appearance: {
+      chatWidthTitle: 'Ancho del chat',
+      chatWidthDesc: 'Con %, cada ancho se adapta a la ventana. Con px, es el mismo en cualquier ventana. El control deslizante cambia el ancho elegido.',
+      chatWidthComfortable: 'Cómodo',
+      chatWidthWide: 'Ancho',
+      chatWidthFull: 'Completo',
       chatTextScaleTitle: 'Tamaño del texto del chat',
       chatTextScaleDesc:
         'Ajusta el texto de la conversación y del editor respecto a la escala de la interfaz. Las barras laterales y los controles mantienen su tamaño.',

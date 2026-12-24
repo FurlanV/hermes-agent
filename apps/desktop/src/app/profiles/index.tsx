@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import type * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { FeatureGate } from '@/athena/managed/feature-gate'
 import { CodeEditor } from '@/components/chat/code-editor'
 import { PageLoader } from '@/components/page-loader'
 import { Button } from '@/components/ui/button'
@@ -109,9 +110,11 @@ export function ProfilesView({ onClose }: ProfilesViewProps) {
       ) : profiles.length === 0 ? (
         <PanelEmpty
           action={
-            <Button onClick={() => setCreateOpen(true)} size="sm">
-              {p.newProfile}
-            </Button>
+            <FeatureGate entry="dialog:create-profile">
+              <Button onClick={() => setCreateOpen(true)} size="sm">
+                {p.newProfile}
+              </Button>
+            </FeatureGate>
           }
           description={p.createDesc}
           icon="organization"
@@ -150,7 +153,9 @@ export function ProfilesView({ onClose }: ProfilesViewProps) {
                   profile={profile}
                 />
               ))}
-              <PanelAddButton label={p.newProfile} onClick={() => setCreateOpen(true)} />
+              <FeatureGate entry="dialog:create-profile">
+                <PanelAddButton label={p.newProfile} onClick={() => setCreateOpen(true)} />
+              </FeatureGate>
             </PanelList>
 
             {selected ? (

@@ -8,6 +8,7 @@ import { $layoutTree, noteActiveTreeGroup } from '@/components/pane-shell/tree/s
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { registry } from '@/contrib/registry'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
+import { setInterfaceMode } from '@/store/interface-mode'
 import {
   $pinnedSessionIds,
   $sidebarMessagingOpenIds,
@@ -188,6 +189,24 @@ describe('ChatSidebar navigation activity', () => {
     expectOnlySelectedSession(null)
   })
 
+  it('is one named navigation region', () => {
+    renderSidebar('/kanban', 'extension')
+
+    expect(screen.getByRole('navigation', { name: 'Sidebar' }).getAttribute('data-slot')).toBe('sidebar')
+  })
+
+  it('keeps Artifacts in Simple mode, and Scheduled jobs in Advanced only', () => {
+    renderSidebar('/kanban', 'extension')
+    expect(screen.getByRole('button', { name: 'Artifacts' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Scheduled jobs' })).toBeTruthy()
+
+    act(() => setInterfaceMode('simple'))
+    expect(screen.getByRole('button', { name: 'Artifacts' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Scheduled jobs' })).toBeNull()
+
+    act(() => setInterfaceMode('advanced'))
+  })
+
   // Teardown proof: the loader disposes a plugin's contributions on disable,
   // and that disposer alone must bring the row back — no store to clear.
   it('hides a nav row while a sidebarNav.prefs contribution is registered and restores it on dispose', () => {
@@ -205,6 +224,13 @@ describe('ChatSidebar navigation activity', () => {
 
     act(() => dispose())
     expect(screen.getByRole('button', { name: 'Kanban' })).toBeTruthy()
+  })
+
+  it('leaves the new-session shortcut at full strength, so it can be read', () => {
+    const { container } = renderSidebar('/kanban', 'extension')
+    const hint = container.querySelector('[data-slot=kbd-group]')!
+
+    expect(hint.className).not.toMatch(/opacity-/)
   })
 })
 

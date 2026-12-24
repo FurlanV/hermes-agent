@@ -8,6 +8,7 @@ export const frApproval: Partial<ApprovalCopy> = {
     "Le délai d'approbation a expiré — la commande n'a pas été exécutée. Demandez à Hermes de réessayer ou augmentez la limite dans Paramètres → Sécurité → Délai d'approbation.",
   openSafetySettings: 'Ouvrir les paramètres de sécurité',
   run: 'Exécuter',
+  runAgain: 'Appuyez encore sur Entrée pour exécuter',
   command: 'Commande',
   moreOptions: "Plus d'options d'approbation",
   allowSession: 'Autoriser cette session',

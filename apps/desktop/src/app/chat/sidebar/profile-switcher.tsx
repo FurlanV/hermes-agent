@@ -24,6 +24,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useNavigate } from 'react-router'
 
 import type { ProfileScope } from '@/api/client'
+import { FeatureGate } from '@/athena/managed/feature-gate'
+import { useFeatureEntry } from '@/athena/managed/features'
 import { CodeEditor } from '@/components/chat/code-editor'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
@@ -404,6 +406,8 @@ export function ProfileRail() {
   }, [condensed])
 
   const isAll = scope === ALL_PROFILES
+  // Athena: with every connection mode off (S83 to S86) there is no gateway to connect.
+  const connectionModes = useFeatureEntry('setting:gateway.connection-mode')
   const activeKey = normalizeProfileKey(gatewayProfile)
   const defaultProfile = profiles.find(profile => profile.is_default)
   const homeProfile = servedHomeProfile(defaultProfile, unserved)
@@ -679,8 +683,10 @@ export function ProfileRail() {
                 : activeStrip}
             </div>
           </div>
-          <AddProfileButton label={p.newProfile} onClick={() => setCreateOpen(true)} />
-          <ImportProfileButton label={p.importProfile} />
+          <FeatureGate entry="dialog:create-profile">
+            <AddProfileButton label={p.newProfile} onClick={() => setCreateOpen(true)} />
+            <ImportProfileButton label={p.importProfile} />
+          </FeatureGate>
         </>
       )}
 
@@ -695,7 +701,7 @@ export function ProfileRail() {
       {/* Multi-gateway discoverability: before a second source exists, a plug
           pinned beside Manage deep-links to the unified Gateways page. Once
           there are several sources, the same action lives in their selector. */}
-      {!multipleConnections && (
+      {!multipleConnections && connectionModes && (
         <ProfilePill
           active={false}
           glyph="plug"
@@ -963,15 +969,17 @@ function ProfileDropdown({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-48 max-w-72" collisionPadding={8} side="top">
-        <DropdownMenuItem onSelect={onCreate}>
-          <Codicon aria-hidden="true" name="add" size="0.875rem" />
-          <span className="truncate">{p.newProfile}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onImport}>
-          <Codicon aria-hidden="true" name="cloud-download" size="0.875rem" />
-          <span className="truncate">{p.importProfile}</span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
+        <FeatureGate entry="dialog:create-profile">
+          <DropdownMenuItem onSelect={onCreate}>
+            <Codicon aria-hidden="true" name="add" size="0.875rem" />
+            <span className="truncate">{p.newProfile}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onImport}>
+            <Codicon aria-hidden="true" name="cloud-download" size="0.875rem" />
+            <span className="truncate">{p.importProfile}</span>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </FeatureGate>
         <DropdownMenuRadioGroup onValueChange={name => name && onSelect(name)} value={value}>
           {profiles.map(profile => (
             <ProfileDropdownItem

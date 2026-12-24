@@ -507,6 +507,11 @@ export const jaOverrides = {
       system: { label: 'システム', description: 'OS の外観に合わせる' }
     },
     appearance: {
+      chatWidthTitle: 'チャットの幅',
+      chatWidthDesc: '% ではウィンドウに合わせて幅が変わります。px ではどのウィンドウでも同じ幅です。スライダーで選んだ幅を変更できます。',
+      chatWidthComfortable: '標準',
+      chatWidthWide: 'ワイド',
+      chatWidthFull: '全幅',
       chatTextScaleTitle: 'チャットの文字サイズ',
       chatTextScaleDesc:
         'UI スケールを基準に、会話とメッセージ入力欄の文字を拡大縮小します。サイドバーや操作ボタンのサイズは変わりません。',

@@ -347,7 +347,10 @@ function OverflowTip({ label, children, delayDuration = OVERFLOW_TIP_DELAY_MS, .
 
           // Same 2px slack the sidebar marquee uses: sub-pixel rounding can
           // report a 1px "overflow" on a title that fully fits.
-          if (el.scrollWidth - el.clientWidth > 2) {
+          // A vertical tab rail's text runs down, so it overflows downwards.
+          const vertical = getComputedStyle(el).writingMode.startsWith('vertical')
+
+          if ((vertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth) > 2) {
             timer.current = window.setTimeout(() => setOpen(true), delayDuration)
           }
         }}
