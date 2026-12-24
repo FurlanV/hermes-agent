@@ -147,6 +147,25 @@ describe('the three sections (F24 slice 04)', () => {
   })
 })
 
+describe('the dates of Chats (F37)', () => {
+  const dates = () =>
+    [...document.querySelectorAll('[data-slot="sidebar-date-divider"]')].map(divider => divider.textContent)
+
+  const chats = (count: number) => Array.from({ length: count }, (_, i) => chat(`n${i}`, HOME_PATH, 1 + i * 60 * 24))
+
+  it.each([
+    [9, 'on', false],
+    [10, 'on', true],
+    [9, 'off', true]
+  ] as const)('with %i chats and the look %s: %s', (count, look, labels) => {
+    restore()
+    restore = preparePanel(chats(count), { F37: look })
+    renderPanel()
+
+    expect(dates().length > 0).toBe(labels)
+  })
+})
+
 describe('pins (F24 slice 04)', () => {
   const zone = () => screen.getByText('Drop here to pin')
 

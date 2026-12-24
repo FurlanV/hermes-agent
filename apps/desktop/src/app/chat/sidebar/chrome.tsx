@@ -56,11 +56,14 @@ const HEADER_ACTION_BTN =
 // composer instead).
 export function SidebarSectionAddButton({
   ariaLabel,
+  icon,
   onNewProjectDrag,
   onNewSessionSplit,
   onPlainClick
 }: {
   ariaLabel: string
+  /** Athena (F37): in place of the plus. */
+  icon?: React.ReactNode
   /** Present when this header "+" creates a PROJECT (the project-overview
    *  mode's "New project" button): dragging it arms where that project should
    *  start and a valid drop opens the same "New project" dialog. `onArm` also
@@ -100,7 +103,7 @@ export function SidebarSectionAddButton({
         size="icon-xs"
         variant="ghost"
       >
-        <Codicon name="add" size="0.75rem" />
+        {icon ?? <Codicon name="add" size="0.75rem" />}
       </Button>
     </Tip>
   )

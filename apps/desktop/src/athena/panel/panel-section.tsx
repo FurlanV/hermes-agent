@@ -8,6 +8,7 @@
  */
 
 import { useStore } from '@nanostores/react'
+import { IconPlus } from '@tabler/icons-react'
 import type * as React from 'react'
 import { useMemo } from 'react'
 
@@ -30,6 +31,9 @@ import {
 } from '@/store/layout'
 import { $newProjectDropPlacement, openProjectCreate } from '@/store/projects'
 import { $sessionsLoadError } from '@/store/session'
+
+import { useAthenaLook } from '../look/look'
+import { PANEL_ICON_STROKE } from '../look/nav'
 
 import { orderAfterDrag } from './chats'
 import { PanelContext } from './context'
@@ -91,6 +95,9 @@ const OneLine = ({ children }: { children: React.ReactNode }) => (
   <div className="flex min-h-7 items-center px-2 text-label text-(--ui-text-tertiary)">{children}</div>
 )
 
+/** With the look, a list of chats has date labels from this many on: a shorter one is in view at once. */
+const DATED_FROM = 10
+
 const LIST = 'flex flex-col gap-px pb-1.75'
 
 /** The tree is still on its way: neither section can say yet what is in it. */
@@ -109,6 +116,7 @@ export const panelProjects = (projects: SidebarProjectTree[], orderIds: string[]
 
 function ProjectsSection(props: SidebarSessionsSectionProps) {
   const { t } = useI18n()
+  const look = useAthenaLook()
   const open = useStore($projectsSectionOpen)
   const orderIds = useStore($sidebarProjectOrderIds)
   const filtered = useStore($sidebarProjectFilter).length > 0
@@ -132,6 +140,7 @@ function ProjectsSection(props: SidebarSessionsSectionProps) {
           <div className="flex shrink-0 items-center [&_button]:opacity-100">
             <SidebarSectionAddButton
               ariaLabel={t.sidebar.projects.newButton}
+              icon={look ? <IconPlus aria-hidden className="size-[0.9375rem]" stroke={PANEL_ICON_STROKE} /> : undefined}
               onNewProjectDrag={{ onArm: placement => $newProjectDropPlacement.set(placement) }}
               onPlainClick={openProjectCreate}
             />
@@ -152,6 +161,7 @@ function ProjectsSection(props: SidebarSessionsSectionProps) {
 }
 
 function ChatsSection(props: SidebarSessionsSectionProps) {
+  const undated = useAthenaLook() && props.sessions.length < DATED_FROM
   const filtered = useStore($sidebarFiltersActive)
   const failed = useStore($sessionsLoadError)
   const waiting = treeAwaited(props)
@@ -186,7 +196,7 @@ function ChatsSection(props: SidebarSessionsSectionProps) {
         }
         forceEmptyState={props.forceEmptyState || waiting}
         // The stored grouping is upstream's; the filter menu does not offer it here.
-        grouping={props.grouping === 'none' ? 'none' : 'date'}
+        grouping={props.grouping === 'none' || undated ? 'none' : 'date'}
         label={PANEL_TEXT.chats}
         labelMeta={undefined}
         onNewSessionInWorkspace={onNewSessionInWorkspace && withoutProject(true, onNewSessionInWorkspace)}

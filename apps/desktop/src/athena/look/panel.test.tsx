@@ -73,7 +73,8 @@ beforeAll(() => {
   stubMenuDomApis()
   // jsdom has no root font size to turn `rem` into pixels with, so it is read back as written.
   const style = document.createElement('style')
-  style.textContent = css
+  // Hermes hides an arrow with this class until the pointer is there.
+  style.textContent = `.opacity-0 { opacity: 0 }\n${css}`
   document.head.append(style)
 })
 
@@ -104,7 +105,7 @@ describe('the headings of the left panel', () => {
     expect(getComputedStyle(screen.getByText('Last week').nextElementSibling!).backgroundColor).toBe('rgba(0, 0, 0, 0)')
   })
 
-  test('one that opens and closes always shows its arrow, and is a button', () => {
+  test('one that opens and closes is a button, and shows its arrow at rest only while it is closed', () => {
     const onToggle = vi.fn()
     render(
       <>
@@ -124,8 +125,11 @@ describe('the headings of the left panel', () => {
       screen.getByRole('button', { name: 'Open the project' })
     ]
 
+    expect(buttons.map(caret)).toEqual(['0', '0', '1', '0'])
+    fireEvent.click(buttons[1])
+    expect(caret(buttons[1])).toBe('1')
+
     for (const button of buttons) {
-      expect(caret(button)).toBe('1')
       button.focus()
       expect(document.activeElement).toBe(button)
     }
