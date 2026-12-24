@@ -1,3 +1,4 @@
+import { useLookTitlebarIcon } from '@/athena/look/titlebar-icons'
 import { Codicon } from '@/components/ui/codicon'
 import { cn } from '@/lib/utils'
 
@@ -15,5 +16,12 @@ export function TitlebarIcon({
   size?: number | string
   spinning?: boolean
 }) {
+  // Athena (F37): the look draws some of them itself.
+  const LookIcon = useLookTitlebarIcon(name)
+
+  if (LookIcon) {
+    return <LookIcon aria-hidden className={className} size="1.0625rem" stroke={1.6} />
+  }
+
   return <Codicon className={cn('leading-none', className)} name={name} size={size} spinning={spinning} />
 }
