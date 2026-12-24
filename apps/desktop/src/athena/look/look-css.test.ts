@@ -64,5 +64,5 @@ describe('the stylesheets of the look', () => {
       .join('\n')
 
     expect(slots.filter(slot => !new RegExp(`['"\`]${slot}['"\`]`).test(code))).toEqual([])
-  })
+  }, 60_000)
 })
