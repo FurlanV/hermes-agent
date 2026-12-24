@@ -90,7 +90,8 @@ def test_registered_once_in_athena(athena_on):
     assert hooks.register(manager) is True
     assert hooks.register(manager) is True
     assert manager._hooks == {"on_session_open": [hooks.on_session_open], "pre_llm_call": [hooks.around_turn],
-                              "post_llm_call": [hooks.around_turn]}
+                              "post_llm_call": [hooks.around_turn], "on_session_delete": [hooks.on_session_delete],
+                              "pre_auxiliary_call": [hooks.pre_auxiliary_call]}
 
 
 def test_plugin_discovery_adds_them_and_a_force_reload_keeps_them(athena_on, plugins):

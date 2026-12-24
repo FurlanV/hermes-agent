@@ -705,10 +705,10 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // F37c: a job started from a chat is a card in it (src/athena/managed/job-card.tsx). Independent of F37. No entries:
   // the window asks the row's own flag.
   row('F37c', 'keep', 'Chat', 'Job cards in the chat'),
-  // F37d: a project's overview, as the user writes it on the project's page (the fork's `hermes_cli/athena_overview.py`).
+  // F37d: a project's overview, written by the user and by Athena (the fork's `hermes_cli/athena_overview*.py`).
   // Off, the page has no overview and chats are told none (`athena.overview.enabled` in managed scope); what was written
-  // is kept. It needs Athena's folders (F18). An overview that Athena writes by itself (F37 slice 28) sends chats to a
-  // model: it needs a row of its own, off at first.
+  // is kept. It needs Athena's folders (F18). Athena itself reads chats for it only once an administrator chose a model
+  // for that (`overview.models` in the client config), so the row can be on.
   row('F37d', 'keep', 'Projects', 'Projects: overview', [...rpc('overview.*')]),
   // F18: project folders. Two rows, both on by default; an admin can turn either off per role. The names are in
   // `project-folders-types.ts`. They sit before P10 so that P10, F28, F27, F23, F19 and F20 stay the last rows.

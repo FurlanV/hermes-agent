@@ -257,18 +257,61 @@ def _(params, af, conn) -> dict:
 # ── a project's overview (F37 slice 28) ───────────────────────────────────────
 
 
+def _folders_overview(params, af, conn, change=None) -> dict:
+    """``change(project_id)``, then the overview as the page shows it."""
+    from hermes_cli.athena_overview import ensure_schema
+    from hermes_cli.athena_overview_reader import page_view
+    folder = _folders_require(af, conn, params)
+    ensure_schema(conn)
+    if change is not None:
+        change(folder.project_id)
+    return {"folder": folder.to_dict(), **page_view(conn, folder.project_id)}
+
+
 @_folders_method("overview.get")
 def _(params, af, conn) -> dict:
-    from hermes_cli.athena_overview import overview_view
-    folder = _folders_require(af, conn, params)
-    return {"folder": folder.to_dict(), **overview_view(conn, folder.project_id)}
+    return _folders_overview(params, af, conn)
 
 
 @_folders_method("overview.set")
 def _(params, af, conn) -> dict:
     from hermes_cli.athena_overview import set_overview
-    folder = _folders_require(af, conn, params)
-    return {"folder": folder.to_dict(), **set_overview(conn, folder.project_id, params.get("sections"))}
+    return _folders_overview(params, af, conn, lambda project_id: set_overview(
+        conn, project_id, params.get("sections"), params.get("seen")))
+
+
+@_folders_method("overview.undo")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_overview_lines import undo
+    return _folders_overview(params, af, conn, lambda project_id: undo(
+        conn, project_id, int(params.get("update") or 0), time.time()))
+
+
+@_folders_method("overview.suggestion")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_overview_lines import answer_suggestion
+    return _folders_overview(params, af, conn, lambda project_id: answer_suggestion(
+        conn, project_id, int(params.get("suggestion") or 0), params.get("accept") is True, time.time()))
+
+
+@_folders_method("overview.pause")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_overview_reader import pause
+    return _folders_overview(params, af, conn, lambda project_id: pause(conn, project_id, params.get("paused") is True))
+
+
+@_folders_method("overview.read_earlier")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_overview_reader import read_earlier
+    return _folders_overview(params, af, conn, lambda project_id: read_earlier(conn, project_id))
+
+
+@_folders_method("overview.forget_chat")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_overview import ensure_schema
+    from hermes_cli.athena_overview_lines import forget_chat
+    ensure_schema(conn)
+    return {"lines": forget_chat(conn, str(params.get("session_id") or ""), params.get("remove") is True, time.time())}
 
 
 # ── deleting a folder (F18 slice 13) ──────────────────────────────────────────

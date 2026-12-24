@@ -111,6 +111,19 @@ def _stage_overview(session_id: Optional[str], cwd: Optional[str], history: Any)
     append_turn_note(agent, note_for_turn(session_id or getattr(agent, "session_id", None), cwd, history))
 
 
+def _overview_turn(before: bool, cwd: Optional[str], kwargs: dict[str, Any]) -> None:
+    """Around a turn (F37 slice 28): what is planned to be read of the chat waits while it answers, and is planned again
+    after it (``hermes_cli/athena_overview_reader.py``)."""
+    session_id = str(kwargs.get("session_id") or "")
+    if not session_id or kwargs.get("platform") == "subagent":
+        return
+    from hermes_cli import athena_overview_reader as reader
+    if before:
+        reader.turn_starts(session_id, cwd)
+    else:
+        reader.turn_ends(session_id)
+
+
 def around_turn(**kwargs: Any) -> None:
     """Before and after each turn (``pre_llm_call``, ``post_llm_call``): write the chat's folder's context file.
     Before a turn (only ``pre_llm_call`` passes ``is_first_turn``) also stage the chat's notes (:func:`_stage_note`,
@@ -121,7 +134,12 @@ def around_turn(**kwargs: Any) -> None:
         sync.rewrite_for_path(cwd)
     except Exception:  # health: allow BLE001 -- fail-open: a turn never fails on the folder's context file
         logger.warning("Athena folder context not written around a turn", exc_info=True)
-    if "is_first_turn" not in kwargs or "assistant_response" in kwargs:
+    before = "is_first_turn" in kwargs and "assistant_response" not in kwargs
+    try:
+        _overview_turn(before, cwd, kwargs)
+    except Exception:  # health: allow BLE001 -- fail-open: a turn never fails on the project's overview
+        logger.warning("Athena did not plan to read a chat for its project's overview", exc_info=True)
+    if not before:
         return
     try:
         _stage_note(kwargs.get("session_id"), cwd)
@@ -133,7 +151,38 @@ def around_turn(**kwargs: Any) -> None:
         logger.warning("Athena project overview not staged before a turn", exc_info=True)
 
 
-CALLBACKS = (("on_session_open", on_session_open), ("pre_llm_call", around_turn), ("post_llm_call", around_turn))
+def on_session_delete(session_id: Optional[str] = None, deleted_ids: Any = None, reason: str = "", **_: Any) -> None:
+    """A chat was deleted, not only archived or moved by a repair: its words leave its project's overview (F37 slice
+    28)."""
+    if reason in ("archive", "profile_repair"):
+        return
+    try:
+        from hermes_cli import projects_db as pdb
+        from hermes_cli.athena_overview import ensure_schema
+        from hermes_cli.athena_overview_lines import chats_deleted
+        if pdb.projects_db_path().exists():
+            with pdb.connect_closing() as conn:
+                ensure_schema(conn)
+                chats_deleted(conn, {str(i) for i in (session_id, *(deleted_ids or ())) if i})
+    except Exception:  # health: allow BLE001 -- fail-open: deleting a chat never fails on the overview
+        logger.warning("Athena project overview not told of a deleted chat", exc_info=True)
+
+
+def pre_auxiliary_call(**kwargs: Any) -> Optional[dict[str, str]]:
+    """The overview's request goes to the model chosen for it, or to none (F37 slice 28)."""
+    from hermes_cli.athena_overview_writer import TASK
+    if kwargs.get("aux_task") != TASK:
+        return None
+    try:
+        from hermes_cli.athena_overview_writer import only_chosen_model
+        return only_chosen_model(**kwargs)
+    except Exception:  # health: allow BLE001 -- fail-closed: a request that cannot be checked is not sent
+        logger.warning("Athena overview request refused: its check failed", exc_info=True)
+        return {"action": "block", "message": "The model for the project's overview could not be checked."}
+
+
+CALLBACKS = (("on_session_open", on_session_open), ("pre_llm_call", around_turn), ("post_llm_call", around_turn),
+             ("on_session_delete", on_session_delete), ("pre_auxiliary_call", pre_auxiliary_call))
 """The hooks and what each runs."""
 
 

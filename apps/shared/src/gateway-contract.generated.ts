@@ -4926,7 +4926,7 @@ export interface FoldersInstructionsSetParams {
   id: string
   instructions?: string | null
 }
-/** A project's overview, each section's lines in their order. ``updated_at``: when it last changed, in seconds; null for a project without one. */
+/** A project's overview, each section's lines in their order. ``updated_at``: when it last changed, in seconds; null for a project without one. ``update``: null when Athena wrote nothing, or its last update was undone. */
 export interface OverviewResult {
   folder: ManagedFolderInfo
   question: OverviewLine[]
@@ -4934,24 +4934,100 @@ export interface OverviewResult {
   decided: OverviewLine[]
   open: OverviewLine[]
   updated_at: number | null
+  update: OverviewUpdate | null
+  writer: OverviewWriter
 }
-/** ``owner``: ``user`` for a line the user wrote. No line is ``athena``'s yet. */
+/** ``owner``: ``user`` for a line the user wrote or changed, which Athena never touches. ``places``: the HPC or Expedition, when what the line says came from there. ``changed``: Athena's last update wrote or changed it. */
 export interface OverviewLine {
   id: number
   text: string
   owner: 'user' | 'athena'
+  places: ('hpc' | 'expedition')[]
+  sources: OverviewSource[]
+  changed: boolean
+  suggestion: OverviewSuggestion | null
 }
-/** ``sections``: every line of the overview, in order. Empty and repeated lines are left out. */
+/** Where a line comes from. ``chat``: a message of the chat ``session_id`` (``title``). ``file``: what that chat read at ``path`` (a file's path or a page's address). ``user``: the user wrote it here. ``quote``: the words it rests on; null once the chat is deleted (``gone``). */
+export interface OverviewSource {
+  kind: 'user' | 'chat' | 'file'
+  session_id?: string | null
+  title?: string | null
+  path?: string | null
+  quote?: string | null
+  gone?: boolean
+}
+/** What Athena would do with a line of the user's, which it never changes itself: ``replace`` it with ``text``, or ``remove`` it (``text`` is ``""``). */
+export interface OverviewSuggestion {
+  id: number
+  kind: 'replace' | 'remove'
+  text: string
+  sources: OverviewSource[]
+  places: ('hpc' | 'expedition')[]
+}
+/** The last thing Athena wrote by itself, which ``overview.undo`` takes back: ``at`` in seconds, how many lines it changed, the chat it read, and the lines it took away. */
+export interface OverviewUpdate {
+  id: number
+  at: number
+  changes: number
+  session_id: string | null
+  title: string | null
+  removed: string[]
+}
+/** ``state``: ``on``; ``paused`` by the user; ``off``: the administrator chose no model for it; ``waiting``: none of the chosen models can be reached now (a local model while the HPC is not connected). ``working``: Athena is reading a chat of this project now. ``earlier_chats``: chats with something Athena did not read, from before or from a pause; only ``overview.read_earlier`` reads it. ``left_out``: chats no chosen model may read (they used the HPC or Expedition). */
+export interface OverviewWriter {
+  state: 'on' | 'paused' | 'off' | 'waiting'
+  working: boolean
+  earlier_chats: number
+  left_out: number
+}
+/** ``sections``: every line of the overview, in order. Empty and repeated lines are left out. ``seen``: every line the editor opened with. A line Athena wrote or changed since then stays as Athena left it, unless the user changed it too; one that was seen and is no longer in ``sections`` was deleted by the user. */
 export interface OverviewSetParams {
   profile?: string | null
   id: string
   sections: OverviewSections
+  seen: OverviewSeen[]
 }
 export interface OverviewSections {
-  question: string[]
-  now: string[]
-  decided: string[]
-  open: string[]
+  question: OverviewText[]
+  now: OverviewText[]
+  decided: OverviewText[]
+  open: OverviewText[]
+}
+/** One line as the editor has it. ``id``: the line it was, null for a new one. */
+export interface OverviewText {
+  id?: number | null
+  text: string
+}
+/** A line as it was when the editor opened. */
+export interface OverviewSeen {
+  id: number
+  text: string
+}
+/** ``update``: the update the page showed (``OverviewUpdate.id``). */
+export interface OverviewUndoParams {
+  profile?: string | null
+  id: string
+  update: number
+}
+export interface OverviewSuggestionParams {
+  profile?: string | null
+  id: string
+  suggestion: number
+  accept: boolean
+}
+export interface OverviewPauseParams {
+  profile?: string | null
+  id: string
+  paused: boolean
+}
+/** ``remove``: false only counts. */
+export interface OverviewForgetChatParams {
+  profile?: string | null
+  session_id: string
+  remove?: boolean
+}
+export interface OverviewForgetChatResult {
+  lines: number
 }
 export interface GroupsAttachmentUploadParams {
   profile?: string | null
@@ -6853,10 +6929,20 @@ export interface RpcMethods {
   'onboarding.start': { params: OnboardingStartParams; result: OnboardingStartResult }
   /** Whether desktop first-run onboarding is due, and the chat in progress; reads the root profile's config. */
   'onboarding.state': { params: OnboardingStateParams; result: OnboardingRunStateResult }
-  /** The overview the user wrote for a project (Athena, F37 slice 28), from the project store. */
+  /** Before a chat is deleted: how many lines Athena wrote from that chat alone, in any project's overview, and with remove, remove them. */
+  'overview.forget_chat': { params: OverviewForgetChatParams; result: OverviewForgetChatResult }
+  /** A project's overview (Athena, F37 slice 28), from the project store: what the user wrote, what Athena wrote from the project's chats, and whether it writes. */
   'overview.get': { params: FoldersFilesParams; result: OverviewResult }
-  /** Store a project's overview, all four sections at once; a chat of the project is told with its next message. A line whose text did not change keeps its id. Refused (5063) with data.section when a line is over 500 characters (data.reason overview_too_long) or a section has over 10 lines (overview_too_many). */
+  /** Whether Athena keeps this project's overview up to date. Paused, no model is asked for it; what is written stays, and chats are still told it. */
+  'overview.pause': { params: OverviewPauseParams; result: OverviewResult }
+  /** Read the project's earlier chats too, from their beginning, in the background (writer.working). */
+  'overview.read_earlier': { params: FoldersFilesParams; result: OverviewResult }
+  /** Store a project's overview, all four sections at once; a chat of the project is told with its next message. A line whose text did not change stays as it is; any other is the user's from then on. Refused (5063) with data.section when a line is over 500 characters (data.reason overview_too_long) or a section has over 10 lines (overview_too_many). */
   'overview.set': { params: OverviewSetParams; result: OverviewResult }
+  /** Accept or dismiss what Athena suggests for a line of the user's. An accepted text is the user's line. A dismissed one does not come back from what was said before. Refused (5063, data.reason overview_no_suggestion) when it is gone. */
+  'overview.suggestion': { params: OverviewSuggestionParams; result: OverviewResult }
+  /** Take back Athena's last update of a project's overview. A line the user changed since stays as the user left it. Refused (5063, data.reason overview_not_last) when it is no longer the last one. */
+  'overview.undo': { params: OverviewUndoParams; result: OverviewResult }
   /** Spill a large paste to a file and hand back the inline placeholder. */
   'paste.collapse': { params: PasteCollapseParams; result: PasteCollapseResult }
   /** Render a PDF's pages to PNG and queue them as images for the next turn. */
@@ -7282,8 +7368,13 @@ export const RPC_METHODS = [
   'onboarding.skip',
   'onboarding.start',
   'onboarding.state',
+  'overview.forget_chat',
   'overview.get',
+  'overview.pause',
+  'overview.read_earlier',
   'overview.set',
+  'overview.suggestion',
+  'overview.undo',
   'paste.collapse',
   'pdf.attach',
   'pet.cancel',
