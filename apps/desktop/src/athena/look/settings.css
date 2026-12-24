@@ -69,6 +69,13 @@
   background: var(--ui-control-hover-background);
 }
 
+:root[data-athena-look]
+  [data-overlay-page]
+  :is([data-slot='settings-search'], [data-tour='overlay-nav'] .row-hover):focus-visible {
+  outline: 2px solid var(--dt-ring);
+  outline-offset: -2px;
+}
+
 /* The two columns: the entries, and a page of 560px at most, whose scroll bar is at the sheet's edge. */
 :root[data-athena-look] [data-overlay-page] [data-slot='overlay-split'] {
   grid-template-rows: minmax(0, 1fr);
