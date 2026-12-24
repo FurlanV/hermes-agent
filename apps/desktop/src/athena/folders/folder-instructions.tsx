@@ -23,16 +23,21 @@ import {
 } from './instructions'
 
 export const INSTRUCTIONS_TEXT = {
-  add: 'Add instructions',
+  add: 'Add',
+  addLabel: 'Add instructions',
   blocked: (line: string) =>
     line
       ? `Not saved. The agent would get no project information at all with this line, so change it: "${line}"`
       : 'Not saved. The agent would get no project information at all with these instructions. Change their wording.',
   cancel: 'Cancel',
   edit: 'Edit',
+  editLabel: 'Edit instructions',
   failed: 'The instructions could not be saved',
   hint: 'Every new chat in this project follows these. Chats that are already open keep what they started with.',
   label: 'Instructions',
+  none: 'No instructions yet',
+  noneHint:
+    'What Athena should always do in this project, such as the reference genome to use. Every new chat follows it.',
   placeholder: 'For example: answer in French, and give page numbers for every quote.',
   save: 'Save',
   saved: 'Saved. New chats in this project will follow them.',

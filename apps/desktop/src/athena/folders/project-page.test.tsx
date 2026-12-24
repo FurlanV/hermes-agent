@@ -1,6 +1,6 @@
 // F37 slice 23: a project's page in the Athena look. A message box starts a chat in the project and keeps what was not
-// sent; at the right are the jobs of its chats, its files and its instructions, each only when there is one. With row
-// F37 off the page is F18's (folder-page.test.tsx).
+// sent; at the right are the jobs of its chats, its files and its instructions, and each says so when it has none. With
+// row F37 off the page is F18's (folder-page.test.tsx).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { atom, type WritableAtom } from 'nanostores'
@@ -353,29 +353,36 @@ describe('the message box', () => {
 })
 
 describe('the parts of the page', () => {
-  test('the name, the counts, the files and the instructions; no chats, and nothing that runs', async () => {
+  const parts = [PROJECT_RUNNING.title, PROJECT_PAGE.files, INSTRUCTIONS_TEXT.label]
+
+  test('the name, the counts, what runs, the files and the instructions; no chats', async () => {
     gateway()
     renderPage()
 
     expect(await screen.findByText('3 chats · 2 files')).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Grant 2027')
     await screen.findByText('Answer in French.')
-    expect(headings()).toEqual([PROJECT_PAGE.files, INSTRUCTIONS_TEXT.label])
-    expect(screen.queryByText(PROJECT_RUNNING.title)).toBeNull()
+    expect(headings()).toEqual(parts)
+    expect(screen.getByRole('button', { name: INSTRUCTIONS_TEXT.editLabel })).toBeTruthy()
   })
 
-  test('an empty project has the message box and the place for files, and no empty section', async () => {
+  test('an empty project has the same parts, and each says what comes there', async () => {
     gateway()
     disk = { files: [], instructions: '', status: 'ok' }
     chats(0)
+    hpcJobs()
     renderPage()
 
     expect(await box()).toBeTruthy()
     expect(screen.getByText(PROJECT_PAGE.empty)).toBeTruthy()
+    expect(headings()).toEqual(parts)
+    expect(screen.getByText(PROJECT_RUNNING.none)).toBeTruthy()
     expect(screen.getByRole('button', { name: PROJECT_PAGE.browse })).toBeTruthy()
-    expect(headings()).toEqual([])
-    // Instructions can still be written.
-    expect(screen.getByRole('button', { name: INSTRUCTIONS_TEXT.add })).toBeTruthy()
+    expect(screen.getByRole('button', { name: PROJECT_PAGE.openFolder })).toBeTruthy()
+    expect(await screen.findByText(INSTRUCTIONS_TEXT.none)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: INSTRUCTIONS_TEXT.addLabel }))
+    expect(await screen.findByLabelText(INSTRUCTIONS_TEXT.label)).toBeTruthy()
   })
 
   test('a chat that is not in the list the projects were read with counts too', async () => {
@@ -521,7 +528,7 @@ test('the bar has the project’s menu while the page is there', async () => {
 test('Edit opens the instructions, and Save shows what was stored', async () => {
   gateway()
   renderPage()
-  fireEvent.click(await screen.findByRole('button', { name: INSTRUCTIONS_TEXT.edit }))
+  fireEvent.click(await screen.findByRole('button', { name: INSTRUCTIONS_TEXT.editLabel }))
   fireEvent.change(await screen.findByLabelText(INSTRUCTIONS_TEXT.label), { target: { value: 'Use GRCh38.' } })
   fireEvent.click(screen.getByRole('button', { name: INSTRUCTIONS_TEXT.save }))
 
@@ -579,19 +586,37 @@ describe('running now', () => {
     expect($routeRequest.get()?.path).toBe('/chat-0')
   })
 
-  test('it goes when the job ends, and when the HPC is no longer connected', async () => {
+  const running = () => screen.getByTestId('athena-project-running')
+
+  test('without a job it says so; with a place that cannot be read it does not say that nothing runs', async () => {
     gateway()
     hpcJobs(job({}))
     renderPage()
-    await screen.findByTestId('athena-project-running')
+    await screen.findByRole('button', { name: /^annotate/ })
 
     act(() => hpcJobs(job({ phase: 'ended', state: 'COMPLETED' })))
-    expect(screen.queryByText(PROJECT_RUNNING.title)).toBeNull()
-
-    act(() => hpcJobs(job({})))
-    expect(screen.getByText(PROJECT_RUNNING.title)).toBeTruthy()
+    expect(running().textContent).toContain(PROJECT_RUNNING.none)
+    expect(within(running()).queryAllByRole('button')).toEqual([])
 
     act(() => connection.set({ ...$hpcConnection.get(), state: 'lost' }))
-    expect(screen.queryByText(PROJECT_RUNNING.title)).toBeNull()
+    expect(running().textContent).toContain(PROJECT_RUNNING.unseen)
+    expect(running().textContent).toContain(PROJECT_RUNNING.unseenHint(['hpc']))
+    expect(running().textContent).not.toContain(PROJECT_RUNNING.none)
+  })
+
+  test('an HPC that is not set up is no list that is missing', async () => {
+    gateway()
+    renderPage()
+    await box()
+    expect(running().textContent).toContain(PROJECT_RUNNING.none)
+  })
+
+  test('there is no such part for a role with neither place', async () => {
+    restore()
+    restore = applyFoldersConfig({ F19: 'off', F20: 'off' })
+    gateway()
+    renderPage()
+    await box()
+    expect(headings()).toEqual([PROJECT_PAGE.files, INSTRUCTIONS_TEXT.label])
   })
 })

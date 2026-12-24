@@ -1,9 +1,10 @@
 /**
  * "Running now" on a project's page (F37 slice 23): the jobs that chats of the project started and that run or wait,
- * on the HPC or on Expedition. Without any there is nothing, not even the heading.
+ * on the HPC or on Expedition. Without any it says so. For a role with neither place there is no section.
  *
  * It reads the lists the HPC and Expedition pages keep (hpc-jobs-view.ts, expedition-view.ts) and asks the cluster for
- * nothing. A list that is out of date is not shown: what it names may have ended. A click opens the job's chat, and
+ * nothing. A list that is out of date is not shown: what it names may have ended. The section then says which place it
+ * cannot see, and not that nothing runs. A click opens the job's chat, and
  * scrolls to its card when the chats have cards (row F37c) and the card's message is among those the chat loads first.
  */
 
@@ -14,7 +15,10 @@ import { sessionRoute } from '@/app/routes'
 import { requestRoute } from '@/store/recovery-requests'
 
 import { chatJobsStore, showJobCard } from '../managed/chat-jobs'
+import { $expedition, $expeditionOn } from '../managed/expedition'
+import { expeditionItemState } from '../managed/expedition-status-item'
 import { $expeditionOverview } from '../managed/expedition-view'
+import { $hpcSetUp, $hpcViewOn } from '../managed/hpc-connection'
 import { $hpcJobsReadable, $hpcJobsView, type HpcJobsView } from '../managed/hpc-jobs-view'
 import type { JobPlace } from '../managed/job-attention'
 import { JOB_CARD } from '../managed/job-card-words'
@@ -24,12 +28,21 @@ import { $jobsClock, expeditionRunPhase, RUN_CURRENT_MS } from '../managed/job-r
 import { secondsBetween, slurmSeconds, timeWords } from '../managed/job-time'
 
 import type { ProjectChats } from './project-chats'
+import { EmptyPart, Heading } from './project-parts'
+
+const PLACE: Record<JobPlace, string> = { expedition: 'Expedition', hpc: 'the HPC' }
 
 export const PROJECT_RUNNING = {
+  none: 'No jobs running',
+  noneHint: (places: readonly JobPlace[]) =>
+    `A job that a chat of this project starts on ${places.map(place => PLACE[place]).join(' or ')} shows here.`,
   open: 'Open its chat',
   running: 'running',
   soFar: (time: string) => `${time} so far`,
   title: 'Running now',
+  unseen: 'Jobs cannot be seen now',
+  unseenHint: (places: readonly JobPlace[]) =>
+    `Athena has no up-to-date list from ${places.map(place => PLACE[place]).join(' or ')}.`,
   waiting: 'waiting to start'
 } as const
 
@@ -138,7 +151,58 @@ export function openProjectJob({ chat, key }: Pick<ProjectJob, 'chat' | 'key'>):
   setTimeout(look, LOOK_AGAIN_MS)
 }
 
-/** The list, or nothing. */
+/** The places that are set up and whose list of jobs is not up to date. */
+function unseenPlaces(
+  hpc: { readable: boolean; setUp: boolean; view: HpcJobsView },
+  expedition: { overview: null | Pick<Overview, 'read_at'>; setUp: boolean },
+  now = Date.now()
+): JobPlace[] {
+  const { at, failure, queueRead } = hpc.view
+  const hpcSeen = hpc.readable && at !== null && failure === null && queueRead
+  const runsSeen = expedition.overview !== null && now - Date.parse(expedition.overview.read_at) < RUN_CURRENT_MS
+
+  return [
+    ...(hpc.setUp && !hpcSeen ? (['hpc'] as const) : []),
+    ...(expedition.setUp && !runsSeen ? (['expedition'] as const) : [])
+  ]
+}
+
+function NothingRuns() {
+  const hpcOn = useStore($hpcViewOn)
+  const expeditionOn = useStore($expeditionOn)
+  const view = useStore($hpcJobsView)
+  const readable = useStore($hpcJobsReadable)
+  const setUp = useStore($hpcSetUp)
+  const overview = useStore($expeditionOverview)
+  const expedition = useStore($expedition)
+
+  const places: JobPlace[] = [...(hpcOn ? (['hpc'] as const) : []), ...(expeditionOn ? (['expedition'] as const) : [])]
+
+  const unseen = unseenPlaces(
+    { readable, setUp: hpcOn && setUp, view },
+    {
+      overview,
+      setUp: expeditionOn && expedition !== null && expeditionItemState(expedition) !== 'not_set_up'
+    }
+  )
+
+  if (places.length === 0) {
+    return null
+  }
+
+  return (
+    <section data-testid="athena-project-running">
+      <Heading title={PROJECT_RUNNING.title} />
+      {unseen.length > 0 ? (
+        <EmptyPart title={PROJECT_RUNNING.unseen}>{PROJECT_RUNNING.unseenHint(unseen)}</EmptyPart>
+      ) : (
+        <EmptyPart title={PROJECT_RUNNING.none}>{PROJECT_RUNNING.noneHint(places)}</EmptyPart>
+      )}
+    </section>
+  )
+}
+
+/** The list, or that nothing runs. */
 export function ProjectRunning({ chats }: { chats: null | ProjectChats }) {
   const view = useStore($hpcJobsView)
   const readable = useStore($hpcJobsReadable)
@@ -149,12 +213,12 @@ export function ProjectRunning({ chats }: { chats: null | ProjectChats }) {
   const jobs = chats ? projectJobs(chats.has, { readable, view }, overview) : []
 
   if (jobs.length === 0) {
-    return null
+    return chats && <NothingRuns />
   }
 
   return (
     <section data-testid="athena-project-running">
-      <h2 className="text-section text-foreground">{PROJECT_RUNNING.title}</h2>
+      <Heading title={PROJECT_RUNNING.title} />
       <ul className="mt-1.5" data-slot="athena-project-jobs">
         {jobs.map(job => (
           <li className="border-t border-(--ui-stroke-tertiary)" key={job.key}>

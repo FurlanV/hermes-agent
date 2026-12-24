@@ -4,7 +4,8 @@
  * - The name, and how many chats and files there are. The chats themselves are in the left panel.
  * - The message box: what is sent starts a chat in the project (project-chat-box.tsx).
  * - At the right, or below when the page itself is under 768px wide: what runs now (project-running.tsx), the files
- *   with a place to drop more, and the instructions. A part with nothing in it has no heading.
+ *   with a place to drop more, and the instructions. A part with nothing in it says so, and what comes there: the page
+ *   has the same shape from the first day.
  *
  * A file is "new" until a chat of the project is used after the file was put there. The app does not know which files
  * a chat has read, so a file added while a chat goes on is no longer "new" after that chat's next message.
@@ -32,6 +33,7 @@ import { $folderInstructions, loadFolderInstructions } from './instructions'
 import { useProjectBarMenu } from './project-bar-menu'
 import { ProjectChatBox } from './project-chat-box'
 import { type ProjectChats, projectChatsStore } from './project-chats'
+import { EmptyPart, Heading, Quiet } from './project-parts'
 import { ProjectRunning } from './project-running'
 
 export const PROJECT_PAGE = {
@@ -67,32 +69,6 @@ function countWords(chats: null | ProjectChats, view: FolderFilesView | undefine
   return [chats?.count ? PROJECT_PAGE.chats(chats.count) : '', files ? PROJECT_PAGE.fileCount(files, view?.more) : '']
     .filter(Boolean)
     .join(' · ')
-}
-
-/** A quiet control at the right of a heading, or alone in place of a section that would be empty. */
-function Quiet({ children, onClick, title }: { children: string; onClick: () => void; title?: string }) {
-  const button = (
-    <Button
-      className="-mr-2 text-label font-normal text-(--ui-text-tertiary) hover:text-foreground"
-      onClick={onClick}
-      size="xs"
-      type="button"
-      variant="ghost"
-    >
-      {children}
-    </Button>
-  )
-
-  return title ? <Tip label={title}>{button}</Tip> : button
-}
-
-function Heading({ children, title }: { children?: ReactNode; title: string }) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <h2 className="text-section text-foreground">{title}</h2>
-      {children}
-    </div>
-  )
 }
 
 function FileRow({ file, fresh, onRemove }: { file: FolderFileInfo; fresh: boolean; onRemove?: () => void }) {
@@ -167,15 +143,15 @@ function Files({
 
   return (
     <section className="group/drop @container/files" data-testid="athena-project-files" {...(here ? drop : {})}>
+      <Heading title={PROJECT_PAGE.files}>
+        {here ? (
+          <Quiet onClick={openFolder} title={view.folder.path}>
+            {PROJECT_PAGE.openFolder}
+          </Quiet>
+        ) : null}
+      </Heading>
       {files.length > 0 ? (
         <>
-          <Heading title={PROJECT_PAGE.files}>
-            {here ? (
-              <Quiet onClick={openFolder} title={view.folder.path}>
-                {PROJECT_PAGE.openFolder}
-              </Quiet>
-            ) : null}
-          </Heading>
           <ul className="mt-1.5" data-testid="athena-folder-files">
             {shown.map(file => (
               <FileRow
@@ -200,7 +176,7 @@ function Files({
           className={cn(
             'relative rounded-[9px] border border-dashed border-(--ui-text-tertiary) p-2.25 text-center text-label text-(--ui-text-tertiary)',
             'group-data-[athena-file-drop=true]/drop:border-solid group-data-[athena-file-drop=true]/drop:border-primary group-data-[athena-file-drop=true]/drop:bg-(--status-info-soft) group-data-[athena-file-drop=true]/drop:text-foreground',
-            files.length > 0 && 'mt-1.75'
+            files.length > 0 ? 'mt-1.75' : 'mt-2'
           )}
         >
           {PROJECT_PAGE.drop} {/* The whole box is its target. */}
@@ -217,13 +193,6 @@ function Files({
           {PROJECT_PAGE.onDisk}: {view.folder.path}
         </p>
       )}
-      {here && files.length === 0 ? (
-        <div className="mt-1 flex justify-end">
-          <Quiet onClick={openFolder} title={view.folder.path}>
-            {PROJECT_PAGE.openFolder}
-          </Quiet>
-        </div>
-      ) : null}
     </section>
   )
 }
@@ -256,20 +225,20 @@ function Instructions({ projectId }: { projectId: string }) {
 
   return (
     <section data-testid="athena-project-instructions">
+      <Heading title={INSTRUCTIONS_TEXT.label}>
+        {stored ? (
+          <Quiet label={stored.instructions ? INSTRUCTIONS_TEXT.editLabel : INSTRUCTIONS_TEXT.addLabel} onClick={edit}>
+            {stored.instructions ? INSTRUCTIONS_TEXT.edit : INSTRUCTIONS_TEXT.add}
+          </Quiet>
+        ) : null}
+      </Heading>
       {stored?.instructions ? (
-        <>
-          <Heading title={INSTRUCTIONS_TEXT.label}>
-            <Quiet onClick={edit}>{INSTRUCTIONS_TEXT.edit}</Quiet>
-          </Heading>
-          <p className="mt-1.5 line-clamp-[12] text-body break-words whitespace-pre-wrap text-(--ui-text-secondary)">
-            {stored.instructions}
-          </p>
-        </>
-      ) : (
-        <div className="flex justify-end">
-          <Quiet onClick={edit}>{INSTRUCTIONS_TEXT.add}</Quiet>
-        </div>
-      )}
+        <p className="mt-1.5 line-clamp-[12] text-body break-words whitespace-pre-wrap text-(--ui-text-secondary)">
+          {stored.instructions}
+        </p>
+      ) : stored ? (
+        <EmptyPart title={INSTRUCTIONS_TEXT.none}>{INSTRUCTIONS_TEXT.noneHint}</EmptyPart>
+      ) : null}
       {stored && stored.refused.length > 0 ? (
         <p className="mt-1 text-label text-(--status-danger)" role="alert">
           {INSTRUCTIONS_TEXT.storedRefused}
@@ -301,7 +270,10 @@ export function ProjectLayout({ name, notice, onRemove, projectId, view }: Proje
 
   // 2rem at both sides: the scrollbar's room is the rest of the right one.
   return (
-    <div className="@container/project h-full overflow-y-auto [scrollbar-gutter:stable]" data-slot="athena-project">
+    <div
+      className="@container/project h-full overflow-y-auto [scrollbar-gutter:stable] *:mx-auto *:w-full *:max-w-320"
+      data-slot="athena-project"
+    >
       <header className="ps-8 pe-6 pt-[calc(var(--titlebar-height)+0.125rem)] pb-4">
         <h1 className="text-page-title break-words text-foreground">{name}</h1>
         <p className="mt-0.5 min-h-5 text-body text-(--ui-text-secondary)">{countWords(chats, view)}</p>
