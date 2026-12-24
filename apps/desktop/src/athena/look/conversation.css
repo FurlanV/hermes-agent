@@ -145,12 +145,26 @@
   padding-inline-end: 0;
 }
 
-/* The one line that stands for a run of steps: readable, with its caret in view. */
-:root[data-athena-look] [data-tool-group] > [data-tool-summary] {
+/* The steps: grey and readable, with their caret in view. The mark or the tool's icon stands in one 17px cell, 8px from
+   the words. */
+:root[data-athena-look] :is([data-conversation-scaffold], [data-approval-activity]) {
   --conversation-scaffold-text: var(--ui-text-tertiary);
-  --conversation-tool-font-size: var(--conversation-caption-font-size);
-  --disclosure-caret-rest: 0.8;
+  --disclosure-caret-rest: 1;
   opacity: 1;
+}
+
+:root[data-athena-look] :is([data-slot='athena-step-mark'], [data-slot='tool-glyph']) {
+  display: grid;
+  flex-shrink: 0;
+  height: 1.0625rem;
+  margin-inline-end: 0.125rem;
+  place-items: center;
+  width: 1.0625rem;
+}
+
+:root[data-athena-look] :is([data-conversation-scaffold], [data-approval-activity]) .codicon-chevron-right {
+  margin-inline-start: 0.25rem;
+  scale: 1.25;
 }
 
 /* Approval cards look like the message box. */

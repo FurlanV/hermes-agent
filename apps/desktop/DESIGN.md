@@ -419,6 +419,10 @@ row keeps the column's width, so it still covers what scrolls behind it. The tim
 stand at its left. A bubble with code may use the full width, and editing always does.
 Tables in answers have hairlines and no box (`src/athena/look/conversation.css`).
 
+With the look a run of steps is one line in the tertiary colour: a mark in a 17px cell (a
+check, a warning when a step failed, the spinner while it runs), the words, and a chevron
+that is always in view. The steps inside it have the same cell for their icons.
+
 ## Feedback & empty/error/loading states
 
 - **Loading:** `Loader` (`src/components/ui/loader.tsx`) — animated math/ascii
