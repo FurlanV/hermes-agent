@@ -259,7 +259,7 @@ export function HpcPage() {
     <PageSearchShell data-testid="athena-hpc-page" searchHidden>
       <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
         {setUp ? <HpcPageHeader /> : <SetupHeader title={HPC_PAGE.title} />}
-        <div className="flex flex-col gap-6 px-6 pb-6">
+        <div className="flex flex-col gap-6 px-6 pb-6" data-slot="athena-page-sections">
           {!setUp ? (
             <HpcSetup connection={connection} />
           ) : (
@@ -272,7 +272,14 @@ export function HpcPage() {
                 />
               ) : null}
               {sections.map(({ id, Section, title }) => (
-                <section className="grid gap-2" data-testid={`athena-hpc-page-section-${id}`} key={id}>
+                <section
+                  className="grid gap-2"
+                  // Beside each other in the new look when both are short (look/pages.css).
+                  data-short={id === 'sessions' || id === 'trash' ? '' : undefined}
+                  data-slot="athena-page-section"
+                  data-testid={`athena-hpc-page-section-${id}`}
+                  key={id}
+                >
                   <h2 className="text-section text-foreground">{title}</h2>
                   <Section connected={connected} />
                 </section>

@@ -34,6 +34,7 @@ import type {
 
 import type { ExpeditionState } from './expedition'
 import { hpcTrashSize } from './hpc-trash'
+import { JobsRefreshButton } from './job-table'
 
 export const EXPEDITION_TRASH = {
   cannotChange: 'Your role in Athena can see the trash but not restore or empty it. An administrator sets this.',
@@ -345,20 +346,16 @@ export function ExpeditionTrashList({
         <p className="text-label text-(--ui-text-secondary)" data-testid="athena-expedition-trash-total" role="status">
           {note ?? (listed && !nothing && total > 0 ? sizeOf(total) : null)}
         </p>
-        <span className="flex flex-wrap items-center gap-2">
-          <Button
-            data-testid="athena-expedition-trash-refresh"
+        <span className="flex flex-wrap items-center gap-2" data-slot="athena-section-tools">
+          <JobsRefreshButton
             disabled={loading}
+            label={EXPEDITION_TRASH.refresh}
             onClick={() => {
               setNote(null)
               void read()
             }}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {EXPEDITION_TRASH.refresh}
-          </Button>
+            testId="athena-expedition-trash-refresh"
+          />
           {listed?.canChange ? <ExpeditionEmptyTrash disabled={loading || nothing} onAnswer={emptied} /> : null}
         </span>
       </div>
@@ -378,7 +375,11 @@ export function ExpeditionTrashList({
         </p>
       ) : null}
       {listed && listed.items.length > 0 ? (
-        <ul className="rounded-lg border border-(--ui-stroke-tertiary)" data-testid="athena-expedition-trash-items">
+        <ul
+        className="rounded-lg border border-(--ui-stroke-tertiary)"
+        data-slot="athena-job-list"
+        data-testid="athena-expedition-trash-items"
+      >
           {listed.items.map(item => (
             <ExpeditionTrashItemRow
               canChange={listed.canChange}

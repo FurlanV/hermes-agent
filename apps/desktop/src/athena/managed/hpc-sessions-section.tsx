@@ -295,7 +295,11 @@ export function HpcSessionsSection({ connected }: HpcPageSectionProps) {
   }
 
   return (
-    <ul className="rounded-lg border border-(--ui-stroke-tertiary)" data-testid="athena-hpc-sessions">
+    <ul
+        className="rounded-lg border border-(--ui-stroke-tertiary)"
+        data-slot="athena-job-list"
+        data-testid="athena-hpc-sessions"
+      >
       {sessions.map(session => (
         <HpcSessionRow key={rowKey(session)} session={session} title={hpcChatTitle(chats, session.chat)} />
       ))}

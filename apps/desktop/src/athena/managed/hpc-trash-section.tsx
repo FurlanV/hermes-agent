@@ -31,6 +31,7 @@ import type {
 import { hpcClusterTrashList, hpcClusterTrashRestore } from './hpc-cluster'
 import { $hpcPageOn, type HpcPageSectionProps, registerHpcPageSection } from './hpc-page'
 import { HPC_TRASH, HpcEmptyTrash, hpcTrashSize } from './hpc-trash'
+import { JobsRefreshButton } from './job-table'
 
 /** The id of the section. */
 export const HPC_TRASH_ID = 'trash'
@@ -209,17 +210,13 @@ export function HpcTrashSection({ connected }: HpcPageSectionProps) {
         <p className="text-label text-(--ui-text-secondary)" data-testid="athena-hpc-trash-total" role="status">
           {listed && !nothing ? HPC_TRASH_SECTION.size(listed.kilobytes) : null}
         </p>
-        <span className="flex items-center gap-2">
-          <Button
-            data-testid="athena-hpc-trash-refresh"
+        <span className="flex items-center gap-2" data-slot="athena-section-tools">
+          <JobsRefreshButton
             disabled={loading}
+            label={HPC_TRASH_SECTION.refresh}
             onClick={() => void read()}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {HPC_TRASH_SECTION.refresh}
-          </Button>
+            testId="athena-hpc-trash-refresh"
+          />
           <HpcEmptyTrash
             disabled={loading || listed === null || nothing}
             onAnswer={result => {
@@ -236,7 +233,11 @@ export function HpcTrashSection({ connected }: HpcPageSectionProps) {
         </p>
       ) : null}
       {listed && listed.items.length > 0 ? (
-        <ul className="rounded-lg border border-(--ui-stroke-tertiary)" data-testid="athena-hpc-trash-items">
+        <ul
+        className="rounded-lg border border-(--ui-stroke-tertiary)"
+        data-slot="athena-job-list"
+        data-testid="athena-hpc-trash-items"
+      >
           {listed.items.map(item => (
             <HpcTrashItemRow item={item} key={item.item} onRestored={() => restored(item)} />
           ))}

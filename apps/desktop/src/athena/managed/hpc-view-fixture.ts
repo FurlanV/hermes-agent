@@ -34,6 +34,8 @@ export interface HpcFixtureRows {
   bridgeUp?: boolean
   f19?: 'off'
   f20?: 'off'
+  /** The new look (F37) off; it is on by default. */
+  f37?: 'off'
   /** The role has a local model (`QWEN`): the switch and row F05 on. */
   localModels?: boolean
   variant?: 'stock'
@@ -57,7 +59,8 @@ export function hpcFixtureSnapshot(setup: HpcFixtureRows = {}): ClientConfigSnap
       features: {
         ...(base.config.features as object),
         ...(setup.f19 ? { F19: setup.f19 } : {}),
-        ...(setup.f20 ? { F20: setup.f20 } : {})
+        ...(setup.f20 ? { F20: setup.f20 } : {}),
+        ...(setup.f37 ? { F37: setup.f37 } : {})
       }
     },
     ...(setup.variant ? { variant: setup.variant } : {})

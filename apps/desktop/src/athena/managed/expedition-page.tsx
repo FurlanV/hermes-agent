@@ -287,14 +287,21 @@ export function ExpeditionPage() {
     <PageSearchShell data-testid="athena-expedition-page" searchHidden>
       <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
         {setUp ? <ExpeditionPageHeader state={state} /> : <SetupHeader title={EXPEDITION_PAGE.title} />}
-        <div className="flex flex-col gap-6 px-6 pb-6">
+        <div className="flex flex-col gap-6 px-6 pb-6" data-slot="athena-page-sections">
           {!setUp ? (
             <ExpeditionSetup state={state} />
           ) : (
             <>
               {state.key.refused ? <ExpeditionPageNotice text={EXPEDITION_PAGE.keyRefused} /> : null}
               {sections.map(({ id, Section, title }) => (
-                <section className="grid gap-2" data-testid={`athena-expedition-page-section-${id}`} key={id}>
+                <section
+                  className="grid gap-2"
+                  // Beside each other in the new look when both are short (look/pages.css).
+                  data-short={id === 'sessions' || id === 'trash' ? '' : undefined}
+                  data-slot="athena-page-section"
+                  data-testid={`athena-expedition-page-section-${id}`}
+                  key={id}
+                >
                   <h2 className="text-section text-foreground">{title}</h2>
                   <Section level={level} ready={ready} />
                 </section>

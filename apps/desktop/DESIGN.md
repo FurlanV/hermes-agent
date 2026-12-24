@@ -420,6 +420,14 @@ Weights: 400 for text, 500 for labels and buttons, 600 for titles, which the two
 row F37 off the titles are 14px and 16px, and `was-14px` beside `text-body` keeps text that was 14px. They take no
 Tailwind variant (`sm:text-label` does nothing). Hermes's own pages keep their sizes.
 
+## Jobs on Athena's pages
+
+The HPC and Expedition pages list jobs with one table, `JobTable` / `JobTableRow` (`src/athena/managed/job-table.tsx`):
+the name first with its number under it in grey, the state on a `JobStateTag` (a soft status fill, an icon and a word),
+the time in words from `job-time.ts` ("12 min, limit 2 h", never a bar), then the buttons, always in view. Hairlines
+between rows, no box; under 30rem a row stacks. Refresh is an icon button with its name as tooltip
+(`JobsRefreshButton`), at the right of the section's title. The cluster's own words go in tooltips and details.
+
 ## Chat, tools & boot surfaces
 
 - The transcript and composer are built on `@assistant-ui/react`. Extend the

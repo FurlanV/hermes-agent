@@ -111,6 +111,7 @@ function fakeView() {
 
 interface Setup {
   f28?: 'off'
+  f37?: 'off'
   level?: 'full' | 'read'
 }
 
@@ -122,7 +123,7 @@ function snapshot(setup: Setup): ClientConfigSnapshot {
     config: {
       ...base.config,
       expedition: { level: setup.level ?? 'full' },
-      features: { ...(base.config.features as object), F28: setup.f28 ?? 'on' }
+      features: { ...(base.config.features as object), F28: setup.f28 ?? 'on', ...(setup.f37 ? { F37: setup.f37 } : {}) }
     }
   }
 }
@@ -288,6 +289,39 @@ describe('the page', () => {
     expect(mark(RUNNING.id).textContent).toBe('Running')
     expect(mark(FAILED.id).getAttribute('data-job-look')).toBe('failed')
     expect(mark(FAILED.id).textContent).toBe('Failed')
+  })
+
+  // F37 slice 09: the row and the tag of the HPC page.
+  test('both tables are the HPC page`s: the state on a tag, and the time in words', async () => {
+    await boot()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(AT) + 12 * 60_000)
+    view.jobs.mockImplementation(async projectId => ({
+      jobs: [{ ...JOB, runs: [RUNNING, { ...FAILED, ended_at: '2026-12-14T04:03:04Z' }] }],
+      project_id: projectId,
+      status: 'listed' as const,
+      truncated: false
+    }))
+    await show()
+
+    const [run, state, time] = screen.getByTestId(`athena-expedition-run-${RUNNING.id}`).children
+
+    expect(document.querySelectorAll('[data-slot=athena-job-table]')).toHaveLength(2)
+    expect(run!.textContent).toContain(RUNNING.id)
+    expect(state!.querySelector('[data-slot=athena-job-tag]')!.textContent).toBe('Running')
+    // The workbench tells no limit.
+    expect(time!.textContent).toBe('12 min')
+    expect(screen.getByTestId(`athena-expedition-run-${FAILED.id}`).children[2]!.textContent).toBe('Stopped after 1 day 2 h')
+    vi.mocked(Date.now).mockRestore()
+  })
+
+  test('with the look (F37) off the overview and the runs are drawn as before', async () => {
+    await boot({ f37: 'off' })
+    await show()
+
+    expect(document.querySelector('[data-slot=athena-job-table]')).toBeNull()
+    expect([...document.querySelectorAll('th')].map(head => head.textContent)).toEqual(['Project', 'Job', 'Latest run', 'Schedule'])
+    expect(screen.getByTestId(`athena-expedition-run-${FAILED.id}`).tagName).toBe('LI')
+    expect(screen.getByTestId('athena-expedition-jobs-refresh').textContent).toBe(EXPEDITION_JOBS.refresh)
   })
 
   test('Output shows the end of the run`s log as main read it, in a dialog', async () => {

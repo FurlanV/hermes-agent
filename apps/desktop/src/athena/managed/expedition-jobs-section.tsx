@@ -34,6 +34,7 @@ import type {
 import type { ExpeditionOverviewJob } from '../../../electron/athena/expedition-overview'
 import { expeditionScheduleWords } from '../../../electron/athena/expedition-submit-types'
 import type { ExpeditionViewFailure } from '../../../electron/athena/expedition-view-types'
+import { useAthenaLook } from '../look/look'
 
 import { $expeditionPageOn, type ExpeditionPageSectionProps, registerExpeditionPageSection } from './expedition-page'
 import {
@@ -47,7 +48,9 @@ import {
   stopExpeditionRun,
   useExpeditionPageReads
 } from './expedition-view'
-import { type JobLook, JobStateMark } from './job-state-mark'
+import { type JobLook, JobStateMark, JobStateTag } from './job-state-mark'
+import { JobsRefreshButton, JobTable, JobTableBody, JobTableRow } from './job-table'
+import { jobTimeWords, secondsBetween } from './job-time'
 
 /** The ids of the sections. */
 export const EXPEDITION_OVERVIEW_ID = 'overview'
@@ -68,6 +71,7 @@ export const EXPEDITION_JOBS = {
   loading: 'Reading the workbench…',
   moreJobs: 'You have more jobs than are shown here.',
   noRuns: 'No run yet',
+  notStarted: 'Start not known',
   notReady: 'Save your workbench key in Settings to see what ran.',
   output: 'Output',
   outputCut: 'Only the end of the output is shown.',
@@ -84,9 +88,10 @@ export const EXPEDITION_JOBS = {
   project: 'Project',
   readAgo: (when: string) => `Read ${when}.`,
   refresh: 'Refresh',
+  run: 'Run',
   runsNotRead: (names: string) => `The runs of ${names} were not read.`,
   schedule: 'Schedule',
-  started: 'Started',
+  started: (when: string) => `Started ${when}`,
   state: 'State',
   stop: 'Stop',
   stopConfirm: 'Stop run',
@@ -128,6 +133,9 @@ const RUN_LOOKS: Readonly<Record<ExpeditionRunState, JobLook | null>> = {
 
 /** The states of a run that has not ended: it can be stopped. */
 const LIVE_STATES: readonly ExpeditionRunState[] = ['scheduling', 'starting', 'running']
+
+/** The states of a run whose time still counts. */
+const ONGOING_STATES: readonly ExpeditionRunState[] = ['running', 'starting', 'stopping']
 
 /** Why main could not read or do it, in words. */
 export const EXPEDITION_VIEW_FAILURES: Readonly<Record<ExpeditionViewFailure | 'no_answer', string>> = {
@@ -226,6 +234,31 @@ function RunState({ run }: { run: Pick<ExpeditionWireRun, 'state'> | undefined }
   )
 }
 
+/** A run's state on the tag, in the new look (F37 slice 09). */
+function RunTag({ run }: { run: Pick<ExpeditionWireRun, 'state'> | undefined }) {
+  return (
+    <span data-expedition-run-state={run?.state ?? 'none'}>
+      {run ? (
+        <JobStateTag look={RUN_LOOKS[run.state]} text={EXPEDITION_RUN_STATE_WORDS[run.state]} />
+      ) : (
+        <span className="text-(--ui-text-tertiary)">{EXPEDITION_JOBS.noRuns}</span>
+      )}
+    </span>
+  )
+}
+
+/** How long a run has run, or ran, in the words of the HPC page. The workbench tells no limit. */
+const runTime = (run: ExpeditionWireRun): string => {
+  const phase = run.state === 'scheduling' ? 'waiting' : ONGOING_STATES.includes(run.state) ? 'running' : 'ended'
+
+  return jobTimeWords({
+    // An ended run with no end: how long it ran is not known.
+    elapsed: phase === 'ended' && !run.ended_at ? null : secondsBetween(run.started_at, run.ended_at),
+    look: RUN_LOOKS[run.state],
+    phase
+  })
+}
+
 // ── What ran ────────────────────────────────────────────────────────────────
 
 type Overview = Extract<ExpeditionViewOverviewResult, { status: 'overview' }>
@@ -295,12 +328,38 @@ function OverviewRow({ job }: { job: ExpeditionOverviewJob }) {
   )
 }
 
+/** A job of the overview in the new look (F37 slice 09): its latest run's state and time, and why it failed. */
+function OverviewTableRow({ job }: { job: ExpeditionOverviewJob }) {
+  const latest = job.runs?.[0]
+  const schedule = scheduleOf(job)
+
+  return (
+    <JobTableRow
+      data-testid={`athena-expedition-overview-job-${job.id}`}
+      extra={schedule.charAt(0).toUpperCase() + schedule.slice(1)}
+      name={job.name}
+      nameTitle={job.name}
+      note={latest ? expeditionFailureWords(latest.failure) : ''}
+      number={
+        <>
+          {job.project_name}
+          {job.athena ? <span title={EXPEDITION_JOBS.athenaHint}> · {EXPEDITION_JOBS.athena}</span> : null}
+        </>
+      }
+      state={<RunTag run={latest} />}
+      time={latest ? runTime(latest) : ''}
+      when={when(latest?.ended_at ?? null)}
+    />
+  )
+}
+
 const CELL = 'px-2 py-1.5 align-top'
 const HEAD = 'px-2 py-1.5 text-left font-normal text-(--ui-text-tertiary)'
 
 /** The overview section. */
 export function ExpeditionOverviewSection({ ready }: ExpeditionPageSectionProps) {
   const { failure, overview, read, reading } = useOverview(ready)
+  const look = useAthenaLook()
 
   if (!ready) {
     return <NotReady />
@@ -321,23 +380,28 @@ export function ExpeditionOverviewSection({ ready }: ExpeditionPageSectionProps)
               )
             : null}
         </p>
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2" data-slot="athena-section-tools">
           {overview ? (
             <span className="text-label text-(--ui-text-tertiary)">{EXPEDITION_JOBS.readAgo(when(overview.read_at))}</span>
           ) : null}
-          <Button
-            data-testid="athena-expedition-overview-refresh"
+          <JobsRefreshButton
             disabled={reading}
+            label={EXPEDITION_JOBS.refresh}
             onClick={() => read(true)}
-            size="sm"
-            variant="outline"
-          >
-            {EXPEDITION_JOBS.refresh}
-          </Button>
+            testId="athena-expedition-overview-refresh"
+          />
         </span>
       </div>
       {failure ? <Failure testId="athena-expedition-overview-failure" text={failure} /> : null}
-      {overview && overview.jobs.length > 0 ? (
+      {overview && overview.jobs.length > 0 && look ? (
+        <JobTable extra={EXPEDITION_JOBS.schedule}>
+          <JobTableBody>
+            {overview.jobs.map(job => (
+              <OverviewTableRow job={job} key={`${job.project_id}/${job.id}`} />
+            ))}
+          </JobTableBody>
+        </JobTable>
+      ) : overview && overview.jobs.length > 0 ? (
         <table className="w-full rounded-lg border border-(--ui-stroke-tertiary) text-label">
           <thead>
             <tr>
@@ -497,6 +561,90 @@ interface Shown {
   run: ExpeditionViewRun
 }
 
+/** "Output", and "Stop" on a run that has not ended. */
+function RunActions({
+  canStop,
+  named,
+  onOutput,
+  onStop,
+  state
+}: {
+  canStop: boolean
+  named: Shown
+  onOutput: (shown: Shown) => void
+  onStop: (shown: Shown) => void
+  state: ExpeditionRunState
+}) {
+  return (
+    <span className="flex shrink-0 items-center justify-end gap-1.5">
+      <Button onClick={() => onOutput(named)} size="sm" variant="outline">
+        {EXPEDITION_JOBS.output}
+      </Button>
+      {canStop && LIVE_STATES.includes(state) ? (
+        <Button data-testid="athena-expedition-run-stop" onClick={() => onStop(named)} size="sm" variant="outline">
+          {EXPEDITION_JOBS.stop}
+        </Button>
+      ) : null}
+    </span>
+  )
+}
+
+/** One job and its latest runs in the new look (F37 slice 09): the runs in the table both pages share. */
+function JobRuns({
+  canStop,
+  job,
+  onOutput,
+  onStop,
+  projectId
+}: {
+  canStop: boolean
+  job: ExpeditionWireJob
+  onOutput: (shown: Shown) => void
+  onStop: (shown: Shown) => void
+  projectId: string
+}) {
+  const runs = job.runs ?? []
+
+  return (
+    <div className="grid min-w-0 gap-1" data-testid={`athena-expedition-job-${job.id}`}>
+      <h3 className="text-body font-semibold text-foreground">{job.name}</h3>
+      <p className="text-label text-(--ui-text-tertiary)">
+        <span className="font-mono break-all">{job.script}</span>
+        {job.schedule ? ` · ${scheduleOf(job)}` : null}
+        {job.athena ? <span title={EXPEDITION_JOBS.athenaHint}> · {EXPEDITION_JOBS.athena}</span> : null}
+      </p>
+      {runs.length > 0 ? (
+        <JobTable first={EXPEDITION_JOBS.run}>
+          <JobTableBody>
+            {runs.map(run => (
+              <JobTableRow
+                actions={
+                  <RunActions
+                    canStop={canStop}
+                    named={{ jobName: job.name, run: { jobId: job.id, projectId, runId: run.id } }}
+                    onOutput={onOutput}
+                    onStop={onStop}
+                    state={run.state}
+                  />
+                }
+                data-testid={`athena-expedition-run-${run.id}`}
+                key={run.id}
+                name={when(run.started_at) ? EXPEDITION_JOBS.started(when(run.started_at)) : EXPEDITION_JOBS.notStarted}
+                note={expeditionFailureWords(run.failure)}
+                number={run.id}
+                state={<RunTag run={run} />}
+                time={runTime(run)}
+              />
+            ))}
+          </JobTableBody>
+        </JobTable>
+      ) : (
+        <p className="text-label text-(--ui-text-tertiary)">{EXPEDITION_JOBS.noRuns}</p>
+      )}
+    </div>
+  )
+}
+
 function RunRow({
   canStop,
   job,
@@ -526,16 +674,7 @@ function RunRow({
           <span className="ml-1.5 text-(--ui-text-secondary)">{expeditionFailureWords(run.failure)}</span>
         ) : null}
       </span>
-      <span className="flex shrink-0 items-center gap-1.5">
-        <Button onClick={() => onOutput(named)} size="sm" variant="outline">
-          {EXPEDITION_JOBS.output}
-        </Button>
-        {canStop && LIVE_STATES.includes(run.state) ? (
-          <Button data-testid="athena-expedition-run-stop" onClick={() => onStop(named)} size="sm" variant="outline">
-            {EXPEDITION_JOBS.stop}
-          </Button>
-        ) : null}
-      </span>
+      <RunActions canStop={canStop} named={named} onOutput={onOutput} onStop={onStop} state={run.state} />
     </li>
   )
 }
@@ -545,6 +684,7 @@ type Listed = Extract<ExpeditionViewJobsResult, { status: 'listed' }>
 /** The Jobs and runs section. */
 export function ExpeditionJobsSection({ level, ready }: ExpeditionPageSectionProps) {
   const { overview } = useOverview(ready)
+  const look = useAthenaLook()
   const [chosen, setChosen] = useState<null | string>(null)
   const [listed, setListed] = useState<Listed | null>(null)
   const [failure, setFailure] = useState<null | string>(null)
@@ -594,7 +734,7 @@ export function ExpeditionJobsSection({ level, ready }: ExpeditionPageSectionPro
 
   return (
     <div className="grid gap-2" data-testid="athena-expedition-jobs">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3" data-slot="athena-section-tools">
         {projects.length > 0 ? (
           <label className="flex items-center gap-2 text-label text-(--ui-text-secondary)">
             {EXPEDITION_JOBS.project}
@@ -614,21 +754,31 @@ export function ExpeditionJobsSection({ level, ready }: ExpeditionPageSectionPro
         ) : (
           <span />
         )}
-        <Button
-          data-testid="athena-expedition-jobs-refresh"
+        <JobsRefreshButton
           disabled={reading || !projectId}
+          label={EXPEDITION_JOBS.refresh}
           onClick={read}
-          size="sm"
-          variant="outline"
-        >
-          {EXPEDITION_JOBS.refresh}
-        </Button>
+          testId="athena-expedition-jobs-refresh"
+        />
       </div>
       {failure ? <Failure testId="athena-expedition-jobs-failure" text={failure} /> : null}
       {overview && projects.length === 0 ? (
         <p className="text-body was-14px text-(--ui-text-secondary)">{EXPEDITION_JOBS.empty}</p>
       ) : shownList && shownList.jobs.length === 0 ? (
         <p className="text-body was-14px text-(--ui-text-secondary)">{EXPEDITION_JOBS.jobsEmpty}</p>
+      ) : shownList && look ? (
+        <div className="grid gap-5" data-testid="athena-expedition-jobs-list">
+          {shownList.jobs.map(job => (
+            <JobRuns
+              canStop={canStop}
+              job={job}
+              key={job.id}
+              onOutput={setOutput}
+              onStop={setStopping}
+              projectId={shownList.project_id}
+            />
+          ))}
+        </div>
       ) : shownList ? (
         <ul className="rounded-lg border border-(--ui-stroke-tertiary)" data-testid="athena-expedition-jobs-list">
           {shownList.jobs.map(job => (

@@ -5,7 +5,7 @@
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 
-import { JOB_LOOK_STATUS, type JobLook, JobStateMark, slurmJobLook } from './job-state-mark'
+import { JOB_LOOK_STATUS, type JobLook, JobStateMark, JobStateTag, slurmJobLook, slurmJobWord } from './job-state-mark'
 
 afterEach(cleanup)
 
@@ -64,4 +64,38 @@ describe('the mark', () => {
     expect(shown.querySelector('svg')).toBeNull()
     expect(shown.querySelector('[data-job-look]')).toBeNull()
   })
+})
+
+// F37 slice 09.
+test.each([
+  ['RUNNING', 'Running'],
+  ['PENDING', 'Waiting'],
+  ['COMPLETED', 'Finished'],
+  ['FAILED', 'Failed'],
+  ['OUT_OF_MEMORY', 'Out of memory'],
+  ['TIMEOUT', 'Timed out'],
+  ['3 COMPLETED, 2 FAILED', '3 finished, 2 failed'],
+  // Words Athena does not know, as they come.
+  ['WARP', 'WARP'],
+  ['3 COMPLETED, 1 WARP', '3 finished, 1 WARP'],
+  ['', '']
+])('Slurm`s %s is written "%s"', (state, word) => {
+  expect(slurmJobWord(state)).toBe(word)
+})
+
+test('the tag says the state by an icon and its word, and keeps the cluster`s own', () => {
+  const tag = (look: JobLook | null, text: string, title?: string) =>
+    render(<JobStateTag look={look} text={text} title={title} />).container.querySelector<HTMLElement>('[data-slot=athena-job-tag]')!
+
+  const failed = tag('failed', 'Failed', 'Slurm: FAILED')
+
+  expect(failed.textContent).toBe('Failed')
+  expect(failed.title).toBe('Slurm: FAILED')
+  expect(failed.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+  expect(failed.style.getPropertyValue('--job-look-soft')).toBe('var(--status-danger-soft)')
+
+  const unknown = tag(null, 'WARP')
+
+  expect(unknown.textContent).toBe('WARP')
+  expect(unknown.querySelector('svg')).toBeNull()
 })

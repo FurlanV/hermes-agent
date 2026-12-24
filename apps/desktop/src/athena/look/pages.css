@@ -1,0 +1,46 @@
+/* Athena's HPC and Expedition pages (F37 slice 09). */
+
+/* A section's own controls ("Only from Athena", Refresh, "Empty trash") sit at the right of its title. */
+:root[data-athena-look] [data-slot='athena-page-section'] {
+  position: relative;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+:root[data-athena-look] [data-slot='athena-page-section'] [data-slot='athena-section-tools'] {
+  position: absolute;
+  top: -0.125rem;
+  right: 0;
+  min-height: 1.625rem;
+}
+
+/* The line those controls were on, while it says nothing. */
+:root[data-athena-look] [data-slot='athena-page-section'] :has(> p:empty + [data-slot='athena-section-tools']) {
+  margin-top: -0.5rem;
+}
+
+/* Lists with hairlines between their rows and no box. */
+:root[data-athena-look] [data-slot='athena-page-section'] [data-slot='athena-job-list'] {
+  border-inline-width: 0;
+  border-radius: 0;
+}
+
+:root[data-athena-look] [data-slot='athena-page-section'] [data-slot='athena-job-list'] > li {
+  padding-inline: 0;
+}
+
+/* Agent sessions and Trash side by side: when both fit, and neither lists more than three rows. */
+:root[data-athena-look] [data-slot='athena-page-sections'] {
+  flex-flow: row wrap;
+  gap: 2rem;
+}
+
+:root[data-athena-look] [data-slot='athena-page-sections'] > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+:root[data-athena-look] [data-slot='athena-page-sections']:not(:has([data-short] li:nth-child(4))) > [data-short] {
+  flex-basis: 23rem;
+  align-content: start;
+}

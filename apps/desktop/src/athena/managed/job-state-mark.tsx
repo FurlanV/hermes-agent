@@ -57,6 +57,26 @@ const SLURM_LOOKS: Readonly<Record<string, JobLook>> = {
   TIMEOUT: 'failed'
 }
 
+/** Slurm's words in plain ones; the rest are its own word in lower case ("OUT_OF_MEMORY": "Out of memory"). */
+const SLURM_WORDS: Readonly<Record<string, string>> = {
+  BOOT_FAIL: 'node did not start',
+  COMPLETED: 'finished',
+  COMPLETING: 'finishing',
+  CONFIGURING: 'starting',
+  DEADLINE: 'past its deadline',
+  LAUNCH_FAILED: 'did not start',
+  NODE_FAIL: 'node failed',
+  PENDING: 'waiting',
+  RECONFIG_FAIL: 'node failed',
+  REQUEUE_FED: 'requeued',
+  REQUEUE_HOLD: 'on hold',
+  RESV_DEL_HOLD: 'on hold',
+  SIGNALING: 'running',
+  SPECIAL_EXIT: 'failed',
+  STAGE_OUT: 'finishing',
+  TIMEOUT: 'timed out'
+}
+
 /** The look of an array whose tasks differ: the first of these that one of its tasks has. */
 const ARRAY_ORDER: readonly JobLook[] = ['failed', 'running', 'waiting', 'cancelled', 'completed']
 
@@ -76,6 +96,21 @@ export function slurmJobLook(state: string): JobLook | null {
     : (ARRAY_ORDER.find(look => looks.includes(look)) ?? null)
 }
 
+/** Slurm's word as people write it: "Running", "2 failed, 3 finished" for an array; an unknown word as it comes. */
+export function slurmJobWord(state: string): string {
+  const words = state.split(', ').map(part => {
+    const [, count = '', word = ''] = /^(\d+ )?(.*)$/.exec(part)!
+
+    return Object.hasOwn(SLURM_LOOKS, word)
+      ? `${count}${SLURM_WORDS[word] ?? word.toLowerCase().replaceAll('_', ' ')}`
+      : part
+  })
+
+  const known = Object.hasOwn(SLURM_LOOKS, state)
+
+  return known ? words[0]!.charAt(0).toUpperCase() + words[0]!.slice(1) : words.join(', ')
+}
+
 export function JobStateMark({ look, text }: { look: JobLook | null; text: string }) {
   if (!look) {
     return <span>{text}</span>
@@ -93,6 +128,31 @@ export function JobStateMark({ look, text }: { look: JobLook | null; text: strin
       style={{ '--job-look': `var(--status-${JOB_LOOK_STATUS[look]})` } as CSSProperties}
     >
       <Icon aria-hidden className="size-3 shrink-0" />
+      {text}
+    </span>
+  )
+}
+
+/**
+ * The same state on a soft tag (F37 slice 09), for the job tables of the new look and the job card. `title` keeps
+ * the cluster's own word. An unknown state is a grey tag with its word and no icon.
+ */
+export function JobStateTag({ look, text, title }: { look: JobLook | null; text: string; title?: string }) {
+  const Icon = look ? ICONS[look] : null
+  const status = look ? JOB_LOOK_STATUS[look] : 'neutral'
+
+  return (
+    <span
+      className={cn(
+        'inline-flex max-w-full items-center gap-1 rounded-lg bg-(--job-look-soft) py-0.5 pr-2 align-middle text-label font-medium text-(--job-look)',
+        Icon ? 'pl-1.5' : 'pl-2'
+      )}
+      data-job-look={look ?? undefined}
+      data-slot="athena-job-tag"
+      style={{ '--job-look': `var(--status-${status})`, '--job-look-soft': `var(--status-${status}-soft)` } as CSSProperties}
+      title={title}
+    >
+      {Icon ? <Icon aria-hidden className="size-3.5 shrink-0" /> : null}
       {text}
     </span>
   )

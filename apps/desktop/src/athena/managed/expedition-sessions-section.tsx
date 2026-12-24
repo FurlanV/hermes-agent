@@ -120,7 +120,11 @@ export function ExpeditionSessionsSection(_props: ExpeditionPageSectionProps) {
   }
 
   return (
-    <ul className="rounded-lg border border-(--ui-stroke-tertiary)" data-testid="athena-expedition-sessions">
+    <ul
+        className="rounded-lg border border-(--ui-stroke-tertiary)"
+        data-slot="athena-job-list"
+        data-testid="athena-expedition-sessions"
+      >
       {sessions.map(session => (
         <SessionRow key={rowKey(session)} session={session} title={hpcChatTitle(chats, session.chat)} />
       ))}
