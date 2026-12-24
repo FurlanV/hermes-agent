@@ -1211,7 +1211,8 @@ export function ChatSidebar({
         projectOverview ?? [],
         agentSessions,
         projects,
-        showAllSessions ? Infinity : PROJECT_PREVIEW_COUNT,
+        // Athena (F24): all of them; its rows cut the list themselves.
+        showAllSessions || sections ? Infinity : PROJECT_PREVIEW_COUNT,
         {
           ownerKey,
           removed: removedSessionIds,
@@ -1220,7 +1221,7 @@ export function ChatSidebar({
           rankIds: sortOrderIds
         }
       ),
-    [projectOverview, agentSessions, projects, removedSessionIds, sortOrderIds, showAllSessions, ownerKey]
+    [projectOverview, agentSessions, projects, removedSessionIds, sortOrderIds, showAllSessions, sections, ownerKey]
   )
 
   // A row's "Show all" hydrates raw backend lanes, which — like the drill-in —
@@ -1380,13 +1381,7 @@ export function ChatSidebar({
 
   // The flat Sessions list always shows ALL recent sessions; Projects is a
   // parallel grouped view, not a filter on this one — nothing is hidden here.
-  const displayAgentSessions = usePanelChats(
-    sections && !inProject,
-    agentSessions,
-    projectOverview,
-    ownerKey,
-    removedSessionIds
-  )
+  const displayAgentSessions = usePanelChats(sections && !inProject, agentSessions, projectOverview, overviewPreviews)
 
   // Pagination is scope-aware. In "All profiles" mode it tracks the global
   // unified set; scoped to one profile it tracks that profile's own truncation

@@ -3,34 +3,25 @@
  * (`overlayLivePreviews`); a chat is under Chats when no project the panel draws has it, so none is ever left out.
  */
 
-import { useStore } from '@nanostores/react'
 import { useMemo } from 'react'
 
 import { mergeVisibleReorder } from '@/app/chat/sidebar/order'
-import {
-  overlayLivePreviews,
-  type SessionOwnerKey,
-  type SidebarProjectTree
-} from '@/app/chat/sidebar/projects/workspace-groups'
+import type { SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import type { SessionInfo } from '@/hermes'
-import { $projects } from '@/store/projects'
-import type { ProjectInfo } from '@/types/hermes'
 
-const idsOf = (session: SessionInfo): string[] =>
+/** The ids a chat has had: its own, and the one it started with. */
+export const idsOf = (session: SessionInfo): string[] =>
   session._lineage_root_id ? [session.id, session._lineage_root_id] : [session.id]
 
 /**
  * The loaded chats (`live`, newest first) that are in none of `projects`, with the ones the tree's Home bucket knows
- * and the loaded page does not have yet.
+ * and the loaded page does not have yet. `rows`: every loaded chat of each project.
  */
 export function chatsOutsideProjects(
   live: SessionInfo[],
   projects: SidebarProjectTree[],
-  explicitProjects: ProjectInfo[],
-  ownerKey?: SessionOwnerKey,
-  removed?: ReadonlySet<string>
+  rows: Record<string, SessionInfo[]>
 ): SessionInfo[] {
-  const rows = overlayLivePreviews(projects, live, explicitProjects, Infinity, { ownerKey, removed })
   const inProject = new Set(projects.flatMap(node => (node.isNoProject ? [] : (rows[node.id] ?? []).flatMap(idsOf))))
   const outside = live.filter(session => !idsOf(session).some(id => inProject.has(id)))
   const loaded = new Set(live.flatMap(idsOf))
@@ -55,13 +46,10 @@ export function usePanelChats(
   sections: boolean,
   live: SessionInfo[],
   projects: SidebarProjectTree[] | undefined,
-  ownerKey: SessionOwnerKey,
-  removed: ReadonlySet<string>
+  rows: Record<string, SessionInfo[]>
 ): SessionInfo[] {
-  const explicitProjects = useStore($projects)
-
   return useMemo(
-    () => (sections && projects ? chatsOutsideProjects(live, projects, explicitProjects, ownerKey, removed) : live),
-    [explicitProjects, live, ownerKey, projects, removed, sections]
+    () => (sections && projects ? chatsOutsideProjects(live, projects, rows) : live),
+    [live, projects, rows, sections]
   )
 }

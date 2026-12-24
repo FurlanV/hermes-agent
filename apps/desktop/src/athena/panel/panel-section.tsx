@@ -9,6 +9,7 @@
 
 import { useStore } from '@nanostores/react'
 import type * as React from 'react'
+import { useMemo } from 'react'
 
 import { SidebarSectionAddButton } from '@/app/chat/sidebar/chrome'
 import { orderProjectsByIds, sortProjectsForOverview } from '@/app/chat/sidebar/projects/model'
@@ -34,6 +35,7 @@ import { orderAfterDrag } from './chats'
 import { PanelContext } from './context'
 import { $projectsSectionOpen, usePanelSections } from './layout'
 import { PinDropZone } from './pin'
+import { PanelProjectsContext, useHiddenOrMoved, usePanelProjects } from './project-row'
 import { PANEL_TEXT } from './text'
 
 export function PanelSection(props: SidebarSessionsSectionProps) {
@@ -86,34 +88,40 @@ function ProjectsSection(props: SidebarSessionsSectionProps) {
   const open = useStore($projectsSectionOpen)
   const orderIds = useStore($sidebarProjectOrderIds)
   const filtered = useStore($sidebarProjectFilter).length > 0
-  const projects = panelProjects(props.projectOverview ?? [], orderIds)
+  const { projectOverview, projectOverviewHidden, projectOverviewPreviews } = props
+  const projects = useMemo(() => panelProjects(projectOverview ?? [], orderIds), [orderIds, projectOverview])
+  const says = usePanelProjects(projects, projectOverviewPreviews, projectOverviewHidden)
+  const isHidden = useHiddenOrMoved(projectOverviewHidden?.isHidden)
 
   return (
-    <SidebarSessionsSection
-      {...props}
-      contentClassName={LIST}
-      emptyState={<OneLine>{filtered ? PANEL_TEXT.noProjectMatches : PANEL_TEXT.noProjects}</OneLine>}
-      footer={null}
-      forceEmptyState={false}
-      groups={undefined}
-      headerAction={
-        // Seen without the pointer: with no project yet, this is the way to the first one.
-        <div className="flex shrink-0 items-center [&_button]:opacity-100">
-          <SidebarSectionAddButton
-            ariaLabel={t.sidebar.projects.newButton}
-            onNewProjectDrag={{ onArm: placement => $newProjectDropPlacement.set(placement) }}
-            onPlainClick={openProjectCreate}
-          />
-        </div>
-      }
-      label={PANEL_TEXT.projects}
-      onToggle={() => $projectsSectionOpen.set(!open)}
-      open={open}
-      projectOverview={projects}
-      projectsLoading={treeAwaited(props)}
-      rootClassName="shrink-0 p-0 pb-1"
-      sessions={[]}
-    />
+    <PanelProjectsContext.Provider value={says}>
+      <SidebarSessionsSection
+        {...props}
+        contentClassName={LIST}
+        emptyState={<OneLine>{filtered ? PANEL_TEXT.noProjectMatches : PANEL_TEXT.noProjects}</OneLine>}
+        footer={null}
+        forceEmptyState={false}
+        groups={undefined}
+        headerAction={
+          // Seen without the pointer: with no project yet, this is the way to the first one.
+          <div className="flex shrink-0 items-center [&_button]:opacity-100">
+            <SidebarSectionAddButton
+              ariaLabel={t.sidebar.projects.newButton}
+              onNewProjectDrag={{ onArm: placement => $newProjectDropPlacement.set(placement) }}
+              onPlainClick={openProjectCreate}
+            />
+          </div>
+        }
+        label={PANEL_TEXT.projects}
+        onToggle={() => $projectsSectionOpen.set(!open)}
+        open={open}
+        projectOverview={projects}
+        projectOverviewHidden={{ counts: projectOverviewHidden?.counts ?? {}, isHidden }}
+        projectsLoading={treeAwaited(props)}
+        rootClassName="shrink-0 p-0 pb-1"
+        sessions={[]}
+      />
+    </PanelProjectsContext.Provider>
   )
 }
 
@@ -139,7 +147,7 @@ function ChatsSection(props: SidebarSessionsSectionProps) {
           <SidebarSessionSkeletons />
         ) : elsewhere ? (
           props.footer ? null : (
-            <OneLine>{PANEL_TEXT.noChatsOutside}</OneLine>
+            <OneLine>{PANEL_TEXT.noOtherChats}</OneLine>
           )
         ) : (
           props.emptyState

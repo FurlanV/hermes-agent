@@ -110,7 +110,7 @@ describe('the three sections (F24 slice 04)', () => {
     $sessions.set(chats)
     $projectTree.set(treeFor(chats))
     renderPanel()
-    expect(section('Chats').getByText('No chats outside projects')).toBeTruthy()
+    expect(section('Chats').getByText('No other chats')).toBeTruthy()
 
     act(() => $sidebarStatusFilter.set(['working']))
     expect(section('Chats').getByText('No sessions match these filters')).toBeTruthy()

@@ -4,6 +4,13 @@ import { useRef, useState } from 'react'
 
 import { type NewSessionSplitHandler, startNewSessionDrag } from '@/app/chat/new-session-drag'
 import { FOLDER_DROP_CLASS, useFolderFileDrop } from '@/athena/folders/folder-drop'
+import {
+  PanelProjectCount,
+  PanelProjectEmpty,
+  PanelProjectFailed,
+  panelProjectIcon,
+  usePanelProject
+} from '@/athena/panel/project-row'
 import { Codicon } from '@/components/ui/codicon'
 import { Tip } from '@/components/ui/tooltip'
 import type { SessionInfo } from '@/hermes'
@@ -127,7 +134,9 @@ export function ProjectOverviewRow({
   const s = t.sidebar
   const isActive = project.id === activeProjectId
   const { onNewSession, onNewSessionSplit } = ownedNewSessionHandlers(project, onNewSessionIn, onNewSessionSplitIn)
-  const [open, toggleOpen] = useWorkspaceNodeOpen(project.id)
+  // Athena (F24): the row of the three-section panel, with a count and a caret from the start. Null anywhere else.
+  const panel = usePanelProject(project.id)
+  const [open, toggleOpen] = useWorkspaceNodeOpen(project.id, panel ? panel.count > 0 : true)
   // The appearance popover anchors here (the full row) so it opens flush with
   // the sidebar's content edge regardless of which side the sidebar is on.
   const rowRef = useRef<HTMLDivElement>(null)
@@ -150,9 +159,11 @@ export function ProjectOverviewRow({
   // (a project can hold thousands of chats; the collapsed preview stays 3).
   const page = useRevealedRows(preview, PROJECT_SESSION_PAGE)
   const rows = expanded ? page.shown : preview
-  const total = project.sessionCount - hiddenSessionCount
+  const total = panel ? panel.count : project.sessionCount - hiddenSessionCount
   const hiddenCount = total - preview.length
-  const offerShowAll = !showAllSessions && !expanded && preview.length > 0 && hiddenCount > 0
+
+  const offerShowAll =
+    !expanded && hiddenCount > 0 && (panel ? Boolean(renderRows) : !showAllSessions && preview.length > 0)
 
   // #124808: a path-less explicit project (multi-folder, never assigned a
   // primary_path) still carries repo roots. Its trunk "+" must anchor at
@@ -180,6 +191,8 @@ export function ProjectOverviewRow({
       .finally(() => setExpanding(false))
   }
 
+  const icon = projectIcon(panel ? panelProjectIcon(project, open) : project)
+
   const lead = reorderable ? (
     <SidebarRowGrab
       ariaLabel={s.projects.reorder(project.label)}
@@ -187,10 +200,10 @@ export function ProjectOverviewRow({
       dragHandleProps={dragHandleProps}
       leadClassName="overflow-visible"
     >
-      {projectIcon(project)}
+      {icon}
     </SidebarRowGrab>
   ) : (
-    <SidebarRowLead>{projectIcon(project)}</SidebarRowLead>
+    <SidebarRowLead>{icon}</SidebarRowLead>
   )
 
   const labelLink = (
@@ -204,6 +217,7 @@ export function ProjectOverviewRow({
       }
       labelClassName={cn('hover:text-foreground hover:underline', isActive && 'text-foreground')}
       onClick={() => onEnter?.(project.id)}
+      overflowTip={panel && !project.isAuto ? project.label : undefined}
     >
       {project.label}
     </SidebarRowLink>
@@ -247,10 +261,15 @@ export function ProjectOverviewRow({
           )}
         </>
       }
-      className={cn(dragging && 'cursor-grabbing bg-(--ui-sidebar-surface-background)')}
+      className={cn(
+        dragging && 'cursor-grabbing bg-(--ui-sidebar-surface-background)',
+        panel && '[&_button[aria-expanded]>.codicon]:opacity-100'
+      )}
+      count={panel ? <PanelProjectCount count={panel.count} /> : undefined}
       data-glass-opaque={dragging ? '' : undefined}
       label={project.isAuto ? <Tip label={s.projects.autoDiscovered}>{labelLink}</Tip> : labelLink}
       lead={lead}
+      mark={panel?.failed && !open ? <PanelProjectFailed /> : undefined}
       // The label is grab surface too, not just the lead's grabber — the
       // pointer activator only (the full handle stays on the grabber, see
       // useSortableBindings), minus the controls that keep their own gestures.
@@ -272,7 +291,7 @@ export function ProjectOverviewRow({
       }}
       ref={rowRef}
       toggle={
-        preview.length > 0
+        panel || preview.length > 0
           ? { ariaLabel: s.projects.toggle(project.label, !open), onToggle: toggleOpen, open }
           : undefined
       }
@@ -307,7 +326,8 @@ export function ProjectOverviewRow({
           {shell}
         </ProjectContextMenu>
       )}
-      {open && preview.length > 0 && (
+      {panel && open && preview.length === 0 && !offerShowAll && <PanelProjectEmpty />}
+      {open && (preview.length > 0 || offerShowAll) && (
         <SidebarRowNest>
           {renderRows?.(rows)}
           {offerShowAll && (
