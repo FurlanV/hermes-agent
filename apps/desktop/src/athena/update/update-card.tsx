@@ -66,7 +66,7 @@ export function AthenaUpdateCard({ state }: { state: AppUpdateState | null }) {
         ) : view.offered ? (
           <Codicon className="mt-0.5 size-4 shrink-0 text-primary" name="cloud-download" size="1rem" />
         ) : state.status === 'up_to_date' ? (
-          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-(--status-success)" />
         ) : null}
         <div className="min-w-0 grid gap-1">
           <p className="text-xs text-muted-foreground" data-testid="athena-update-running">

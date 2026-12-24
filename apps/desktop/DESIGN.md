@@ -161,6 +161,7 @@ renderer and Electron's first window paint.
 | `--ui-widget-surface-background` | fill for inline chat widgets (`WIDGET_SHELL_CLASS`) |
 | `--chrome-action-hover` | hover fill for quiet controls |
 | `--theme-primary`, `--ui-accent` | brand/accent |
+| `--status-success / -warning / -danger / -info / -neutral` | status text on Athena's pages (`src/athena/status-colors.css`), each with a soft fill, `--status-…-soft`. `info` is running, `neutral` is cancelled. Always beside a word or an icon |
 
 Words need 4.5:1. The tertiary step is the faintest that has it in Athena, so do not
 put `opacity-*` or `/80` on top of it for text, a placeholder or a shortcut hint.

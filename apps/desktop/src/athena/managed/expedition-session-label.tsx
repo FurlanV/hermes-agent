@@ -49,7 +49,7 @@ export function ExpeditionSessionLabel() {
         data-testid="athena-expedition-label"
         role="note"
       >
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-(--status-success)" />
         <span aria-hidden className="shrink-0 font-medium text-foreground">
           {EXPEDITION_LABEL.name}
         </span>

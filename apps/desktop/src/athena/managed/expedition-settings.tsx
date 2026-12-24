@@ -404,7 +404,7 @@ function ExpeditionExpiryWarning({ state }: { state: ExpeditionState }) {
 
   return (
     <div
-      className="grid gap-1 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 text-xs"
+      className="grid gap-1 rounded-lg border border-(--status-warning)/40 bg-(--status-warning-soft) p-4 text-xs"
       data-testid="athena-expedition-expiry"
       role="status"
     >

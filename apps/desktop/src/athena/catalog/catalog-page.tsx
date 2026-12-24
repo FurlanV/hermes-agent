@@ -403,7 +403,7 @@ function UpdateLine({ busy, onAccept, title, update }: { busy: boolean; onAccept
   }
 
   return (
-    <div className="mt-1 rounded bg-amber-500/10 px-2 py-1 text-[0.68rem]" data-slot="athena-catalog-update-review" role="note">
+    <div className="mt-1 rounded bg-(--status-warning-soft) px-2 py-1 text-[0.68rem]" data-slot="athena-catalog-update-review" role="note">
       <p className="font-medium">Update needs review: v{update.version} is off in new chats until you accept it.</p>
       <ul className="list-disc pl-4">
         {update.changes.map(change => (
@@ -528,8 +528,8 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
             <p
               className={
                 banner.kind === 'withdrawn'
-                  ? 'mt-1 rounded bg-destructive/10 px-2 py-1 text-[0.68rem] text-destructive'
-                  : 'mt-1 rounded bg-amber-500/10 px-2 py-1 text-[0.68rem] text-amber-700 dark:text-amber-300'
+                  ? 'mt-1 rounded bg-(--status-danger-soft) px-2 py-1 text-[0.68rem] text-(--status-danger)'
+                  : 'mt-1 rounded bg-(--status-warning-soft) px-2 py-1 text-[0.68rem] text-(--status-warning)'
               }
               data-slot={`athena-catalog-${banner.kind}`}
               role="note"
@@ -574,7 +574,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
           )}
           {unreachable && on && (
             <p
-              className="mt-1 rounded bg-amber-500/10 px-2 py-1 text-[0.68rem] text-amber-700 dark:text-amber-300"
+              className="mt-1 rounded bg-(--status-warning-soft) px-2 py-1 text-[0.68rem] text-(--status-warning)"
               data-slot="athena-catalog-unreachable"
               role="status"
             >

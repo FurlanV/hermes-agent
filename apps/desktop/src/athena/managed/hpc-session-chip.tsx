@@ -138,12 +138,12 @@ const CHIP = cn(
 )
 
 const DOT: Readonly<Record<HpcChipState, string>> = {
-  connected: 'bg-emerald-500',
+  connected: 'bg-(--status-success)',
   not_connected: 'bg-(--ui-text-tertiary)',
-  paused: 'bg-amber-500',
-  running: 'bg-emerald-500',
+  paused: 'bg-(--status-warning)',
+  running: 'bg-(--status-success)',
   setup_failed: 'bg-destructive',
-  waiting: 'bg-amber-500'
+  waiting: 'bg-(--status-warning)'
 }
 
 function ChipRunning({ session }: { session: HpcViewSession }) {

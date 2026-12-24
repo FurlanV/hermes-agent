@@ -26,7 +26,7 @@ interface Paint {
 type Variables = Record<string, string>
 
 const desktop = path.resolve(import.meta.dirname, '../..')
-const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+export const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 const stylesheet = withoutComments(readFileSync(path.join(desktop, 'src/styles.css'), 'utf8'))
 
 const tailwindTheme = withoutComments(
@@ -34,7 +34,7 @@ const tailwindTheme = withoutComments(
 )
 
 /** The custom properties a stylesheet declares for exactly `selector`, the last one winning. */
-function declared(css: string, selector: string): Variables {
+export function declared(css: string, selector: string): Variables {
   const found: Variables = {}
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -96,6 +96,11 @@ export class PaintedTheme {
     readonly mode: Mode,
     private readonly variables: Variables
   ) {}
+
+  /** The same page with more variables declared, over what it has. */
+  with(more: Variables): PaintedTheme {
+    return new PaintedTheme(this.mode, { ...this.variables, ...more })
+  }
 
   /** The text of a variable or expression with every `var()` filled in. */
   value(expression: string): string {

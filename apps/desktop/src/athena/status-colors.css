@@ -1,0 +1,48 @@
+/* The status colours of Athena's pages (F37): a text colour for each status, and a soft fill to put it on.
+   Always defined. With the look off they stay close to the amber and emerald the pages had.
+   Each text colour is at least 4.5:1 on its own fill and on the page (status-colors.test.tsx). Use them with an icon
+   or a word, never alone: `text-(--status-danger) bg-(--status-danger-soft)`. */
+:root {
+  --status-success: #047857;
+  --status-success-soft: color-mix(in srgb, #10b981 10%, transparent);
+  --status-warning: #a84a08;
+  --status-warning-soft: color-mix(in srgb, #f59e0b 10%, transparent);
+  --status-danger: var(--dt-destructive);
+  --status-danger-soft: color-mix(in srgb, var(--dt-destructive) 8%, transparent);
+  /* Running. */
+  --status-info: #005ba8;
+  --status-info-soft: color-mix(in srgb, #0077d4 10%, transparent);
+  /* Over, and neither good nor bad: cancelled. */
+  --status-neutral: #4a5a6b;
+  --status-neutral-soft: color-mix(in srgb, #4a5a6b 10%, transparent);
+}
+
+:root.dark {
+  --status-success: #34d399;
+  --status-warning: #fbbf24;
+  --status-info: #5cc8f5;
+  --status-info-soft: color-mix(in srgb, #5cc8f5 15%, transparent);
+  --status-neutral: #b3c1cf;
+  --status-neutral-soft: color-mix(in srgb, #b3c1cf 13%, transparent);
+}
+
+:root[data-athena-look] {
+  --status-success: #1b6e3c;
+  --status-success-soft: color-mix(in srgb, #10a060 12%, transparent);
+  --status-warning: #8a5300;
+  --status-warning-soft: color-mix(in srgb, #f0b429 20%, transparent);
+  --status-danger: #b42318;
+  --status-danger-soft: color-mix(in srgb, #e5484d 11%, transparent);
+  /* Hermes asks for these two with a fallback and never defines them. */
+  --ui-warning: var(--status-warning);
+  --ui-danger: var(--status-danger);
+}
+
+:root.dark[data-athena-look] {
+  --status-success: #6fd394;
+  --status-success-soft: color-mix(in srgb, #6fd394 15%, transparent);
+  --status-warning: #f0b858;
+  --status-warning-soft: color-mix(in srgb, #f0b858 15%, transparent);
+  --status-danger: #ff9c94;
+  --status-danger-soft: color-mix(in srgb, #ff9c94 15%, transparent);
+}

@@ -8,6 +8,8 @@
  * CSS asks the attribute. Code asks `$athenaLook`, only for what CSS cannot reach.
  */
 
+// Before the look: always defined, and the look gives them other values.
+import '../status-colors.css'
 import './look.css'
 
 import { useStore } from '@nanostores/react'

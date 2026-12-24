@@ -19,13 +19,13 @@ const ICONS: Readonly<Record<JobLook, ComponentType<{ 'aria-hidden'?: boolean; c
   waiting: Clock
 }
 
-/** At least 4.5:1 on the theme's surfaces (job-state-mark.test.tsx). */
-export const JOB_LOOK_COLORS: Readonly<Record<JobLook, { dark: string; light: string }>> = {
-  cancelled: { dark: '#b3c1cf', light: '#4a5a6b' },
-  completed: { dark: '#6fd394', light: '#1b6e3c' },
-  failed: { dark: '#ff9c94', light: '#b42318' },
-  running: { dark: '#5cc8f5', light: '#005ba8' },
-  waiting: { dark: '#f0b858', light: '#8a5300' }
+/** The status colour of each look, from status-colors.css. */
+export const JOB_LOOK_STATUS: Readonly<Record<JobLook, 'danger' | 'info' | 'neutral' | 'success' | 'warning'>> = {
+  cancelled: 'neutral',
+  completed: 'success',
+  failed: 'danger',
+  running: 'info',
+  waiting: 'warning'
 }
 
 const SLURM_LOOKS: Readonly<Record<string, JobLook>> = {
@@ -82,16 +82,15 @@ export function JobStateMark({ look, text }: { look: JobLook | null; text: strin
   }
 
   const Icon = ICONS[look]
-  const { dark, light } = JOB_LOOK_COLORS[look]
 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 align-middle whitespace-nowrap text-(--job-look) dark:text-(--job-look-dark)',
+        'inline-flex items-center gap-1 align-middle whitespace-nowrap text-(--job-look)',
         look === 'failed' && 'font-medium'
       )}
       data-job-look={look}
-      style={{ '--job-look': light, '--job-look-dark': dark } as CSSProperties}
+      style={{ '--job-look': `var(--status-${JOB_LOOK_STATUS[look]})` } as CSSProperties}
     >
       <Icon aria-hidden className="size-3 shrink-0" />
       {text}

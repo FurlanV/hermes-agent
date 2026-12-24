@@ -93,11 +93,11 @@ export function hpcStatusSentence(connection: Pick<HpcConnection, 'reason' | 'st
 
 /** The colour of the dot for each state: the item's, and the HPC page's. */
 export const HPC_STATUS_DOT: Readonly<Record<HpcConnectionState, string>> = {
-  connected: 'bg-emerald-500',
+  connected: 'bg-(--status-success)',
   connecting: 'bg-(--ui-text-quaternary) animate-pulse',
   lost: 'bg-destructive',
   not_connected: 'bg-(--ui-text-quaternary)',
-  paused: 'bg-amber-500'
+  paused: 'bg-(--status-warning)'
 }
 
 /**

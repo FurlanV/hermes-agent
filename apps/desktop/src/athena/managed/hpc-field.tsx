@@ -194,11 +194,11 @@ export function HpcFieldRow({ children }: { children: ReactNode }) {
 export function HpcCallout({ children, ...props }: { children: ReactNode; 'data-testid'?: string }) {
   return (
     <div
-      className="flex max-w-prose items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-foreground"
+      className="flex max-w-prose items-start gap-2 rounded-lg border border-(--status-warning)/30 bg-(--status-warning-soft) px-3 py-2 text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-foreground"
       role="note"
       {...props}
     >
-      <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+      <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0 text-(--status-warning)" />
       <span>{children}</span>
     </div>
   )
