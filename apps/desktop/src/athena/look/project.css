@@ -22,9 +22,9 @@
 
 /* A smaller box than a chat's: 80px with one line of text. */
 :root[data-athena-look] [data-slot='athena-project-chat'] [data-slot='composer-dock']:not([data-popped-out]) {
-  --composer-input-min-height: 1.3125rem;
+  --composer-input-min-height: 1.5rem;
   --composer-row-gap: 0.5rem;
-  --composer-surface-pad-y: 0.5rem;
+  --composer-surface-pad-y: 0.4375rem;
 }
 
 :root[data-athena-look]
@@ -32,6 +32,8 @@
   [data-slot='composer-dock']:not([data-popped-out])
   [data-slot='composer-rich-input'] {
   font-size: 0.875rem;
+  padding-block: 0.1875rem 0;
+  padding-inline-start: 0.375rem;
 }
 
 /* The fade is for the text of a chat under the box. */

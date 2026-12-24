@@ -176,7 +176,7 @@ function Files({
               </Quiet>
             ) : null}
           </Heading>
-          <ul data-testid="athena-folder-files">
+          <ul className="mt-1.5" data-testid="athena-folder-files">
             {shown.map(file => (
               <FileRow
                 file={file}

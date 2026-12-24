@@ -123,6 +123,11 @@
   right: 1.25rem;
 }
 
+/* What a page puts there itself, before those. */
+:root[data-athena-look]:not([data-athena-caption]) [data-titlebar-cluster='pane'] {
+  right: calc(1.25rem + var(--shell-preview-toolbar-gap, 0px));
+}
+
 :root[data-athena-look] [data-titlebar-cluster='left'] {
   left: max(1.375rem, calc(var(--titlebar-controls-left) - 8px));
 }
