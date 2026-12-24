@@ -268,6 +268,9 @@ Sizes: `default`, `xs`, `overlay` (titlebar glyph counts).
 
 ## Profile rail
 
+With the Athena look the rail shows only when there is something to choose: a second
+profile or a second gateway.
+
 The profile rail keeps its create/import actions outside the scrolling squares.
 Clipped horizontal edges reuse `edgeMask(edges, 'x')` from `fade-scroll.tsx`;
 the default axis remains vertical for `FadeScroll`. Fitting content is unmasked,
@@ -380,7 +383,7 @@ In Simple interface mode only sidebar, settings and the layout editor render,
 and the reserved cluster width shrinks with them (`TITLEBAR_FIXED_TOOLS` is the
 one table both the buttons and the width reservation read).
 Under the Athena look (`src/athena/look/titlebar-tools.tsx`) the app actions are
-Settings and, in Advanced, a "More" menu with layout editor, swap sides, HUD and
+Settings and, in Advanced, a "Layout" menu with layout editor, swap sides, HUD and
 Reset layout, each named and with its shortcut; only the right-sidebar toggle
 stays fixed on the right. A new title bar action goes in that menu.
 While the left panel is open, Settings is a row at its foot
@@ -392,7 +395,7 @@ Holding Cmd (Ctrl off macOS) reveals small slot numbers over the target strip's
 status dots after 400ms, without changing tab widths. Hints follow the same
 binding and hovered/focused-zone resolver as the number shortcuts.
 
-In Simple mode a chat zone has no tabs (row F37b): its header shows the chat's
+A chat zone has no tabs, in Simple and in Advanced (row F37b): its header shows the chat's
 name, `text-body` at 500, on the zone's own surface, 20px from its edge. The button
 with three dots, 16px from the other edge, opens the chat's menu. With more than one
 thing open the name opens the list of them. A chat with nothing sent has no name and no
@@ -447,7 +450,12 @@ that is always in view. The steps inside it have the same cell for their icons.
 - **Empty:** `EmptyState` for plain page bodies; `PanelEmpty` for overlay
   master/detail empties with an icon and action. Don't hand-roll a third
   centered empty.
-- **An empty chat (Athena look):** the logo, one question and up to four starter
+- **An empty section of a page (Athena look):** the section stays, with its heading. Under a
+  hairline it says that there is nothing, `text-body` in the secondary colour, and in one
+  tertiary `text-label` line what comes there (`EmptyPart` in
+  `src/athena/folders/project-parts.tsx`). No icon, no box, not centered; the action that
+  fills it is at the right of the heading.
+- **An empty chat (Athena look):** Athena's name, one question and up to four starter
   tasks (`src/athena/start/`). A task fills the message box and never sends, or opens
   a dialog ("Start a project"). The question is the one text at 28px, as it stands alone.
 - **Confirmation:** `ConfirmDialog` is the only way we ask "are you sure". It
