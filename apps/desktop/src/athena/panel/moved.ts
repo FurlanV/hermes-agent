@@ -74,7 +74,7 @@ export async function sayMove(
 
   const undo = async () => {
     try {
-      await moveSessionToCwd(id, chat?.cwd || chat?.git_repo_root || (await folderWithNoProject()), profile)
+      await moveSessionToCwd(id, chat?.cwd || chat?.git_repo_root || folderWithNoProject(), profile)
       notify({ durationMs: 2_000, id: TOAST, kind: 'success', message: MOVED_TEXT.back(from?.label) })
     } catch (error) {
       notifyError(error, translateNow('sidebar.projects.moveFailed'))

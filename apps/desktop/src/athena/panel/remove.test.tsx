@@ -8,7 +8,7 @@ import { activeGateway } from '@/store/gateway'
 import { $sidebarWorkspaceNodeOpen } from '@/store/layout'
 import { $notifications } from '@/store/notifications'
 import { $projectTree } from '@/store/projects'
-import { $sessions } from '@/store/session'
+import { $sessions, applyConfiguredDefaultProjectDir } from '@/store/session'
 
 import { answerFolderRpcs, LAB_ID, LAB_PATH, MINE_ID } from '../folders/folder-tree-fixture'
 import { applyFoldersConfig } from '../folders/folders-fixture'
@@ -24,15 +24,11 @@ vi.mock('@/store/gateway', async importOriginal => ({
 
 let restore = () => {}
 let request: ReturnType<typeof answerFolderRpcs>
-let gatewayFolder = HOME_PATH
-let gatewayBranch = ''
 let working = false
 
 beforeEach(() => {
   restore = preparePanel()
   $sidebarWorkspaceNodeOpen.set({ [LAB_ID]: true, [MINE_ID]: true })
-  gatewayFolder = HOME_PATH
-  gatewayBranch = ''
   working = false
 
   // A gateway that keeps the chats, so the tree it sends after a move is the real one.
@@ -40,10 +36,6 @@ beforeEach(() => {
   request = answerFolderRpcs(vi.mocked(activeGateway))
   const answer = request.getMockImplementation()!
   request.mockImplementation(async (method, params) => {
-    if (method === 'config.get') {
-      return { branch: gatewayBranch, cwd: gatewayFolder }
-    }
-
     if (method === 'projects.tree') {
       return { active_id: null, projects: treeFor(chats), scoped_session_ids: [] }
     }
@@ -53,9 +45,10 @@ beforeEach(() => {
         throw Object.assign(new Error('session_busy'), { data: { reason: 'session_busy' } })
       }
 
-      chats = chats.map(row => (row.id === params?.session_key ? { ...row, cwd: String(params.cwd) } : row))
+      const cwd = params?.cwd === '~' ? HOME_PATH : String(params?.cwd)
+      chats = chats.map(row => (row.id === params?.session_key ? { ...row, cwd } : row))
 
-      return { branch: null, cwd: params?.cwd, git_repo_root: null }
+      return { branch: null, cwd, git_repo_root: null }
     }
 
     return answer(method, params)
@@ -65,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   restore()
+  applyConfiguredDefaultProjectDir(null)
   $sidebarWorkspaceNodeOpen.set({})
   $sessions.set([])
   $projectTree.set([])
@@ -89,7 +83,7 @@ describe('take a chat out of its project (F24 slice 11)', () => {
     expect(item()).toBeTruthy()
   })
 
-  it('puts the chat under Chats, in the folder of a chat with no project, and one lower is the count', async () => {
+  it('puts the chat under Chats, in the home folder, and one lower is the count', async () => {
     renderPanel()
     expect(section('Projects').getByText(PANEL_TEXT.chatCount(2), { exact: false })).toBeTruthy()
     openMenu('Chat lab-1')
@@ -100,8 +94,9 @@ describe('take a chat out of its project (F24 slice 11)', () => {
     expect(chatsIn('Projects')).toEqual(['Chat mine-1', 'Chat lab-2'])
     expect(section('Projects').queryByText(PANEL_TEXT.chatCount(2), { exact: false })).toBeNull()
 
-    // One request, about this chat and its folder only: no message, no file, no other chat.
-    expect(moves()).toEqual([['session.workspace.move', { cwd: HOME_PATH, profile: 'default', session_key: 'lab-1' }]])
+    // One request, about this chat and its folder only: no message, no file, no other chat. The home folder, because
+    // Hermes makes a project of any other one, the gateway's own too.
+    expect(moves()).toEqual([['session.workspace.move', { cwd: '~', profile: 'default', session_key: 'lab-1' }]])
     expect($sessions.get().map(row => [row.id, row.cwd])).toEqual(
       CHATS.map(row => [row.id, row.id === 'lab-1' ? HOME_PATH : row.cwd])
     )
@@ -120,23 +115,13 @@ describe('take a chat out of its project (F24 slice 11)', () => {
   })
 
   it('says why when the folder of chats with no project is itself in a project', async () => {
-    gatewayFolder = `${MINE_PATH}/notes`
+    applyConfiguredDefaultProjectDir(`${MINE_PATH}/notes`)
     renderPanel()
     openMenu('Chat lab-1')
     fireEvent.click(await screen.findByRole('menuitem', { name: PANEL_TEXT.remove }))
 
     await waitFor(() => expect(says().join()).toContain(PANEL_TEXT.noFolderOutside('Mine')))
     expect(moves()).toEqual([])
-  })
-
-  it('goes to the home folder when the gateway runs in a git repository, which hermes lists as a project', async () => {
-    gatewayFolder = '/opt/hermes-agent'
-    gatewayBranch = 'main'
-    renderPanel()
-    openMenu('Chat lab-1')
-    fireEvent.click(await screen.findByRole('menuitem', { name: PANEL_TEXT.remove }))
-
-    await waitFor(() => expect(moves()).toEqual([['session.workspace.move', expect.objectContaining({ cwd: '~' })]]))
   })
 
   it('knows the project of a chat that is only in the tree, and of none of another profile', () => {

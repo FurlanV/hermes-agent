@@ -41,10 +41,6 @@ beforeEach(() => {
   request = answerFolderRpcs(vi.mocked(activeGateway))
   const answer = request.getMockImplementation()!
   request.mockImplementation(async (method, params) => {
-    if (method === 'config.get') {
-      return { branch: '', cwd: HOME_PATH }
-    }
-
     if (method === 'projects.tree') {
       return { active_id: null, projects: treeFor(chats), scoped_session_ids: [] }
     }
@@ -54,9 +50,10 @@ beforeEach(() => {
         throw Object.assign(new Error('session_busy'), { data: { reason: 'session_busy' } })
       }
 
-      chats = chats.map(row => (row.id === params?.session_key ? { ...row, cwd: String(params.cwd) } : row))
+      const cwd = params?.cwd === '~' ? HOME_PATH : String(params?.cwd)
+      chats = chats.map(row => (row.id === params?.session_key ? { ...row, cwd } : row))
 
-      return { branch: null, cwd: params?.cwd, git_repo_root: null }
+      return { branch: null, cwd, git_repo_root: null }
     }
 
     return answer(method === 'folders.prepare' ? 'folders.files.list' : method, params)
@@ -183,7 +180,7 @@ describe('what a move of a chat says (F37 slice 25)', () => {
     await removeFromProject('lab-2', 'default')
     expect(says()).toEqual([MOVED_TEXT.out('Lab')])
     $notifications.get()[0].action?.onClick()
-    await waitFor(() => expect(cwds()).toEqual([HOME_PATH, `${LAB_PATH}/sub`]))
+    await waitFor(() => expect(cwds()).toEqual(['~', `${LAB_PATH}/sub`]))
 
     clearNotifications()
     vi.mocked(getSession).mockRejectedValueOnce(new Error('gone'))

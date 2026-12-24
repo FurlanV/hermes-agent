@@ -3950,7 +3950,7 @@ Pinned, Projects and Chats in place of one list with a grouping (okf plan `2026-
 
 **Opening a project (07).** A click on the name opens the project's page and leaves the panel as it is; its row is then the filled one, with `aria-current="page"`. A project with no page opens in place. Hermes keeps one value for the project shown alone and the project a new chat starts in, and `panel/scope.ts` reads it only for the second.
 
-**Out of a project (11).** "Remove from project" in a chat's menu, or a drop on Chats, moves the chat to the folder of a new chat with no project (`panel/chat-place.ts`): the default folder of Settings, else the gateway's own, or the home folder when the gateway runs in a git repository. Hermes refuses a move while the chat works.
+**Out of a project (11).** "Remove from project" in a chat's menu, or a drop on Chats, moves the chat to the default folder of Settings, else to the home folder (`panel/chat-place.ts`). It is never the gateway's own folder: Hermes makes a project of any other folder a chat works in, and an installed app runs in its engine's packages. Hermes refuses a move while the chat works.
 
 **Words (02).** Athena does not replace Hermes' project words, so they come in the user's language. In Athena's own text a project is a "project" and "folder" is only the folder on disk; `folders/project-words.test.ts` and `tests/hermes_cli/test_athena_folder_words.py` fail on any other use. Text the agent reads is not changed.
 

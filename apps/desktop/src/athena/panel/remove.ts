@@ -1,6 +1,6 @@
 /**
- * F24 slice 11: take a chat out of its project. A chat is in a project by its working folder, so it moves to the folder
- * a new chat with no project starts in. Hermes's own move does the rest: it refuses while the chat is working, and it
+ * F24 slice 11: take a chat out of its project. A chat is in a project by its working folder, so it moves to a
+ * folder that is in none. Hermes's own move does the rest: it refuses while the chat is working, and it
  * changes no message and no file.
  *
  * Offered by the chat's menu (`RemoveFromProjectItem`) and by a drop on the Chats section (`chatsDropTargets`).
@@ -30,7 +30,7 @@ export const $removeFromProjectOn = computed(
 export async function removeFromProject(sessionId: string, profile?: null | string): Promise<void> {
   try {
     await sayMove(sessionId, profile, null, async () =>
-      moveSessionToCwd(sessionId, await folderWithNoProject(), profile)
+      moveSessionToCwd(sessionId, folderWithNoProject(), profile)
     )
   } catch (error) {
     notifyError(error, translateNow('sidebar.projects.moveFailed'))
