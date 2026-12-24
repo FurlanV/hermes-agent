@@ -14,6 +14,7 @@ import { installAthenaLook } from '../look/look'
 import { installAppUpdateStatusItem } from '../update/update-status-item'
 import { connectAppUpdate } from '../update/update-store'
 
+import { installChatLine } from './chat-line'
 import { connectClientConfig } from './client-config'
 import { installDesktopPins } from './desktop-pins'
 import { installEntryPointPolicies } from './entry-point-guards'
@@ -87,6 +88,8 @@ installExpeditionJobsSections()
 installExpeditionSessionsSections()
 // F37 slice 20: what was last read of the jobs Athena submitted, for their cards in the chats, while row F37c is on.
 installJobRecords()
+// F37 slice 21: the line above the message box, in place of the HPC session chip, while row F37c is on.
+installChatLine()
 // F28 slice 44: which open chats used Expedition (they continue only on models allowed for it; the dialog of F26
 // says so, as connectHpcModelRefusals takes Expedition's refusals too).
 connectExpeditionChats()

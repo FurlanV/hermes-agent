@@ -8,6 +8,7 @@
  *   expedition-session.ts). In every other chat it renders nothing.
  * - It only names: "Expedition" and the project. No popover, no button and no action: the chip's popover and its acts
  *   are left for a later release (plan design F). A chat with an HPC session and an Expedition session shows both.
+ * - With row F37c on (F37 slice 21) it is not drawn: the chat's menu names the project (chat-session-dialog.tsx).
  * - It goes when the session ends (the key removed, row F28 off, or a later slice's End), as main tells the windows.
  * - The project's name may be long: the label truncates, and a tip (`Tip`, never a native `title=`) gives it whole.
  */
@@ -21,6 +22,7 @@ import { registry } from '@/contrib/registry'
 
 import { $expeditionOn } from './expedition'
 import { $expeditionChatSessions, connectExpeditionChatSessions } from './expedition-session'
+import { $jobCardsOn } from './job-cards-row'
 
 /** The id of the label's contribution to `composer.actions`. */
 export const EXPEDITION_SESSION_LABEL_ID = 'athena-expedition-session-label'
@@ -32,7 +34,8 @@ export const EXPEDITION_LABEL = {
 
 /** The label of the composer it is in. Nothing while the row is off, in a chat not stored yet, or one with no session. */
 export function ExpeditionSessionLabel() {
-  const on = useStore($expeditionOn)
+  const menu = useStore($jobCardsOn)
+  const on = useStore($expeditionOn) && !menu
   const sessions = useStore($expeditionChatSessions)
   const { storedSessionId } = useComposerSession()
   const session = on && storedSessionId ? sessions.find(entry => entry.chat === storedSessionId) : undefined

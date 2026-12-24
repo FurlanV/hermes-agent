@@ -14,6 +14,7 @@ import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEff
 import { useLocation, useNavigate } from 'react-router'
 
 import { $titlebarArrangement } from '@/athena/look/titlebar-tools'
+import { AthenaChatSessionDialog } from '@/athena/managed/chat-session-dialog'
 import { AthenaExpeditionSessionDialog } from '@/athena/managed/expedition-session-dialog'
 import { AthenaExpeditionSubmitDialog } from '@/athena/managed/expedition-submit-dialog'
 import { isFeatureAllowed, useFeatureEntry } from '@/athena/managed/features'
@@ -1338,6 +1339,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       <AthenaExpeditionSessionDialog />
       {/* Athena (F28 slice 30): a job the agent proposes on the workbench; only this dialog's Submit creates it. */}
       <AthenaExpeditionSubmitDialog />
+      {/* Athena (F37 slice 21): a chat's HPC or Expedition session, opened from the chat's menu. */}
+      <AthenaChatSessionDialog />
       <ModelPickerOverlay
         gateway={gateway || undefined}
         onSelect={selectModel}

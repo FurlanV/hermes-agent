@@ -99,7 +99,8 @@ function fakeSessions(initial: ExpeditionChatSession[] = []) {
 }
 
 const snapshot = (f28: 'off' | 'on' = 'on'): ClientConfigSnapshot => {
-  const base = hpcFixtureSnapshot()
+  // The label is there while row F37c is off; on, the chat's menu names the project (chat-line.test.tsx).
+  const base = hpcFixtureSnapshot({ f37c: 'off' })
 
   return { ...base, config: { ...base.config, features: { ...(base.config.features as object), F28: f28 } } }
 }

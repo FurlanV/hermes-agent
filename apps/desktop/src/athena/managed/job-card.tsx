@@ -19,6 +19,7 @@ import { requestComposerInsert } from '@/app/chat/composer/focus'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
+import { useCardInView } from './chat-jobs'
 import { $expedition } from './expedition'
 import {
   EXPEDITION_JOBS,
@@ -114,6 +115,8 @@ export function JobCard({ before, call }: { before?: ReactNode; call: JobCall })
   const root = useRef<HTMLDivElement>(null)
   const tasksId = useId()
 
+  useCardInView(root, call.key)
+
   const { run, where } = call
   const readable = where === 'hpc' ? hpcReadable : expeditionReadable
   const current = jobIsCurrent(call.key, record, { readable, view })
@@ -148,11 +151,12 @@ export function JobCard({ before, call }: { before?: ReactNode; call: JobCall })
       {before}
       <div
         aria-label={words.name}
-        className="rounded-2xl border border-(--ui-stroke-tertiary) bg-(--ui-widget-surface-background) px-3.5 py-3"
+        className="rounded-2xl border border-(--ui-stroke-tertiary) bg-(--ui-widget-surface-background) px-3.5 py-3 outline-hidden focus-visible:ring-2 focus-visible:ring-(--dt-ring)"
         data-athena-job-card={call.key}
         data-slot="athena-job-card"
         ref={root}
         role="group"
+        tabIndex={-1}
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-48 flex-1">

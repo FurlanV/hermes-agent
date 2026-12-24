@@ -13,6 +13,8 @@
  * - A click opens a popover: the session's values, the running command with "Stop", this chat's jobs that run or
  *   wait, and "Edit session" (the session dialog, with the current values), "End session" (asks once), "Pause
  *   agent" or "Resume agent", and "Open HPC". Each act sends the chat's id and nothing else (hpc-view.ts).
+ * - With row F37c on (F37 slice 21) the chip is not drawn: the line above the message box (chat-line.tsx) says what
+ *   needs the user, and the popover's content is in the chat's menu (chat-session-dialog.tsx).
  * - The chip truncates and may shrink, so it does not push the model pill out of a narrow window.
  */
 
@@ -44,6 +46,7 @@ import {
 } from './hpc-sessions-section'
 import { HPC_STATUS } from './hpc-status-item'
 import { editHpcChat, type HpcViewSession, interruptHpcChat, useHpcChatSession } from './hpc-view'
+import { $jobCardsOn } from './job-cards-row'
 
 /** The id of the chip's contribution to `composer.actions`. */
 export const HPC_SESSION_CHIP_ID = 'athena-hpc-session-chip'
@@ -202,7 +205,7 @@ function OpenHpc({ close }: { close: () => void }) {
 
 const TERM = 'text-(--ui-text-tertiary)'
 
-function ChipPopover({
+export function ChipPopover({
   chat,
   close,
   connection,
@@ -347,6 +350,34 @@ function ChipPopover({
   )
 }
 
+/** The question before a chat's session ends; it outlives the session. */
+export function HpcSessionEndConfirm({
+  chat,
+  onClose,
+  open,
+  session
+}: {
+  chat: string
+  onClose: () => void
+  open: boolean
+  session: HpcViewSession | null
+}) {
+  return (
+    <ConfirmDialog
+      busyLabel={HPC_SESSIONS.ending}
+      cancelLabel={HPC_SESSIONS.endKeep}
+      confirmLabel={HPC_SESSIONS.endConfirm}
+      description={[session?.values?.workingDirectory, HPC_SESSIONS.endDescription].filter(Boolean).join('\n')}
+      destructive
+      doneLabel={HPC_SESSIONS.endDone}
+      onClose={onClose}
+      onConfirm={() => endHpcChatOrSay(chat)}
+      open={open}
+      title={HPC_SESSIONS.endTitle}
+    />
+  )
+}
+
 function Chip({ chat, session }: { chat: string; session: HpcViewSession }) {
   const connection = useStore($hpcConnection)
   const [open, setOpen] = useState(false)
@@ -386,18 +417,7 @@ function Chip({ chat, session }: { chat: string; session: HpcViewSession }) {
           />
         </PopoverContent>
       </Popover>
-      <ConfirmDialog
-        busyLabel={HPC_SESSIONS.ending}
-        cancelLabel={HPC_SESSIONS.endKeep}
-        confirmLabel={HPC_SESSIONS.endConfirm}
-        description={[session.values?.workingDirectory, HPC_SESSIONS.endDescription].filter(Boolean).join('\n')}
-        destructive
-        doneLabel={HPC_SESSIONS.endDone}
-        onClose={() => setEnding(false)}
-        onConfirm={() => endHpcChatOrSay(chat)}
-        open={ending}
-        title={HPC_SESSIONS.endTitle}
-      />
+      <HpcSessionEndConfirm chat={chat} onClose={() => setEnding(false)} open={ending} session={session} />
     </>
   )
 }
@@ -407,7 +427,8 @@ function Chip({ chat, session }: { chat: string; session: HpcViewSession }) {
  * main lists nothing for.
  */
 export function HpcSessionChip() {
-  const on = useStore($hpcPageOn)
+  const line = useStore($jobCardsOn)
+  const on = useStore($hpcPageOn) && !line
   const { storedSessionId } = useComposerSession()
   const session = useHpcChatSession(on ? storedSessionId : null)
 

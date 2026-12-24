@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { openSession } from '@/app/open-session'
 import { useFolderI18n } from '@/athena/folders/move-words'
+import { ChatSessionItems } from '@/athena/managed/chat-session-items'
 import {
   closeAllTreeTabs,
   closeOtherTreeTabs,
@@ -591,6 +592,14 @@ function useSessionActions({
           <MoveToProjectItems kit={kit} profile={profile} sessionId={sessionId} />
         </kit.SubContent>
       </kit.Sub>
+      {/* Athena (F37 slice 21): the chat's HPC and Expedition sessions. Each opens a dialog, which keeps the focus. */}
+      <ChatSessionItems
+        kit={kit}
+        onOpen={() => {
+          suppressCloseFocusRef.current = true
+        }}
+        sessionId={sessionId}
+      />
       {tabItems.length > 0 && (
         <>
           <kit.Separator />

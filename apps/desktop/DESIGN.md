@@ -475,6 +475,11 @@ update to review, a key, withdrawn, suspended) is under the row and never waits 
   buttons sit inside, at the right, because they act on that state. No progress
   bar: the cluster knows a time limit, not how much is done. A state that is not
   current says when it was read.
+- **Chat line** (Athena, row F37c, `src/athena/managed/chat-line.tsx`) — at most
+  one line above the message box, for a job out of sight or for what needs the
+  user, with one act. It is a child of the composer dock and not of the box, so
+  it never moves the text being typed. What a chat's session holds is in the
+  chat's menu, not beside the box.
 - Bordered surfaces in the transcript (tables, fences, callouts, attachments)
   use `--ui-stroke-tertiary`. Not `border-border` — that's the app-wide
   default and reads too hot against the thread.
