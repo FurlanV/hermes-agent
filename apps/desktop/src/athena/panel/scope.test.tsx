@@ -43,7 +43,7 @@ const three = ['Projects', 'Chats']
 const isOpen = (id: string) => $sidebarWorkspaceNodeOpen.get()[id]
 
 describe("a click on a project's name (F24 slice 07)", () => {
-  it("opens the page of Athena's own project, makes it active, and leaves the panel as it is", async () => {
+  it("opens the page of Athena's own project, makes it active, and shows its chats", async () => {
     $sidebarWorkspaceNodeOpen.set({ [LAB_ID]: false })
     const { container } = renderPanel()
     fireEvent.click(section('Projects').getByText('Lab'))
@@ -51,7 +51,7 @@ describe("a click on a project's name (F24 slice 07)", () => {
     await vi.waitFor(() => expect($routeRequest.get()).toMatchObject({ path: folderPagePath(LAB_ID) }))
     expect(headings(container)).toEqual(three)
     expect(screen.queryByText('All folders')).toBeNull()
-    expect(isOpen(LAB_ID)).toBe(false)
+    expect(isOpen(LAB_ID)).toBe(true)
     expect(request).toHaveBeenCalledWith('projects.set_active', expect.objectContaining({ id: LAB_ID }))
     // Where hermes starts the next new chat, once the page is open.
     window.location.hash = `#${folderPagePath(LAB_ID)}`

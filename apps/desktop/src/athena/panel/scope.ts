@@ -17,8 +17,6 @@ import { setWorkspaceNodeOpen } from '@/store/layout'
 import { $projectScope, ALL_PROJECTS, exitProjectScope } from '@/store/project-scope'
 import { $projectOwnerBySessionId, $projects } from '@/store/projects'
 
-import { isManagedFolder } from '../folders/store'
-
 import { $projectsSectionOpen } from './layout'
 
 /** The project Hermes's panel shows alone. The three-section panel shows none alone. */
@@ -52,8 +50,8 @@ export const withoutProject =
   }
 
 /**
- * The click on a project's name. `enter` is Hermes's enter, which opens the page of a project that has one; the panel
- * then stays as it is. A project with no page opens in place.
+ * The click on a project's name. `enter` is Hermes's enter, which opens the page of a project that has one. Its chats
+ * show in the panel too: the page does not list them. The arrow of the row closes them again.
  */
 export function useProjectEntered(
   projects: SidebarProjectTree[],
@@ -87,8 +85,6 @@ export function useProjectEntered(
     enter?.(id)
     clicked.current = false
 
-    if (!isManagedFolder(id)) {
-      setWorkspaceNodeOpen(id, true)
-    }
+    setWorkspaceNodeOpen(id, true)
   }
 }
