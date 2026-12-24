@@ -6,6 +6,7 @@
  */
 
 import { useStore } from '@nanostores/react'
+import { IconFolder } from '@tabler/icons-react'
 import { useRef, useState } from 'react'
 
 import { PRIMARY_SESSION_VIEW, useSessionView } from '@/app/chat/session-view'
@@ -184,7 +185,7 @@ function ProjectMenuButton({ compact, current, disabled, folder, label, runtimeI
             aria-label={name}
             className={cn(
               // In a narrow box it gives up its width before the model does.
-              'h-(--composer-control-size) min-w-16 max-w-48 shrink-[99999] gap-1 rounded-md px-2 text-label font-normal',
+              'h-(--composer-control-size) min-w-23 max-w-48 shrink-[99999] gap-1 rounded-md px-2 text-label font-normal',
               'text-(--ui-text-tertiary) hover:bg-(--chrome-action-hover) hover:text-foreground',
               compact && 'min-w-0 shrink-0'
             )}
@@ -193,7 +194,7 @@ function ProjectMenuButton({ compact, current, disabled, folder, label, runtimeI
             type="button"
             variant="ghost"
           >
-            <Codicon className="shrink-0" name="folder" size="0.875rem" />
+            <IconFolder aria-hidden className="size-3.5 shrink-0" />
             {compact ? null : <span className="truncate">{label}</span>}
             <ChevronDown className="size-2.5 shrink-0 opacity-50" />
           </Button>

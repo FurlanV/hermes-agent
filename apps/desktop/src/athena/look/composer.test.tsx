@@ -8,15 +8,17 @@ import { ChatBar } from '@/app/chat/composer'
 import type { ChatBarState } from '@/app/chat/composer/types'
 import { I18nProvider } from '@/i18n/context'
 import { $composerPopoutGesturesEnabled, setComposerPoppedOut } from '@/store/composer-popout'
+import { setCurrentReasoningEffort } from '@/store/session'
 import { stubResizeObserver } from '@/test/jsdom'
 
 import { $clientConfig } from '../managed/client-config'
+import { managedSnapshot, SOL } from '../managed/managed-models-fixture'
 import { type PaintedTheme, paintedTheme } from '../painted-theme-fixture'
 
 import { lookConfig, lookVariables } from './look-fixture'
 
 const state: ChatBarState = {
-  model: { canSwitch: true, model: 'claude-opus-5', modelMenuContent: <i />, provider: 'anthropic', reasoningMenuContent: <i />, supportsReasoning: true },
+  model: { canSwitch: true, model: SOL.id, modelMenuContent: <i />, provider: 'athena', reasoningMenuContent: <i />, supportsReasoning: true },
   tools: { enabled: false, label: '' },
   voice: { active: false, enabled: false }
 }
@@ -68,6 +70,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   setComposerPoppedOut(false)
+  setCurrentReasoningEffort('')
   $clientConfig.set(null)
 })
 
@@ -103,6 +106,22 @@ describe('the rows of the message box', () => {
   })
 })
 
+describe('the effort in the message box', () => {
+  const effort = (f37: 'off' | 'on', level: string) => {
+    const snapshot = managedSnapshot([SOL])
+    $clientConfig.set({ ...snapshot, config: { ...snapshot.config, features: { F37: f37 } } } as never)
+    setCurrentReasoningEffort(level)
+
+    return render(<Box />).getByTestId('reasoning-pill').textContent
+  }
+
+  test.each([
+    ['on', 'medium', 'Medium effort'],
+    ['on', 'none', 'Off'],
+    ['off', 'medium', 'Med']
+  ] as const)('with the look %s, "%s" is "%s"', (f37, level, text) => expect(effort(f37, level)).toBe(text))
+})
+
 describe.each(['light', 'dark'] as const)('the colours of the message box in %s mode', mode => {
   const look = lookVariables('composer.css', mode)
   const box = ['var(--dt-background)', look['--athena-composer-surface']!]
@@ -110,11 +129,6 @@ describe.each(['light', 'dark'] as const)('the colours of the message box in %s 
 
   beforeAll(async () => {
     painted = await paintedTheme('athena', mode)
-  })
-
-  test('the focused outline can be seen on the box and on the page', () => {
-    expect(painted.contrast(look['--athena-composer-focus']!, box)).toBeGreaterThanOrEqual(3)
-    expect(painted.contrast(look['--athena-composer-focus']!, ['var(--dt-background)'])).toBeGreaterThanOrEqual(3)
   })
 
   test('the placeholder and the labels are readable on the box', () => {

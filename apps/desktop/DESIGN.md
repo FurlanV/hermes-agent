@@ -670,10 +670,11 @@ long transcript or a busy terminal.
 - With the Athena look (row F37) the docked message box always has two rows: the text,
   then attach, a new chat's project, model and reasoning at the left and send at the
   right, so nothing moves while typing. The project's name is cut before the model's.
-  28px controls, a 32px square send button, 12px corners, a hairline, `--shadow-composer`
-  and a solid fill; approval cards share them. Focus darkens the
-  hairline (`--athena-composer-focus`, 3:1). The popped-out box and the HUD keep their
-  own layout (`src/athena/look/composer.css`).
+  28px controls, 15px text and 13px words, a 32px square send button, 14px corners, a
+  hairline, `--shadow-composer` and a solid fill; approval cards share them. The hairline
+  is the same with focus, which the cursor in the box shows; the OS setting for more
+  contrast adds a dark line. The popped-out box and the HUD keep their own layout
+  (`src/athena/look/composer.css`).
 - With the Athena look, an empty chat shows the box in the middle, between the question
   and the starters. All three are one column of 47.5rem at most: one middle, one left and
   one right edge at every width, and what the box and the starters hold begins on one
