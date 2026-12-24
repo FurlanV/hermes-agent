@@ -4002,7 +4002,7 @@ A calmer look and projects as the way work is organised (okf plan `2026-12-23-de
 
 **Message box (11).** `look/composer.css` styles the docked box; `use-composer-metrics.ts` keeps it on two rows while the look is on. `--composer-fallback-height` is the height of an empty box, so the start-up placeholder does not jump. The popped-out box and the HUD keep their own layout. The empty box says "Reply to Athena" once the chat has messages: `LOOK_TEXT` in `brand-text.ts` has the few texts the look words its own way, in English only.
 
-**Conversation (12).** `look/conversation.css` gives `--ui-chat-bubble-background` the theme's bubble colour in both modes, and the Message Bubble setting still thins it. The message row keeps the full column width, which the pinned message needs; only the bubble inside it shrinks. `--athena-bubble-text` keeps 4.5:1 in every built-in theme. The line for a run of steps has a mark from `look/step-mark.tsx` (at work, done, or a step failed) and words from `look/step-words.ts` ("Read 2 files and ran 1 script", in English only).
+**Conversation (12).** `look/conversation.css` gives `--ui-chat-bubble-background` the theme's bubble colour in both modes, and the Message Bubble setting still thins it. The message row keeps the full column width, which the pinned message needs; only the bubble inside it shrinks. `--athena-bubble-text` keeps 4.5:1 in every built-in theme. The line for a run of steps has a mark from `look/step-mark.tsx` (at work, done, or a step failed) and words from `look/step-words.ts` ("Read 2 files and ran 1 script", in English only). `look/number-columns.ts` marks a table's columns of numbers, which the stylesheet puts at the right; it leaves alone the first column and any the answer aligned itself.
 
 **Title bar (13).** `look/titlebar-tools.tsx` says which buttons stand where (`$titlebarArrangement`). The title bar draws from it and the space beside the tabs is counted from it, so the two cannot differ. Layout, swap sides, HUD and Reset layout are in the "More" menu, in Advanced only.
 
@@ -4069,6 +4069,7 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/i18n/types.ts`, `src/i18n/en.ts`, `src/i18n/de.ts`, `src/i18n/es.ts`, `src/i18n/fr.ts`, `src/i18n/ja.ts`, `src/i18n/ru.ts`, `src/i18n/zh.ts`, `src/i18n/ar_chrome.ts`, `src/i18n/ar_settings.ts`, `src/i18n/zh-hant_chrome.ts`, `src/i18n/zh-hant_settings.ts` | `tabStripAdvancedOnly`, `openCount`, `closeItem` (slice 14) |
 | `src/components/assistant-ui/thread/message-parts.tsx` | A call that started a job is drawn as `JobCard` while row F37c is on (slice 20) |
 | `src/components/assistant-ui/tool/fallback.tsx` | Such a call is a card of its own, not folded into the tool run (slice 20); `StepMark` before the line for a run of steps, and `data-slot` on a step's icon (slice 12) |
+| `src/components/assistant-ui/markdown-table.tsx` | Calls `useNumberColumns`, which marks the columns of numbers (slice 12) |
 | `src/components/assistant-ui/tool/run-summary.ts` | The words for a run of steps go through `joinSteps` (slice 12) |
 | `src/app/routes.ts`, `src/app/types.ts` | `trailing`: a page can put something at the right of its row (slice 22) |
 | `src/app/chat/sidebar/index.tsx` | Draws `item.trailing` inside the row's button (slice 22); mounts `<PanelFoot />` above the profile rail (slice 15) |

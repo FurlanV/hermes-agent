@@ -8,6 +8,7 @@ import {
   useState
 } from 'react'
 
+import { useNumberColumns } from '@/athena/look/number-columns'
 import { clearTableWidths, markdownTableKey, readTableWidths, writeTableWidths } from '@/lib/markdown-table-widths'
 import { cn } from '@/lib/utils'
 
@@ -56,6 +57,8 @@ export function ResizableMarkdownTable({ children, className, ...props }: Compon
   // overwrite them from storage between two pointermove frames.
   const draggingRef = useRef(false)
   const [widths, setWidths] = useState<null | number[]>(null)
+
+  useNumberColumns(tableRef, children) // Athena (F37)
 
   // A markdown table has no identity of its own — it is re-parsed from text on
   // every render. Its header row is the identity: the same table in the same

@@ -417,7 +417,9 @@ with text a little stronger than `foreground` (`--athena-bubble-text`, 4.5:1 in 
 built-in theme), 14px corners and one of 4px at the bottom right, and 22px under it. Its
 row keeps the column's width, so it still covers what scrolls behind it. The time, Stop and Restore
 stand at its left. A bubble with code may use the full width, and editing always does.
-Tables in answers have hairlines and no box (`src/athena/look/conversation.css`).
+Tables in answers have hairlines and no box (`src/athena/look/conversation.css`): 13.5px
+cells with 10px above and below, 12.5px headings at 500 in the tertiary colour, and
+columns of numbers at the right.
 
 With the look a run of steps is one line in the tertiary colour: a mark in a 17px cell (a
 check, a warning when a step failed, the spinner while it runs), the words, and a chevron

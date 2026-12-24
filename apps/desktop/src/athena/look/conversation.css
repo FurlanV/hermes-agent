@@ -111,10 +111,11 @@
   border-radius: var(--radius-2xl);
 }
 
-/* Tables: a hairline under each row. A wide one still scrolls in its own box. */
+/* Tables: a hairline under each row, a size under the text. A wide one still scrolls in its own box. */
 :root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table {
   border: 0;
   border-radius: 0;
+  margin-block: 0.875rem 1rem;
 }
 
 :root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table table {
@@ -125,24 +126,33 @@
   background: none;
 }
 
-:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table th {
-  color: var(--ui-text-tertiary);
-}
-
 :root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table tr {
   border-bottom: 1px solid var(--ui-stroke-tertiary);
 }
 
 :root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table :is(th, td) {
-  padding-block: 0.5rem;
+  line-height: 1.5;
+  padding-block: 0.625rem;
+  padding-inline: 0 0.75rem;
 }
 
-:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table :is(th, td):first-child {
-  padding-inline-start: 0;
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table td {
+  /* 13.5px beside 14.5px text. */
+  font-size: calc(var(--conversation-text-font-size) * 0.931);
+}
+
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table th {
+  color: var(--ui-text-tertiary);
+  padding-block: 0.4375rem;
 }
 
 :root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table :is(th, td):last-child {
   padding-inline-end: 0;
+}
+
+/* number-columns.ts finds the columns of numbers. */
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table [data-number] {
+  text-align: end;
 }
 
 /* The steps: grey and readable, with their caret in view. The mark or the tool's icon stands in one 17px cell, 8px from
