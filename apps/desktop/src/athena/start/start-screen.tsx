@@ -1,5 +1,5 @@
 /**
- * What an empty chat shows while the Athena look is on (F37 slice 07): the name, a question, and up to four starter
+ * What an empty chat shows while the Athena look is on (F37 slice 07): Athena's name, a question, and up to four starter
  * tasks. The splash (../splash.tsx) draws it, so the Intro Splash setting hides it too.
  *
  * The question and the tasks are two elements, so the message box can stand between them (slice 16). Sizes, the column
@@ -13,7 +13,6 @@ import { requestComposerFocus, requestComposerInsert } from '@/app/chat/composer
 import { useComposerScope } from '@/app/chat/composer/scope'
 import { useSessionView } from '@/app/chat/session-view'
 
-import logoUrl from '../assets/source/sickkids-logo.svg'
 import branding from '../branding.json'
 import { catalogCards, toolsMode } from '../catalog/catalog'
 import { $packageAccess, $toolPrefs, loadPackageAccess, loadToolPrefs } from '../catalog/tool-prefs'
@@ -100,15 +99,8 @@ export function StartScreen() {
       data-start-screen
     >
       <div className="flex flex-col items-center text-center" data-slot="athena-start-question">
-        {/* Read as "SickKids Athena". The agent's name is the large one. */}
-        <p className="m-0 flex items-baseline justify-center select-none" data-slot="athena-start-name">
-          <img
-            alt={branding.organization}
-            className="w-auto dark:brightness-0 dark:invert"
-            draggable={false}
-            src={logoUrl}
-          />{' '}
-          <span className="font-semibold text-primary">{branding.display}</span>
+        <p className="m-0 font-semibold text-primary select-none" data-slot="athena-start-name">
+          {branding.display}
         </p>
         <h1 className="m-0 font-semibold text-foreground">{START_QUESTION}</h1>
       </div>

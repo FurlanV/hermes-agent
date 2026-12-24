@@ -146,12 +146,12 @@ describe('the start screen', () => {
     ).not.toBeNull()
   })
 
-  test('has the name of the agent as text, and the hospital as a small logo before it', async () => {
+  test('has the name of the agent alone over the question', async () => {
     await show()
     const name = document.querySelector('[data-slot="athena-start-name"]')!
-    const logo = name.querySelector('img')!
 
-    expect([...name.childNodes].map(node => (node === logo ? logo.alt : node.textContent)).join('')).toBe('SickKids Athena')
+    expect(name.textContent).toBe('Athena')
+    expect(name.childElementCount).toBe(0)
     expect(name.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
