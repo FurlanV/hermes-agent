@@ -648,6 +648,10 @@ long transcript or a busy terminal.
   `--shadow-composer` and a solid fill; approval cards share them. Focus darkens the
   hairline (`--athena-composer-focus`, 3:1). The popped-out box and the HUD keep their
   own layout (`src/athena/look/composer.css`).
+- With the Athena look, an empty chat shows the box in the middle, between the question
+  and the starters. It is the docked box, shifted up; it slides down in 180ms with the
+  first message, or at once with reduced motion. In a pane too short for all of it, it
+  stays at the bottom (`src/athena/look/start-composer.tsx`).
 - Focused and hovered chat panes both retain full color and opacity. Only panes
   that are neither focused nor hovered recede, with 20% desaturation.
 - Register global shortcuts through the shared layer, not ad-hoc listeners.
