@@ -14,3 +14,14 @@ export const PANEL_TEXT = {
   projects: 'Projects',
   remove: 'Remove from project'
 } as const
+
+const of = (name: string) => (name.endsWith('s') ? `${name}'` : `${name}'s`)
+
+/** F37 slice 25: what a moved chat's message says. */
+export const MOVED_TEXT = {
+  back: (project?: string) => (project ? `Moved back to ${project}.` : 'Moved back.'),
+  into: (project: string) => `Moved to ${project}. It now uses this project's files.`,
+  out: (project?: string) =>
+    project ? `Moved to Chats. It no longer uses ${of(project)} files.` : 'Moved to Chats.',
+  undo: 'Undo'
+} as const

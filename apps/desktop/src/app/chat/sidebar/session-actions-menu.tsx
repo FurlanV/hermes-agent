@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { openSession } from '@/app/open-session'
 import { ChatProjectItem } from '@/athena/folders/chat-project-item'
 import { ChatSessionItems } from '@/athena/managed/chat-session-items'
+import { sayMove } from '@/athena/panel/moved'
 import { PinMenuLabel } from '@/athena/panel/pin-label'
 import { REMOVE_ITEM_ROOM, RemoveFromProjectItem } from '@/athena/panel/remove-item'
 import {
@@ -255,8 +256,9 @@ function MoveToProjectItems({ kit, sessionId, profile }: { kit: MenuKit; session
           key={node.id}
           onSelect={() => {
             triggerHaptic('selection')
-            moveSessionToProject(sessionId, node.id, profile)
-              .then(() => notify({ durationMs: 2_000, kind: 'success', message: p.movedTo(node.label) }))
+            // Athena (F37 slice 25): `sayMove` says more, and offers Undo. It is false when it said nothing.
+            sayMove(sessionId, profile, node.id, () => moveSessionToProject(sessionId, node.id, profile))
+              .then(said => said || notify({ durationMs: 2_000, kind: 'success', message: p.movedTo(node.label) }))
               .catch(err => notifyError(err, p.moveFailed))
           }}
         >

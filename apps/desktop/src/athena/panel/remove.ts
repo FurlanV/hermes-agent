@@ -18,6 +18,7 @@ import { rowIsOn } from '../look/look'
 import { $clientConfig } from '../managed/client-config'
 
 import { folderWithNoProject, projectOfChat } from './chat-place'
+import { sayMove } from './moved'
 
 /** Row F24 with Athena's folders. Not only while the panel has its three sections: the menu is on a chat's tab too. */
 export const $removeFromProjectOn = computed(
@@ -28,7 +29,9 @@ export const $removeFromProjectOn = computed(
 /** Take the chat out of its project. Says why when it cannot. */
 export async function removeFromProject(sessionId: string, profile?: null | string): Promise<void> {
   try {
-    await moveSessionToCwd(sessionId, await folderWithNoProject(), profile)
+    await sayMove(sessionId, profile, null, async () =>
+      moveSessionToCwd(sessionId, await folderWithNoProject(), profile)
+    )
   } catch (error) {
     notifyError(error, translateNow('sidebar.projects.moveFailed'))
   }

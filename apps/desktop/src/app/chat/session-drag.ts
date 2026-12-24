@@ -35,6 +35,7 @@
 
 import type { PointerEvent as ReactPointerEvent } from 'react'
 
+import { sayMove } from '@/athena/panel/moved'
 import { chatsDropTargets, removeFromProject } from '@/athena/panel/remove'
 import { queryAllVisible } from '@/components/pane-shell/pane-visibility'
 import {
@@ -370,9 +371,12 @@ export function startSessionDrag(
       } else if (moveToProject) {
         // Same RPC the row's own "Move to project" menu item calls — the drop
         // is a shortcut onto that existing path, not a parallel one.
-        void moveSessionToProject(payload.id, moveToProject, payload.profile).catch(err =>
-          notifyError(err, translateNow('sidebar.projects.moveFailed'))
-        )
+        const projectId = moveToProject
+
+        // Athena (F37 slice 25): says what the move changed, with Undo.
+        void sayMove(payload.id, payload.profile, projectId, () =>
+          moveSessionToProject(payload.id, projectId, payload.profile)
+        ).catch(err => notifyError(err, translateNow('sidebar.projects.moveFailed')))
       }
     }
   })
