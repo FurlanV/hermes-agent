@@ -18,14 +18,17 @@ import { $focusedSessionIsTile, $focusedStoredSessionId } from '@/store/session-
 import { $athenaLook } from '../look/look'
 
 import { $expedition, $expeditionOn } from './expedition'
+import { expeditionExpiryLabel } from './expedition-expiry'
 import { expeditionItemState } from './expedition-status-item'
 import { $expeditionOverview, $expeditionPageChanged, readExpeditionOverview } from './expedition-view'
-import { $hpcSetUp } from './hpc-connection'
+import { $hpcConnection, $hpcSetUp } from './hpc-connection'
 import { $hpcJobsView } from './hpc-jobs-view'
 import {
   type AttentionJob,
   expeditionAttentionJobs,
+  expeditionNote,
   hpcAttentionJobs,
+  hpcNote,
   type JobFailures,
   type JobPlace,
   jobsByChat,
@@ -78,16 +81,25 @@ const $jobs = computed([$hpcJobsView, $expeditionOverview], (hpc, overview) => [
   ...expeditionAttentionJobs(overview)
 ])
 
-/** Whether each page is set up for the user. */
-const $ready = computed([$expedition, $hpcSetUp], (expedition, hpc): Record<JobPlace, boolean> => ({
-  expedition: expedition !== null && expeditionItemState(expedition) !== 'not_set_up',
-  hpc
-}))
+/** What each connection has to say, and whether the page is set up. */
+const $places = computed([$hpcConnection, $hpcSetUp, $expedition], (hpc, hpcSetUp, expedition) => {
+  const state = expedition ? expeditionItemState(expedition) : 'not_set_up'
+  const expiry = expeditionExpiryLabel(expedition?.expiring ?? [])
+
+  return {
+    expedition: {
+      note: expeditionNote(state, Boolean(expedition?.paused)),
+      ready: state !== 'not_set_up',
+      warning: expiry && expiry[0]!.toUpperCase() + expiry.slice(1)
+    },
+    hpc: { note: hpcNote(hpc.state), ready: hpcSetUp }
+  }
+})
 
 /** What each page's row says at its right. */
-export const $placeStatuses = computed([$jobs, $jobFailures, $ready], (jobs, failures, ready) => ({
-  expedition: placeStatus({ ...placeCounts('expedition', jobs, failures), ready: ready.expedition }),
-  hpc: placeStatus({ ...placeCounts('hpc', jobs, failures), ready: ready.hpc })
+export const $placeStatuses = computed([$jobs, $jobFailures, $places], (jobs, failures, places) => ({
+  expedition: placeStatus({ ...placeCounts('expedition', jobs, failures), ...places.expedition }),
+  hpc: placeStatus({ ...placeCounts('hpc', jobs, failures), ...places.hpc })
 }))
 
 /** The jobs of each chat, under every id a row may hold for it. */

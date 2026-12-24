@@ -13,6 +13,8 @@ import type { ExpeditionRunState } from '../../../electron/athena/expedition-job
 import type { ExpeditionViewOverviewResult } from '../../../electron/athena/expedition-view-types'
 import type { HpcViewJob } from '../../../electron/athena/hpc-view-types'
 
+import type { ExpeditionItemState } from './expedition-status-item'
+import type { HpcConnectionState } from './hpc-connection'
 import { slurmJobLook } from './job-state-mark'
 
 export type JobPlace = 'expedition' | 'hpc'
@@ -118,19 +120,56 @@ export const placeCounts = (
 /** What is at the right of a page's row. */
 export interface PlaceStatus {
   text: string
-  tone: 'danger' | 'quiet'
+  tone: 'danger' | 'quiet' | 'warning'
 }
 
-/** "1 failed" in place of "1 running"; null when nothing runs and no failure waits, and before setup. */
+/** What the HPC's row says of the connection. A sign-in under way is not worth a word. */
+export function hpcNote(state: HpcConnectionState): null | PlaceStatus {
+  switch (state) {
+    case 'lost':
+
+    case 'not_connected':
+      return { text: 'Not connected', tone: 'quiet' }
+
+    case 'paused':
+      return { text: 'Agent paused', tone: 'quiet' }
+
+    default:
+      return null
+  }
+}
+
+/** The same for Expedition. */
+export function expeditionNote(state: ExpeditionItemState, paused: boolean): null | PlaceStatus {
+  if (state === 'refused') {
+    return { text: 'Key refused', tone: 'danger' }
+  }
+
+  if (state === 'unreachable') {
+    return { text: 'Not connected', tone: 'quiet' }
+  }
+
+  return paused ? { text: 'Agent paused', tone: 'quiet' } : null
+}
+
+/**
+ * One thing, the first of: "1 failed", the connection's note, "1 running", a warning. Null when there is none of them,
+ * and before setup.
+ */
 export function placeStatus({
   failed,
+  note = null,
   ready,
-  running
+  running,
+  warning = null
 }: {
   failed: number
+  /** What the connection has to say (`hpcNote`, `expeditionNote`). */
+  note?: null | PlaceStatus
   /** The page is set up. */
   ready: boolean
   running: number
+  warning?: null | string
 }): null | PlaceStatus {
   if (!ready) {
     return null
@@ -140,7 +179,15 @@ export function placeStatus({
     return { text: `${failed} failed`, tone: 'danger' }
   }
 
-  return running > 0 ? { text: `${running} running`, tone: 'quiet' } : null
+  if (note) {
+    return note
+  }
+
+  if (running > 0) {
+    return { text: `${running} running`, tone: 'quiet' }
+  }
+
+  return warning ? { text: warning, tone: 'warning' } : null
 }
 
 /** What a chat's jobs come to: a failure not seen, or where its running jobs run. */

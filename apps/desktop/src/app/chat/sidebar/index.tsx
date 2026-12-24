@@ -8,6 +8,7 @@ import { useLocation } from 'react-router'
 import { PlatformAvatar } from '@/app/messaging/platform-icon'
 import { useSidebarDisplayScope } from '@/app/session/hooks/bot-mode-fetch-scope'
 import { enterFolder, useFolderSidebar } from '@/athena/folders/sidebar'
+import { PanelFoot } from '@/athena/look/panel-foot'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -2054,6 +2055,8 @@ export function ChatSidebar({
         )}
 
         {!showSessionSections && <SidebarBlankState onNewProject={openProjectCreate} />}
+
+        <PanelFoot />
 
         {/* Off, the statusbar's profile dropdown (beside the gateway switcher)
             takes over — the rail is a duplicate door for bot-only setups. */}

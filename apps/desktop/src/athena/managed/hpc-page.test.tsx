@@ -217,7 +217,7 @@ describe('the row in the navigation', () => {
       </MemoryRouter>
     )
 
-  const row = () => screen.queryByRole('button', { name: HPC_PAGE.title })
+  const row = () => screen.queryByRole('button', { name: new RegExp(`^${HPC_PAGE.title}`) })
   const lit = (button: HTMLElement | null) => button?.classList.contains('bg-(--ui-control-active-background)')
 
   test('is below Artifacts, and lights up while the page is open', async () => {

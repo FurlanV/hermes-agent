@@ -19,6 +19,7 @@ import { registry } from '@/contrib/registry'
 import { cn } from '@/lib/utils'
 
 import { APP_UPDATE_STATUS_ITEM_ID } from '../../../electron/athena/app-update-types'
+import { $panelFootShown } from '../look/panel-foot-shown'
 import { SIMPLE_MODE_ITEM } from '../managed/simple-mode-items'
 
 import { AppUpdateActions } from './update-actions'
@@ -70,8 +71,8 @@ export function AppUpdatePopover({ state, view }: { state: AppUpdateState; view:
   )
 }
 
-/** The item itself. Renders nothing unless row F27 is on and a newer build is offered. */
-export function AppUpdateStatusItem() {
+/** The item, in the look of the place that draws it. Nothing unless row F27 is on and a newer build is offered. */
+function AppUpdateItem({ align, className }: { align: 'end' | 'start'; className: string }) {
   const on = useStore($appUpdateOn)
   const state = useStore($appUpdate)
   const [open, setOpen] = useState(false)
@@ -91,7 +92,7 @@ export function AppUpdateStatusItem() {
       <PopoverTrigger asChild>
         <button
           className={cn(
-            ITEM_CLASS,
+            className,
             view.required ? 'font-medium text-destructive' : 'text-primary hover:text-primary'
           )}
           data-athena-update-state={view.phase === 'idle' ? (view.required ? 'required' : 'available') : view.phase}
@@ -105,12 +106,24 @@ export function AppUpdateStatusItem() {
           <span className="truncate">{updateItemLabel(view)}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-3" side="top">
+      <PopoverContent align={align} className="w-80 p-3" side="top">
         <AppUpdatePopover state={state} view={view} />
       </PopoverContent>
     </Popover>
   )
 }
+
+/** In the status bar, unless the left panel has the line: one place says it (F37 slice 15). */
+export function AppUpdateStatusItem() {
+  const foot = useStore($panelFootShown)
+
+  return foot ? null : <AppUpdateItem align="end" className={ITEM_CLASS} />
+}
+
+/** The line at the foot of the left panel (look/panel-foot.tsx). */
+export const AppUpdatePanelLine = ({ className }: { className: string }) => (
+  <AppUpdateItem align="start" className={className} />
+)
 
 /** Put the item in the status bar. Called once at boot; returns the removal. */
 export function installAppUpdateStatusItem(): () => void {

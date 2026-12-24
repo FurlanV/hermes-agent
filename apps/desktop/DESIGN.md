@@ -362,6 +362,11 @@ Under the Athena look (`src/athena/look/titlebar-tools.tsx`) the app actions are
 Settings and, in Advanced, a "More" menu with layout editor, swap sides, HUD and
 Reset layout, each named and with its shortcut; only the right-sidebar toggle
 stays fixed on the right. A new title bar action goes in that menu.
+While the left panel is open, Settings is a row at its foot
+(`src/athena/look/panel-foot.tsx`) and not in the title bar; the foot also holds
+an offered update, and nothing else that is always there. `$panelFootShown` is
+the one answer to which of the two places draws them. In Simple mode the short
+status bar shows only while the panel is closed.
 Holding Cmd (Ctrl off macOS) reveals small slot numbers over the target strip's
 status dots after 400ms, without changing tab widths. Hints follow the same
 binding and hovered/focused-zone resolver as the number shortcuts.

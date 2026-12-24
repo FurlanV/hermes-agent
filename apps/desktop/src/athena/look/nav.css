@@ -17,6 +17,18 @@
   color: var(--status-danger);
 }
 
+:root[data-athena-look] [data-slot='nav-job-status'][data-athena-job-status='warning'] {
+  color: var(--status-warning);
+}
+
+/* The foot: a hairline, then rows as at the top. */
+:root[data-athena-look] [data-slot='panel-foot'] {
+  flex-shrink: 0;
+  margin-top: 0.25rem;
+  padding-block: 0.375rem;
+  border-top: 1px solid var(--ui-stroke-tertiary);
+}
+
 /* The mark of a chat's row. */
 :root[data-athena-look] [data-athena-job-mark] {
   display: inline-flex;

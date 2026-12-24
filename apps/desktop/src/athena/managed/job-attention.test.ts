@@ -6,7 +6,9 @@ import {
   type AttentionJob,
   chatRowMark,
   expeditionAttentionJobs,
+  expeditionNote,
   hpcAttentionJobs,
+  hpcNote,
   jobsByChat,
   NO_FAILURES,
   placeCounts,
@@ -114,6 +116,40 @@ describe("a page's row", () => {
     ['a failure in place of it', { failed: 1, ready: true, running: 3 }, { text: '1 failed', tone: 'danger' }]
   ] as const)('%s', (_name, counts, expected) => {
     expect(placeStatus(counts)).toEqual(expected)
+  })
+})
+
+describe("the connection's note on a page's row", () => {
+  const counts = { failed: 0, ready: true, running: 0 }
+
+  test.each([
+    ['not_connected', 'Not connected'],
+    ['lost', 'Not connected'],
+    ['paused', 'Agent paused'],
+    ['connecting', undefined],
+    ['connected', undefined]
+  ] as const)('HPC %s: %s', (state, text) => {
+    expect(hpcNote(state)?.text).toBe(text)
+  })
+
+  test.each([
+    ['refused', false, 'Key refused'],
+    ['unreachable', true, 'Not connected'],
+    ['connected', true, 'Agent paused'],
+    ['connected', false, undefined],
+    ['checking', false, undefined]
+  ] as const)('Expedition %s, paused %s: %s', (state, paused, text) => {
+    expect(expeditionNote(state, paused)?.text).toBe(text)
+  })
+
+  test('comes after a failure, before the running count and a warning, and never before setup', () => {
+    const note = hpcNote('paused')
+
+    expect(placeStatus({ ...counts, failed: 1, note, running: 2 })?.text).toBe('1 failed')
+    expect(placeStatus({ ...counts, note, running: 2, warning: 'Key expires' })?.text).toBe('Agent paused')
+    expect(placeStatus({ ...counts, running: 2, warning: 'Key expires' })?.text).toBe('2 running')
+    expect(placeStatus({ ...counts, warning: 'Key expires' })).toEqual({ text: 'Key expires', tone: 'warning' })
+    expect(placeStatus({ ...counts, note, ready: false, warning: 'Key expires' })).toBeNull()
   })
 })
 

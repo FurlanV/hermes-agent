@@ -26,11 +26,21 @@ import { recordAction } from '@/store/desktop-metrics'
 import { TITLEBAR_ARRANGEMENT, type TitlebarArrangement } from '@/store/titlebar-app-actions'
 
 import { $athenaLook } from './look'
+import { $panelFootShown } from './panel-foot-shown'
 
 const LOOK_ARRANGEMENT: TitlebarArrangement = { appActions: ['settings', 'more'], rightFixed: ['right-sidebar'] }
 
+/** While the left panel has Settings at its foot (slice 15), the title bar does not. */
+const PANEL_OPEN_ARRANGEMENT: TitlebarArrangement = { ...LOOK_ARRANGEMENT, appActions: ['more'] }
+
 /** Which buttons stand where. The title bar draws it and the space beside the tabs is counted from it. */
-export const $titlebarArrangement = computed($athenaLook, look => (look ? LOOK_ARRANGEMENT : TITLEBAR_ARRANGEMENT))
+export const $titlebarArrangement = computed([$athenaLook, $panelFootShown], (look, foot) => {
+  if (!look) {
+    return TITLEBAR_ARRANGEMENT
+  }
+
+  return foot ? PANEL_OPEN_ARRANGEMENT : LOOK_ARRANGEMENT
+})
 
 /** The tools in the menu, in order. The layout button's own tooltip has no shortcut, so its action is named here. */
 const MENU_TOOLS = [
