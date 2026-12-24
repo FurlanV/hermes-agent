@@ -137,7 +137,10 @@ export function LineSources({ folder, sources }: { folder: null | string; source
 
   const view = sourceView(first, folder)
 
-  const tip = [first.quote && quoted(first.quote), view.detail].filter(Boolean).map((line, at) => (
+  // The line cuts a long name, as of a chat without a title: it has the one the left panel shows.
+  const whole = view.detail ?? (first.kind === 'chat' && view.open ? view.name : null)
+
+  const tip = [first.quote && quoted(first.quote), whole].filter(Boolean).map((line, at) => (
     <span className={cn('block', at > 0 && 'mt-1 opacity-80')} key={at}>
       {line}
     </span>
@@ -148,7 +151,7 @@ export function LineSources({ folder, sources }: { folder: null | string; source
       <span aria-hidden className="shrink-0 pe-1">
         ·
       </span>
-      <SourceName className="min-w-0 truncate" tip={tip.length > 0 ? tip : null} view={view} />
+      <SourceName className="max-w-56 min-w-0 truncate" tip={tip.length > 0 ? tip : null} view={view} />
       {others.length > 0 ? <OtherSources folder={folder} sources={others} /> : null}
     </span>
   )

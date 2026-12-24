@@ -117,7 +117,7 @@ test('the words a line rests on are in the tooltip, by keyboard too', async () =
   const link = screen.getByRole('button')
 
   fireEvent.pointerMove(link, { pointerType: 'mouse' })
-  expect((await screen.findByRole('tooltip')).textContent).toBe(`“${'x'.repeat(300)}…”`)
+  expect((await screen.findByRole('tooltip')).textContent).toBe(`“${'x'.repeat(300)}…”First`)
 })
 
 test('the mark of a place says which chats are told the line', () => {
