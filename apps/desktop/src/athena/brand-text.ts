@@ -5,10 +5,12 @@
  *
  * - `brandCatalog` maps a whole translation catalog; `resolveTranslations` (`src/i18n/registry.ts`) calls it, so
  *   React's `t`, `translateNow` and backend language packs all pass through it.
+ *   While the Athena look is on it also gives a new chat one hint in place of Hermes's seven (`withOneHint`, F37).
  * - `brandText` is for one string written directly in upstream code: the line is wrapped, the text stays upstream's.
  */
 import { KEEP_KEYS, renameHermes } from '../../electron/athena/hermes-names'
 
+import { $athenaLook } from './look/look'
 import { athenaStrings } from './strings'
 
 let override: boolean | null = null
@@ -99,7 +101,36 @@ function mapTree(value: unknown, key: string, locale: string): unknown {
   return value
 }
 
+/** The hint in a new chat's message box while the look is on: always the same one. */
+export const NEW_CHAT_HINT = 'Ask a question or describe a task'
+
+const ONE_HINT: readonly string[] = [NEW_CHAT_HINT]
+
+/** English only. A getter, because the catalog is kept and row F37 can change while the app runs. */
+function withOneHint(catalog: unknown): void {
+  const composer = isPlainObject(catalog) ? catalog.composer : null
+
+  if (isPlainObject(composer) && Array.isArray(composer.newSessionPlaceholders)) {
+    const hints: unknown = composer.newSessionPlaceholders
+
+    Object.defineProperty(composer, 'newSessionPlaceholders', {
+      enumerable: true,
+      get: () => ($athenaLook.get() ? ONE_HINT : hints)
+    })
+  }
+}
+
 /** A message tree (an app catalog or a plugin bundle) as the Athena build shows it; the input itself is untouched. */
 export function brandCatalog<T>(catalog: T, locale: string): T {
-  return athenaBrandActive() ? (mapTree(catalog, '', locale) as T) : catalog
+  if (!athenaBrandActive()) {
+    return catalog
+  }
+
+  const branded = mapTree(catalog, '', locale)
+
+  if (locale === 'en') {
+    withOneHint(branded)
+  }
+
+  return branded as T
 }

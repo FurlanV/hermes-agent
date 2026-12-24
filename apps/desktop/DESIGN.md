@@ -385,6 +385,9 @@ so glass and message-bubble transparency do not reveal scrolling text.
 - **Empty:** `EmptyState` for plain page bodies; `PanelEmpty` for overlay
   master/detail empties with an icon and action. Don't hand-roll a third
   centered empty.
+- **An empty chat (Athena look):** the logo, one question and up to four starter
+  tasks (`src/athena/start/`). A task fills the message box and never sends. The
+  question is the one text at 28px, as it stands alone.
 - **Confirmation:** `ConfirmDialog` is the only way we ask "are you sure". It
   opens focused on Confirm, so `Enter` confirms and `Esc` cancels, and it owns
   the pending → done → close beat and the inline error — a call site passes an

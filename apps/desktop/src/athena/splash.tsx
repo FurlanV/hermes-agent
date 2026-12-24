@@ -1,13 +1,20 @@
 import logoUrl from './assets/source/sickkids-logo.svg'
 import branding from './branding.json'
+import { useAthenaLook } from './look/look'
+import { StartScreen } from './start/start-screen'
 
 /**
  * The Athena empty-chat splash: the SickKids wordmark, the app name and the
  * tagline. It is a `chat.empty` contribution (brand-plugin.tsx), so cards
  * other plugins contribute to the same area, such as the Athena sign-in card,
- * render directly below it inside the same centred column.
+ * render directly below it inside the same centred column. While the Athena look
+ * is on (row F37) it is the start screen instead.
  */
 export function AthenaSplash() {
+  if (useAthenaLook()) {
+    return <StartScreen />
+  }
+
   return (
     <div
       className="pointer-events-none flex w-full min-w-0 flex-col items-center justify-center gap-3 px-0.5 py-6 text-center sm:px-6 lg:px-8"

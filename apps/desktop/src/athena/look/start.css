@@ -1,0 +1,26 @@
+/* The start screen of an empty chat (../start/start-screen.tsx, slice 07). */
+
+/* The one text over 20px: the question stands alone on the page. */
+:root[data-athena-look] [data-slot='athena-start-question'] h1 {
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+:root[data-athena-look] [data-slot='athena-start-tasks'] {
+  display: grid;
+  gap: 0.25rem 0.75rem;
+  max-width: 47.5rem;
+  width: 100%;
+}
+
+/* The pane's own width, not the window's: a chat can be one of several side by side. */
+:root[data-athena-look] [data-start-screen] {
+  container-type: inline-size;
+}
+
+@container (min-width: 36rem) {
+  :root[data-athena-look] [data-slot='athena-start-tasks'] {
+    grid-template-columns: 1fr 1fr;
+  }
+}
