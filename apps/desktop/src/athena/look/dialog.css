@@ -14,11 +14,11 @@
 :root[data-athena-look] [data-slot='dialog-overlay'][class~='bg-black/22']::before {
   content: '';
   position: fixed;
-  top: anchor(--sheet-first top, 0);
-  right: anchor(--sheet-last right, 0);
-  bottom: anchor(--sheet-last bottom, 0);
-  left: anchor(--sheet-first left, 0);
-  border-radius: var(--sheet-radius, 0);
+  top: calc(anchor(--sheet-first top, -1px) + 1px);
+  right: calc(anchor(--sheet-last right, -1px) + 1px);
+  bottom: calc(anchor(--sheet-last bottom, -1px) + 1px);
+  left: calc(anchor(--sheet-first left, -1px) + 1px);
+  border-radius: calc(var(--sheet-radius, 1px) - 1px);
   background: rgb(10 25 47 / 28%);
 }
 
