@@ -9,7 +9,7 @@
 
 import { useStore } from '@nanostores/react'
 import { IconSettings } from '@tabler/icons-react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 
 import { useStatusbarContributions } from '@/app/contrib/panes'
 import { SETTINGS_ROUTE } from '@/app/routes'
@@ -41,6 +41,7 @@ export function PanelFoot() {
 function Foot() {
   const { t } = useI18n()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const combo = useStore($bindings)['nav.settings']?.[0]
 
   return (
@@ -53,6 +54,7 @@ function Foot() {
         </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton
+            aria-current={pathname === SETTINGS_ROUTE ? 'page' : undefined}
             className={ROW_CLASS}
             onClick={() => {
               recordAction('nav.settings', 'click')

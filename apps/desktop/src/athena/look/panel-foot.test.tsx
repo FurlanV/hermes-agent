@@ -64,7 +64,6 @@ function Bar() {
   return visible && athenaOnly ? <SimpleStatusbar /> : null
 }
 
-
 const show = () =>
   render(
     <MemoryRouter>
@@ -164,8 +163,11 @@ describe('Settings', () => {
     expect(foot()!.parentElement!.dataset.slot).toBe('sidebar-content')
     expect(foot()!.parentElement!.className).toContain('overflow-hidden')
 
+    expect(row.getAttribute('aria-current')).toBeNull()
+
     fireEvent.click(row)
     expect(screen.getByTestId('path').textContent).toBe('/settings')
+    expect(row.getAttribute('aria-current')).toBe('page')
   })
 
   test('stays in the title bar in a narrow window, in the first run, and with the row off', () => {
