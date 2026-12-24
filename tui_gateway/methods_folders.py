@@ -303,6 +303,14 @@ def _(params, af, conn) -> dict:
             "removed_path": folder.path if removed else None}
 
 
+_FOLDERS_LONG_HANDLERS = frozenset({
+    "folders.check", "folders.create", "folders.delete", "folders.files.add", "folders.files.list",
+    "folders.files.remove", "folders.prepare"})
+"""They copy, list, scan or delete files, or look at a disk that may answer slowly (a share), so they run on the RPC
+pool and hold up no other request. The rest stay in order on the reader, as two quick saves of the instructions must."""
+
+
 def register(server) -> None:
     """Publish this module's helpers + handlers onto ``server``, rebound to its globals."""
     bind_module(globals(), server, skip=("_",))
+    server._LONG_HANDLERS = server._LONG_HANDLERS | _FOLDERS_LONG_HANDLERS
