@@ -73,7 +73,37 @@
   align-content: start;
 }
 
-/* Capabilities: the learned skills follow the tools' rows, a hairline above each and no box. */
+/* Capabilities: the edges, titles and rows of the other pages. */
+:root[data-athena-look] [data-slot='athena-catalog-page'] > header {
+  padding: calc(var(--titlebar-height) + 0.375rem) 2rem 1.125rem;
+}
+
+:root[data-athena-look] [data-slot='athena-catalog-page'] > header > h1 + p {
+  margin: 0.1875rem 0 1rem;
+  font-size: 0.8125rem;
+}
+
+:root[data-athena-look] [data-slot='athena-catalog-page'] > header + div {
+  padding: 0 2rem 2rem;
+}
+
+:root[data-athena-look] [data-slot='athena-catalog-page'] [data-group]:not(:first-child) {
+  margin-top: 1.875rem;
+}
+
+:root[data-athena-look] [data-slot='athena-catalog-page'] [data-group] > h2 {
+  color: var(--ui-text-primary);
+  font-size: 0.9375rem;
+  letter-spacing: normal;
+  line-height: 1.5;
+  text-transform: none;
+}
+
+:root[data-athena-look] [data-slot='athena-catalog-page'] [data-group] > ul > li {
+  padding-block: 0.625rem;
+}
+
+/* The learned skills follow the tools' rows, a hairline above each and no box. */
 :root[data-athena-look] [data-slot='athena-learned-skills'] [data-skill] {
   border-width: 1px 0 0;
   border-radius: 0;
