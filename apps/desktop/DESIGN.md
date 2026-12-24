@@ -512,6 +512,10 @@ update to review, a key, withdrawn, suspended) is under the row and never waits 
   state. The second line says the time as "12 min so far, limit 2 h". No progress
   bar: the cluster knows a time limit, not how much is done. A state that is not
   current says when it was read.
+- **Approval card with the look** (`src/athena/look/chat-cards.css`) — as wide as the
+  text, 12px corners, the message box's surface. A question at 14px and 600, why Athena
+  asks, the command on a quiet fill, then Run, Don't run and the menu of the other
+  answers, from the left. The reason is always on the card, so no button asks for it.
 - **Chat line** (Athena, row F37c, `src/athena/managed/chat-line.tsx`) — at most
   one line above the message box, for a job out of sight or for what needs the
   user, with one act. For jobs it says "Running from this chat: …", with "Also" while the

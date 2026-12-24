@@ -93,3 +93,84 @@
   line-height: inherit;
   padding: 0;
 }
+
+/* A request: as wide as the text, a title, why, the command, and the answers from the left. */
+:root[data-athena-look] [data-approval-placement='inline'] {
+  max-width: none;
+}
+
+:root[data-athena-look]
+  [data-slot='tool-approval-stack']
+  :is([data-slot='card-stack-surface'], [data-slot='card-stack-edge']) {
+  background: var(--athena-composer-surface);
+  border-color: var(--athena-composer-hairline);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-composer);
+}
+
+:root[data-athena-look] [data-slot='tool-approval-card'] {
+  padding: 0.8125rem 0.9375rem;
+}
+
+:root[data-athena-look] [data-slot='tool-approval-card'] > * {
+  padding: 0;
+}
+
+:root[data-athena-look] [data-slot='tool-approval-title'] {
+  color: var(--ui-text-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+:root[data-athena-look] [data-slot='tool-approval-title'] > .codicon {
+  display: none;
+}
+
+:root[data-athena-look] [data-slot='tool-approval-card'] > :is(p, [data-slot='tool-approval-target']) {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+:root[data-athena-look] [data-slot='tool-approval-card'] > p::first-letter {
+  text-transform: uppercase;
+}
+
+:root[data-athena-look] [data-slot='tool-approval-card'] > pre {
+  background: var(--ui-bg-quaternary);
+  border-radius: 0.5rem;
+  font-size: 0.78125rem;
+  line-height: 1.5;
+  margin-top: 0.75rem;
+  padding: 0.625rem 0.75rem;
+}
+
+:root.dark[data-athena-look] [data-slot='tool-approval-card'] > pre {
+  background: var(--athena-frame);
+}
+
+:root[data-athena-look] [data-slot='tool-approval-card'] > [data-slot='tool-approval-actions'] {
+  margin-top: 0.75rem;
+}
+
+/* Yes, no, then the rest. The Tab key follows what is seen. */
+:root[data-athena-look] div[data-slot='tool-approval-actions'] {
+  justify-content: flex-start;
+  reading-flow: flex-visual;
+}
+
+:root[data-athena-look] div[data-slot='tool-approval-actions'] > :last-child {
+  order: -2;
+}
+
+:root[data-athena-look] div[data-slot='tool-approval-actions'] > [data-approval-deny] {
+  order: -1;
+}
+
+:root[data-athena-look] [data-slot='tool-approval-actions'] > [data-approval-deny][data-variant] {
+  color: var(--ui-text-primary);
+}
+
+:root[data-athena-look] [data-slot='tool-approval-actions'] > [data-approval-deny][data-variant]:not(:hover) {
+  background: var(--athena-button);
+}

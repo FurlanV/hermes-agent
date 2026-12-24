@@ -109,6 +109,7 @@ export const REPLY_HINT = `Reply to ${athenaStrings.product}`
 
 /** What the wireframes say in place of Hermes's words: one hint in place of a list. */
 const LOOK_TEXT: Readonly<Record<string, readonly string[] | string>> = {
+  'assistant.approval.reject': 'Don’t run',
   'composer.followUpPlaceholders': [REPLY_HINT],
   'composer.newSessionPlaceholders': [NEW_CHAT_HINT]
 }

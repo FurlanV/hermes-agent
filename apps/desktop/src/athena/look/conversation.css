@@ -177,16 +177,7 @@
   scale: 1.25;
 }
 
-/* Approval cards look like the message box. */
-:root[data-athena-look]
-  [data-slot='tool-approval-stack']
-  :is([data-slot='card-stack-surface'], [data-slot='card-stack-edge']) {
-  background: var(--athena-composer-surface);
-  border-color: var(--athena-composer-hairline);
-  border-radius: var(--radius-2xl);
-  box-shadow: var(--shadow-composer);
-}
-
-:root[data-athena-look] [data-slot='tool-approval-card'] {
-  padding: 0.25rem;
+/* One message has nothing to go to. */
+:root[data-athena-look] [data-slot='thread-timeline']:not(:has([data-index='1'])) {
+  display: none;
 }
