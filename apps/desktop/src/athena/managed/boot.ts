@@ -7,6 +7,10 @@
 
 // Side-effect: applies the stored chat width before the first conversation paints (F36 slice 15).
 import '../chat-width'
+// F37: the names of the status colours and text sizes, always defined, and then the look, which gives them other values.
+import '../status-colors.css'
+import '../text-sizes.css'
+import '../look/look.css'
 
 import { installFolderPages } from '../folders/folder-page'
 import { installProjectsGate } from '../folders/gate'

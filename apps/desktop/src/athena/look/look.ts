@@ -5,13 +5,9 @@
  * stock variant, the app looks as Hermes draws it. The attribute is set from the preload's snapshot before the first
  * render, and follows a new client config without a restart.
  *
+ * The stylesheets are imported at boot (managed/boot.ts) and not here: scripts read this file without a bundler.
  * CSS asks the attribute. Code asks `$athenaLook`, only for what CSS cannot reach.
  */
-
-// Before the look: always defined, and the look gives them other values.
-import '../status-colors.css'
-import '../text-sizes.css'
-import './look.css'
 
 import { useStore } from '@nanostores/react'
 import { computed } from 'nanostores'
