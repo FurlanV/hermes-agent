@@ -4047,7 +4047,7 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/components/pane-shell/tree/renderer/tree-split.tsx` | `sheetAttributes` marks each column as frame or sheet (slice 03) |
 | `electron/main.ts` | Installs `athenaWindowChrome`: the height of the title bar's overlay and the place of the macOS buttons (slice 03) |
 | `src/app/shell/use-touch-titlebar.ts`, `src/components/pane-shell/tree/renderer/zone-header-layout.ts` | The bar is `LOOK_TITLEBAR_HEIGHT` with the look on (slice 03) |
-| `src/components/pane-shell/tree/renderer/narrow-overlays.test.tsx`, `src/app/chat/composer/reasoning-pill.test.tsx` | Run in the stock variant (slices 03, 11) |
+| `src/components/pane-shell/tree/renderer/narrow-overlays.test.tsx`, `src/app/chat/composer/reasoning-pill.test.tsx`, `src/components/pane-shell/tree/renderer/panel-titlebar-lifecycle.test.tsx` | Run in the stock variant (slices 03, 11, and Settings as a page) |
 | `src/app/shell/titlebar-icon.tsx` | The icons of `look/titlebar-icons.ts` with the look on (slice 13) |
 | `src/app/chat/composer/reasoning-pill.tsx` | The effort in words with the look on (slice 11) |
 | `src/themes/context.tsx` | Paints `--look-frame` and `--look-sheet`; the window's background is the sheet with the row on, and repaints with it (slice 03) |
