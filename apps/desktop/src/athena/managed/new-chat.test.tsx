@@ -97,7 +97,13 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('a new chat in Simple mode', () => {
+describe.each(['simple', 'advanced'] as const)('a new chat in %s mode', mode => {
+  // Each mode has its own arrangement.
+  beforeEach(() => {
+    setInterfaceMode(mode)
+    $layoutTree.set(group(['workspace'], { active: 'workspace', id: 'main' }))
+  })
+
   it.each(['newChat', 'commandN', 'commandT'] as const)('%s opens in the same place, and the chat there keeps answering', async door => {
     await mount()[door]()
 
@@ -149,14 +155,11 @@ describe('a new chat in Simple mode', () => {
   })
 })
 
-describe('Advanced, and Simple with the row off', () => {
-  it.each(['advanced', 'row off'])('%s: ⌘T and a search stack a tab, and New chat starts blank', async which => {
-    if (which === 'advanced') {
-      setInterfaceMode('advanced')
-      $layoutTree.set(group(['workspace'], { active: 'workspace', id: 'main' }))
-    } else {
-      setClientConfigSnapshot({ config: { features: { F37b: 'off' } }, source: 'test', variant: 'athena' })
-    }
+describe('with the row off', () => {
+  it.each(['advanced', 'simple'] as const)('%s: ⌘T and a search stack a tab, and New chat starts blank', async mode => {
+    setInterfaceMode(mode)
+    $layoutTree.set(group(['workspace'], { active: 'workspace', id: 'main' }))
+    setClientConfigSnapshot({ config: { features: { F37b: 'off' } }, source: 'test', variant: 'athena' })
 
     stashSessionDraft(freshDraftScope(), 'typed', [])
     expect(newChatOptions()).toBeUndefined()

@@ -9,6 +9,7 @@
  * a function of what it currently holds plus one deliberate choice.
  */
 
+import { quietPanelStrip } from '@/athena/managed/chat-name'
 import type { Contribution } from '@/contrib/types'
 import { effectiveTabStripMode } from '@/store/tabstrip-prefs'
 
@@ -110,9 +111,16 @@ export function tabStripVisibleForZone(zone: {
   /** Panes currently rendered as chips. */
   shown: readonly string[]
 }): boolean {
+  const mode = effectiveTabStripMode(zone.mode)
+
+  // Athena (F37b): no tabs over the chats of the left panel for a terminal stacked behind them.
+  if (mode !== 'always' && quietPanelStrip(zone.active, zone.shown, zone.isCollapsePane)) {
+    return false
+  }
+
   return resolveTabStripVisible({
     headerVeto: paneChrome(zone.paneFor(zone.active)).headerVeto,
-    mode: effectiveTabStripMode(zone.mode),
+    mode,
     shown: zone.shown.map(id => {
       const chrome = paneChrome(zone.paneFor(id))
 

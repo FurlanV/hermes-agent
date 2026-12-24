@@ -428,7 +428,7 @@ export function AppearanceSettings({ subpage }: AppearanceSettingsProps = {}) {
   const interfaceMode = useStore($interfaceMode)
   const sessionListDensity = useStore($sessionListDensity)
   const tabStripDefault = useStore($tabStripDefault)
-  // Athena (F37b): Simple mode shows a chat's name instead of tabs.
+  // Athena (F37b): a chat shows its name instead of tabs.
   const chatNameRow = rowIsOn(useStore($clientConfig), CHAT_NAME_FEATURE)
   const titlebarAppActionsSide = useStore($titlebarAppActionsSide)
   const zoomPercent = useStore($zoomPercent)
@@ -769,7 +769,7 @@ export function AppearanceSettings({ subpage }: AppearanceSettingsProps = {}) {
                   value={tabStripDefault}
                 />
               }
-              description={chatNameRow ? `${a.tabStripDesc} ${a.tabStripAdvancedOnly}` : a.tabStripDesc}
+              description={chatNameRow ? `${a.tabStripDesc} ${a.tabStripNotChats}` : a.tabStripDesc}
               id={settingElementId(ids.tabStrip)}
               title={a.tabStripTitle}
             />

@@ -1027,7 +1027,7 @@ export const deOverrides = {
       tabStripTitle: 'Tab-Leiste',
       tabStripDesc:
         'Zeigt Tabs über einer Zone. Blendet sie automatisch aus, wenn eine Zone nur einen einzelnen Bereich enthält.',
-      tabStripAdvancedOnly: 'Gilt für den erweiterten Modus. Im einfachen Modus steht dort der Name des Chats.',
+      tabStripNotChats: 'Ein Chat zeigt stattdessen immer seinen Namen.',
       tabStripAuto: 'Automatisch',
       tabStripAlways: 'Immer',
       tabStripNever: 'Nie',

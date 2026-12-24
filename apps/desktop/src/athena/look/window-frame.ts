@@ -17,9 +17,10 @@ import { $panesFlipped } from '@/store/layout'
 import { $connection } from '@/store/session'
 
 import type { AthenaWindowChromeApi, WindowButtonsPlace } from '../../../electron/athena/window-chrome-types'
+import { LEFT_PANEL_PANE_ID } from '../managed/chat-name'
 
 import { $athenaLook } from './look'
-import { $panelFootShown, LEFT_PANEL_PANE_ID } from './panel-foot-shown'
+import { $panelFootShown } from './panel-foot-shown'
 
 export type PanelPlace = 'closed' | 'end' | 'none' | 'start'
 

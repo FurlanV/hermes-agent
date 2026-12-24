@@ -817,7 +817,7 @@ export interface Translations extends NoticeTranslations {
       sessionDensityDetailed: string
       tabStripTitle: string
       tabStripDesc: string
-      tabStripAdvancedOnly: string
+      tabStripNotChats: string
       tabStripAuto: string
       tabStripAlways: string
       tabStripNever: string

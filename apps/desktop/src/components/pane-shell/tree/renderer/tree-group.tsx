@@ -480,7 +480,7 @@ export function TreeGroup({
   })
 
   const pageHeader = paneChrome(active).headerContent
-  // Athena (F37b): in Simple mode a chat zone shows its chat's name in place of the strip.
+  // Athena (F37b): a chat zone shows its chat's name in place of the strip.
   const showsName = useStore($chatNameInsteadOfTabs) && !sidebarGroup && !node.minimized && !compactTabs
 
   // What the strip's "+" makes. The pane you are LOOKING AT answers first (a

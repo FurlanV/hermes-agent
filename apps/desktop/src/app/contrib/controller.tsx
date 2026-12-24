@@ -6,6 +6,7 @@ import { SessionDraftTitle } from '@/app/chat/session-draft-title'
 import { SessionStatusDot } from '@/app/chat/session-status-dot'
 import { PALETTE_AREA, type PaletteContribution, paletteToggle } from '@/app/command-palette/contrib'
 import { type StatusbarItem } from '@/app/shell/statusbar-controls'
+import { $closedToolRail } from '@/athena/managed/chat-name'
 import { FeatureGate } from '@/athena/managed/feature-gate'
 import { SimpleStatusbar } from '@/athena/managed/simple-statusbar'
 import { InlinePreviewDirective } from '@/components/assistant-ui/inline-preview-directive'
@@ -60,7 +61,6 @@ import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { watchDeadSessionPrune } from '@/store/dead-session-prune'
 import {
   $interfaceMode,
-  $showsAdvancedChrome,
   $statusbarAthenaOnly,
   setModeContext,
   toggleSimpleMode
@@ -618,7 +618,8 @@ bindToolPaneCollapse(
   $terminalTakeover,
   () => setTerminalTakeover(false),
   () => setTerminalTakeover(true),
-  $showsAdvancedChrome
+  // Athena (F37b): none where a chat shows its name instead of tabs.
+  $closedToolRail
 )
 // Without the statusbar, the rail is the only way to switch profiles or gateways.
 $profiles.subscribe(profiles => setModeContext({ profileCount: profiles.length }))

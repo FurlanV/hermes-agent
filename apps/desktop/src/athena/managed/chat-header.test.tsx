@@ -101,7 +101,9 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-describe('in Simple mode', () => {
+describe.each(['simple', 'advanced'] as const)('in %s mode', mode => {
+  beforeEach(() => act(() => setInterfaceMode(mode)))
+
   it.each([
     ['one chat', ['workspace']],
     ['three chats', ['workspace', 'session-tile:s2', 'session-tile:s3']],
@@ -227,13 +229,9 @@ describe('in Simple mode', () => {
 
     const palette = () => renderHook(() => usePaletteContributions()).result.current.map(row => row.id)
     expect(palette()).toEqual(['other'])
-    act(() => setInterfaceMode('advanced'))
+    act(() => allow({ F37b: 'off' }))
     expect(palette()).toEqual(['tabs', 'other'])
-
-    act(() => {
-      setInterfaceMode('simple')
-      $layoutTree.set(tree)
-    })
+    act(() => allow({}))
     fireEvent.contextMenu(globalThis.document.querySelector('[data-slot="chat-header"]')!)
     expect(screen.getByRole('menu')).toBeTruthy()
     expect(screen.queryByRole('menuitem', { name: /tabs/i })).toBeNull()
@@ -288,18 +286,12 @@ describe('in Simple mode', () => {
 describe('the switch', () => {
   const tree = () => group(['workspace', 'preview:a'], { active: 'workspace', id: 'main' })
 
-  it('Advanced keeps its tabs', () => {
-    setInterfaceMode('advanced')
-    show(tree())
-
-    expect(screen.getAllByRole('tab')).toHaveLength(2)
-    expect(globalThis.document.querySelector('[data-slot="chat-header"]')).toBeNull()
-  })
-
-  it('with the row off Simple keeps its tabs, and it does not depend on F37', () => {
+  it.each(['simple', 'advanced'] as const)('with the row off %s has tabs, and it does not depend on F37', mode => {
+    setInterfaceMode(mode)
     allow({ F37b: 'off' })
     show(tree())
     expect(screen.getAllByRole('tab')).toHaveLength(2)
+    expect(header()).toBeNull()
 
     act(() => allow({ F37: 'off' }))
     expect(tablists()).toBe(0)
@@ -327,7 +319,9 @@ describe('the switch', () => {
     act(() => setInterfaceMode('advanced'))
     expect($layoutTree.get()).toEqual(advanced)
     expect($interfaceMode.get()).toBe('advanced')
-    // Hiding tabs in Advanced is still the user's to do.
+    // With tabs, hiding them is still the user's to do.
+    act(() => allow({ F37b: 'off' }))
+    expect(tablists()).toBe(2)
     act(() => setTreeGroupTabStrip('main', 'never'))
     expect(tablists()).toBe(1)
   })

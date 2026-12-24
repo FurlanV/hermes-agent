@@ -13,10 +13,9 @@ import { atom, computed, onMount } from 'nanostores'
 import { $narrowViewport, $paneVisible } from '@/components/pane-shell/tree/store'
 import { $chatOnboardingSolo } from '@/store/onboarding-intro'
 
-import { $athenaLook } from './look'
+import { LEFT_PANEL_PANE_ID } from '../managed/chat-name'
 
-/** The left panel's pane, as controller.tsx registers it. */
-export const LEFT_PANEL_PANE_ID = 'sessions'
+import { $athenaLook } from './look'
 
 /** The pane's own store, asked when first read: hermes' tests load this file with a layout store that has no panes. */
 const $panelOpen = atom(false)

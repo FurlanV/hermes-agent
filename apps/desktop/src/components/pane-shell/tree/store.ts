@@ -7,7 +7,7 @@
 import { atom, computed, type ReadableAtom } from 'nanostores'
 
 import { SIDEBAR_COLLAPSE_MEDIA_QUERY } from '@/app/layout-constants'
-import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
+import { $chatNameInsteadOfTabs, panelHandoff } from '@/athena/managed/chat-name'
 import { setPluginEnabled } from '@/contrib/plugins-store'
 import { registry } from '@/contrib/registry'
 import { translateNow } from '@/i18n'
@@ -1901,7 +1901,8 @@ function chatZoneHandoff(group: { panes: string[] }, paneId: string): null | str
   const anchor = group.panes.find(isUncloseablePane)
 
   if (!anchor) {
-    return null
+    // Athena: a tool panel stacked in the left panel closes to the chats, with no rail (managed/chat-name.ts).
+    return panelHandoff(group.panes, paneId)
   }
 
   if (anchor !== paneId) {
@@ -2157,7 +2158,7 @@ const tabStripTargetGroup = () =>
   tabTargetGroup(
     candidate =>
       shownPanesInGroup(candidate).length > 0 &&
-      // Athena (F37b): a chat zone in Simple mode shows a name and has no strip to toggle.
+      // Athena (F37b): a chat zone shows a name and has no strip to toggle.
       !($chatNameInsteadOfTabs.get() && hostsSessionDropTarget(candidate.panes))
   )
 

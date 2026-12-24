@@ -539,7 +539,7 @@ export const jaOverrides = {
       tabStripTitle: 'タブバー',
       tabStripDesc:
         'ゾーンの上にタブを表示します。自動では、他にチャットやタイルのゾーンがない限り、ペインが1つのときに隠します。',
-      tabStripAdvancedOnly: '詳細モードに適用されます。シンプルモードでは代わりにチャット名が表示されます。',
+      tabStripNotChats: 'チャットには代わりに常にその名前が表示されます。',
       tabStripAuto: '自動',
       tabStripAlways: '常に表示',
       tabStripNever: '表示しない',

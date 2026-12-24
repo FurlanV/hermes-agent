@@ -1,5 +1,5 @@
 /**
- * F37b: the top of a chat in Simple mode, in place of the tab strip (`chat-name.ts` says when).
+ * F37b: the top of a chat, in place of the tab strip (`chat-name.ts` says when).
  *
  * - One thing open: the chat's name. Under the look, the button with three dots at the row's end opens the chat's own
  *   menu (rename, pin, archive…), and a chat with nothing sent yet has no name and no menu. Without the look, the name

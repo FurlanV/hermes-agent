@@ -1030,7 +1030,7 @@ export const esOverrides = {
       tabStripTitle: 'Barra de pestañas',
       tabStripDesc:
         'Muestra pestañas encima de una zona. Auto las oculta si hay un solo panel, salvo que haya otra zona de chat o de mosaico abierta.',
-      tabStripAdvancedOnly: 'Se aplica al modo Avanzado. El modo Simple muestra el nombre del chat.',
+      tabStripNotChats: 'Un chat muestra siempre su nombre en su lugar.',
       tabStripAuto: 'Auto',
       tabStripAlways: 'Siempre',
       tabStripNever: 'Nunca',

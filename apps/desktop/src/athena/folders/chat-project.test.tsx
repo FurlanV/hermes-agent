@@ -138,7 +138,7 @@ describe('the header in Simple mode', () => {
   })
 })
 
-describe('in Advanced', () => {
+describe('with tabs, in Advanced with row F37b off', () => {
   const tipOf = async (tab: HTMLElement) => {
     const label = tab.querySelector('.truncate')!
     vi.useFakeTimers()
@@ -152,7 +152,7 @@ describe('in Advanced', () => {
 
   it('the tab’s tip has the project', async () => {
     setInterfaceMode('advanced')
-    disposers.push(applyFoldersConfig())
+    disposers.push(applyFoldersConfig({ F37b: 'off' }))
     show(['workspace', 'session-tile:s2'])
 
     expect(await tipOf(screen.getAllByRole('tab')[0]!)).toContain('Project: Lab')
@@ -161,7 +161,7 @@ describe('in Advanced', () => {
 
   it('with the look off the tab has no such tip', async () => {
     setInterfaceMode('advanced')
-    disposers.push(applyFoldersConfig({ F37: 'off' }))
+    disposers.push(applyFoldersConfig({ F37: 'off', F37b: 'off' }))
     show(['workspace', 'session-tile:s2'])
 
     expect(await tipOf(screen.getAllByRole('tab')[0]!)).not.toContain('Project')
@@ -172,7 +172,7 @@ describe('in Advanced', () => {
     ['off', { F37: 'off' }, false]
   ] as const)('the chat’s menu with the look %s', async (_name, features, there) => {
     setInterfaceMode('advanced')
-    disposers.push(applyFoldersConfig(features))
+    disposers.push(applyFoldersConfig({ ...features, F37b: 'off' }))
     show(['workspace', 'session-tile:s2'])
     fireEvent.contextMenu(screen.getAllByRole('tab')[0]!)
 

@@ -1,4 +1,4 @@
-/* The bar over a chat in Simple mode (../managed/chat-header.tsx): the project, the chat's name, and its menu at the end. */
+/* The bar over a chat (../managed/chat-header.tsx): the project, the chat's name, and its menu at the end. */
 
 /* What it says starts 20px from the sheet's edge, and the menu's dots end 16px from the other one. The buttons and the
    name have 6px of their own, and the dots 3.5px. */

@@ -1034,7 +1034,7 @@ export const frOverrides = {
       tabStripTitle: "Barre d'onglets",
       tabStripDesc:
         "Affiche les onglets au-dessus d'une zone. Le mode automatique les masque lorsqu'une zone ne contient qu'un seul panneau.",
-      tabStripAdvancedOnly: 'S’applique au mode Avancé. Le mode Simple affiche le nom de la discussion.',
+      tabStripNotChats: 'Une discussion affiche toujours son nom à la place.',
       tabStripAuto: 'Automatique',
       tabStripAlways: 'Toujours',
       tabStripNever: 'Jamais',
