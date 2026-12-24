@@ -190,7 +190,7 @@ describe('pins (F24 slice 04)', () => {
     expect(chatsIn('Chats')).toEqual(['Chat free-2'])
     const row = section('Pinned').getByText('Chat free-1').closest('.row-hover')!
 
-    expect(row.querySelector('.codicon-pin')).toBeTruthy()
+    expect(row.querySelector('.tabler-icon-pin')).toBeTruthy()
     expect(row.querySelector('[data-slot="session-status-dot"]')).toBeNull()
 
     fireEvent.click(section('Pinned').getByText('Chat free-1'), { shiftKey: true })

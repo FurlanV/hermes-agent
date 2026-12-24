@@ -8,6 +8,7 @@ import {
   PanelProjectCount,
   PanelProjectEmpty,
   PanelProjectFailed,
+  PanelProjectIcon,
   panelProjectIcon,
   usePanelProject
 } from '@/athena/panel/project-row'
@@ -192,7 +193,13 @@ export function ProjectOverviewRow({
       .finally(() => setExpanding(false))
   }
 
-  const icon = projectIcon(panel ? panelProjectIcon(project, open) : project)
+  const icon = panel ? (
+    <PanelProjectIcon open={open} project={project}>
+      {projectIcon(panelProjectIcon(project, open))}
+    </PanelProjectIcon>
+  ) : (
+    projectIcon(project)
+  )
 
   const lead = reorderable ? (
     <SidebarRowGrab

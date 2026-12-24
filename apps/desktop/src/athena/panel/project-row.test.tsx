@@ -70,17 +70,22 @@ const answerShowAll = (chats: ReturnType<typeof chat>[]) =>
   } as never)
 
 describe("a project's row (F24 slice 06)", () => {
-  it('has a caret, a folder, its name and how many chats it has', () => {
+  it.each([
+    ['on', '.tabler-icon-folder-open', '.tabler-icon-folder'],
+    ['off', '.codicon-folder-opened', '.codicon-folder']
+  ] as const)('has a caret, a folder, its name and how many chats it has (F37 %s)', (look, open, closed) => {
+    restore()
+    restore = preparePanel(CHATS, { F37: look })
     const { container } = renderPanel()
 
     expect(count(container, LAB_ID)).toBe('2 chats')
     expect(count(container, MINE_ID)).toBe('1 chat')
     expect(within(row(container, LAB_ID)).getByText('Lab')).toBeTruthy()
-    expect(row(container, LAB_ID).querySelector('.codicon-folder-opened')).toBeTruthy()
+    expect(row(container, LAB_ID).querySelector(open)).toBeTruthy()
 
     fireEvent.click(toggle(container, LAB_ID))
     expect(toggle(container, LAB_ID).getAttribute('aria-expanded')).toBe('false')
-    expect(row(container, LAB_ID).querySelector('.codicon-folder')).toBeTruthy()
+    expect(row(container, LAB_ID).querySelector(closed)).toBeTruthy()
     expect(chatsIn('Projects')).toEqual(['Chat mine-1'])
     // Kept in the store that a restart reads.
     expect($sidebarWorkspaceNodeOpen.get()[LAB_ID]).toBe(false)

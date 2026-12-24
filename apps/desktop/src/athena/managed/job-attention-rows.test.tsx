@@ -301,8 +301,8 @@ describe("a chat's row", () => {
     await boot()
     sidebar()
 
-    expect(mark('Job running on HPC')!.querySelector('.codicon-server')).not.toBeNull()
-    expect(mark('Job running on Expedition')!.querySelector('.codicon-cloud')).not.toBeNull()
+    expect(mark('Job running on HPC')!.querySelector('.tabler-icon-server-2')).not.toBeNull()
+    expect(mark('Job running on Expedition')!.querySelector('.tabler-icon-cloud')).not.toBeNull()
 
     await act(async () => $sessionStates.set({ runtime: { ...createClientSessionState('chat-a'), needsInput: true } }))
     expect(mark('Job running on HPC')).toBeNull()

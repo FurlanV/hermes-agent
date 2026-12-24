@@ -126,25 +126,3 @@
   padding-block: 0.5rem 0.625rem;
   border-top: 1px solid var(--athena-panel-line);
 }
-
-/* The mark of a chat's row. */
-:root[data-athena-look] [data-athena-job-mark] {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  font-size: 0.75rem;
-  color: var(--status-info);
-}
-
-:root[data-athena-look] [data-athena-job-mark='failed'] {
-  color: var(--status-danger);
-}
-
-/* One mark a row: the job's takes the place of the dot and of the moving edge. */
-:root[data-athena-look] .row-hover:has([data-athena-job-mark]) .arc-border {
-  display: none;
-}
-
-:root[data-athena-look] .row-hover:has([data-athena-job-mark]) [data-slot='session-status-dot'] {
-  visibility: hidden;
-}

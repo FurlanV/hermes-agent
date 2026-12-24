@@ -1,6 +1,7 @@
 /** F24: what the three-section panel changes for pins: the drop zone and the pin on a pinned row. The menu's: pin-label.tsx. */
 
 import { useStore } from '@nanostores/react'
+import { IconPin } from '@tabler/icons-react'
 
 import { SidebarRowLeadGlyph } from '@/app/chat/sidebar/chrome'
 import { $treeDragging, SESSION_TILE_DRAG } from '@/components/pane-shell/tree/store'
@@ -8,6 +9,9 @@ import { Codicon } from '@/components/ui/codicon'
 import type { SessionInfo } from '@/hermes'
 import { cn } from '@/lib/utils'
 import { $sessionColorById, sessionColorFor } from '@/store/session-color'
+
+import { useAthenaLook } from '../look/look'
+import { PANEL_ICON_STROKE } from '../look/nav'
 
 import { useInPanel } from './context'
 import { PANEL_TEXT } from './text'
@@ -39,11 +43,16 @@ export function PinDropZone() {
 
 function PinGlyph({ session }: { session: SessionInfo }) {
   useStore($sessionColorById)
+  const look = useAthenaLook()
   const color = sessionColorFor(session)
 
   return (
     <SidebarRowLeadGlyph style={color ? { color } : undefined}>
-      <Codicon name="pin" size="0.75rem" />
+      {look ? (
+        <IconPin aria-hidden className="size-4" stroke={PANEL_ICON_STROKE} />
+      ) : (
+        <Codicon name="pin" size="0.75rem" />
+      )}
     </SidebarRowLeadGlyph>
   )
 }

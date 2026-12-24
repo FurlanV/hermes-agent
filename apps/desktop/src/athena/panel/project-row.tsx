@@ -5,17 +5,23 @@
  */
 
 import { useStore } from '@nanostores/react'
+import { IconFolder, IconFolderOpen } from '@tabler/icons-react'
+import type * as React from 'react'
 import { createContext, useContext, useMemo } from 'react'
 import { useLocation } from 'react-router'
 
+import { SidebarRowLeadGlyph } from '@/app/chat/sidebar/chrome'
 import { sessionBucketId, type SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import { Tip } from '@/components/ui/tooltip'
 import type { SessionInfo } from '@/hermes'
+import { $sidebarRowMeta } from '@/store/layout'
 import { $projects } from '@/store/projects'
 import { $sessions } from '@/store/session'
 import { $removedSessionIds } from '@/store/session-removal'
 
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
+import { useAthenaLook } from '../look/look'
+import { PANEL_ICON_STROKE } from '../look/nav'
 import type { ChatJobs } from '../managed/job-attention'
 import { $jobsByChat } from '../managed/job-attention-store'
 
@@ -125,15 +131,44 @@ export const panelProjectIcon = (project: SidebarProjectTree, open: boolean): Si
   icon: project.icon || (project.isAuto ? null : open ? 'folder-opened' : 'folder')
 })
 
-/** At the right of the row. */
-export const PanelProjectCount = ({ count }: { count: number }) => (
-  <>
-    <span className="sr-only">{PANEL_TEXT.chatCount(count)}</span>
-    <span aria-hidden className="text-small-print tabular-nums">
-      {count}
-    </span>
-  </>
-)
+interface PanelProjectIconProps {
+  /** Hermes's drawing of `panelProjectIcon`. */
+  children: React.ReactNode
+  open: boolean
+  project: SidebarProjectTree
+}
+
+/** The same icon as the look draws it. One the user chose and that of a found repository stay Hermes's. */
+export function PanelProjectIcon({ children, open, project }: PanelProjectIconProps) {
+  const look = useAthenaLook()
+
+  if (!look || project.icon || project.isAuto) {
+    return children
+  }
+
+  const Icon = open ? IconFolderOpen : IconFolder
+
+  return (
+    <SidebarRowLeadGlyph style={project.color ? { color: project.color } : undefined}>
+      <Icon aria-hidden className="size-4" stroke={PANEL_ICON_STROKE} />
+    </SidebarRowLeadGlyph>
+  )
+}
+
+/** At the right of the row. With the look it waits for the pointer, unless it stands with figures the user asked for. */
+export function PanelProjectCount({ count }: { count: number }) {
+  const shown = useStore($sidebarRowMeta)
+  const figures = shown.includes('tokens') || shown.includes('cost')
+
+  return (
+    <>
+      <span className="sr-only">{PANEL_TEXT.chatCount(count)}</span>
+      <span aria-hidden className="text-small-print tabular-nums" data-panel-count={figures ? 'figures' : 'quiet'}>
+        {count}
+      </span>
+    </>
+  )
+}
 
 /** On a closed project's row, before the count. */
 export const PanelProjectFailed = () => (
@@ -146,7 +181,5 @@ export const PanelProjectFailed = () => (
 
 /** In an open project with no chat. */
 export const PanelProjectEmpty = () => (
-  <div className="flex min-h-6.5 items-center pl-7 text-label text-(--ui-text-tertiary)">
-    {PANEL_TEXT.projectEmpty}
-  </div>
+  <div className="flex min-h-6.5 items-center pl-7 text-label text-(--ui-text-tertiary)">{PANEL_TEXT.projectEmpty}</div>
 )

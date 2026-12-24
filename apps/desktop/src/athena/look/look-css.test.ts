@@ -42,6 +42,25 @@ const all = files.flatMap(file =>
   )
 )
 
+/** What `pattern` finds in the selectors, each once. */
+const asked = (pattern: RegExp, of: (file: string) => boolean = () => true): string[] => [
+  ...new Set(
+    all.filter(({ file }) => of(file)).flatMap(({ selector }) => [...selector.matchAll(pattern)].map(m => m[1]!))
+  )
+]
+
+/** Radix sets it on the open and the closed. */
+const BY_RADIX = ['data-state']
+
+let read = ''
+
+/** The app's source, without its tests. */
+const code = () =>
+  (read ||= globSync('**/*.{ts,tsx}', { cwd: src })
+    .filter(file => !/\.test\.tsx?$/.test(file))
+    .map(file => readFileSync(path.join(src, file), 'utf8'))
+    .join('\n'))
+
 describe('the stylesheets of the look', () => {
   test('every rule is behind the attribute', () => {
     const loose = all.filter(({ selector }) => !/^:root(\.dark)?\[data-athena-look\]/.test(selector))
@@ -50,19 +69,34 @@ describe('the stylesheets of the look', () => {
   })
 
   test('look.css imports every other file here', () => {
-    const imports = [...readFileSync(path.join(import.meta.dirname, 'look.css'), 'utf8').matchAll(/@import '\.\/(.+?)'/g)]
+    const imports = [
+      ...readFileSync(path.join(import.meta.dirname, 'look.css'), 'utf8').matchAll(/@import '\.\/(.+?)'/g)
+    ]
 
     expect(imports.map(match => match[1]).sort()).toEqual(files.filter(file => file !== 'look.css'))
   })
 
   test('every data-slot it asks for is still in the app', () => {
-    const slots = [...new Set(all.flatMap(({ selector }) => [...selector.matchAll(/data-slot='([^']+)'/g)].map(m => m[1]!)))]
+    const slots = asked(/data-slot='([^']+)'/g)
 
-    const code = globSync('**/*.{ts,tsx}', { cwd: src })
-      .filter(file => !/\.test\.tsx?$/.test(file))
-      .map(file => readFileSync(path.join(src, file), 'utf8'))
-      .join('\n')
+    expect(slots.filter(slot => !new RegExp(`['"\`]${slot}['"\`]`).test(code()))).toEqual([])
+  }, 60_000)
 
-    expect(slots.filter(slot => !new RegExp(`['"\`]${slot}['"\`]`).test(code))).toEqual([])
+  // The panel's rows have no slot of their own (a tooltip or a menu has it), so its rules ask for more than slots.
+  test('so are the classes and the other attributes that the left panel asks for', () => {
+    const panel = (pattern: RegExp) => asked(pattern, file => /^(nav|panel|panel-rows)\.css$/.test(file))
+    const classes = [...panel(/\.([a-z](?:[\w-]|\\\/)+)/g), ...panel(/class~='([^']+)'/g)]
+    const attributes = panel(/\[(data-[\w-]+)/g).filter(name => !BY_RADIX.includes(name))
+
+    expect(classes.length).toBeGreaterThan(5)
+    expect(attributes.length).toBeGreaterThan(8)
+
+    // `data-marquee` can also be written `dataset.marquee`.
+    const inScript = (name: string) =>
+      name.replace(/^data-/, 'dataset.').replace(/-(\w)/g, (_, letter) => letter.toUpperCase())
+
+    const names = [...classes.map(name => name.replace('\\', '')), ...attributes]
+
+    expect(names.filter(name => !code().includes(name) && !code().includes(inScript(name)))).toEqual([])
   }, 60_000)
 })

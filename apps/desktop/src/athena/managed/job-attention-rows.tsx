@@ -10,10 +10,10 @@
  */
 
 import { useStore } from '@nanostores/react'
+import { IconCloud, IconServer2 } from '@tabler/icons-react'
 import { useEffect } from 'react'
 
 import { usePaneVisible } from '@/components/pane-shell/pane-visibility'
-import { Codicon } from '@/components/ui/codicon'
 import { Tip } from '@/components/ui/tooltip'
 import { registry } from '@/contrib/registry'
 import { SESSION_ROW_AREAS, type SessionRowSlotContribution } from '@/lib/session-row-slots'
@@ -21,16 +21,17 @@ import { useStoreSelector } from '@/lib/use-session-slice'
 import { $sessionDotStateById } from '@/store/session-dot-state'
 
 import { useAthenaLook } from '../look/look'
+import { PANEL_ICON_STROKE } from '../look/nav'
 
 import { $expeditionOverview } from './expedition-view'
 import { $hpcJobsView } from './hpc-jobs-view'
 import { chatRowMark, type JobPlace } from './job-attention'
 import { $jobsByChat, $placeStatuses, followJobAttention, pageSeen } from './job-attention-store'
 
-export const JOB_PLACES: Readonly<Record<JobPlace, { icon: string; name: string }>> = {
-  expedition: { icon: 'cloud', name: 'Expedition' },
-  hpc: { icon: 'server', name: 'HPC' }
-}
+const JOB_PLACES = {
+  expedition: { Icon: IconCloud, name: 'Expedition' },
+  hpc: { Icon: IconServer2, name: 'HPC' }
+} as const satisfies Record<JobPlace, unknown>
 
 function PlaceRowStatus({ place }: { place: JobPlace }) {
   const look = useAthenaLook()
@@ -89,12 +90,13 @@ export function ChatJobMark({ sessionId }: { sessionId: string }) {
   }
 
   if (mark === 'job-running') {
+    const { Icon } = JOB_PLACES[jobs!.running[0]!]
     const label = `Job running on ${jobs!.running.map(place => JOB_PLACES[place].name).join(' and ')}`
 
     return (
       <Tip label={label}>
         <span aria-label={label} data-athena-job-mark="running" role="img">
-          <Codicon name={JOB_PLACES[jobs!.running[0]!].icon} size="0.875rem" />
+          <Icon aria-hidden className="size-4" stroke={PANEL_ICON_STROKE} />
         </span>
       </Tip>
     )

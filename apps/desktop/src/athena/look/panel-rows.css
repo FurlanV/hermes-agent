@@ -1,0 +1,270 @@
+/* The rows of the left panel's lists (F37): a chat, and a project with its chats. 32px high with no gap, and nothing at
+   the right while there is nothing to say. What is there for the pointer comes with it, and with the keyboard. */
+
+/* ── Chats ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
+:root[data-athena-look] [data-tour='sessions-sidebar'] .row-hover {
+  padding-inline-end: 0.5625rem;
+  border-radius: 7px;
+}
+
+/* A row with more lines (Settings › Appearance) and a card keep their own height. */
+:root[data-athena-look] [data-tour='sessions-sidebar'] .row-hover[class~='min-h-[1.625rem]'] {
+  min-height: 2rem;
+}
+
+:root[data-athena-look] [data-tour='sessions-sidebar'] .row-hover > div:not([data-row-actions]) {
+  gap: 0.375rem;
+  padding-inline: 0.5625rem 0;
+}
+
+/* A project's chats are inset under its name. */
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  [data-sidebar='group-content']
+  [data-sessions-project]
+  .row-hover
+  > div:not([data-row-actions]) {
+  padding-inline-start: 2.0625rem;
+}
+
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .row-hover[class~='bg-(--ui-row-active-background)']
+  [data-slot='row-button']
+  > span {
+  color: var(--ui-text-primary);
+  font-weight: 500;
+}
+
+/* A long name shows its start, always. Hermes moves it along under the pointer; the whole name is in the tip over the
+   row. `clip` and not `hidden`: a hidden box can be scrolled, and then an open chat shows the end of its name. */
+:root[data-athena-look] [data-tour='sessions-sidebar'] .hover-marquee {
+  overflow: clip;
+}
+
+:root[data-athena-look] [data-tour='sessions-sidebar'] .hover-marquee[data-marquee='true'] {
+  text-overflow: ellipsis;
+}
+
+:root[data-athena-look] [data-tour='sessions-sidebar'] .hover-marquee[data-marquee='true'] > .hover-marquee-inner {
+  display: inline;
+  animation: none;
+}
+
+/* The dot of a chat that works, waits for the user or has news is at the right, with the marks of the jobs. A quiet
+   chat has none: its place is only there for the keyboard, which moves a chat from it. A branch keeps its stem. */
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .row-hover
+  > div
+  > span:first-child:has([data-slot='session-status-dot'] > :only-child) {
+  order: 1;
+  width: 1rem;
+}
+
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .row-hover
+  > div
+  > span:first-child:not(:focus-visible):has([data-slot='session-status-dot'] > :only-child:not([role='status'])),
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .row-hover:has([data-athena-job-mark])
+  > div
+  > span:first-child:not(:focus-visible):has([data-slot='session-status-dot'] > :only-child) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The pin of a pinned chat has the place of a project's folder. */
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .row-hover
+  > div
+  > span:first-child:not(:has([data-slot='session-status-dot'])) {
+  width: 1rem;
+  height: 1rem;
+  margin-inline-end: 0.25rem;
+}
+
+/* The age and the menu. Figures the user asked for in the filter menu stay. */
+:root[data-athena-look] [data-tour='sessions-sidebar'] .row-hover [data-session-actions] {
+  position: absolute;
+  inset-inline-end: 0;
+  opacity: 0;
+}
+
+:root[data-athena-look] [data-tour='sessions-sidebar'] .row-hover .session-row-tail:has(time) {
+  display: none;
+  font-size: 0.75rem;
+  opacity: 1;
+}
+
+/* The space before them. An indent, because the box of a hidden age is empty and must have no width. */
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .row-hover
+  [data-row-actions]
+  > div
+  > span
+  > :has(> .session-row-tail) {
+  display: inline-block;
+  text-indent: 0.375rem;
+}
+
+:root[data-athena-look] [data-tour='sessions-sidebar'] .row-hover .session-row-tail {
+  text-indent: 0;
+}
+
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .row-hover
+  [data-row-actions]
+  > div
+  > span
+  > :not(:has(> .session-row-tail)) {
+  margin-inline-start: 0.375rem;
+}
+
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .row-hover:is(:hover, [data-state='open'], :has(:focus-visible, [data-session-actions][data-state='open']))
+  [data-session-actions] {
+  position: static;
+  margin-inline-end: -0.1875rem;
+  opacity: 1;
+}
+
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .row-hover:is(:hover, [data-state='open'], :has(:focus-visible, [data-session-actions][data-state='open'])):not(
+    :has([data-athena-job-mark], [data-slot='session-status-dot'] [role='status'])
+  )
+  .session-row-tail:has(time) {
+  display: inline-block;
+}
+
+/* The mark of a chat's jobs. */
+:root[data-athena-look] [data-athena-job-mark] {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  font-size: 0.75rem;
+  color: var(--dt-primary);
+}
+
+:root[data-athena-look] [data-athena-job-mark='failed'] {
+  color: var(--status-danger);
+}
+
+/* One mark a row: the job's takes the place of the moving edge too. */
+:root[data-athena-look] .row-hover:has([data-athena-job-mark]) .arc-border {
+  display: none;
+}
+
+/* ── Projects ──────────────────────────────────────────────────────────────────────────────────────────────────── */
+:root[data-athena-look] [data-sessions-project] > .group\/workspace {
+  min-height: 2rem;
+  padding-inline-end: 0.5625rem;
+  border-radius: 7px;
+}
+
+:root[data-athena-look] [data-sessions-project] > .group\/workspace:hover {
+  background-color: var(--ui-row-hover-background);
+}
+
+:root[data-athena-look] [data-sessions-project] > .group\/workspace > :first-child {
+  gap: 0.625rem;
+  padding-inline: 0.5625rem 0;
+}
+
+:root[data-athena-look] [data-sessions-project] > .group\/workspace > :first-child > span:first-child {
+  width: 1rem;
+  height: 1rem;
+}
+
+:root[data-athena-look] [data-sessions-project] > .group\/workspace > :first-child > span:first-child span {
+  color: var(--ui-text-secondary);
+}
+
+/* Bold when the project's page is open. The project a new chat starts in is said at the message box. */
+:root[data-athena-look] [data-sessions-project] > .group\/workspace [data-slot='row-button'] > span {
+  color: var(--ui-text-secondary);
+  text-decoration: none;
+}
+
+:root[data-athena-look]
+  [data-sessions-project]
+  > .group\/workspace
+  [data-slot='row-button'][aria-current='page']
+  > span {
+  color: var(--ui-text-primary);
+  font-weight: 500;
+}
+
+/* The folder says whether the project is open. Its arrow, the count of its chats and its buttons come with the pointer
+   and the keyboard. */
+:root[data-athena-look]
+  [data-sessions-project]
+  > .group\/workspace:not(:hover, [data-state='open'], :has(:focus-visible, [data-state='open']))
+  button[aria-expanded]
+  > .codicon {
+  opacity: 0;
+}
+
+:root[data-athena-look] [data-sessions-project] > .group\/workspace > [data-row-actions] span {
+  min-width: 0;
+  font-size: 0.75rem;
+  opacity: 1;
+}
+
+:root[data-athena-look] [data-sessions-project] > .group\/workspace > [data-row-actions] > div > div {
+  position: static;
+  gap: 0.125rem;
+  margin-inline-start: 0.375rem;
+}
+
+:root[data-athena-look]
+  [data-sessions-project]
+  > .group\/workspace:not(:hover, [data-state='open'], :has(:focus-visible, [data-state='open']))
+  [data-panel-count='quiet'] {
+  display: none;
+}
+
+:root[data-athena-look]
+  [data-sessions-project]
+  > .group\/workspace:not(:hover, [data-state='open'], :has(:focus-visible, [data-state='open']))
+  > [data-row-actions]
+  > div
+  > div {
+  position: absolute;
+  inset-inline-end: 0;
+  opacity: 0;
+}
+
+/* Its chats, and the line in their place: "No chats yet", "Show all". */
+:root[data-athena-look] [data-sessions-project] > .group\/workspace ~ .grid {
+  gap: 0;
+  padding: 0;
+}
+
+:root[data-athena-look] [data-sessions-project] > .group\/workspace ~ .flex,
+:root[data-athena-look] [data-sessions-project] > .group\/workspace ~ .grid > .grid:not(.row-hover) {
+  min-height: 2rem;
+}
+
+:root[data-athena-look] [data-sessions-project] > .group\/workspace ~ .flex,
+:root[data-athena-look] [data-sessions-project] > .group\/workspace ~ .grid > .grid:not(.row-hover) > button {
+  padding-inline-start: 2.0625rem;
+}
+
+:root[data-athena-look]
+  [data-sessions-project]
+  > .group\/workspace
+  ~ .grid
+  > .grid:not(.row-hover)
+  > button
+  > span:first-child {
+  display: none;
+}
