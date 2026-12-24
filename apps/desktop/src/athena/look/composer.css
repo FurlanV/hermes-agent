@@ -1,0 +1,102 @@
+/* The message box (F37 slice 11): the text on its own line, the controls under it, a soft shadow in place of the blue
+   outline. `use-composer-metrics.ts` keeps the docked box on two rows. The corners are the theme's `rounded-2xl` and
+   `rounded-lg`, 12px and 6px with the look's radius. */
+:root[data-athena-look] {
+  --shadow-composer: 0 1px 2px rgb(11 31 51 / 5%), 0 8px 24px -8px rgb(11 31 51 / 14%);
+  --athena-composer-surface: var(--athena-sheet, var(--dt-background));
+  --athena-composer-hairline: var(--ui-stroke-secondary);
+  /* 3:1 on the box, as it is the only sign that the box has the focus. */
+  --athena-composer-focus: color-mix(in srgb, var(--dt-foreground) 56%, var(--dt-background));
+  /* The height of an empty box, for the placeholder at start-up and the space under the chat until it is measured. */
+  --composer-fallback-height: 5.25rem;
+}
+
+:root.dark[data-athena-look] {
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 27%), 0 10px 28px -8px rgb(0 0 0 / 47%);
+  --athena-composer-surface: color-mix(in srgb, var(--dt-foreground) 5%, var(--athena-sheet, var(--dt-background)));
+}
+
+/* One solid fill for the box and the cards docked on it. The box is too tall to let a scrolled chat show through. */
+:root[data-athena-look] :is([data-slot='composer-dock'], [data-slot='composer-root']),
+:root[data-athena-look] [data-slot='composer-dock'] [data-slot='composer-root'][data-thread-scrolled-up] {
+  --composer-fill: var(--athena-composer-surface);
+}
+
+:root[data-athena-look] :is([data-slot='composer-fade'], [data-slot='status-stack-scroll'] > *) {
+  opacity: 1;
+}
+
+:root[data-athena-look] :is([data-slot='composer-surface'], [data-slot='composer-fallback-surface']) {
+  /* The app sets both states with !important. */
+  border-color: var(--athena-composer-hairline) !important;
+  box-shadow: var(--shadow-composer);
+}
+
+:root[data-athena-look] [data-slot='composer-surface']:has([data-slot='composer-rich-input']:focus-visible) {
+  border-color: var(--athena-composer-focus) !important;
+}
+
+/* The placeholder at start-up is as wide as the box that replaces it. */
+:root[data-athena-look] [data-slot='composer-root']:has(> [data-slot='composer-fallback-surface']) {
+  width: calc(min(var(--composer-width), calc(100% - 2rem)) + 10px);
+}
+
+/* Room inside, for the docked box only. A popped-out box stays compact, and a touch screen keeps its large buttons. */
+:root[data-athena-look]:not([data-hermes-desktop-host='browser']) [data-slot='composer-dock']:not([data-popped-out]) {
+  --composer-control-size: 1.75rem;
+  --composer-control-primary-size: 2rem;
+}
+
+:root[data-athena-look] [data-slot='composer-dock']:not([data-popped-out]) {
+  --composer-input-min-height: 1.75rem;
+  --composer-row-gap: 0.375rem;
+  --composer-surface-pad-x: 0.625rem;
+  --composer-surface-pad-y: 0.5rem;
+}
+
+:root[data-athena-look] [data-slot='composer-dock']:not([data-popped-out]) [data-slot='composer-rich-input'] {
+  padding-inline-start: 0.375rem;
+}
+
+/* Attach, model and reasoning at the left, the rest at the right. */
+:root[data-athena-look] [data-slot='composer-dock']:not([data-popped-out]) [data-slot='composer-menu'] {
+  align-self: center;
+  translate: none;
+}
+
+:root[data-athena-look] [data-slot='composer-controls'] > :last-child {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+:root[data-athena-look] [data-slot='composer-pills'] {
+  display: flex;
+  gap: var(--composer-control-gap);
+  margin-inline-end: auto;
+  min-width: 0;
+}
+
+:root[data-athena-look] [data-slot='composer-send'] {
+  background: var(--dt-primary);
+  border-radius: var(--radius-lg);
+  color: var(--dt-primary-foreground);
+}
+
+:root[data-athena-look] [data-slot='composer-send']:hover {
+  background: color-mix(in srgb, var(--dt-primary) 90%, var(--dt-foreground));
+}
+
+:root[data-athena-look] [data-slot='composer-send']:disabled {
+  background: color-mix(in srgb, var(--dt-primary) 32%, var(--dt-background));
+}
+
+/* Start voice with an engine menu at its side is one control in two halves. */
+:root[data-athena-look] [data-slot='composer-send'].rounded-r-none {
+  border-end-end-radius: 0;
+  border-start-end-radius: 0;
+}
+
+/* The status and queue cards stand on the straight part of the box's top edge: 5px of grab margin, then the corner. */
+:root[data-athena-look] [data-slot='composer-status-stack'] > * {
+  margin-inline: calc(5px + var(--radius-2xl));
+}

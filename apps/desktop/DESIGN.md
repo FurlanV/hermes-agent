@@ -612,6 +612,11 @@ long transcript or a busy terminal.
   (60%) and Full, the whole pane, and lets the user resize all three, in % of
   the pane or in fixed pixels (`src/athena/chat-width.ts`). Tables and code scroll inside it. Lay new chat
   surfaces out on that variable, not on a width of their own.
+- With the Athena look (row F37) the docked message box always has two rows: the text,
+  then attach, model and reasoning at the left and send at the right, so nothing moves
+  while typing. 28px controls, a 32px square send button, 12px corners, a hairline and
+  `--shadow-composer`. Focus darkens the hairline (`--athena-composer-focus`, 3:1). The
+  popped-out box and the HUD keep their own layout (`src/athena/look/composer.css`).
 - Focused and hovered chat panes both retain full color and opacity. Only panes
   that are neither focused nor hovered recede, with 20% desaturation.
 - Register global shortcuts through the shared layer, not ad-hoc listeners.

@@ -157,10 +157,10 @@ export function ComposerControls({
       {minimal ? null : (
         <>
           {hideModelPill ? null : (
-            <>
+            <div className="contents" data-slot="composer-pills">
               <ModelPill compact={compactModelPill} disabled={disabled} model={state.model} />
               {compactModelPill ? null : <ReasoningPill disabled={disabled} model={state.model} />}
-            </>
+            </div>
           )}
           {voiceControls}
         </>
@@ -198,6 +198,7 @@ export function ComposerControls({
           <Button
             aria-label={showStop ? c.stop : sendLabel}
             className={PRIMARY_ICON_BTN}
+            data-slot="composer-send"
             disabled={sendButtonDisabled(disabled, canSubmit, sendWhileDisabled)}
             onClick={() => recordAction(showStop ? 'composer.cancel' : 'composer.send', 'click')}
             onMouseDown={keepEditorFocus}
