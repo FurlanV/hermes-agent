@@ -241,6 +241,12 @@ context-dependent (e.g. "Show" / "Hide"). Never hardcode combos; always use
 Notes:
 - Text buttons are square (no radius) and sized by padding + line-height (no
   fixed heights). Only icon buttons carry the shared 4px radius.
+- Under the Athena look (row F37, `src/athena/look/shape.css`) `--radius-scalar`
+  is 0.5: 5px rows, 6px cards and menus. Text buttons, icon buttons, fields and
+  the boxed `SearchField` are 6px, dialogs and overlay cards 12px, pills stay
+  round, and `outline` is a soft fill with no line. Keep a control's own radius
+  in the primitive: the look matches the primitive's class, so a call site that
+  sets another one keeps it.
 - SVGs inherit `size-3.5` (`size-3` at `xs`). Don't re-set icon size.
 - Polymorph with `asChild` when the button must render as a link/Slot.
 

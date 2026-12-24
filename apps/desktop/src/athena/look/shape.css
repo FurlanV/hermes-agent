@@ -1,0 +1,61 @@
+/* Corners and outlines (F37 slice 02). Most corners follow --radius-scalar: 5px on rows, 6px on cards and menus.
+   Buttons and fields fix their own radius in button.tsx and control.ts. Only a corner the primitive drew itself is
+   changed: a call site's `rounded-full` or `rounded-none` takes the class away, so pills stay round. */
+:root[data-athena-look] {
+  --radius-scalar: 0.5;
+}
+
+:root[data-athena-look]
+  :is(
+    [data-size][data-variant][class~='rounded-[2.5px]'],
+    [data-size][data-variant][class~='rounded-[4px]'],
+    .desktop-input-chrome[class~='rounded-[2.5px]']
+  ) {
+  border-radius: 6px;
+}
+
+/* Joined controls keep the ends that meet square. */
+:root[data-athena-look] [data-size][data-variant][class~='rounded-r-none'] {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+:root[data-athena-look] [data-size][data-variant][class~='rounded-l-none'] {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+/* The button inside a field's right end: the field's corner less its 1px line. */
+:root[data-athena-look] [data-size][data-variant][class~='rounded-r-[2px]'] {
+  border-start-end-radius: 5px;
+  border-end-end-radius: 5px;
+}
+
+/* The boxed search field, a full pill without the look. */
+:root[data-athena-look] [data-slot='search-field'][data-variant='box'] {
+  border-radius: 6px;
+}
+
+/* Large panels: dialogs and the pages that open over the app. A dialog with a banner tucks it under its own corners. */
+:root[data-athena-look]
+  :is(
+    [data-slot='dialog-content']:not(:has(> [data-slot='dialog-banner'])),
+    [data-overlay-surface] [data-glass-raised]
+  ) {
+  border-radius: 12px;
+}
+
+/* The outline button is a soft fill. Its line goes through Tailwind's own variable, so the focus ring next to it in
+   `box-shadow` stays. */
+:root[data-athena-look] [data-size][data-variant='outline'] {
+  --tw-shadow: 0 0 #0000;
+}
+
+:root[data-athena-look] [data-size][data-variant='outline'][class~='bg-transparent']:not(:hover) {
+  background-color: var(--ui-bg-quaternary);
+}
+
+/* At 50% the ring is under 3:1 on white. */
+:root[data-athena-look] [data-size][data-variant]:focus-visible {
+  --tw-ring-color: color-mix(in srgb, var(--dt-ring) 75%, transparent);
+}
