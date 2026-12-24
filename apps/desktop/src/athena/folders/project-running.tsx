@@ -155,12 +155,12 @@ export function ProjectRunning({ chats }: { chats: null | ProjectChats }) {
   return (
     <section data-testid="athena-project-running">
       <h2 className="text-section text-foreground">{PROJECT_RUNNING.title}</h2>
-      <ul className="mt-1.5">
+      <ul className="mt-1.5" data-slot="athena-project-jobs">
         {jobs.map(job => (
           <li className="border-t border-(--ui-stroke-tertiary)" key={job.key}>
             <button
               aria-label={`${job.name}, ${JOB_CARD.place[job.place]}, ${job.time}. ${PROJECT_RUNNING.open}`}
-              className="flex w-full cursor-pointer items-center gap-3 rounded-md py-2 pl-1 text-left hover:bg-(--ui-row-hover-background) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+              className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-3 rounded-md px-2 py-2.75 text-left hover:bg-(--ui-row-hover-background) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
               onClick={() => openProjectJob(job)}
               type="button"
             >
@@ -168,12 +168,14 @@ export function ProjectRunning({ chats }: { chats: null | ProjectChats }) {
                 aria-hidden
                 className={
                   job.waiting
-                    ? 'size-1.5 shrink-0 rounded-full bg-(--status-neutral) ring-3 ring-(--status-neutral-soft)'
-                    : 'size-1.5 shrink-0 rounded-full bg-(--status-info) ring-3 ring-(--status-info-soft)'
+                    ? 'size-1.75 shrink-0 rounded-full bg-(--status-neutral) ring-3 ring-(--status-neutral-soft)'
+                    : 'size-1.75 shrink-0 rounded-full bg-(--status-info) ring-3 ring-(--status-info-soft)'
                 }
               />
               <span className="grid min-w-0">
-                <span className="truncate text-body font-medium text-foreground">{job.name}</span>
+                <span className="truncate text-body font-medium text-foreground" data-slot="athena-job-name">
+                  {job.name}
+                </span>
                 <span className="text-label text-(--ui-text-tertiary)">
                   {JOB_CARD.place[job.place]} · {job.time}
                 </span>

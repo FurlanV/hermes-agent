@@ -178,7 +178,8 @@ export function ProjectMenu({
   isActive,
   scoped = false,
   onExitScope,
-  anchorRef
+  anchorRef,
+  trigger: ownTrigger
 }: {
   project: SidebarProjectTree
   isActive: boolean
@@ -191,6 +192,8 @@ export function ProjectMenu({
   // right-side sidebar drags the picker across the entire panel (the kebab
   // lives at the row's outer edge). Falls back to the kebab when absent.
   anchorRef?: React.RefObject<HTMLElement | null>
+  // Athena (F37): another button in place of the kebab.
+  trigger?: React.ReactElement
 }) {
   const { t } = useI18n()
   const p = t.sidebar.projects
@@ -229,20 +232,22 @@ export function ProjectMenu({
   // of non-forwarding wrappers (#67500).
   const triggerButton = (
     <DropdownMenuTrigger asChild>
-      <button
-        aria-label={p.menu}
-        className={cn(
-          'grid size-4 shrink-0 place-items-center rounded-sm bg-transparent text-(--ui-text-quaternary) opacity-0 transition-opacity hover:bg-(--ui-control-hover-background) hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100',
-          SIDEBAR_FOCUS_VISIBLE,
-          // In the project header reveal on the whole header hover; in overview
-          // rows reveal on the row hover.
-          scoped ? 'group-hover/section:opacity-100' : 'group-hover/workspace:opacity-100'
-        )}
-        onClick={event => event.stopPropagation()}
-        type="button"
-      >
-        <Codicon name="kebab-vertical" size="0.75rem" />
-      </button>
+      {ownTrigger ?? (
+        <button
+          aria-label={p.menu}
+          className={cn(
+            'grid size-4 shrink-0 place-items-center rounded-sm bg-transparent text-(--ui-text-quaternary) opacity-0 transition-opacity hover:bg-(--ui-control-hover-background) hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100',
+            SIDEBAR_FOCUS_VISIBLE,
+            // In the project header reveal on the whole header hover; in overview
+            // rows reveal on the row hover.
+            scoped ? 'group-hover/section:opacity-100' : 'group-hover/workspace:opacity-100'
+          )}
+          onClick={event => event.stopPropagation()}
+          type="button"
+        >
+          <Codicon name="kebab-vertical" size="0.75rem" />
+        </button>
+      )}
     </DropdownMenuTrigger>
   )
 

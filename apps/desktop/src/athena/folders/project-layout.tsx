@@ -3,11 +3,13 @@
  *
  * - The name, and how many chats and files there are. The chats themselves are in the left panel.
  * - The message box: what is sent starts a chat in the project (project-chat-box.tsx).
- * - At the right, or below when the page itself is under 900px wide: what runs now (project-running.tsx), the files
+ * - At the right, or below when the page itself is under 768px wide: what runs now (project-running.tsx), the files
  *   with a place to drop more, and the instructions. A part with nothing in it has no heading.
  *
  * A file is "new" until a chat of the project is used after the file was put there. The app does not know which files
  * a chat has read, so a file added while a chat goes on is no longer "new" after that chat's next message.
+ *
+ * The project's menu is in the bar over the page (project-bar-menu.tsx).
  *
  * With the disk folder missing only the notice is there, as nothing else would work.
  */
@@ -27,6 +29,7 @@ import { canAddFiles, type FolderFileInfo, type FolderFilesView, pickFilesForFol
 import { useFolderFileDrop } from './folder-drop'
 import { FolderInstructions, INSTRUCTIONS_TEXT } from './folder-instructions'
 import { $folderInstructions, loadFolderInstructions } from './instructions'
+import { useProjectBarMenu } from './project-bar-menu'
 import { ProjectChatBox } from './project-chat-box'
 import { type ProjectChats, projectChatsStore } from './project-chats'
 import { ProjectRunning } from './project-running'
@@ -85,7 +88,7 @@ function Quiet({ children, onClick, title }: { children: string; onClick: () => 
 
 function Heading({ children, title }: { children?: ReactNode; title: string }) {
   return (
-    <div className="flex min-h-6 items-center justify-between gap-2">
+    <div className="flex items-center justify-between gap-2">
       <h2 className="text-section text-foreground">{title}</h2>
       {children}
     </div>
@@ -98,7 +101,7 @@ function FileRow({ file, fresh, onRemove }: { file: FolderFileInfo; fresh: boole
 
   return (
     <li
-      className="group/file relative flex min-h-8 items-center gap-2 text-body text-(--ui-text-secondary)"
+      className="group/file relative flex min-h-[1.96875rem] items-center gap-2.25 text-body text-(--ui-text-secondary)"
       data-testid="athena-folder-file"
     >
       <FileText aria-hidden className="size-4 shrink-0 text-(--ui-text-tertiary)" />
@@ -173,7 +176,7 @@ function Files({
               </Quiet>
             ) : null}
           </Heading>
-          <ul className="mt-1" data-testid="athena-folder-files">
+          <ul data-testid="athena-folder-files">
             {shown.map(file => (
               <FileRow
                 file={file}
@@ -195,14 +198,14 @@ function Files({
       {here ? (
         <p
           className={cn(
-            'rounded-lg border border-dashed border-(--ui-text-tertiary) px-3 py-2 text-center text-label text-(--ui-text-tertiary)',
+            'relative rounded-[9px] border border-dashed border-(--ui-text-tertiary) p-2.25 text-center text-label text-(--ui-text-tertiary)',
             'group-data-[athena-file-drop=true]/drop:border-solid group-data-[athena-file-drop=true]/drop:border-primary group-data-[athena-file-drop=true]/drop:bg-(--status-info-soft) group-data-[athena-file-drop=true]/drop:text-foreground',
-            files.length > 0 && 'mt-2'
+            files.length > 0 && 'mt-1.75'
           )}
         >
-          {PROJECT_PAGE.drop}{' '}
+          {PROJECT_PAGE.drop} {/* The whole box is its target. */}
           <button
-            className="cursor-pointer rounded-sm text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+            className="cursor-pointer underline-offset-2 outline-none after:absolute after:inset-0 after:rounded-[8px] hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline focus-visible:after:outline-2 focus-visible:after:outline-ring"
             onClick={() => void pickFilesForFolder(projectId)}
             type="button"
           >
@@ -258,7 +261,7 @@ function Instructions({ projectId }: { projectId: string }) {
           <Heading title={INSTRUCTIONS_TEXT.label}>
             <Quiet onClick={edit}>{INSTRUCTIONS_TEXT.edit}</Quiet>
           </Heading>
-          <p className="mt-1 line-clamp-[12] text-body break-words whitespace-pre-wrap text-(--ui-text-secondary)">
+          <p className="mt-1.5 line-clamp-[12] text-body break-words whitespace-pre-wrap text-(--ui-text-secondary)">
             {stored.instructions}
           </p>
         </>
@@ -294,15 +297,17 @@ export function ProjectLayout({ name, notice, onRemove, projectId, view }: Proje
   const chats = useStore(useMemo(() => projectChatsStore(projectId), [projectId]))
   const ready = view?.status === 'ok'
 
+  useProjectBarMenu(projectId)
+
   return (
     <div className="@container/project h-full overflow-y-auto [scrollbar-gutter:stable]" data-slot="athena-project">
-      <header className="px-6 pt-[calc(var(--titlebar-height)+1.5rem)] pb-4">
+      <header className="px-8 pt-[calc(var(--titlebar-height)+0.125rem)] pb-4">
         <h1 className="text-page-title break-words text-foreground">{name}</h1>
-        <p className="min-h-5 text-body text-(--ui-text-secondary)">{countWords(chats, view)}</p>
+        <p className="mt-0.5 min-h-5 text-body text-(--ui-text-secondary)">{countWords(chats, view)}</p>
       </header>
-      {notice ? <div className="px-6 pb-6">{notice}</div> : null}
+      {notice ? <div className="px-8 pb-7">{notice}</div> : null}
       {ready ? (
-        <div className="grid items-start gap-x-9 gap-y-6 px-6 pb-7 @min-[900px]/project:grid-cols-[minmax(0,1fr)_16.75rem]">
+        <div className="grid items-start gap-x-9 gap-y-6 px-8 pb-7 @min-[48rem]/project:grid-cols-[minmax(0,1fr)_16.75rem]">
           <ProjectChatBox path={view.folder.path} projectId={projectId} />
           <div className="grid min-w-0 gap-6">
             <ProjectRunning chats={chats} />

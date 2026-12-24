@@ -7,7 +7,10 @@ import { atom, type WritableAtom } from 'nanostores'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type { TitlebarTool } from '@/app/shell/titlebar-controls'
+import { registry } from '@/contrib/registry'
 import { I18nProvider } from '@/i18n'
+import { en } from '@/i18n/en'
 import { clearSessionDraft, requestComposerDraftSync, takeSessionDraft } from '@/store/composer'
 import { $composerPopout, $composerPopoutGesturesEnabled } from '@/store/composer-popout'
 import { $activeGatewayProfile, $profiles, setShowAllProfiles } from '@/store/profile'
@@ -28,6 +31,7 @@ import { INSTRUCTIONS_TEXT } from './folder-instructions'
 import { FOLDER_PAGE_TEXT, FolderPage, folderPagePath } from './folder-page'
 import { applyFoldersConfig } from './folders-fixture'
 import { $folderInstructions } from './instructions'
+import { PROJECT_BAR_MENU_ID } from './project-bar-menu'
 import { PROJECT_CHAT_PLACEHOLDER } from './project-chat-box'
 import { useProjectChatStart } from './project-chat-start'
 import { projectDraftScope } from './project-draft'
@@ -488,6 +492,30 @@ describe('files', () => {
     fireEvent.click(screen.getByRole('button', { name: PROJECT_PAGE.showAll(30) }))
     expect(screen.getAllByTestId('athena-folder-file')).toHaveLength(30)
   })
+})
+
+test('the bar has the project’s menu while the page is there', async () => {
+  gateway()
+  const page = renderPage()
+  await box()
+  const tools = () => registry.getArea('titleBar.tools.right').map(item => item.data as TitlebarTool)
+  const [tool] = tools().filter(item => item.id === PROJECT_BAR_MENU_ID)
+
+  render(
+    <MemoryRouter>
+      <I18nProvider configClient={null} initialLocale="en">
+        {tool!.render!()}
+      </I18nProvider>
+    </MemoryRouter>
+  )
+  const button = screen.getByRole('button', { name: en.sidebar.projects.menu })
+
+  fireEvent.pointerDown(button, { button: 0, ctrlKey: false })
+  fireEvent.click(button)
+  expect(await screen.findByRole('menuitem', { name: en.sidebar.projects.menuRename })).toBeTruthy()
+
+  page.unmount()
+  expect(tools().some(item => item.id === PROJECT_BAR_MENU_ID)).toBe(false)
 })
 
 test('Edit opens the instructions, and Save shows what was stored', async () => {

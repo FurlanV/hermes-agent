@@ -20,6 +20,20 @@
   width: calc(100% + 10px);
 }
 
+/* A smaller box than a chat's: 80px with one line of text. */
+:root[data-athena-look] [data-slot='athena-project-chat'] [data-slot='composer-dock']:not([data-popped-out]) {
+  --composer-input-min-height: 1.3125rem;
+  --composer-row-gap: 0.5rem;
+  --composer-surface-pad-y: 0.5rem;
+}
+
+:root[data-athena-look]
+  [data-slot='athena-project-chat']
+  [data-slot='composer-dock']:not([data-popped-out])
+  [data-slot='composer-rich-input'] {
+  font-size: 0.875rem;
+}
+
 /* The fade is for the text of a chat under the box. */
 :root[data-athena-look] [data-slot='athena-project-chat'] [data-slot='composer-root'] > .pointer-events-none {
   display: none;
@@ -30,4 +44,9 @@
   bottom: auto;
   margin-block: 0.25rem 0;
   top: 100%;
+}
+
+/* The jobs that run now. */
+:root[data-athena-look] [data-slot='athena-project-jobs'] [data-slot='athena-job-name'] {
+  font-size: 0.84375rem;
 }
