@@ -105,7 +105,14 @@
 /* Attach, model and reasoning at the left, the rest at the right. */
 :root[data-athena-look] [data-slot='composer-dock']:not([data-popped-out]) [data-slot='composer-menu'] {
   align-self: center;
+  /* The plus stands on the line of the text over it. */
+  margin-inline-start: 1px;
   translate: none;
+}
+
+/* As far from the box's right edge as the wireframe has it: 12px. */
+:root[data-athena-look] [data-slot='composer-dock']:not([data-popped-out]) [data-slot='composer-controls'] {
+  padding-inline-end: 0.25rem;
 }
 
 :root[data-athena-look] [data-slot='composer-controls'] > :last-child {

@@ -71,7 +71,7 @@ function StarterButton({ starter }: { starter: Starter }) {
     <button
       aria-describedby={`${id}-line`}
       aria-labelledby={`${id}-title`}
-      className="flex w-full cursor-pointer items-start gap-3 text-left transition-colors duration-100 hover:bg-(--ui-bg-quaternary) focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex size-full cursor-pointer items-start gap-3 bg-(--ui-bg-quaternary) text-left transition-colors duration-100 hover:bg-(--ui-row-active-background) focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       data-slot="athena-starter"
       onClick={start}
       type="button"
