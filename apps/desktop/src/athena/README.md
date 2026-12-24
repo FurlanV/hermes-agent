@@ -4025,7 +4025,6 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | File | Change |
 |---|---|
 | `DESIGN.md` | The tokens, sizes and shapes of the look, and the rules of its parts |
-| `src/lib/icons.ts` | Exports `Server`, the icon of the "Check my HPC jobs" starter (slice 07) |
 | `src/lib/utils.ts` | `cn()` knows Athena's five text sizes, so it keeps them beside a text colour (slice 06) |
 | `src/components/ui/search-field.tsx` | `data-slot` and `data-variant` on the container (slice 02) |
 | `electron/main.ts` | Installs `athenaWindowChrome`: the height of the title bar's overlay and the place of the macOS buttons (slice 03) |

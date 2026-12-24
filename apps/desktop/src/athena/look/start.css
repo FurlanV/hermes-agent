@@ -24,3 +24,16 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+  margin-top: 1.125rem;
+/* The hospital's logo is half as high as Athena's name: the agent's name leads. */
+:root[data-athena-look] [data-slot='athena-start-name'] {
+  gap: 0.5rem;
+  font-size: 2.25rem;
+  letter-spacing: -0.025em;
+  line-height: 1;
+}
+
+:root[data-athena-look] [data-slot='athena-start-name'] img {
+  height: 1.125rem;
+}
+

@@ -145,6 +145,15 @@ describe('the start screen', () => {
     ).not.toBeNull()
   })
 
+  test('has the name of the agent as text, and the hospital as a small logo before it', async () => {
+    await show()
+    const name = document.querySelector('[data-slot="athena-start-name"]')!
+    const logo = name.querySelector('img')!
+
+    expect([...name.childNodes].map(node => (node === logo ? logo.alt : node.textContent)).join('')).toBe('SickKids Athena')
+    expect(name.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   test('"Start a project" opens the dialog that makes one, and leaves the message box alone', async () => {
     await show()
     fireEvent.click(screen.getByRole('button', { name: 'Start a project' }))

@@ -1,9 +1,9 @@
 /**
- * What an empty chat shows while the Athena look is on (F37 slice 07): the logo, a question, and up to four starter
+ * What an empty chat shows while the Athena look is on (F37 slice 07): the name, a question, and up to four starter
  * tasks. The splash (../splash.tsx) draws it, so the Intro Splash setting hides it too.
  *
- * The question and the tasks are two elements, so the message box can stand between them (slice 16). Sizes and the
- * layout for a narrow or short pane are in ../look/start.css.
+ * The question and the tasks are two elements, so the message box can stand between them (slice 16). Sizes, the column
+ * all three share, and the layout for a narrow or short pane are in ../look/start.css.
  */
 
 import { useStore } from '@nanostores/react'
@@ -72,16 +72,17 @@ function StarterButton({ starter }: { starter: Starter }) {
     <button
       aria-describedby={`${id}-line`}
       aria-labelledby={`${id}-title`}
-      className="flex w-full cursor-pointer items-start gap-3 rounded-md px-3 py-2.5 text-left transition-colors duration-100 hover:bg-(--chrome-action-hover) focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex w-full cursor-pointer items-start gap-3 text-left transition-colors duration-100 hover:bg-(--ui-bg-quaternary) focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      data-slot="athena-starter"
       onClick={start}
       type="button"
     >
-      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-      <span className="grid min-w-0 gap-0.5">
-        <span className="text-body font-medium text-foreground" id={`${id}-title`}>
+      <Icon aria-hidden className="shrink-0 text-primary" />
+      <span className="grid min-w-0">
+        <span className="font-medium text-foreground" id={`${id}-title`}>
           {starter.title}
         </span>
-        <span className="text-label text-(--ui-text-tertiary)" id={`${id}-line`}>
+        <span className="text-(--ui-text-tertiary)" id={`${id}-line`}>
           {starter.line}
         </span>
       </span>
@@ -94,21 +95,25 @@ export function StartScreen() {
 
   return (
     <div
-      className="pointer-events-none flex w-full min-w-0 flex-col items-center pt-6 pb-6"
+      className="pointer-events-none flex w-full min-w-0 flex-col items-center"
       data-slot="athena_splash"
       data-start-screen
     >
-      <div className="flex flex-col items-center gap-4 text-center" data-slot="athena-start-question">
-        <img
-          alt={branding.organization}
-          className="h-7.5 w-auto select-none dark:brightness-0 dark:invert"
-          draggable={false}
-          src={logoUrl}
-        />
-        <h1 className="m-0 text-page-title font-semibold text-foreground">{START_QUESTION}</h1>
+      <div className="flex flex-col items-center text-center" data-slot="athena-start-question">
+        {/* Read as "SickKids Athena". The agent's name is the large one. */}
+        <p className="m-0 flex items-baseline justify-center select-none" data-slot="athena-start-name">
+          <img
+            alt={branding.organization}
+            className="w-auto dark:brightness-0 dark:invert"
+            draggable={false}
+            src={logoUrl}
+          />{' '}
+          <span className="font-semibold text-primary">{branding.display}</span>
+        </p>
+        <h1 className="m-0 font-semibold text-foreground">{START_QUESTION}</h1>
       </div>
       {starters.length > 0 ? (
-        <ul className="pointer-events-auto m-0 mt-6 list-none p-0" data-slot="athena-start-tasks">
+        <ul className="pointer-events-auto m-0 list-none p-0" data-slot="athena-start-tasks">
           {starters.map(starter => (
             <li key={starter.id}>
               <StarterButton starter={starter} />

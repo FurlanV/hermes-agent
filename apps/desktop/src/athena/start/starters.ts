@@ -4,7 +4,9 @@
  * has one). Only those the user can do are offered, the first four, so the last one is there when another is not.
  */
 
-import { BarChart3, FileText, FolderOpen, type IconComponent, Search, Server } from '@/lib/icons'
+import { IconFolder as Folder, IconServer2 as Server } from '@tabler/icons-react'
+
+import { BarChart3, FileText, type IconComponent, Search } from '@/lib/icons'
 
 import { startProject } from '../folders/new-chat-project'
 
@@ -39,7 +41,7 @@ export const STARTERS: readonly Starter[] = [
   },
   {
     available: ({ projects }) => projects,
-    icon: FolderOpen,
+    icon: Folder,
     id: 'project',
     line: 'Keep chats and files together',
     run: startProject,
