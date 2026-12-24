@@ -23,6 +23,10 @@ Rules, for every caller:
   whatever the source is called.
 - **Removing** (:func:`remove_file`) deletes one listed file. A path that leaves ``files/``, a hidden
   path, a directory, or a link that leads outside is refused.
+- **A folder that had files before the project** (``had_files``, F37 slice 32) has no ``files/`` and gets none: its
+  root is the folder itself. It may be large, so :func:`list_own_files` lists the first :data:`MAX_LISTED` files, those
+  nearest the top first. Adding copies into it by the same rules, never onto a file that is there. Nothing is removed
+  from it: :func:`remove_file` has no such mode.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ import os
 import secrets
 import shutil
 import stat
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
@@ -40,6 +45,10 @@ from hermes_cli.athena_folders import FILES_DIR
 
 MAX_NAME_TRIES = 1000
 """How many numbered names an added file or directory tries before it fails."""
+MAX_LISTED = 1000
+"""How many files of a folder that had files before the project are listed."""
+MAX_SCANNED_DIRS = 5000
+"""How many of its directories are looked into, at most."""
 _TEMP_PREFIX = ".athena-upload-"
 
 
@@ -122,12 +131,15 @@ def disk_folder_present(folder_path: str) -> bool:
     return os.path.isdir(folder_path)
 
 
-def files_root(folder_path: str) -> str:
-    """``<disk folder>/files``, made again when only it is missing. Raises :class:`FolderMissing` when the
-    disk folder itself is gone (it is never made again here) and :class:`FolderFileError` when the disk
-    folder or ``files/`` is a link or ``files/`` is not a directory, so nothing is written somewhere else."""
+def files_root(folder_path: str, had_files: bool = False) -> str:
+    """``<disk folder>/files``, made again when only it is missing; with ``had_files`` the disk folder itself, and
+    nothing is made. Raises :class:`FolderMissing` when the disk folder itself is gone (it is never made again here)
+    and :class:`FolderFileError` when the disk folder or ``files/`` is a link or ``files/`` is not a directory, so
+    nothing is written somewhere else."""
     if not disk_folder_present(folder_path):
         raise FolderMissing(folder_path)
+    if had_files:
+        return folder_path
     if os.path.islink(folder_path):
         raise FolderFileError(f"The project's folder is a link: {folder_path}", reason="folder_unusable",
                               path=folder_path)
@@ -187,7 +199,38 @@ def _walk(root: str) -> Iterable[FolderFile]:
 def list_files(folder_path: str) -> list[FolderFile]:
     """Every file under the folder's ``files/``, sub-folders included, sorted by path. Raises
     :class:`FolderMissing` when the disk folder is gone."""
-    return sorted(_walk(files_root(folder_path)), key=lambda f: (f.path.casefold(), f.path))
+    return _by_path(_walk(files_root(folder_path)))
+
+
+def list_own_files(folder_path: str) -> tuple[list[FolderFile], bool]:
+    """The files of a folder that had files before the project, sorted by path as :func:`list_files`, and whether there
+    are more than the ones listed. Directories are read level by level, so the files nearest the top come first; hidden
+    entries and links are treated as there, and a directory that cannot be read is left out."""
+    root = files_root(folder_path, had_files=True)
+    root_key = _key(root)
+    found: list[FolderFile] = []
+    waiting, scanned = deque([root]), 0
+    while waiting:
+        if scanned == MAX_SCANNED_DIRS:
+            return _by_path(found), True
+        directory, scanned = waiting.popleft(), scanned + 1
+        try:
+            names = sorted(n for n in os.listdir(directory) if not _hidden_name(n))
+        except OSError:
+            continue
+        for full in (os.path.join(directory, name) for name in names):
+            if os.path.isdir(full):
+                if not os.path.islink(full) and not os.path.isjunction(full):
+                    waiting.append(full)
+            elif entry := _listed(full, root, root_key):
+                if len(found) == MAX_LISTED:
+                    return _by_path(found), True
+                found.append(entry)
+    return _by_path(found), False
+
+
+def _by_path(files: Iterable[FolderFile]) -> list[FolderFile]:
+    return sorted(files, key=lambda f: (f.path.casefold(), f.path))
 
 
 # ── adding ────────────────────────────────────────────────────────────────────
@@ -212,6 +255,17 @@ def _discard(path: str) -> None:
             os.unlink(path)
 
 
+def _copy_new(src: str, dest: str) -> None:
+    """Copy ``src`` to ``dest``, which must not exist: ``FileExistsError`` when it does, whenever it appeared."""
+    with open(src, "rb") as data, open(dest, "xb") as out:
+        try:
+            shutil.copyfileobj(data, out)
+        except BaseException:
+            out.close()
+            _discard(dest)
+            raise
+
+
 def _give_name(temp: str, root: str, name: str, *, directory: bool) -> str:
     """Move the finished copy at ``temp`` to the first free name in ``root``; never onto an existing entry."""
     for n in range(1, MAX_NAME_TRIES + 1):
@@ -225,8 +279,14 @@ def _give_name(temp: str, root: str, name: str, *, directory: bool) -> str:
                 os.link(temp, dest)  # fails, rather than replaces, when dest appeared meanwhile
             except FileExistsError:
                 continue
-            except OSError:
-                pass  # no hard links on this volume: rename below, after the check above
+            except OSError:  # no hard links on this volume
+                if os.name != "nt":  # a rename here replaces a file that appeared since the check
+                    try:
+                        _copy_new(temp, dest)
+                    except FileExistsError:
+                        continue
+                    os.unlink(temp)
+                    return dest
             else:
                 os.unlink(temp)
                 return dest
@@ -280,8 +340,10 @@ def _check_source(src: str, name: str, root: str) -> bool:
     return False
 
 
-def _add_one(root: str, src: str, name: str) -> list[FolderFile]:
+def _add_one(root: str, src: str, name: str, had_files: bool = False) -> list[FolderFile]:
     directory = _check_source(src, name, root)
+    if had_files and _inside(src, _key(root)):
+        raise _CopyFailed("it is already in the project's folder")
     temp = _temp_path(root)
     try:
         if directory:
@@ -310,18 +372,18 @@ def _walk_under(top: str, root: str, root_key: str) -> Iterable[FolderFile]:
                 yield entry
 
 
-def add_files(folder_path: str, sources: Iterable[str]) -> AddResult:
+def add_files(folder_path: str, sources: Iterable[str], had_files: bool = False) -> AddResult:
     """Copy each source (an absolute path on this machine: a file, or a directory with its sub-folders)
-    into the folder's ``files/``. A source that cannot be copied is reported in ``failed`` by its name and
-    leaves nothing behind; the others are still added. Raises :class:`FolderMissing` when the disk folder
-    is gone."""
-    root = files_root(folder_path)
+    into the folder's ``files/`` (with ``had_files``, into the folder itself). A source that cannot be copied is
+    reported in ``failed`` by its name and leaves nothing behind; the others are still added. Raises
+    :class:`FolderMissing` when the disk folder is gone."""
+    root = files_root(folder_path, had_files)
     result = AddResult()
     for raw in sources:
         src = str(raw or "")
         name = os.path.basename(os.path.normpath(src)) if src else ""
         try:
-            result.added.extend(_add_one(root, src, name))
+            result.added.extend(_add_one(root, src, name, had_files))
         except _CopyFailed as exc:
             result.failed.append(FailedCopy(name or src, src, exc.reason))
     return result
@@ -339,11 +401,11 @@ def _relative_parts(path: str) -> list[str]:
     return parts
 
 
-def find_file(folder_path: str, path: str) -> FolderFile | None:
-    """The listed file at ``path`` (its path from ``files/``), or ``None``: a path that leaves ``files/``, a hidden
+def find_file(folder_path: str, path: str, had_files: bool = False) -> FolderFile | None:
+    """The listed file at ``path`` (its path from :func:`files_root`), or ``None``: a path that leaves it, a hidden
     one, a directory, a link leading outside, or nothing there. Raises :class:`FolderMissing` when the disk folder is
     gone. The same check :func:`remove_file` makes, for code that reads a file (F18 slice 15)."""
-    root = files_root(folder_path)
+    root = files_root(folder_path, had_files)
     try:
         full = os.path.join(root, *_relative_parts(path))
     except FolderFileError:

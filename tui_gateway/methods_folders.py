@@ -57,11 +57,28 @@ def _(params, af, conn) -> dict:
     if given:
         raise ValueError(f"A project made here takes no {', '.join(given)}: Athena makes its one folder")
     project, folder = af.make_managed_folder(
-        conn, str(params.get("name") or ""), location=params.get("location") or None,
+        conn, str(params.get("name") or ""), location=params.get("location") or None, path=params.get("path") or None,
         description=params.get("description"), icon=params.get("icon"), color=params.get("color"),
         use=bool(params.get("use")))
     _folders_write_context(conn, folder.project_id)
     return {"project": project.to_dict(), "folder": folder.to_dict()}
+
+
+@_folders_method("folders.check")
+def _(params, af, conn) -> dict:
+    """Where ``folders.create`` would make the project's folder, and the line the new-project dialog shows for it
+    (F37 slice 32). Makes nothing. A location that cannot be used is an answer here, not an error."""
+    from hermes_cli import athena_folder_place as place
+    from hermes_cli.athena_folders_location import FolderLocationError, resolve_location
+    name, path, current = str(params.get("name") or "").strip(), params.get("path") or None, resolve_location()
+    answer = {"location": current.location, "location_path": current.path, "locked": current.locked}
+    if not name and not path:
+        return {**answer, "state": "no_name", "ok": False, "path": "", "line": ""}
+    try:
+        _, found = af.check_new(conn, name, path)
+    except FolderLocationError as e:
+        return {**answer, "state": e.reason, "ok": False, "path": str(path or ""), "line": str(e)}
+    return {**answer, "state": found.state, "ok": found.ok, "path": place.shown(found.path), "line": found.line}
 
 
 @_folders_method("folders.update")
@@ -91,18 +108,17 @@ def _(params, af, conn) -> dict:
 
 @_folders_method("folders.list")
 def _(params, af, conn) -> dict:
-    return {"folders": [f.to_dict() for f in af.managed_folders(conn)]}
+    return {"folders": [f.to_dict() for f in af.project_folders(conn)]}
 
 
 # ── a managed folder's files (F18 slices 08, 09, 30) ──────────────────────────
 
 
 def _folders_require(af, conn, params: dict):
-    """The managed folder named by ``params['id']``. A project made from an existing disk folder is refused:
-    Athena never writes into a directory it does not own."""
-    folder = af.managed_folder(conn, str(params.get("id") or ""))
+    """The folder of the project ``params['id']``: a managed one, or the user's own (``had_files``)."""
+    folder = af.project_folder(conn, str(params.get("id") or ""))
     if folder is None:
-        raise ValueError("Athena adds files only to projects whose folder it made.")
+        raise ValueError("This project has no folder.")
     return folder
 
 
@@ -133,7 +149,7 @@ def _folders_note_uploads(conn, folder, paths) -> None:
 def _folders_text_infos(conn, folder, listed) -> dict:
     """Each listed file's text copy as the folder page shows it (F18 slice 15); empty unless Athena's folders are on."""
     from hermes_cli.athena_folder_sync import context_files_on
-    if conn is None or not context_files_on():
+    if conn is None or folder.had_files or not context_files_on():
         return {}
     from hermes_cli import athena_folder_text_jobs as jobs
     from hermes_cli import athena_folder_texts as texts
@@ -147,9 +163,13 @@ def _folders_files_payload(folder, files=None, conn=None) -> dict:
     from hermes_cli import athena_folder_files as aff
     if not aff.disk_folder_present(folder.path):
         return {"folder": folder.to_dict(), "status": "missing", "files": []}
-    listed = aff.list_files(folder.path) if files is None else files
+    more = False
+    if folder.had_files:
+        listed, more = aff.list_own_files(folder.path)
+    else:
+        listed = aff.list_files(folder.path) if files is None else files
     infos = _folders_text_infos(conn, folder, listed)
-    return {"folder": folder.to_dict(), "status": "ok",
+    return {"folder": folder.to_dict(), "status": "ok", "more": more,
             "files": [{**f.to_dict(), **({"text": infos[f.path]} if infos.get(f.path) else {})} for f in listed]}
 
 
@@ -189,7 +209,7 @@ def _(params, af, conn) -> dict:
     paths = params.get("paths")
     if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
         raise ValueError("paths must be a non-empty list of full paths")
-    result = aff.add_files(folder.path, paths)
+    result = aff.add_files(folder.path, paths, folder.had_files)
     _folders_queue_texts(conn, folder, [f.path for f in result.added])
     _folders_write_context(conn, folder.project_id)
     _folders_note_uploads(conn, folder, [f.path for f in result.added])
@@ -200,6 +220,9 @@ def _(params, af, conn) -> dict:
 def _(params, af, conn) -> dict:
     from hermes_cli import athena_folder_files as aff
     folder = _folders_require(af, conn, params)
+    if folder.had_files:
+        raise aff.FolderFileError("Athena deletes no file of a project's folder that had files before the project. "
+                                  "Delete it yourself, on your disk.", reason="own_folder", path=folder.path)
     from hermes_cli.athena_folder_texts import remove_text
     path = str(params.get("path") or "")
     aff.remove_file(folder.path, path)

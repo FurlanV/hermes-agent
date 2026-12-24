@@ -37,8 +37,9 @@ export const PROJECT_PAGE = {
   drop: 'Drop files here or',
   empty: 'No chats or files yet',
   files: 'Files',
-  fileCount: (count: number) => `${count} ${count === 1 ? 'file' : 'files'}`,
+  fileCount: (count: number, more = false) => `${count}${more ? '+' : ''} ${count === 1 ? 'file' : 'files'}`,
   isNew: 'new',
+  more: 'Only the first files are shown. The others are in the project’s folder.',
   onDisk: 'On disk',
   openFolder: 'Open folder',
   remove: (path: string) => `Remove ${path}`,
@@ -60,7 +61,7 @@ function countWords(chats: null | ProjectChats, view: FolderFilesView | undefine
     return PROJECT_PAGE.empty
   }
 
-  return [chats?.count ? PROJECT_PAGE.chats(chats.count) : '', files ? PROJECT_PAGE.fileCount(files) : '']
+  return [chats?.count ? PROJECT_PAGE.chats(chats.count) : '', files ? PROJECT_PAGE.fileCount(files, view?.more) : '']
     .filter(Boolean)
     .join(' · ')
 }
@@ -91,7 +92,7 @@ function Heading({ children, title }: { children?: ReactNode; title: string }) {
   )
 }
 
-function FileRow({ file, fresh, onRemove }: { file: FolderFileInfo; fresh: boolean; onRemove: () => void }) {
+function FileRow({ file, fresh, onRemove }: { file: FolderFileInfo; fresh: boolean; onRemove?: () => void }) {
   const folder = file.path.slice(0, file.path.length - file.name.length)
   const details = `${formatFileSize(file.size)} · ${formatFileDate(file.modified)}`
 
@@ -108,7 +109,12 @@ function FileRow({ file, fresh, onRemove }: { file: FolderFileInfo; fresh: boole
         </span>
       </Tip>
       {/* In the narrow column Remove comes in the place of these, under the pointer or with the focus. */}
-      <span className="flex shrink-0 items-center gap-2 group-focus-within/file:invisible group-hover/file:invisible empty:hidden @min-[32rem]/files:visible!">
+      <span
+        className={cn(
+          'flex shrink-0 items-center gap-2 empty:hidden',
+          onRemove && 'group-focus-within/file:invisible group-hover/file:invisible @min-[32rem]/files:visible!'
+        )}
+      >
         <FileTextMark text={file.text} />
         {fresh ? <span className="text-small-print text-(--ui-text-tertiary)">{PROJECT_PAGE.isNew}</span> : null}
       </span>
@@ -116,16 +122,18 @@ function FileRow({ file, fresh, onRemove }: { file: FolderFileInfo; fresh: boole
       <span className="sr-only shrink-0 text-label text-(--ui-text-tertiary) @min-[32rem]/files:not-sr-only">
         {details}
       </span>
-      <Button
-        aria-label={PROJECT_PAGE.remove(file.path)}
-        className="absolute right-0 text-(--ui-text-tertiary) opacity-0 group-hover/file:opacity-100 focus-visible:opacity-100 @min-[32rem]/files:static @min-[32rem]/files:opacity-100"
-        onClick={onRemove}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <X aria-hidden />
-      </Button>
+      {onRemove ? (
+        <Button
+          aria-label={PROJECT_PAGE.remove(file.path)}
+          className="absolute right-0 text-(--ui-text-tertiary) opacity-0 group-hover/file:opacity-100 focus-visible:opacity-100 @min-[32rem]/files:static @min-[32rem]/files:opacity-100"
+          onClick={onRemove}
+          size="icon-xs"
+          type="button"
+          variant="ghost"
+        >
+          <X aria-hidden />
+        </Button>
+      ) : null}
     </li>
   )
 }
@@ -167,13 +175,20 @@ function Files({
           </Heading>
           <ul className="mt-1" data-testid="athena-folder-files">
             {shown.map(file => (
-              <FileRow file={file} fresh={isNew(file, chats)} key={file.path} onRemove={() => onRemove(file)} />
+              <FileRow
+                file={file}
+                fresh={isNew(file, chats)}
+                key={file.path}
+                onRemove={view.folder.had_files ? undefined : () => onRemove(file)}
+              />
             ))}
           </ul>
           {shown.length < files.length ? (
             <Button className="-ml-2" onClick={() => setAll(true)} size="xs" type="button" variant="ghost">
               {PROJECT_PAGE.showAll(files.length)}
             </Button>
+          ) : view.more ? (
+            <p className="text-label text-(--ui-text-tertiary)">{PROJECT_PAGE.more}</p>
           ) : null}
         </>
       ) : null}

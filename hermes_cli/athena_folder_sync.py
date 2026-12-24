@@ -28,8 +28,13 @@ So :func:`context_files_on` is true only in an Athena install with row ``F18`` o
 before a new chat starts in the folder (:func:`scan_and_rewrite_for_path`, from the ``on_session_open`` hook); the
 directory is not watched.
 
-Only managed folders (``hermes_cli/athena_folders.py``): a project made from an existing disk folder is never
-written into. A disk folder that is gone gets nothing (it is never made again).
+Only managed folders (``hermes_cli/athena_folders.py``): a folder that had files before the project is never written
+into. A disk folder that is gone gets nothing (it is never made again).
+
+**A folder that had files (F37 slice 32)** gets no context file, because one that is there is the user's and one that
+Athena would add is a file the user did not. Its chats get the project's name and instructions in the system prompt
+itself: :func:`project_prompt`, which ``agent/system_prompt.py`` puts after the context files hermes found in the
+folder. So both reach the agent, a rebuilt prompt reads the store again, and nothing is on disk.
 """
 
 from __future__ import annotations
@@ -62,6 +67,28 @@ def context_files_on() -> bool:
     return not (isinstance(folders, dict) and folders.get("enabled") is False)
 
 
+def project_prompt(cwd: Any) -> str:
+    """What a chat in a project whose folder had files is told of the project: the name and the user's instructions
+    from the store (:func:`hermes_cli.athena_folder_context.build_own_context`). ``""`` for a project without
+    instructions, for any other working folder, unless :func:`context_files_on`, and where hermes loads no context
+    files (a hosted or a safe worker). Never raises."""
+    try:
+        if not cwd or not context_files_on():
+            return ""
+        from agent.safe_worker_policy import safe_worker_enabled
+        from hermes_cli import projects_db as pdb
+        from tools.hosted_tool_policy import host_feature_enabled
+        if safe_worker_enabled() or not host_feature_enabled("context_files") or not pdb.projects_db_path().exists():
+            return ""
+        with pdb.connect_closing() as conn:
+            folder = folder_at(conn, str(cwd))
+            built = folder_context(conn, folder) if folder is not None and folder.had_files else None
+        return built.text if built is not None else ""
+    except Exception:  # health: allow BLE001 -- fail-open: a chat never fails on its project's instructions
+        logger.warning("Athena project instructions not added to the prompt for %s", cwd, exc_info=True)
+        return ""
+
+
 def _instructions(conn, project_id: str) -> str:
     """The folder's stored instructions (slice 11, ``hermes_cli/athena_folder_instructions.py``)."""
     from hermes_cli.athena_folder_instructions import get_instructions
@@ -70,13 +97,16 @@ def _instructions(conn, project_id: str) -> str:
 
 def folder_context(conn, folder):
     """The :class:`~hermes_cli.athena_folder_context.ContextText` for a
-    :class:`~hermes_cli.athena_folders.ManagedFolder`; ``None`` when its project or its disk folder is gone."""
+    :class:`~hermes_cli.athena_folders.ManagedFolder`; ``None`` when its project or its disk folder is gone, or
+    when its folder had files and it has no instructions."""
     from hermes_cli import athena_folder_context as afc
     from hermes_cli import athena_folder_files as aff
     from hermes_cli import projects_db as pdb
     project = pdb.get_project(conn, folder.project_id)
     if project is None or not aff.disk_folder_present(folder.path):
         return None
+    if folder.had_files:
+        return afc.build_own_context(project.name, _instructions(conn, folder.project_id))
     try:
         files = aff.list_files(folder.path)
     except ValueError as exc:  # FolderMissing / FolderFileError: gone or unusable between the checks
@@ -99,7 +129,7 @@ def _db_path(conn) -> Path:
 def queue_texts(conn, folder, paths: Iterable[str]) -> list[str]:
     """Convert the folder's files at ``paths`` (from ``files/``) to markdown in the background (F18 slice 15); only
     when :func:`context_files_on`. Returns the paths newly queued; never waits for a conversion."""
-    if not context_files_on():
+    if folder.had_files or not context_files_on():
         return []
     from hermes_cli import athena_folder_text_jobs as jobs
     from hermes_cli.athena_folder_convert import needs_text
@@ -111,7 +141,7 @@ def scan(conn, folder) -> bool:
     """Look at the folder's ``files/`` (F18 slice 31): a file put there, moved, changed or deleted by hand gets its
     markdown copy made, moved or removed (``athena_folder_texts.reconcile``); conversions are queued, never waited
     for. Only when :func:`context_files_on`. ``True`` when the context file needs writing again."""
-    if not context_files_on():
+    if folder.had_files or not context_files_on():
         return False
     from hermes_cli import athena_folder_files as aff
     from hermes_cli.athena_folder_texts import reconcile
@@ -124,14 +154,17 @@ def scan(conn, folder) -> bool:
 
 
 def rewrite(conn, folder) -> bool:
-    """Write ``folder``'s context file from the store; ``True`` when the file changed."""
+    """Write ``folder``'s context file from the store; ``True`` when the file changed. Never into a folder that had
+    files before the project."""
+    if folder.had_files:
+        return False
     from hermes_cli.athena_folder_context import write_context_file
     built = folder_context(conn, folder)
     return False if built is None else write_context_file(folder.path, built.text)
 
 
 def rewrite_folder(conn, project_id: str, *, force: bool = False) -> bool:
-    """Write the context file of the managed folder of ``project_id``. Does nothing for another project, and
+    """Write the context file of the managed folder of ``project_id``. Does nothing for any other project, and
     unless :func:`context_files_on` (or ``force``, for tests); ``True`` when the file changed."""
     if not (force or context_files_on()):
         return False
@@ -145,10 +178,10 @@ def _key(path: str) -> str:
 
 
 def folder_at(conn, path: str):
-    """The managed folder whose disk folder is ``path`` (the same directory, links resolved), or ``None``."""
+    """The project's folder that is ``path`` (the same directory, links resolved), or ``None``."""
     from hermes_cli import athena_folders as af
     key = _key(path)
-    return next((f for f in af.managed_folders(conn) if _key(f.path) == key), None)
+    return next((f for f in af.project_folders(conn) if _key(f.path) == key), None)
 
 
 def scan_and_rewrite_for_path(path: Optional[str]) -> bool:

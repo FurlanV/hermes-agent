@@ -43,7 +43,10 @@ export const FOLDERS_RPC_ENTRY = 'rpc:folders.*'
 /** The RPC that makes a managed folder from a name (F18 slice 05). */
 export const FOLDERS_CREATE_RPC = 'folders.create'
 
-/** The RPC that lists the managed folders of the profile (F18 slice 05). */
+/** The RPC that says where a new project's folder would be and what making it there would do (F37 slice 32). */
+export const FOLDERS_CHECK_RPC = 'folders.check'
+
+/** The RPC that lists the folders of the profile's projects (F18 slice 05, F37 slice 32). */
 export const FOLDERS_LIST_RPC = 'folders.list'
 
 /** "Where project folders are kept" in Settings › Sessions (F18 slice 07). */

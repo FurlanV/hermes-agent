@@ -104,6 +104,8 @@ class ContextEntry:
     size: int
     markdown: Optional[str] = None
     no_text_pages: tuple[int, ...] = field(default=())
+    root: str = "files/"
+    """What the agent puts before ``path`` to reach the file from the working folder."""
 
     @classmethod
     def from_file(cls, file) -> ContextEntry:
@@ -202,7 +204,7 @@ def _code(text: str) -> str:
 
 def _entry_line(entry: ContextEntry) -> str:
     parts = [format_size(entry.size), kind_of(entry.path)]
-    line = f"- {_code('files/' + entry.path)} ({', '.join(parts)})"
+    line = f"- {_code(entry.root + entry.path)} ({', '.join(parts)})"
     if entry.markdown:
         line += f"; its text: {_code(entry.markdown)}"
     if entry.no_text_pages:
@@ -305,6 +307,29 @@ def build_context(name: str, instructions: str, entries: Sequence[ContextEntry],
     text = _checked(text, folder_name, limit)
     return ContextText(text=text, listed=listed, left_out=left_out, changed_names=changed + int(name_changed),
                        instructions=instructions_state)
+
+
+def build_own_context(name: str, instructions: str) -> Optional[ContextText]:
+    """What a chat is told of a project whose folder had files before it (F37 slice 32): it goes into the system
+    prompt, never into a file. No list of files: the folder may be large, and it is the chat's working folder. With no
+    instructions there is nothing to add, so such a project's chats have the prompt they had before F37."""
+    text = visible_block(instructions)[:MAX_INSTRUCTIONS_CHARS].strip()
+    if not text:
+        return None
+    state = "included"
+    if threats(text):
+        state, text = "blocked", ("They were left out: hermes would not load them. The user can change them on the "
+                                  "project's page.")
+    shown, name_changed = defuse(" ".join(_visible(name).split()) or "Project")
+    shown = shown or "Project"
+    lines = [f"# Project: {shown}", "",
+             f'This chat works in the project "{shown}". The working folder is the project\'s folder and holds the '
+             "user's own files. Nothing is attached to the chat: when a question needs a file, find it there and read it "
+             "with your file tools. Do not move, rename, replace or delete a file there unless the user asks for it.",
+             "", "## Instructions for this project", "",
+             "The user wrote these on the project's page. Where a context file of the folder says something else, "
+             "follow these.", "", text]
+    return ContextText("\n".join(lines) + "\n", 0, 0, int(name_changed), state)
 
 
 def _checked(text: str, folder_name: str, limit: int) -> str:

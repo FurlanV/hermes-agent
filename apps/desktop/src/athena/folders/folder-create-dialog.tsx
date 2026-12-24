@@ -1,7 +1,8 @@
 /**
- * F18, project folders: the create dialog of the Athena build (slice 05). It asks only for a name;
- * the backend makes the project's folder under "Where project folders are kept". "Use an existing folder" is the second option and
- * opens upstream's project dialog, which picks a folder on disk as today.
+ * F18, project folders: the create dialog of the Athena build (slice 05). With the Athena look on it is
+ * `NewProjectDialog` (F37 slice 32), which also has a field for the project's folder. With the look off it asks only
+ * for a name; the backend makes the project's folder under "Where project folders are kept". "Use an existing folder"
+ * is the second option and opens upstream's project dialog, which picks a folder on disk as today.
  *
  * `ProjectDialog` (upstream's `project-dialog.tsx`) renders this instead of its own dialog while
  * `useAthenaFolderCreate()` is true: row F18 on in the Athena build, a create dialog open, and the user has not
@@ -18,6 +19,9 @@ import { isSubmitEnter } from '@/lib/ime'
 import { notifyError } from '@/store/notifications'
 import { $projectDialog, clearNewProjectDropPlacement, closeProjectDialog } from '@/store/projects'
 
+import { useAthenaLook } from '../look/look'
+
+import { NewProjectDialog } from './folder-new-dialog'
 import { useAthenaFolders } from './gate'
 import { $existingFolderChoice, chooseExistingFolder, createFolder } from './store'
 
@@ -41,6 +45,10 @@ export function useAthenaFolderCreate(): boolean {
 }
 
 export function FolderCreateDialog() {
+  return useAthenaLook() ? <NewProjectDialog /> : <NameOnlyDialog />
+}
+
+function NameOnlyDialog() {
   const state = useStore($projectDialog)
   const open = state !== null
   const [name, setName] = useState('')

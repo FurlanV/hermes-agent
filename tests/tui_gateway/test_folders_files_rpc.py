@@ -53,16 +53,10 @@ def test_a_failed_copy_is_named_in_the_answer(tmp_path):
     assert added["files"] == []
 
 
-def test_a_project_from_an_existing_disk_folder_gets_no_files(tmp_path):
-    mine = tmp_path / "mine"
-    mine.mkdir()
-    project = _call("projects.create", {"name": "Mine", "folders": [str(mine)]})["project"]
-    (tmp_path / "a.txt").write_text("x")
-
-    for method, extra in (("folders.files.list", {}), ("folders.files.add", {"paths": [str(tmp_path / "a.txt")]}),
-                          ("folders.files.remove", {"path": "a.txt"})):
+def test_a_project_with_no_folder_is_refused():
+    project = _call("projects.create", {"name": "Bare"})["project"]
+    for method, extra in (("folders.files.list", {}), ("folders.files.add", {"paths": ["/x"]})):
         assert _error(method, {"id": project["id"], **extra})["code"] == 5063
-    assert os.listdir(mine) == []
 
 
 def test_a_bad_path_list_is_refused(tmp_path):

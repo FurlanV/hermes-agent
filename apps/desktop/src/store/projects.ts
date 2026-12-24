@@ -1026,6 +1026,8 @@ export interface CreateProjectInput {
   dropPlacement?: NewSessionPlacement
   /** Athena (F18 slice 05): the create RPC, `folders.create` for a folder the backend makes; default `projects.create`. */
   rpcMethod?: string
+  /** Athena (F37 slice 32): more parameters for that RPC. */
+  params?: Record<string, unknown>
 }
 
 // Generate a project idea via the stateless llm.oneshot RPC (inherits the live
@@ -1138,6 +1140,7 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectI
       input.rpcMethod ?? 'projects.create',
       projectParams(
         {
+          ...input.params,
           name: input.name,
           folders: input.folders ?? [],
           primary_path: input.primaryPath,

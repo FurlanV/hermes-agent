@@ -54,6 +54,8 @@ export interface FolderFileInfo {
 export interface FolderFilesView {
   files: FolderFileInfo[]
   folder: ManagedFolderInfo
+  /** Only the first files are listed: a folder that had files before the project may hold very many (F37 slice 32). */
+  more?: boolean
   status: 'missing' | 'ok'
 }
 
@@ -81,7 +83,7 @@ export const FILES_TEXT = {
 export const $folderFiles = atom<Readonly<Record<string, FolderFilesView>>>({})
 
 function keep(projectId: string, view: FolderFilesView): FolderFilesView {
-  const next: FolderFilesView = { files: view.files, folder: view.folder, status: view.status }
+  const next: FolderFilesView = { files: view.files, folder: view.folder, more: view.more, status: view.status }
 
   $folderFiles.set({ ...$folderFiles.get(), [projectId]: next })
 

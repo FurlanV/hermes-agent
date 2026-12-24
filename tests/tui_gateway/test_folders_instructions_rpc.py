@@ -125,12 +125,12 @@ def test_too_long_instructions_are_refused(athena_on, tmp_path):
     assert err["code"] == 5063 and err["data"]["reason"] == "instructions_too_long"
 
 
-def test_a_project_from_an_existing_disk_folder_has_no_instructions(athena_on, tmp_path):
+def test_a_project_on_an_existing_disk_folder_keeps_its_instructions_out_of_it(athena_on, tmp_path):
     mine = tmp_path / "mine"
     mine.mkdir()
     project = _call("projects.create", {"name": "Mine", "folders": [str(mine)]})["project"]
-    for method, extra in (("folders.instructions.get", {}), ("folders.instructions.set", {"instructions": "x"})):
-        assert _error(method, {"id": project["id"], **extra})["code"] == 5063
+    _call("folders.instructions.set", {"id": project["id"], "instructions": "Answer in French."})
+    assert _call("folders.instructions.get", {"id": project["id"]})["instructions"] == "Answer in French."
     assert os.listdir(mine) == []
 
 

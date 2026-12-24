@@ -4787,7 +4787,7 @@ export interface PluginCatalogLookupEntry {
   subdir: string
   tier?: string
 }
-/** The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one folder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` / ``board_slug`` are refused (5063). ``location`` overrides where the folder is made, unless an administrator locked it. */
+/** The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one folder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` / ``board_slug`` are refused (5063). ``path`` is the project's folder itself, new or there already, as ``folders.check`` judges it (data.reason ``path_<state>`` when it is refused). Without it the backend names a new folder under ``location`` or the setting. An administrator's lock refuses both. */
 export interface FoldersCreateParams {
   profile?: string | null
   name: string
@@ -4796,6 +4796,7 @@ export interface FoldersCreateParams {
   color?: string | null
   use?: boolean
   location?: string | null
+  path?: string | null
   folders?: string[] | null
   primary_path?: string | null
   slug?: string | null
@@ -4805,12 +4806,29 @@ export interface FoldersCreateResult {
   project: ProjectInfo
   folder: ManagedFolderInfo
 }
-/** ``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one managed folder. */
+/** ``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one project's folder. ``had_files``: Athena did not make it, so it writes nothing there but the files the user adds, and removes nothing (F37 slice 32). */
 export interface ManagedFolderInfo {
   project_id: string
   path: string
   location: string
   created_at: number
+  had_files: boolean
+}
+/** ``name``: the new project's. ``path``: the folder the user typed or picked; without it, the one the backend would make for ``name``. */
+export interface FoldersCheckParams {
+  profile?: string | null
+  name?: string | null
+  path?: string | null
+}
+/** ``state``: ``new``, ``empty`` or ``files`` (``ok``), else why not: ``project``, ``too_high``, ``athena``, ``not_full``, ``not_a_folder``, ``bad_name``, ``unwritable``, ``location_unwritable``, ``location_locked``, or ``no_name`` (nothing to check yet). ``line`` says it to the user. ``path``: the folder as the user reads it. ``location``, ``location_path``, ``locked``: as ``folders.location``. */
+export interface FoldersCheckResult {
+  state: string
+  ok: boolean
+  path: string
+  line: string
+  location: string
+  location_path: string
+  locked: boolean
 }
 export interface FoldersListResult {
   folders: ManagedFolderInfo[]
@@ -4829,16 +4847,17 @@ export interface FoldersSetLocationParams {
   profile?: string | null
   location?: string | null
 }
-/** ``id``: the project id of a managed folder. A project made from an existing disk folder is refused. */
+/** ``id``: the project's id. A project with no folder is refused. */
 export interface FoldersFilesParams {
   profile?: string | null
   id: string
 }
-/** ``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``: every file under ``files/``, sub-folders included, each with its path from there; hidden files and links leading outside are left out. */
+/** ``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``: every file under ``files/``, sub-folders included, each with its path from there; hidden files and links leading outside are left out. For a folder with ``had_files``: the folder's own files, and ``more`` when only the first of them are listed. */
 export interface FoldersFilesResult {
   folder: ManagedFolderInfo
   status: string
   files: FolderFileInfo[]
+  more?: boolean
 }
 /** ``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``. ``text`` only for a document (PDF, Word, ...), and only in an Athena install with row F18 on. */
 export interface FolderFileInfo {
@@ -4865,6 +4884,7 @@ export interface FoldersFilesAddResult {
   folder: ManagedFolderInfo
   status: string
   files: FolderFileInfo[]
+  more?: boolean
   added: FolderFileInfo[]
   failed: FolderFailedCopy[]
 }
@@ -6648,7 +6668,9 @@ export interface RpcMethods {
   'display.thumbnail': { params: ProfileParams; result: DisplayThumbnailResult }
   /** Stage a non-image file into the session workspace and hand back its @file: ref. */
   'file.attach': { params: FileAttachParams; result: FileAttachResult }
-  /** Make a managed folder: a new directory under the folders location, registered as a project. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name. */
+  /** Where folders.create would put a new project's folder, and what it would do there. Makes nothing. */
+  'folders.check': { params: FoldersCheckParams; result: FoldersCheckResult }
+  /** Make a project with its folder: a new directory under the folders location, or the folder at path. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name. */
   'folders.create': { params: FoldersCreateParams; result: FoldersCreateResult }
   /** Delete a managed folder. With delete_files, once its disk folder is checked (only the directory Athena made under the location it was made in; anything else is refused before any chat is touched): its chats (an open one is closed, then each is deleted as session.delete does), then the disk folder. */
   'folders.delete': { params: FoldersDeleteParams; result: FoldersDeleteResult }
@@ -6656,13 +6678,13 @@ export interface RpcMethods {
   'folders.files.add': { params: FoldersFilesAddParams; result: FoldersFilesAddResult }
   /** A managed folder's files and whether its disk folder is there. Makes files/ again when only it is missing; never makes the disk folder. */
   'folders.files.list': { params: FoldersFilesParams; result: FoldersFilesResult }
-  /** Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063). */
+  /** Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063), and so is every file of a folder with had_files. */
   'folders.files.remove': { params: FoldersFilesRemoveParams; result: FoldersFilesResult }
   /** A managed folder's instructions, from the project store (never read back from the context file). */
   'folders.instructions.get': { params: FoldersFilesParams; result: FoldersInstructionsResult }
   /** Store a managed folder's instructions and write its context file again; open chats keep their prompt. Refused (5063) when too long (data.reason instructions_too_long) or when hermes would drop the whole context file for them (data.reason instructions_blocked, data.findings, data.line: the first line that matches on its own). */
   'folders.instructions.set': { params: FoldersInstructionsSetParams; result: FoldersInstructionsResult }
-  /** Every managed folder of the profile (the projects Athena made), oldest first. */
+  /** The folder of every project of the profile that has one, oldest project first. */
   'folders.list': { params: ProfileParams; result: FoldersListResult }
   /** "Where project folders are kept": the location new folders are made in, and who set it. */
   'folders.location': { params: ProfileParams; result: FoldersLocationInfo }
@@ -7150,6 +7172,7 @@ export const RPC_METHODS = [
   'display.switchSandboxImage',
   'display.thumbnail',
   'file.attach',
+  'folders.check',
   'folders.create',
   'folders.delete',
   'folders.files.add',

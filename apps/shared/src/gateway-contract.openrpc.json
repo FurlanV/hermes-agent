@@ -997,8 +997,26 @@
       }
     },
     {
+      "name": "folders.check",
+      "summary": "Where folders.create would put a new project's folder, and what it would do there. Makes nothing.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersCheckParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersCheckResult"
+        }
+      }
+    },
+    {
       "name": "folders.create",
-      "summary": "Make a managed folder: a new directory under the folders location, registered as a project. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name.",
+      "summary": "Make a project with its folder: a new directory under the folders location, or the folder at path. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name.",
       "params": [
         {
           "name": "params",
@@ -1070,7 +1088,7 @@
     },
     {
       "name": "folders.files.remove",
-      "summary": "Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063).",
+      "summary": "Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063), and so is every file of a folder with had_files.",
       "params": [
         {
           "name": "params",
@@ -1124,7 +1142,7 @@
     },
     {
       "name": "folders.list",
-      "summary": "Every managed folder of the profile (the projects Athena made), oldest first.",
+      "summary": "The folder of every project of the profile that has one, oldest project first.",
       "params": [
         {
           "name": "params",
@@ -19528,9 +19546,98 @@
         "title": "FolderTextInfo",
         "type": "object"
       },
+      "FoldersCheckParams": {
+        "additionalProperties": false,
+        "description": "``name``: the new project's. ``path``: the folder the user typed or picked; without it, the one the backend would\nmake for ``name``.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          }
+        },
+        "title": "FoldersCheckParams",
+        "type": "object"
+      },
+      "FoldersCheckResult": {
+        "additionalProperties": false,
+        "description": "``state``: ``new``, ``empty`` or ``files`` (``ok``), else why not: ``project``, ``too_high``, ``athena``,\n``not_full``, ``not_a_folder``, ``bad_name``, ``unwritable``, ``location_unwritable``, ``location_locked``, or\n``no_name`` (nothing to check yet). ``line`` says it to the user. ``path``: the folder as the user reads it.\n``location``, ``location_path``, ``locked``: as ``folders.location``.",
+        "properties": {
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "location_path": {
+            "title": "Location Path",
+            "type": "string"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "ok",
+          "path",
+          "line",
+          "location",
+          "location_path",
+          "locked"
+        ],
+        "title": "FoldersCheckResult",
+        "type": "object"
+      },
       "FoldersCreateParams": {
         "additionalProperties": false,
-        "description": "The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one\nfolder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` /\n``board_slug`` are refused (5063). ``location`` overrides where the folder is made, unless an\nadministrator locked it.",
+        "description": "The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one\nfolder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` /\n``board_slug`` are refused (5063). ``path`` is the project's folder itself, new or there already, as\n``folders.check`` judges it (data.reason ``path_<state>`` when it is refused). Without it the backend names a new\nfolder under ``location`` or the setting. An administrator's lock refuses both.",
         "properties": {
           "profile": {
             "anyOf": [
@@ -19600,6 +19707,18 @@
             ],
             "default": null,
             "title": "Location"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
           },
           "folders": {
             "anyOf": [
@@ -19815,6 +19934,11 @@
             "title": "Files",
             "type": "array"
           },
+          "more": {
+            "default": false,
+            "title": "More",
+            "type": "boolean"
+          },
           "added": {
             "items": {
               "$ref": "#/components/schemas/FolderFileInfo"
@@ -19842,7 +19966,7 @@
       },
       "FoldersFilesParams": {
         "additionalProperties": false,
-        "description": "``id``: the project id of a managed folder. A project made from an existing disk folder is refused.",
+        "description": "``id``: the project's id. A project with no folder is refused.",
         "properties": {
           "profile": {
             "anyOf": [
@@ -19901,7 +20025,7 @@
       },
       "FoldersFilesResult": {
         "additionalProperties": false,
-        "description": "``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``:\nevery file under ``files/``, sub-folders included, each with its path from there; hidden files and links\nleading outside are left out.",
+        "description": "``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``:\nevery file under ``files/``, sub-folders included, each with its path from there; hidden files and links\nleading outside are left out. For a folder with ``had_files``: the folder's own files, and ``more`` when only the\nfirst of them are listed.",
         "properties": {
           "folder": {
             "$ref": "#/components/schemas/ManagedFolderInfo"
@@ -19916,6 +20040,11 @@
             },
             "title": "Files",
             "type": "array"
+          },
+          "more": {
+            "default": false,
+            "title": "More",
+            "type": "boolean"
           }
         },
         "required": [
@@ -24621,7 +24750,7 @@
       },
       "ManagedFolderInfo": {
         "additionalProperties": false,
-        "description": "``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one managed folder.",
+        "description": "``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one project's folder. ``had_files``: Athena did not\nmake it, so it writes nothing there but the files the user adds, and removes nothing (F37 slice 32).",
         "properties": {
           "project_id": {
             "title": "Project Id",
@@ -24638,13 +24767,18 @@
           "created_at": {
             "title": "Created At",
             "type": "integer"
+          },
+          "had_files": {
+            "title": "Had Files",
+            "type": "boolean"
           }
         },
         "required": [
           "project_id",
           "path",
           "location",
-          "created_at"
+          "created_at",
+          "had_files"
         ],
         "title": "ManagedFolderInfo",
         "type": "object"

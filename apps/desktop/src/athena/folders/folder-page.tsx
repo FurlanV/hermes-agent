@@ -5,8 +5,8 @@
  *   there only while Athena's folders are on (`$athenaFoldersOn`); its entry `route:/folder` is on row F18. With the
  *   row off, or in a stock build, the path is not there and the router goes to a new chat.
  * - **How it opens.** Opening a managed folder in the left panel enters it as upstream does and, through one hook in
- *   upstream's sidebar (`onEnterProject`), calls `openFolderPage(id)`. A project made from an existing disk folder
- *   has no page: `openFolderPage` does nothing for it.
+ *   upstream's sidebar (`onEnterProject`), calls `openFolderPage(id)`. A project on a folder that had files (F37
+ *   slice 32) has the page too while the Athena look is on: it lists that folder's own files, with no Remove.
  * - **What it shows.** The folder's name, its disk folder's path, "New chat" (a chat in the folder's disk folder,
  *   upstream's `requestStartWorkSession`), "Add files" (`pickFilesForFolder`) and the file list: every file under
  *   `files/` with its path from there, size and date, and Remove; a document being converted to text, or one that
@@ -35,7 +35,7 @@ import { $projects, deleteProject, requestStartWorkSession } from '@/store/proje
 import { requestRoute } from '@/store/recovery-requests'
 
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
-import { useAthenaLook } from '../look/look'
+import { $athenaLook, useAthenaLook } from '../look/look'
 
 import { formatFileDate, formatFileSize } from './file-details'
 import { FileTextMark, useTextCopyRefresh } from './file-text'
@@ -52,7 +52,7 @@ import {
 import { folderGone } from './folder-gone'
 import { FolderInstructions } from './folder-instructions'
 import { $athenaFoldersOn, athenaFoldersActive } from './gate'
-import { ProjectLayout } from './project-layout'
+import { PROJECT_PAGE, ProjectLayout } from './project-layout'
 import { $managedFolders, isManagedFolder, refreshManagedFolders } from './store'
 
 export { FOLDER_PAGE_ROUTE, formatFileSize }
@@ -66,6 +66,7 @@ export const FOLDER_PAGE_TEXT = {
   missingHint:
     'It was moved or deleted outside Athena. Put it back to use the project again, or remove the project: its chats stay listed, and nothing on disk is deleted.',
   missingTitle: 'This project’s folder is missing',
+  more: PROJECT_PAGE.more,
   newChat: 'New chat',
   notAFolder: 'This project has no page.',
   onDisk: 'On disk',
@@ -107,7 +108,7 @@ export async function openFolderPage(projectId: string): Promise<boolean> {
 
 // ── the page ────────────────────────────────────────────────────────────────
 
-function FileRow({ file, onRemove }: { file: FolderFileInfo; onRemove: () => void }) {
+function FileRow({ file, onRemove }: { file: FolderFileInfo; onRemove?: () => void }) {
   const folder = file.path.includes('/') ? file.path.slice(0, file.path.length - file.name.length) : ''
 
   return (
@@ -125,9 +126,11 @@ function FileRow({ file, onRemove }: { file: FolderFileInfo; onRemove: () => voi
       <span className="w-40 shrink-0 text-right text-label text-(--ui-text-tertiary)">
         {formatFileDate(file.modified)}
       </span>
-      <Button aria-label={`${FOLDER_PAGE_TEXT.remove} ${file.path}`} onClick={onRemove} size="sm" variant="ghost">
-        {FOLDER_PAGE_TEXT.remove}
-      </Button>
+      {onRemove ? (
+        <Button aria-label={`${FOLDER_PAGE_TEXT.remove} ${file.path}`} onClick={onRemove} size="sm" variant="ghost">
+          {FOLDER_PAGE_TEXT.remove}
+        </Button>
+      ) : null}
     </li>
   )
 }
@@ -216,9 +219,14 @@ function FileList({ projectId, view }: { projectId: string; view: FolderFilesVie
     <>
       <ul className="grid" data-testid="athena-folder-files">
         {view.files.map(file => (
-          <FileRow file={file} key={file.path} onRemove={() => setRemoving(file)} />
+          <FileRow
+            file={file}
+            key={file.path}
+            onRemove={view.folder.had_files ? undefined : () => setRemoving(file)}
+          />
         ))}
       </ul>
+      {view.more ? <p className="text-label text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.more}</p> : null}
       <RemoveFileDialog file={removing} onClose={() => setRemoving(null)} projectId={projectId} />
     </>
   )
@@ -401,9 +409,16 @@ export function installFolderPages(): () => void {
 
   const offProjects = $projects.listen(refresh)
 
+  // Which projects have a page follows the look (`refreshManagedFolders`).
+  const offLook = $athenaLook.listen(() => {
+    lastIds = ''
+    refresh()
+  })
+
   return () => {
     offGate()
     offProjects()
+    offLook()
     remove?.()
     remove = null
   }

@@ -2,7 +2,8 @@
 
 Reads the text out of the modules whose errors reach the Desktop. The Desktop's own text is checked the same way by
 ``apps/desktop/src/athena/folders/project-words.test.ts``. What the agent reads (the context file, the notes and the
-``desktop_project`` tool: ``athena_folder_context``, ``_notes``, ``_agent``) is not checked here."""
+``desktop_project`` tool: ``athena_folder_context``, ``_notes``, ``_agent``) is not checked here, and neither is
+``athena_folder_place``: each line of it is about the folder on disk the user typed or picked."""
 
 from __future__ import annotations
 
@@ -23,7 +24,8 @@ MODULES = [
     "tui_gateway/methods_folders.py",
 ]
 DISK_FOLDER = re.compile(
-    r"\bproject's folder\b|\bproject folders?\b|\bwhose folder\b|\b(?:an existing|a|its one) folder\b", re.IGNORECASE)
+    r"\bproject's folder\b|\bproject folders?\b|\bwhose folder\b|\b(?:an existing|a|its one|no) folder\b"
+    r"|\bthis folder belongs to\b", re.IGNORECASE)
 """What "folder" may mean: the folder on disk."""
 
 

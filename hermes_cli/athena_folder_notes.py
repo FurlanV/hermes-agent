@@ -145,16 +145,19 @@ def _folder_name(conn, project_id: str) -> str:
 def _added_text(conn, folder, paths: list[str]) -> str:
     """The note for files uploaded since the chat's last message; ``""`` when none of them is on disk now."""
     from hermes_cli import athena_folder_files as aff
-    from hermes_cli.athena_folder_context import entry_lines
+    from hermes_cli.athena_folder_context import ContextEntry, entry_lines
     from hermes_cli.athena_folder_texts import context_entries
-    files = [f for f in (aff.find_file(folder.path, p) for p in paths) if f is not None]
+    files = [f for f in (aff.find_file(folder.path, p, folder.had_files) for p in paths) if f is not None]
     if not files:
         return ""
-    lines, left_out = entry_lines(context_entries(conn, folder, files), NOTE_LIMIT - 400)
+    entries = ([ContextEntry(f.path, int(f.size), root="") for f in files] if folder.had_files
+               else context_entries(conn, folder, files))
+    lines, left_out = entry_lines(entries, NOTE_LIMIT - 400)
     if len(files) == 1 and lines:
         body = f"File added to this folder: {lines[0][2:]}. Read it with your file tools when a question needs it."
     else:
-        more = f"\n{left_out} more files were added. List `files/` to see every file." if left_out else ""
+        where = "the working folder" if folder.had_files else "`files/`"
+        more = f"\n{left_out} more files were added. List {where} to see every file." if left_out else ""
         body = ("Files added to this folder:\n" + "\n".join(lines) + more
                 + "\nRead them with your file tools when a question needs them.")
     return _system_note(body)

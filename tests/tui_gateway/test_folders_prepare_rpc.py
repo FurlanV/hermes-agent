@@ -68,12 +68,11 @@ def test_a_gone_disk_folder_is_reported_and_not_made_again(athena_on, tmp_path):
     assert not os.path.exists(folder["path"])
 
 
-def test_a_project_made_from_an_existing_disk_folder_is_refused(athena_on, tmp_path):
+def test_nothing_is_written_in_a_project_made_from_an_existing_disk_folder(athena_on, tmp_path):
     mine = tmp_path / "mine"
     mine.mkdir()
     project = _call("projects.create", {"name": "Mine", "folders": [str(mine)]})["project"]
-    resp = server._methods["folders.prepare"](1, {"id": project["id"]})
-    assert resp["error"]["code"] == 5063
+    assert _call("folders.prepare", {"id": project["id"]})["status"] == "ok"
     assert os.listdir(mine) == []
 
 

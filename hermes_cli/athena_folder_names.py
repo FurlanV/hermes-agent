@@ -40,10 +40,15 @@ def _cut(name: str, limit: int) -> str:
     return name[:limit].rstrip(_EDGE_STRIP)
 
 
+def is_reserved(name: str) -> bool:
+    """Whether Windows keeps ``name`` for a device: it reserves the stem before the first dot."""
+    return bool(_RESERVED.match(name.partition(".")[0].rstrip(" ")))
+
+
 def _unreserved(name: str) -> str:
-    """``CON`` → ``CON_``, ``con.txt`` → ``con_.txt``: Windows reserves the stem before the first dot."""
+    """``CON`` → ``CON_``, ``con.txt`` → ``con_.txt``."""
     stem, dot, rest = name.partition(".")
-    return f"{stem}_{dot}{rest}" if _RESERVED.match(stem.rstrip(" ")) else name
+    return f"{stem}_{dot}{rest}" if is_reserved(name) else name
 
 
 def safe_dir_name(name: str) -> str:

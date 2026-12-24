@@ -1,4 +1,4 @@
-"""Athena folders (``folders.*``, F18): projects whose disk folder the backend makes and owns.
+"""Athena folders (``folders.*``, F18): projects whose disk folder the backend makes, or uses where it is.
 
 Added by the Athena fork beside ``projects.*`` (``projects_pets.py``); no ``projects.*`` method
 changes. The Athena Desktop calls these only with feature row F18 on, and its JSON-RPC seam
@@ -15,19 +15,22 @@ from .registry import method
 
 
 class ManagedFolderInfo(Result):
-    """``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one managed folder."""
+    """``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one project's folder. ``had_files``: Athena did not
+    make it, so it writes nothing there but the files the user adds, and removes nothing (F37 slice 32)."""
 
     project_id: str
     path: str
     location: str
     created_at: int
+    had_files: bool
 
 
 class FoldersCreateParams(ProfileParams):
     """The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one
     folder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` /
-    ``board_slug`` are refused (5063). ``location`` overrides where the folder is made, unless an
-    administrator locked it."""
+    ``board_slug`` are refused (5063). ``path`` is the project's folder itself, new or there already, as
+    ``folders.check`` judges it (data.reason ``path_<state>`` when it is refused). Without it the backend names a new
+    folder under ``location`` or the setting. An administrator's lock refuses both."""
 
     name: str
     description: str | None = None
@@ -35,6 +38,7 @@ class FoldersCreateParams(ProfileParams):
     color: str | None = None
     use: bool = False
     location: str | None = None
+    path: str | None = None
     folders: list[str] | None = None
     primary_path: str | None = None
     slug: str | None = None
@@ -47,8 +51,35 @@ class FoldersCreateResult(Result):
 
 
 method("folders.create", params=FoldersCreateParams, result=FoldersCreateResult,
-       doc="Make a managed folder: a new directory under the folders location, registered as a project. An "
+       doc="Make a project with its folder: a new directory under the folders location, or the folder at path. An "
            "unwritable location answers 5063 with data.reason location_unwritable and the setting's name.")
+
+
+class FoldersCheckParams(ProfileParams):
+    """``name``: the new project's. ``path``: the folder the user typed or picked; without it, the one the backend would
+    make for ``name``."""
+
+    name: str | None = None
+    path: str | None = None
+
+
+class FoldersCheckResult(Result):
+    """``state``: ``new``, ``empty`` or ``files`` (``ok``), else why not: ``project``, ``too_high``, ``athena``,
+    ``not_full``, ``not_a_folder``, ``bad_name``, ``unwritable``, ``location_unwritable``, ``location_locked``, or
+    ``no_name`` (nothing to check yet). ``line`` says it to the user. ``path``: the folder as the user reads it.
+    ``location``, ``location_path``, ``locked``: as ``folders.location``."""
+
+    state: str
+    ok: bool
+    path: str
+    line: str
+    location: str
+    location_path: str
+    locked: bool
+
+
+method("folders.check", params=FoldersCheckParams, result=FoldersCheckResult,
+       doc="Where folders.create would put a new project's folder, and what it would do there. Makes nothing.")
 
 
 class FoldersListResult(Result):
@@ -56,7 +87,7 @@ class FoldersListResult(Result):
 
 
 method("folders.list", params=ProfileParams, result=FoldersListResult,
-       doc="Every managed folder of the profile (the projects Athena made), oldest first.")
+       doc="The folder of every project of the profile that has one, oldest project first.")
 
 
 class FoldersLocationInfo(Result):
@@ -116,7 +147,7 @@ class FolderFailedCopy(Result):
 
 
 class FoldersFilesParams(ProfileParams):
-    """``id``: the project id of a managed folder. A project made from an existing disk folder is refused."""
+    """``id``: the project's id. A project with no folder is refused."""
 
     id: str
 
@@ -124,11 +155,13 @@ class FoldersFilesParams(ProfileParams):
 class FoldersFilesResult(Result):
     """``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``:
     every file under ``files/``, sub-folders included, each with its path from there; hidden files and links
-    leading outside are left out."""
+    leading outside are left out. For a folder with ``had_files``: the folder's own files, and ``more`` when only the
+    first of them are listed."""
 
     folder: ManagedFolderInfo
     status: str
     files: list[FolderFileInfo]
+    more: bool = False
 
 
 method("folders.files.list", params=FoldersFilesParams, result=FoldersFilesResult,
@@ -168,7 +201,7 @@ class FoldersFilesRemoveParams(FoldersFilesParams):
 
 method("folders.files.remove", params=FoldersFilesRemoveParams, result=FoldersFilesResult,
        doc="Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a "
-           "link leading outside is refused (5063).")
+           "link leading outside is refused (5063), and so is every file of a folder with had_files.")
 
 
 class FoldersDeleteParams(FoldersFilesParams):

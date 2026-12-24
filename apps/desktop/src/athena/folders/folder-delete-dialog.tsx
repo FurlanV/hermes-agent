@@ -1,6 +1,7 @@
 /**
  * F18, project folders: the delete of a managed folder (slice 13). `useFolderMenu` (`folder-menu.tsx`) mounts it in
- * place of upstream's confirm for a managed folder; a project made from an existing disk folder keeps upstream's.
+ * place of upstream's confirm for a project with a page. One whose folder had files before the project (F37 slice 32)
+ * is not asked about them: Athena never deletes that folder.
  * "Also delete its files and chats" unticked removes the project only (the disk folder and the chats stay, and the
  * chats are listed under Home); ticked also deletes the chats and the disk folder (`deleteFolder`).
  */
@@ -41,7 +42,8 @@ export function FolderDeleteDialog({
   project: SidebarProjectTree
 }) {
   const [withFiles, setWithFiles] = useState(false)
-  const path = useStore($managedFolders).get(project.id)?.path ?? project.path ?? ''
+  const folder = useStore($managedFolders).get(project.id)
+  const path = folder?.path ?? project.path ?? ''
   const { pathname, search } = useLocation()
   const onItsPage = pathname === FOLDER_PAGE_ROUTE && new URLSearchParams(search).get('id') === project.id
 
@@ -65,14 +67,19 @@ export function FolderDeleteDialog({
       open={open}
       title={DELETE_TEXT.title(project.label)}
     >
-      <label className="flex items-center gap-2 text-body was-14px text-foreground" data-testid="athena-folder-delete-files">
-        <Checkbox
-          aria-label={DELETE_TEXT.also}
-          checked={withFiles}
-          onCheckedChange={value => setWithFiles(value === true)}
-        />
-        <span>{DELETE_TEXT.also}</span>
-      </label>
+      {folder?.had_files ? null : (
+        <label
+          className="flex items-center gap-2 text-body was-14px text-foreground"
+          data-testid="athena-folder-delete-files"
+        >
+          <Checkbox
+            aria-label={DELETE_TEXT.also}
+            checked={withFiles}
+            onCheckedChange={value => setWithFiles(value === true)}
+          />
+          <span>{DELETE_TEXT.also}</span>
+        </label>
+      )}
     </ConfirmDialog>
   )
 }

@@ -2,9 +2,9 @@
  * F18, project folders: a managed folder in upstream's project menu (slices 08, 13). The left panel's words are
  * upstream's own: it says "project", in every language (F24 slice 02).
  *
- * - `useFolderMenu(project, onDeleted)`: for a managed folder, "Add files…" first in its menu (kebab and right-click,
- *   `project-menu.tsx`), and its delete asks whether its files and chats go too (`FolderDeleteDialog`). A project made
- *   from an existing disk folder, and every project while Athena's folders are off, keep upstream's menu.
+ * - `useFolderMenu(project, onDeleted)`: for a project with a page (`isManagedFolder`), "Add files…" first in its menu (kebab and right-click,
+ *   `project-menu.tsx`), and its delete asks whether its files and chats go too (`FolderDeleteDialog`). Any other
+ *   project, and every project while Athena's folders are off, keeps upstream's menu.
  */
 
 import { useStore } from '@nanostores/react'
@@ -23,7 +23,7 @@ export const FOLDER_MENU_TEXT = {
   addFiles: `${FILES_TEXT.addFiles}…`
 } as const
 
-/** Whether this project is a folder Athena made, with Athena's folders on. */
+/** Whether this project has a page (`isManagedFolder`), with Athena's folders on. */
 export function useManagedFolder(projectId: string): boolean {
   const on = useAthenaFolders()
   const managed = useStore($managedFolders)

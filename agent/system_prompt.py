@@ -28,6 +28,7 @@ from agent.prompt_builder import (
 )
 from agent import prompt_builder as _pb
 from hermes_cli import athena_brand
+from hermes_cli.athena_folder_sync import project_prompt
 from agent.runtime_cwd import resolve_agent_cwd, resolve_context_cwd
 from hermes_constants import get_default_hermes_root, get_hermes_home
 from utils import is_truthy_value
@@ -764,7 +765,8 @@ def _context_files_part(agent: Any, ctx_len: Optional[int], soul_loaded: bool) -
     cwd = resolve_context_cwd(include_session_override=not launch_artifact)
     return [_pb.build_context_files_prompt(
         cwd=cwd, skip_soul=soul_loaded, context_length=ctx_len,
-        allow_install_tree_fallback=agent.platform in ("cli", "tui"), home_override=_agent_home(agent))]
+        allow_install_tree_fallback=agent.platform in ("cli", "tui"), home_override=_agent_home(agent)),
+        project_prompt(cwd)]  # Athena (F37 slice 32): a project whose folder is the user's own; "" elsewhere
 
 
 def _join_tier(parts: list[Optional[str]]) -> str:

@@ -151,6 +151,13 @@ def location_for_new_folder(requested: Optional[str] = None,
     return _here(asked, "user", False, current.default)
 
 
+def refuse_other_path(current: FoldersLocation, path: Optional[str], given: Optional[str]) -> None:
+    """While an administrator locked the location, a project's folder is ``given``, the one Athena picks there:
+    refuses any other ``path`` (:class:`FolderLocationLocked`)."""
+    if path is None or given is None or os.path.normcase(path) != os.path.normcase(given):
+        raise FolderLocationLocked(_locked_message(current), location=current.location, source="admin")
+
+
 def set_user_location(location: Optional[str]) -> FoldersLocation:
     """Store the user's choice (``None`` or empty: back to the default) and return what is in force.
     A value that is not a full path once ``~`` is expanded is refused (``ValueError``), and so is any

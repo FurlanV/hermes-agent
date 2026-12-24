@@ -86,10 +86,10 @@ def get_instructions(conn, project_id: str) -> str:
 
 def set_instructions(conn, project_id: str, text: Any) -> str:
     """Store the folder's instructions (normalized and checked, :func:`check`) and return them as stored; empty text
-    removes them. Only for a managed folder (``ValueError`` otherwise)."""
+    removes them. Only for a project with a folder (``ValueError`` otherwise)."""
     from hermes_cli import athena_folders as af
-    if af.managed_folder(conn, project_id) is None:
-        raise ValueError("Only projects whose folder Athena made have instructions.")
+    if af.project_folder(conn, project_id) is None:
+        raise ValueError("This project has no folder, so it has no instructions.")
     value = normalize(text)
     check(value)
     ensure_schema(conn)

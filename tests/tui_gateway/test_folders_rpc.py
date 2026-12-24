@@ -51,7 +51,8 @@ def test_projects_create_is_unchanged_and_not_managed(tmp_path):
     mine.mkdir()
     made = _call("projects.create", {"name": "Mine", "folders": [str(mine)]})["project"]
     assert made["primary_path"] == str(mine)
-    assert _call("folders.list")["folders"] == []
+    [folder] = _call("folders.list")["folders"]
+    assert (folder["project_id"], folder["path"], folder["had_files"]) == (made["id"], str(mine), True)
     assert os.listdir(mine) == []  # nothing written into a folder the user picked
 
 
