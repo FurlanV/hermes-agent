@@ -457,6 +457,12 @@ between rows, no box; under 30rem a row stacks. Refresh is an icon button with i
   (`src/components/chat/widget-shell.ts`): shared radius, the
   `--ui-widget-surface-background` fill, no border. Its actions sit *outside*
   the panel, below it. Don't give one widget its own radius or fill.
+- **Job card** (Athena, row F37c, `src/athena/managed/job-card.tsx`) — a job the
+  agent started is a bordered surface where the call is: `rounded-2xl`, a
+  `--ui-stroke-tertiary` line, the widget fill. Its state is `JobStateTag`; its
+  buttons sit inside, at the right, because they act on that state. No progress
+  bar: the cluster knows a time limit, not how much is done. A state that is not
+  current says when it was read.
 - Bordered surfaces in the transcript (tables, fences, callouts, attachments)
   use `--ui-stroke-tertiary`. Not `border-border` — that's the app-wide
   default and reads too hot against the thread.

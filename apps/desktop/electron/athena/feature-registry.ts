@@ -699,6 +699,9 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // F37: the Athena look (src/athena/look). While it is on, <html> has `data-athena-look` and look.css applies; off, the
   // Desktop looks as it did before. No entries: the window asks the row's own flag, as for F36.
   row('F37', 'keep', 'Appearance', 'The Athena look'),
+  // F37c: a job started from a chat is a card in it (src/athena/managed/job-card.tsx). Independent of F37. No entries:
+  // the window asks the row's own flag.
+  row('F37c', 'keep', 'Chat', 'Job cards in the chat'),
   // F18: project folders. Two rows, both on by default; an admin can turn either off per role. The names are in
   // `project-folders-types.ts`. They sit before P10 so that P10, F28, F27, F23, F19 and F20 stay the last rows.
   // F18p is upstream's Projects as the fork ships it: every project JSON-RPC (`rpc:projects.*`, refused at the

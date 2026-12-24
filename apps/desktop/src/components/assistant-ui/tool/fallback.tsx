@@ -18,6 +18,8 @@ import {
 } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
+import { jobCallOf } from '@/athena/managed/job-calls'
+import { $jobCardsOn } from '@/athena/managed/job-cards-row'
 import { AnsiText } from '@/components/assistant-ui/ansi-text'
 import { MarkdownImage } from '@/components/assistant-ui/markdown-text'
 import { SET_THEME_TOOL, setThemeCall } from '@/components/assistant-ui/theme-picker/args'
@@ -1100,6 +1102,7 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
   startIndex
 }) => {
   const showToolActivity = useStore($showToolActivity)
+  const jobCards = useStore($jobCardsOn)
 
   // Joined rather than returned as an array: assistant-ui compares selector
   // results with `Object.is` and re-runs them on every store update, so a
@@ -1107,7 +1110,14 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
   const toolNameKey = useAuiState(state =>
     state.message.parts
       .slice(Math.max(0, startIndex), endIndex + 1)
-      .map(part => (part.type === 'tool-call' ? toolGroupKey(part.toolName, part.args) : ''))
+      .map(part =>
+        part.type !== 'tool-call'
+          ? ''
+          : // Athena: a job the agent started is a card of its own (F37 slice 20).
+            jobCards && jobCallOf(part)
+            ? CONNECTION_CARD_KEY
+            : toolGroupKey(part.toolName, part.args)
+      )
       .join('\u0000')
   )
 

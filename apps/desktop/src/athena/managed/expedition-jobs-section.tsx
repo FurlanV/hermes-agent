@@ -118,7 +118,7 @@ export const EXPEDITION_RUN_STATE_WORDS: Readonly<Record<ExpeditionRunState, str
 }
 
 /** A run's state as the mark both tables share (F36 slice 17); null: the word alone. */
-const RUN_LOOKS: Readonly<Record<ExpeditionRunState, JobLook | null>> = {
+export const RUN_LOOKS: Readonly<Record<ExpeditionRunState, JobLook | null>> = {
   failed: 'failed',
   running: 'running',
   scheduling: 'waiting',

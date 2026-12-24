@@ -10,6 +10,9 @@ import { useStore } from '@nanostores/react'
 import { type ComponentProps, type FC, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
+import { jobCallOf } from '@/athena/managed/job-calls'
+import { JobCard } from '@/athena/managed/job-card'
+import { $jobCardsOn } from '@/athena/managed/job-cards-row'
 import { gateInstallCard } from '@/athena/managed/tool-installs'
 import { CatalogInstallTool } from '@/components/assistant-ui/catalog-install-tool'
 import { ClarifyTool } from '@/components/assistant-ui/clarify'
@@ -152,6 +155,7 @@ const failedCallNeedsUser = (part: TimelineToolCallProps): boolean => {
 
 const ChainToolFallback: FC<TimelineToolCallProps> = props => {
   const showToolActivity = useStore($showToolActivity)
+  const jobCall = useStore($jobCardsOn) ? jobCallOf(props) : null
 
   // todo parts are hoisted to a dedicated panel above the message content.
   if (isTodoToolName(props.toolName)) {
@@ -175,6 +179,18 @@ const ChainToolFallback: FC<TimelineToolCallProps> = props => {
   // narrating its own tapback. Failures still render so they're debuggable.
   if (props.toolName === 'react_to_message' && !props.isError) {
     return null
+  }
+
+  // Athena: a job the agent started is a card with its state (F37 slice 20).
+  if (jobCall) {
+    return (
+      <JobCard
+        before={
+          <TimelineTimestamp className="mb-0.5 block" completedAt={props.completedAt} timestamp={props.timestamp} />
+        }
+        call={jobCall}
+      />
+    )
   }
 
   if (isCardToolName(props.toolName)) {

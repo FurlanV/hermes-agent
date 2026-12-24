@@ -93,7 +93,7 @@ export function hpcEndState(lines: readonly HpcAccountedJob[]): { exitCode: stri
 }
 
 /** States a job is still in, in the accounting: it has not ended, whatever the queue said. */
-const NOT_ENDED = new Set(['PENDING', 'RUNNING', 'REQUEUED', 'RESIZING', 'SUSPENDED', 'COMPLETING'])
+export const NOT_ENDED = new Set(['PENDING', 'RUNNING', 'REQUEUED', 'RESIZING', 'SUSPENDED', 'COMPLETING'])
 
 export class HpcJobWatch {
   private readonly now: () => number

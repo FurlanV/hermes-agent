@@ -33,8 +33,9 @@ import { hpcDeniedPaths } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { hpcFactsOn } from './hpc-facts'
 import { athenaQueued } from './hpc-job-list'
-import { hpcEndState } from './hpc-job-watch'
-import { readHpcKeptJobs } from './hpc-jobs'
+import { hpcJobArray } from './hpc-job-types'
+import { hpcEndState, NOT_ENDED } from './hpc-job-watch'
+import { type HpcKeptJob, readHpcKeptJobs } from './hpc-jobs'
 import { type HpcAccountedJob, type HpcJobsRead, type HpcQueuedJob, readHpcJobs } from './hpc-queue'
 import type { HpcShell } from './hpc-shell'
 import { hpcViewJobCancel, hpcViewJobOutput } from './hpc-view-job'
@@ -45,7 +46,9 @@ import {
   HPC_VIEW_JOBS_DAYS,
   HPC_VIEW_JOBS_KEPT_MS,
   type HpcViewJob,
+  type HpcViewJobEnd,
   type HpcViewJobsResult,
+  type HpcViewTask,
   sortHpcViewJobs
 } from './hpc-view-types'
 import { HPC_WAIT_SENTENCES, hpcWaitKind } from './hpc-wait-reasons'
@@ -122,6 +125,62 @@ function byJob<T extends { jobId: string }>(lines: readonly T[]): Map<string, T[
   return jobs
 }
 
+/** An exit code worth telling: not success, and one Slurm wrote. */
+const failedExit = (exitCode: string): { exitCode?: string } =>
+  /^\d+:\d+$/.test(exitCode) && exitCode !== '0:0' ? { exitCode } : {}
+
+/** How many tasks a line of the queue is: `1234_[6-9%2]` is four. Null: Slurm cut the list (`1234_[1,3,...]`). */
+function queuedTasks(id: string): null | number {
+  const list = /_\[([^\]]*)\]?$/.exec(id)?.[1]
+
+  if (list === undefined) {
+    return 1
+  }
+
+  const tasks = hpcJobArray(list.replace(/%\d+$/, ''))
+
+  return tasks && typeof tasks === 'object' ? tasks.tasks : null
+}
+
+/**
+ * An array's tasks for the job's card in its chat (F37 slice 20): the queue's lines, and the accounting's for the tasks
+ * that ended. The accounting also lists the tasks that still run, which the queue's lines already are.
+ */
+function viewTasks(
+  queued: readonly HpcQueuedJob[],
+  accounted: readonly HpcAccountedJob[],
+  clean: (text: string) => string
+): HpcViewTask[] {
+  const listed = new Set(queued.map(line => line.id))
+
+  return [
+    ...queued.map(line => ({
+      count: queuedTasks(line.id),
+      elapsed: clean(line.elapsed),
+      id: line.id,
+      state: clean(line.state)
+    })),
+    ...accounted
+      .filter(line => !listed.has(line.id) && line.id !== line.jobId && !NOT_ENDED.has(line.state))
+      .map(line => ({
+        count: 1,
+        elapsed: clean(line.elapsed),
+        id: line.id,
+        state: clean(line.state),
+        ...failedExit(line.exitCode)
+      }))
+  ]
+}
+
+/** The ends main kept of the jobs Athena submitted that the list no longer has: older than its days. */
+export function hpcViewJobEnds(kept: readonly HpcKeptJob[], listed: ReadonlySet<string>): HpcViewJobEnd[] {
+  return kept.flatMap(job =>
+    job.ended && !listed.has(job.id) && Number.isFinite(Date.parse(job.ended.at))
+      ? [{ at: Date.parse(job.ended.at), id: job.id, state: job.ended.state, ...failedExit(job.ended.exitCode) }]
+      : []
+  )
+}
+
 /**
  * The rows of the list, from one read: one per job or array, the queue's first, then the accounting's jobs that
  * are no longer queued. `kept` is the jobs Athena submitted on this computer, each with its chat's id.
@@ -134,6 +193,7 @@ export function hpcViewJobRows(
 ): HpcViewJob[] {
   const ids = new Set(kept.keys())
   const queued = byJob<HpcQueuedJob>(read.queue ?? [])
+  const ended = byJob<HpcAccountedJob>(read.accounting ?? [])
   const rows: HpcViewJob[] = []
 
   for (const [id, lines] of queued) {
@@ -142,10 +202,11 @@ export function hpcViewJobRows(
     const waiting = lines.every(line => line.state === 'PENDING')
     // F23 slice 08: a sentence beside Slurm's reason, with row F23 on and a reason on the list.
     const kind = facts && waiting ? hpcWaitKind(lead.reason) : null
+    const array = lines.length > 1 || lines.some(line => line.id !== id)
 
     rows.push({
       account: clean(lead.account ?? ''),
-      array: lines.length > 1 || lines.some(line => line.id !== id),
+      array,
       athena: lines.some(line => athenaQueued(line, ids)),
       chat: kept.get(id) ?? null,
       elapsed: clean(lead.elapsed),
@@ -158,24 +219,29 @@ export function hpcViewJobRows(
       reason: waiting ? clean(waitReason(lead.reason)) : '',
       ...(kind ? { reasonKind: kind, reasonSentence: HPC_WAIT_SENTENCES[kind] } : {}),
       state: clean(sharedState(lines.map(line => line.state))),
+      ...(array ? { tasks: viewTasks(lines, ended.get(id) ?? [], clean) } : {}),
       timeLimit: clean(lead.timeLimit)
     })
   }
 
-  // The accounting also lists what is still queued: those are in the queue's rows.
-  const accounted = byJob<HpcAccountedJob>((read.accounting ?? []).filter(line => !queued.has(line.jobId)))
+  for (const [id, lines] of ended) {
+    // The accounting also lists what is still queued: those are in the queue's rows.
+    if (queued.has(id)) {
+      continue
+    }
 
-  for (const [id, lines] of accounted) {
     const lead = lines[0]!
+    const array = lines.length > 1 || lines.some(line => line.id !== id)
     const ends = lines.map(line => line.end).filter(end => /^\d{4}-\d\d-\d\d/.test(end))
 
     rows.push({
       account: clean(lead.account ?? ''),
-      array: lines.length > 1 || lines.some(line => line.id !== id),
+      array,
       athena: ids.has(id),
       chat: kept.get(id) ?? null,
       elapsed: clean(lead.elapsed),
       ended: ends.sort().at(-1) ?? '',
+      ...(array ? { tasks: viewTasks([], lines, clean) } : failedExit(lead.exitCode)),
       id,
       name: clean(lead.name),
       nodes: clean(lead.nodes ?? ''),
@@ -289,12 +355,16 @@ export class HpcViewJobs {
   private answer(read: HpcJobsRead, at: number): HpcViewJobsResult {
     const text = this.cluster.scrubber()
     // Read each time, so a job Athena submitted since the read is marked.
-    const kept = new Map(readHpcKeptJobs(this.options.athenaDir).map(job => [job.id, job.session || null]))
+    const athenas = readHpcKeptJobs(this.options.athenaDir)
+    const kept = new Map(athenas.map(job => [job.id, job.session || null]))
+    const jobs = hpcViewJobRows(read, kept, value => text.text(value), this.options.facts?.() ?? false)
+    const ended = hpcViewJobEnds(athenas, new Set(jobs.map(job => job.id)))
 
     return {
       accountingRead: read.accounting !== null,
       at,
-      jobs: hpcViewJobRows(read, kept, value => text.text(value), this.options.facts?.() ?? false),
+      ...(ended.length > 0 ? { ended } : {}),
+      jobs,
       ok: true,
       queueRead: read.queue !== null
     }

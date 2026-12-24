@@ -310,7 +310,15 @@ export function HpcJobCancel({ job, onCancel }: { job: HpcJobAsked; onCancel: Hp
  * The question before one job is cancelled (slice 07), held by the section: one for the table. It stays, and
  * reaches "Cancelled", when the job is no longer in the list.
  */
-export function HpcJobCancelConfirm({ job, onClose, open }: { job: HpcJobAsked; onClose: () => void; open: boolean }) {
+export function HpcJobCancelConfirm({
+  job,
+  onClose,
+  open
+}: {
+  job: Omit<HpcJobAsked, 'state'>
+  onClose: () => void
+  open: boolean
+}) {
   return (
     <ConfirmDialog
       busyLabel={HPC_JOBS.cancelling}

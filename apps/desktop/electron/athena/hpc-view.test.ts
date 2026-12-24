@@ -25,7 +25,7 @@ import { HPC_SCRUBBED } from './hpc-scrub'
 import { realHomeTouched, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { everyModel } from './hpc-socket.test-helper'
-import { hpcViewJobRows, installAthenaHpcView } from './hpc-view'
+import { hpcViewJobEnds, hpcViewJobRows, installAthenaHpcView } from './hpc-view'
 import {
   HPC_VIEW_CHANNELS,
   HPC_VIEW_JOBS_KEPT_MS,
@@ -635,5 +635,73 @@ describe('the rows of the list', () => {
     expect(hpcViewJobRows({ accounting: [accounted], queue: null }, new Map([['6', 'chat-9']]))).toMatchObject([
       { athena: true, chat: 'chat-9', ended: '', id: '6', phase: 'ended', state: 'NODE_FAIL' }
     ])
+  })
+
+  // F37 slice 20: what a job's card in its chat shows, from the same read.
+  test('an array has its tasks: those in the queue, and those that ended while others run', () => {
+    const line = (id: string, state: string) => ({
+      comment: '',
+      cpus: '1',
+      elapsed: '1:00',
+      id,
+      jobId: '7',
+      memory: '1G',
+      name: 'a',
+      partition: 'short',
+      reason: 'n1',
+      state,
+      timeLimit: '1:00:00'
+    })
+
+    const ended = (id: string, state: string, exitCode: string) => ({
+      ...line(id, state),
+      cpuTime: '',
+      end: 'Unknown',
+      exitCode,
+      maxMemory: '',
+      start: 'Unknown'
+    })
+
+    const read = {
+      accounting: [
+        ended('7_1', 'COMPLETED', '0:0'),
+        ended('7_2', 'FAILED', '1:0'),
+        // The accounting has the task that runs, and the ones that wait, too.
+        ended('7_3', 'RUNNING', '0:0'),
+        ended('7_4', 'RUNNING', '0:0'),
+        ended('7_[5-8%2]', 'PENDING', '0:0')
+      ],
+      queue: [line('7_3', 'RUNNING'), line('7_[5-8%2]', 'PENDING'), line('7_[9,11,...]', 'PENDING')]
+    }
+
+    expect(hpcViewJobRows(read, new Map())[0]!.tasks!.map(task => [task.id, task.state, task.count])).toEqual([
+      ['7_3', 'RUNNING', 1],
+      ['7_[5-8%2]', 'PENDING', 4],
+      ['7_[9,11,...]', 'PENDING', null],
+      ['7_1', 'COMPLETED', 1],
+      ['7_2', 'FAILED', 1]
+    ])
+    expect(hpcViewJobRows({ ...read, queue: [] }, new Map())[0]!.tasks!.find(task => task.id === '7_2')!.exitCode).toBe(
+      '1:0'
+    )
+    expect(
+      hpcViewJobRows({ accounting: [{ ...ended('6', 'FAILED', '2:0'), jobId: '6' }], queue: [] }, new Map())
+    ).toMatchObject([{ exitCode: '2:0', id: '6' }])
+  })
+
+  test('a job Athena submitted that is too old for the list comes with how main saw it end', () => {
+    const job = (id: string, end?: HpcKeptJob['ended']) => ({ id, ...(end ? { ended: end } : {}) }) as HpcKeptJob
+    const at = '2026-11-20T10:00:00.000Z'
+
+    expect(
+      hpcViewJobEnds(
+        [
+          job('5', { at, exitCode: '1:0', state: 'FAILED' }),
+          job('6'),
+          job('7', { at, exitCode: '0:0', state: 'COMPLETED' })
+        ],
+        new Set(['7'])
+      )
+    ).toEqual([{ at: Date.parse(at), exitCode: '1:0', id: '5', state: 'FAILED' }])
   })
 })

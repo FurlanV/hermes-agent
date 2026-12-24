@@ -76,6 +76,29 @@ export const HPC_VIEW_JOBS_KEPT_MS = 30_000
 /** `running`: in the queue and not waiting. `waiting`: every task waits. `ended`: no longer in the queue. */
 export type HpcViewJobPhase = 'ended' | 'running' | 'waiting'
 
+/** One task of an array, or the tasks of it that wait together (F37 slice 20). */
+export interface HpcViewTask {
+  /** As Slurm lists it: `1234_5`, or `1234_[6-9]` for tasks that wait. */
+  id: string
+  /** How many tasks this is; null when Slurm cut the list short, so it is not known. */
+  count: null | number
+  /** Slurm's word. */
+  state: string
+  elapsed: string
+  /** Slurm's exit code (`1:0`), for a task that ended with one other than `0:0`. */
+  exitCode?: string
+}
+
+/** How a job Athena submitted ended, as main kept it, when it is too old for the list (F37 slice 20). */
+export interface HpcViewJobEnd {
+  id: string
+  /** When main saw it (ms since the epoch). */
+  at: number
+  /** Slurm's word, or an array's count by state; empty when the accounting did not say. */
+  state: string
+  exitCode?: string
+}
+
 /** One job of the signed-in user's, or one array (all its tasks). */
 export interface HpcViewJob {
   /** The job's id, or the array's: what cancels it. */
@@ -102,6 +125,10 @@ export interface HpcViewJob {
   nodes: string
   /** Whether it is an array. */
   array: boolean
+  /** An array's tasks: those in the queue, and those that ended while others are still in it (F37 slice 20). */
+  tasks?: HpcViewTask[]
+  /** Slurm's exit code (`1:0`), for a job that ended with one other than `0:0`; absent for an array. */
+  exitCode?: string
   /** When it ended, as Slurm writes it (`2026-12-08T10:10:00`); empty while it is in the queue. */
   ended: string
   /** Whether Athena submitted it: an id main kept on this computer, or the Athena tag while it is queued. */
@@ -129,6 +156,8 @@ export type HpcViewJobsResult =
       at: number
       /** Running and waiting jobs first, then the ended ones, newest first. */
       jobs: HpcViewJob[]
+      /** The jobs Athena submitted that ended and are no longer in `jobs`; absent when there is none. */
+      ended?: HpcViewJobEnd[]
       ok: true
       /** False: the queue did not answer, so the running and waiting jobs are missing. */
       queueRead: boolean

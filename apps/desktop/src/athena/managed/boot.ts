@@ -35,6 +35,7 @@ import { installHpcStatusItem } from './hpc-status-item'
 import { installHpcTrashSection } from './hpc-trash-section'
 import { connectHpcView } from './hpc-view'
 import { installJobAttention } from './job-attention-rows'
+import { installJobRecords } from './job-records'
 import { installModelPolicy } from './model-policy'
 import { connectSettingsMenu } from './settings-menu'
 import { installSimpleModeItems } from './simple-mode-items'
@@ -84,6 +85,8 @@ installExpeditionPage()
 installExpeditionJobsSections()
 // F28 slice 36: the page's Agent sessions (End, Open chat) and Trash (the settings row's list) sections.
 installExpeditionSessionsSections()
+// F37 slice 20: what was last read of the jobs Athena submitted, for their cards in the chats, while row F37c is on.
+installJobRecords()
 // F28 slice 44: which open chats used Expedition (they continue only on models allowed for it; the dialog of F26
 // says so, as connectHpcModelRefusals takes Expedition's refusals too).
 connectExpeditionChats()

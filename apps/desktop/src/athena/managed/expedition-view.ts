@@ -84,9 +84,22 @@ export async function readExpeditionOverview(refresh = false): Promise<Expeditio
 export const readExpeditionJobs = (projectId: string): Promise<ExpeditionViewJobsResult | null> =>
   asked(api => api.jobs?.(projectId))
 
+/** The last run the user asked about, as main answered: the job's card in a chat takes its state from it (F37 slice 20). */
+export const $expeditionRunRead = atom<{
+  result: Extract<ExpeditionViewOutputResult, { status: 'run' }>
+  run: ExpeditionViewRun
+} | null>(null)
+
 /** One run: its state, why it failed, and the end of its output for a run of a job Athena created. */
-export const readExpeditionOutput = (run: ExpeditionViewRun): Promise<ExpeditionViewOutputResult | null> =>
-  asked(api => api.output?.(run))
+export async function readExpeditionOutput(run: ExpeditionViewRun): Promise<ExpeditionViewOutputResult | null> {
+  const result = await asked(api => api.output?.(run))
+
+  if (result?.status === 'run') {
+    $expeditionRunRead.set({ result, run })
+  }
+
+  return result
+}
 
 /** Bumped when what the page shows changed by the user's own act (a Stop): every section reads again at once. */
 export const $expeditionPageChanged = atom(0)

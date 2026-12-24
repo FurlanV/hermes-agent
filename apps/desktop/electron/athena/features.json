@@ -1146,6 +1146,14 @@
       "config_keys": []
     },
     {
+      "id": "F37c",
+      "mark": "keep",
+      "default": "on",
+      "area": "Chat",
+      "title": "Job cards in the chat",
+      "config_keys": []
+    },
+    {
       "id": "F18p",
       "mark": "keep",
       "default": "on",
