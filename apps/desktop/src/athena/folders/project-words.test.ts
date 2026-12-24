@@ -22,6 +22,7 @@ const DISK_FOLDER: readonly RegExp[] = [
   /\bproject[’']s folder\b/gi, // the project's folder
   /\bproject folders?\b/gi, // "Project folder", "Where project folders are kept"
   /\bwhose folder\b/gi,
+  /^Show \{\} in its folder$/g, // a file, in the Finder or Explorer
   /^Open folder$/g, // shows the project's folder in the Finder or Explorer
   /\b(an existing|a) folder\b/gi, // one on disk; a project is "a project"
   /\bthe folder \{\}/gi // the folder <path>

@@ -1,6 +1,6 @@
 /** What the sections of a project's page share (F37 slice 23): the heading, the quiet control in it, an empty state. */
 
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Tip } from '@/components/ui/tooltip'
@@ -10,12 +10,14 @@ export function Quiet({
   children,
   label,
   onClick,
+  ref,
   title
 }: {
   children: string
   /** What a screen reader says, where the word alone does not say of what. */
   label?: string
   onClick: () => void
+  ref?: Ref<HTMLButtonElement>
   title?: string
 }) {
   const button = (
@@ -23,6 +25,7 @@ export function Quiet({
       aria-label={label}
       className="-mr-2 text-label font-normal text-(--ui-text-tertiary) hover:text-foreground"
       onClick={onClick}
+      ref={ref}
       size="xs"
       type="button"
       variant="ghost"
@@ -34,12 +37,12 @@ export function Quiet({
   return title ? <Tip label={title}>{button}</Tip> : button
 }
 
-export function Heading({ children, note, title }: { children?: ReactNode; note?: string; title: string }) {
+export function Heading({ children, note, title }: { children?: ReactNode; note?: ReactNode; title: string }) {
   return (
     <div className="flex min-h-6 items-center justify-between gap-2">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <h2 className="text-section text-foreground">{title}</h2>
-        {note ? <span className="text-label text-(--ui-text-tertiary)">{note}</span> : null}
+        {note ? <span className="contents text-label text-(--ui-text-tertiary)">{note}</span> : null}
       </div>
       {children}
     </div>
