@@ -15,6 +15,8 @@ import { OverflowTip } from '@/components/ui/tooltip'
 import { $selectedStoredSessionId } from '@/store/session'
 import { TILE_PANE_PREFIX } from '@/store/session-focus'
 
+import { useAthenaLook } from '../look/look'
+
 import { PROJECT_OF_CHAT, useChatProject } from './chat-project-item'
 import { openFolderPage } from './folder-page'
 import { $newChatProjectOn } from './new-chat-scope'
@@ -30,10 +32,11 @@ function useChatOfPane(paneId: string): null | string {
       : null
 }
 
-/** "SHANK3 cohorts" and a chevron, before the chat's name. A project made from a folder of the user's has no page to open. */
+/** "SHANK3 cohorts ›", before the chat's name. A project made from a folder of the user's has no page to open. */
 export function ChatHeaderProject({ paneId }: { paneId: string }) {
   const project = useChatProject(useChatOfPane(paneId))
   const managed = useStore($managedFolders)
+  const look = useAthenaLook()
 
   if (!project) {
     return null
@@ -61,7 +64,13 @@ export function ChatHeaderProject({ paneId }: { paneId: string }) {
       ) : (
         <span className="flex min-w-0 items-center px-2.5">{name}</span>
       )}
-      <IconChevronRight aria-hidden className="size-3.25 shrink-0" stroke={1.6} />
+      {look ? (
+        <IconChevronRight aria-hidden className="size-3.25 shrink-0" stroke={1.6} />
+      ) : (
+        <span aria-hidden className="shrink-0">
+          ›
+        </span>
+      )}
     </span>
   )
 }

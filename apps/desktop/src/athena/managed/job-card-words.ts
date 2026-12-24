@@ -157,15 +157,15 @@ export const taskTime = (task: HpcViewTask): string => {
     : jobTimeWords({ elapsed, look, phase: look === 'running' ? 'running' : 'ended' })
 }
 
-/** The time inside the card's second line: "12 min so far, limit 2 h", "stopped after 47 min". */
-const cardTime = (time: JobTime): string => {
-  const words = jobTimeWords({ ...time, soFar: true })
+/** The time inside the card's second line. With the look: "12 min so far, limit 2 h", "stopped after 47 min". */
+const cardTime = (time: JobTime, look: boolean): string => {
+  const words = jobTimeWords({ ...time, soFar: look })
 
-  return words.charAt(0).toLowerCase() + words.slice(1)
+  return look ? words.charAt(0).toLowerCase() + words.slice(1) : words
 }
 
-/** The card's words for a job, from what was last read of it. */
-export function jobCardWords(call: JobCall, record: JobRecord | undefined): JobCardWords {
+/** The card's words for a job, from what was last read of it. `athenaLook`: row F37 is on. */
+export function jobCardWords(call: JobCall, record: JobRecord | undefined, athenaLook: boolean): JobCardWords {
   const place = [JOB_CARD.place[call.where], ...(call.where === 'hpc' ? [`job ${call.id}`] : [])]
   const name = record?.name || call.name
   const said = (...words: string[]) => [...place, ...words].filter(Boolean).join(' · ')
@@ -190,7 +190,7 @@ export function jobCardWords(call: JobCall, record: JobRecord | undefined): JobC
     return {
       failure: look === 'failed' ? { task: null, why: record.failure ?? '' } : null,
       look,
-      meta: said(cardTime({ elapsed: record.elapsed, limit: call.limit, look, phase })),
+      meta: said(cardTime({ elapsed: record.elapsed, limit: call.limit, look, phase }, athenaLook)),
       name,
       phase,
       state: look ? LOOK_WORDS[look] : (EXPEDITION_RUN_STATE_WORDS[record.state as ExpeditionRunState] ?? record.state),
@@ -234,13 +234,16 @@ export function jobCardWords(call: JobCall, record: JobRecord | undefined): JobC
         : null,
     look,
     meta: said(
-      cardTime({
-        elapsed: record.elapsed,
-        limit: record.limit ?? call.limit,
-        look,
-        phase,
-        reason: record.reason
-      })
+      cardTime(
+        {
+          elapsed: record.elapsed,
+          limit: record.limit ?? call.limit,
+          look,
+          phase,
+          reason: record.reason
+        },
+        athenaLook
+      )
     ),
     name,
     phase,

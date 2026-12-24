@@ -509,8 +509,8 @@ update to review, a key, withdrawn, suspended) is under the row and never waits 
   `--ui-stroke-tertiary` line, the widget fill. With the look: 12px corners, 12px and
   15px inside, no fill, and buttons 32px high (`src/athena/look/chat-cards.css`). Its
   state is `JobStateTag`; its buttons sit inside, at the right, because they act on that
-  state. The second line says the time as "12 min so far, limit 2 h". No progress
-  bar: the cluster knows a time limit, not how much is done. A state that is not
+  state. With the look the second line has the time as "12 min so far, limit 2 h". No
+  progress bar: the cluster knows a time limit, not how much is done. A state that is not
   current says when it was read.
 - **Approval card with the look** (`src/athena/look/chat-cards.css`) — as wide as the
   text, 12px corners, the message box's surface. A question at 14px and 600, why Athena
@@ -518,9 +518,9 @@ update to review, a key, withdrawn, suspended) is under the row and never waits 
   answers, from the left. The reason is always on the card, so no button asks for it.
 - **Chat line** (Athena, row F37c, `src/athena/managed/chat-line.tsx`) — at most
   one line above the message box, for a job out of sight or for what needs the
-  user, with one act. For jobs it says "Running from this chat: …", with "Also" while the
-  card of another job is in view. With the look it has the sheet's colour and starts 18px
-  inside the box. It is a child of the composer dock and not of the box, so
+  user, with one act. With the look it has the sheet's colour and starts 18px inside the
+  box, and for jobs it says "Running from this chat: …", with "Also" while the card of
+  another job is in view. It is a child of the composer dock and not of the box, so
   it never moves the text being typed. What a chat's session holds is in the
   chat's menu, not beside the box.
 - Bordered surfaces in the transcript (tables, fences, callouts, attachments)

@@ -27,6 +27,8 @@ import { Button } from '@/components/ui/button'
 import { registry } from '@/contrib/registry'
 import { requestRoute } from '@/store/recovery-requests'
 
+import { useAthenaLook } from '../look/look'
+
 import { $jobCardsInView, cardPlace, type ChatJob, chatJobsStore, showJobCard, withListedJobs } from './chat-jobs'
 import { openExpeditionPage } from './expedition-page'
 import { useHpcComposerOffer } from './hpc-connect-offers'
@@ -49,11 +51,12 @@ export const CHAT_LINE_ID = 'athena-chat-line'
 export const CHAT_LINE = {
   command: 'A command is running on HPC',
   connect: 'Connect',
-  jobs: (what: string, verb: string, also: boolean) => {
+  fromChat: (what: string, verb: string, also: boolean) => {
     const words = `${verb} from this chat: ${what}`
 
     return also ? `Also ${words}` : words.charAt(0).toUpperCase() + words.slice(1)
   },
+  jobs: (count: number, verb: string) => `${count} jobs are ${verb}`,
   paused: 'The agent is paused on HPC',
   review: 'Review',
   reviewGone: 'This proposal is no longer waiting.',
@@ -94,24 +97,29 @@ export function chatLineKind(
 }
 
 /**
- * "Running from this chat: annotate-cohorts on HPC, 12 min", or "…: 3 jobs". `also`: the card of another job of the
- * chat is in view.
+ * "annotate-cohorts is running on HPC, 12 min"; "3 jobs are running". With the look: "Running from this chat:
+ * annotate-cohorts on HPC, 12 min", or "…: 3 jobs". `also`: the card of another job of the chat is in view.
  */
-export function chatJobsWords(jobs: readonly { job: ChatJob; record: JobRecord }[], also: boolean): string {
+export function chatJobsWords(
+  jobs: readonly { job: ChatJob; record: JobRecord }[],
+  { also, look }: { also: boolean; look: boolean }
+): string {
   const waiting = jobs.filter(({ record }) => record.phase === 'waiting').length
   const verb = waiting === 0 ? 'running' : waiting === jobs.length ? 'waiting' : 'running or waiting'
 
   if (jobs.length > 1) {
-    return CHAT_LINE.jobs(`${jobs.length} jobs`, verb, also)
+    return look ? CHAT_LINE.fromChat(`${jobs.length} jobs`, verb, also) : CHAT_LINE.jobs(jobs.length, verb)
   }
 
   const { job, record } = jobs[0]!
   // An array's time is one of its tasks'.
   const time = record.phase === 'running' && record.elapsed !== null && !record.tasks ? timeWords(record.elapsed) : ''
 
-  const what = [`${record.name || job.name} on ${JOB_CARD.place[job.where]}`, time].filter(Boolean).join(', ')
+  const name = record.name || job.name
+  const what = `${look ? name : `${name} is ${verb}`} on ${JOB_CARD.place[job.where]}`
+  const words = [what, time].filter(Boolean).join(', ')
 
-  return CHAT_LINE.jobs(what, verb, also)
+  return look ? CHAT_LINE.fromChat(words, verb, also) : words
 }
 
 function Elapsed({ session }: { session: HpcViewSession }) {
@@ -148,6 +156,7 @@ function Line() {
     ({ job, record }) => jobIsCurrent(job.key, record, { readable, view }) && !inView[cardPlace(scope.target, job.key)]
   )
 
+  const look = useAthenaLook()
   const also = calls.some(job => inView[cardPlace(scope.target, job.key)])
 
   const found = chatLineKind(hpcOn ? session : null, connection, {
@@ -198,7 +207,11 @@ function Line() {
     },
     connect: { act: connectToHpc, button: CHAT_LINE.connect, text: HPC_CHIP.notConnected },
     connecting: { act: null, button: '', text: HPC_CHIP.connecting },
-    jobs: { act: () => void show(), button: CHAT_LINE.show, text: away.length > 0 ? chatJobsWords(away, also) : '' },
+    jobs: {
+      act: () => void show(),
+      button: CHAT_LINE.show,
+      text: away.length > 0 ? chatJobsWords(away, { also, look }) : ''
+    },
     paused: {
       act: () => void run('paused', async () => ((await pauseHpcAgent(false)) ? null : HPC_STATUS.pauseFailed)),
       button: HPC_STATUS.resume,

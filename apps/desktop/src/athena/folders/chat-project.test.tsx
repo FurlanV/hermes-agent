@@ -99,6 +99,12 @@ describe('the header in Simple mode', () => {
     expect(openFolderPage).toHaveBeenCalledWith(LAB_ID)
   })
 
+  it('with the look off a “›” stands between them, as before', () => {
+    disposers.push(applyFoldersConfig({ F37: 'off' }))
+    show()
+    expect(header().textContent).toBe('Lab›Annotate both cohorts')
+  })
+
   it('a project made from a folder of the user’s has no page: its name is plain text', () => {
     disposers.push(applyFoldersConfig())
     chat({ cwd: mine.path })

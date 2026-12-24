@@ -91,6 +91,15 @@ afterEach(() => {
 })
 
 describe('an HPC job', () => {
+  test('its time is worded as before with the look off', () => {
+    const { config, ...rest } = snapshot()
+
+    $clientConfig.set({ ...rest, config: { ...config, features: { ...config.features, F37: 'off' } } } as never)
+    show()
+    act(() => readJobs([job()]))
+    expect(card().textContent).toContain('HPC · job 4103 · 12 min, limit 2 h')
+  })
+
   test('goes from submitted to waiting, running and finished, says each change once, and asks for nothing', () => {
     show()
     expect(card().textContent).toContain('annotate.sh')

@@ -19,6 +19,8 @@ import { requestComposerInsert } from '@/app/chat/composer/focus'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
+import { useAthenaLook } from '../look/look'
+
 import { useCardInView } from './chat-jobs'
 import { $expedition } from './expedition'
 import {
@@ -120,7 +122,7 @@ export function JobCard({ before, call }: { before?: ReactNode; call: JobCall })
   const { run, where } = call
   const readable = where === 'hpc' ? hpcReadable : expeditionReadable
   const current = jobIsCurrent(call.key, record, { readable, view })
-  const words = jobCardWords(call, record)
+  const words = jobCardWords(call, record, useAthenaLook())
   const { failure, phase } = words
   const outputOf = failure?.task ?? call.id
   const lastLine = failure ? lines[where === 'hpc' ? hpcJobKey(outputOf) : call.key] : undefined

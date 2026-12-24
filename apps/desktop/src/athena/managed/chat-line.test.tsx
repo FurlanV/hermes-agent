@@ -251,6 +251,16 @@ describe('jobs of the chat', () => {
     expect(line()!.textContent).toBe('Running from this chat: 2 jobsShow')
   })
 
+  test('is worded as before with the look off', async () => {
+    await boot({ calls: ['4103'], jobs: [job('4103', 'annotate-cohorts')] })
+    act(() => {
+      const { config, ...rest } = $clientConfig.get()!
+
+      setClientConfigSnapshot({ ...rest, config: { ...config, features: { ...(config.features as object), F37: 'off' } } })
+    })
+    expect(line()!.textContent).toBe('annotate-cohorts is running on HPC, 12 minShow')
+  })
+
   test('no line for a job that ended, and none for another chat`s', async () => {
     await boot({
       calls: ['4103'],
