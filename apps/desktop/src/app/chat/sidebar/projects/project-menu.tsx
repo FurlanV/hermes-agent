@@ -3,6 +3,7 @@ import { useStore } from '@nanostores/react'
 import type * as React from 'react'
 import { useState } from 'react'
 
+import { useFolderMenu, useFolderProjectText } from '@/athena/folders/folder-menu'
 import {
   type ActionItemSpec,
   ActionsContextMenu,
@@ -58,9 +59,11 @@ function useProjectActions({
   onExitScope?: () => void
 }) {
   const { t } = useI18n()
-  const p = t.sidebar.projects
+  const p = useFolderProjectText(t.sidebar.projects)
   const target = { id: project.id, name: project.label }
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  // Athena (F18 slices 08, 13): a managed folder's "Add files…" and its delete that asks about files and chats.
+  const folder = useFolderMenu(project, scoped ? onExitScope : undefined)
 
   const removeAuto = () => {
     // Capture the id now: the row unmounts (and, when scoped, the scope exits)
@@ -97,6 +100,7 @@ function useProjectActions({
   const identityItems: ActionItemSpec[] = project.isAuto
     ? []
     : [
+        ...folder.items,
         { icon: 'edit', key: 'rename', label: p.menuRename, onSelect: () => openProjectRename(target) },
         {
           icon: 'new-folder',
@@ -147,11 +151,11 @@ function useProjectActions({
         icon: 'trash',
         key: 'delete',
         label: `${p.menuDelete}…`,
-        onSelect: () => setConfirmDeleteOpen(true),
+        onSelect: folder.onDelete ?? (() => setConfirmDeleteOpen(true)),
         variant: 'destructive'
       }
 
-  const confirmDialog = (
+  const confirmDialog = folder.dialog ?? (
     <ConfirmDialog
       confirmLabel={p.menuDelete}
       description={p.deleteConfirm}
@@ -189,7 +193,7 @@ export function ProjectMenu({
   anchorRef?: React.RefObject<HTMLElement | null>
 }) {
   const { t } = useI18n()
-  const p = t.sidebar.projects
+  const p = useFolderProjectText(t.sidebar.projects)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   // Open toward the content area: right when the sidebar is on the left, left
   // when the panes are flipped (sidebar on the right).

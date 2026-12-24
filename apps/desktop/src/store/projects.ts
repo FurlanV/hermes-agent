@@ -9,6 +9,8 @@ import {
   projectOwnerBySessionId,
   type SidebarProjectTree
 } from '@/app/chat/sidebar/projects/workspace-groups'
+import { athenaFoldersActive, projectDialogAllowed, projectUpdateRpc } from '@/athena/folders/gate'
+import { checkFolderMove, moveTextNow } from '@/athena/folders/move-words'
 import type { HermesGitBaseBranch, HermesGitBranch } from '@/global'
 import { getHermesConfig, hermesApi, type HermesGateway, type SessionInfo } from '@/hermes'
 import { translateNow } from '@/i18n'
@@ -802,7 +804,11 @@ export async function moveSessionToProject(
   const cwd = projectRootCwd($projectTree.get().find(node => node.id === projectId))
 
   if (!cwd) {
-    throw new Error(translateNow('sidebar.projects.moveNoFolder'))
+    throw new Error(moveTextNow('moveNoFolder'))
+  }
+
+  if (athenaFoldersActive()) {
+    await checkFolderMove(cwd)
   }
 
   // The shared owner refuses a move while a turn runs (its frozen policy would change under it).
@@ -1016,6 +1022,8 @@ export interface CreateProjectInput {
    *  edge / pane center). The completion side opens the created project's
    *  fresh session draft exactly there; absent = the plain-click behavior. */
   dropPlacement?: NewSessionPlacement
+  /** Athena (F18 slice 05): the create RPC, `folders.create` for a folder the backend makes; default `projects.create`. */
+  rpcMethod?: string
 }
 
 // Generate a project idea via the stateless llm.oneshot RPC (inherits the live
@@ -1125,7 +1133,7 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectI
 
     res = await gatewayRequestOn<{ project: ProjectInfo | null }>(
       context.gateway,
-      'projects.create',
+      input.rpcMethod ?? 'projects.create',
       projectParams(
         {
           name: input.name,
@@ -1142,7 +1150,7 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectI
       )
     )
   } catch (err) {
-    if (isMissingRpcMethod(err)) {
+    if (isMissingRpcMethod(err) && !input.rpcMethod) {
       if (context && stillOnWritableProjectOwner(context)) {
         $projectsRpcAvailable.set(false)
       }
@@ -1240,7 +1248,7 @@ export async function updateProject(
   await persistOrRollback(snap, () =>
     gatewayRequestOn(
       context.gateway,
-      'projects.update',
+      projectUpdateRpc(),
       projectParams(
         {
           id,
@@ -1358,7 +1366,14 @@ function openSessionBelongsToProject(projectId: string, projects: ProjectInfo[])
 // Optimistic: drop the project from the cached tree + list the instant it's
 // clicked (the entered-scope effect exits if you deleted the project you were
 // inside), reconciling from the server payload. A failed delete restores both.
-export async function deleteProject(id: string): Promise<void> {
+/** Athena (F18 slice 13): `rpcMethod` picks the delete RPC (`folders.delete`, which answers `projects.delete`'s
+ *  payload) and `params` adds to its parameters; both default to upstream's plain `projects.delete`. */
+export interface DeleteProjectOptions {
+  params?: Record<string, unknown>
+  rpcMethod?: string
+}
+
+export async function deleteProject(id: string, options: DeleteProjectOptions = {}): Promise<void> {
   const context = await activeProjectsContext(writableProjectProfile())
   const snap = snapshotProjects()
   // Capture membership BEFORE removal — the project's folders (which determine
@@ -1382,8 +1397,8 @@ export async function deleteProject(id: string): Promise<void> {
     applyPayload(
       await gatewayRequestOn<ProjectsPayload>(
         context.gateway,
-        'projects.delete',
-        projectParams({ id }, context.profile)
+        options.rpcMethod ?? 'projects.delete',
+        projectParams({ ...options.params, id }, context.profile)
       )
     )
   })
@@ -1415,6 +1430,11 @@ export interface ProjectDialogState {
 export const $projectDialog = atom<null | ProjectDialogState>(null)
 
 export function openProjectCreate(): void {
+  // Athena (F18 slice 01): no project dialog while Projects (row F18p) is off.
+  if (!projectDialogAllowed()) {
+    return
+  }
+
   if ($projectsRpcAvailable.get() === false) {
     notify({
       kind: 'warning',
@@ -1715,6 +1735,13 @@ export async function openFolderAsProject(dir?: string): Promise<void> {
   const target = (dir ?? (await pickProjectFolder()) ?? '').trim()
 
   if (!target) {
+    return
+  }
+
+  // Athena (F18 slice 01): with Projects (row F18p) off, File › Open Folder… opens the folder in a chat, no project.
+  if (!projectDialogAllowed()) {
+    requestStartWorkSession(target, undefined, { openTab: true })
+
     return
   }
 

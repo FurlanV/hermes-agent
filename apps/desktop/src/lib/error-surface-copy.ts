@@ -4,6 +4,7 @@
 // same failure. Sibling of error-surface.ts because i18n/types.ts imports the
 // code list from there — importing Translations back would be a cycle.
 
+import { folderErrorCopy } from '@/athena/folders/move-words'
 import type { ErrorCardCopy, Translations } from '@/i18n/types'
 
 import {
@@ -72,7 +73,7 @@ export function errorCardText(
   const key = errorCardKey(surface)
 
   if ('code' in key) {
-    const copy = thread.errorCodes[key.code]
+    const copy = folderErrorCopy(key.code, thread.errorCodes[key.code])
 
     // Free-tier and usage-window refusals arrive with the backend's own sentence (the
     // wait, the model, the way forward); the table body is only the fallback for an older backend.

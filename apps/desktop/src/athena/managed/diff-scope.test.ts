@@ -18,6 +18,10 @@ import { describe, expect, test } from 'vitest'
 
 const desktop = path.resolve(import.meta.dirname, '../../..')
 const base = process.env.ATHENA_F02_BASE ?? 'feature/athena-demo'
+/** Not a test: upstream's list of every handler `hermes serve` exposes, written from the code by
+ *  `scripts/gen_serve_handler_ledger.py`. A new Athena RPC (F18's `folders.*`) adds its rows, and upstream's own test
+ *  fails while they are missing. It may gain rows here and lose none. */
+const HANDLER_LEDGER = 'tests/hermes_cli/serve_handler_ledger.json'
 const ATHENA_DIRS = ['apps/desktop/src/athena/', 'apps/desktop/electron/athena/']
 
 function git(...args: string[]): string | null {
@@ -149,7 +153,8 @@ describe.skipIf(!baseline)(`F02 diff scope against ${base}${baseline === mergeBa
         baseline!,
         '--',
         'tests/',
-        ':(glob)**/test_*.py'
+        ':(glob)**/test_*.py',
+        `:(exclude)${HANDLER_LEDGER}`
       ) ?? ''
     )
       .split('\n')
@@ -163,5 +168,13 @@ describe.skipIf(!baseline)(`F02 diff scope against ${base}${baseline === mergeBa
       )
 
     expect(edited).toEqual([])
+  })
+
+  test('the generated handler ledger loses no handler', () => {
+    const lost = (git('-C', repoRoot, 'diff', '--unified=0', baseline!, '--', HANDLER_LEDGER) ?? '')
+      .split('\n')
+      .filter(line => line.startsWith('-') && line.includes('"handler"'))
+
+    expect(lost).toEqual([])
   })
 })

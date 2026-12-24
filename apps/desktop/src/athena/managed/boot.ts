@@ -8,6 +8,8 @@
 // Side-effect: applies the stored chat width before the first conversation paints (F36 slice 15).
 import '../chat-width'
 
+import { installFolderPages } from '../folders/folder-page'
+import { installProjectsGate } from '../folders/gate'
 import { installAthenaLook } from '../look/look'
 import { installAppUpdateStatusItem } from '../update/update-status-item'
 import { connectAppUpdate } from '../update/update-store'
@@ -46,6 +48,11 @@ installEntryPointPolicies()
 installDesktopPins()
 installModelPolicy()
 installToolInstallPolicy()
+// F18 slice 01: with Projects (row F18p) off, leave an entered project, so a new chat starts as upstream's flat list
+// starts it.
+installProjectsGate()
+// F18 slice 08: the folder page (`/folder`) and the managed-folders cache, while Athena's folders are on.
+installFolderPages()
 // F20 slice 01: the HPC item in the status bar. It shows nothing until row F20 and the HPC are set up for the user.
 installHpcStatusItem()
 // F20 slice 05: the HPC page and its row in the navigation, while rows F19 and F20 are on.

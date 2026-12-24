@@ -7,6 +7,7 @@ import { useLocation } from 'react-router'
 
 import { PlatformAvatar } from '@/app/messaging/platform-icon'
 import { useSidebarDisplayScope } from '@/app/session/hooks/bot-mode-fetch-scope'
+import { enterFolder, useFolderSidebar } from '@/athena/folders/sidebar'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -97,7 +98,6 @@ import {
   $projectTree,
   $projectTreeLoading,
   $reposScanning,
-  enterProject,
   followEnteredProjectCwd,
   openProjectCreate,
   refreshProjects,
@@ -413,7 +413,7 @@ export function ChatSidebar({
   onTriggerCronJob
 }: ChatSidebarProps) {
   const { t } = useI18n()
-  const s = t.sidebar
+  const { newChat, s } = useFolderSidebar(t.sidebar, onNewSessionInWorkspace, onNewSessionSplit)
   const { pathname } = useLocation()
   // Contributed nav rows (plugins pairing a page with a sidebar entry) render
   // below the built-ins with the same chrome; active = at their route.
@@ -1245,7 +1245,7 @@ export function ChatSidebar({
         syncProjectCwd(project)
       }
 
-      enterProject(id)
+      enterFolder(id)
     },
     [projectModel, syncProjectCwd]
   )
@@ -1950,8 +1950,8 @@ export function ChatSidebar({
                 onBranchSession={onBranchSession}
                 onDeleteSession={onDeleteSession}
                 onEnterProject={onEnterProject}
-                onNewSessionInWorkspace={onNewSessionInWorkspace}
-                onNewSessionSplit={onNewSessionSplit}
+                onNewSessionInWorkspace={newChat.onNewSessionInWorkspace}
+                onNewSessionSplit={newChat.onNewSessionSplit}
                 onReorderProjects={showAllProfiles ? undefined : reorderProjects}
                 onReorderSessions={showAllProfiles ? undefined : reorderSessions}
                 onResumeSession={onResumeSession}

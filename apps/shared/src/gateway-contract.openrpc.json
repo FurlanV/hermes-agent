@@ -997,6 +997,222 @@
       }
     },
     {
+      "name": "folders.create",
+      "summary": "Make a managed folder: a new directory under the folders location, registered as a project. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersCreateParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersCreateResult"
+        }
+      }
+    },
+    {
+      "name": "folders.delete",
+      "summary": "Delete a managed folder. With delete_files, once its disk folder is checked (only the directory Athena made under the location it was made in; anything else is refused before any chat is touched): its chats (an open one is closed, then each is deleted as session.delete does), then the disk folder.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersDeleteParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersDeleteResult"
+        }
+      }
+    },
+    {
+      "name": "folders.files.add",
+      "summary": "Copy files and directories into a managed folder's files/, never replacing or merging into one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesAddParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesAddResult"
+        }
+      }
+    },
+    {
+      "name": "folders.files.list",
+      "summary": "A managed folder's files and whether its disk folder is there. Makes files/ again when only it is missing; never makes the disk folder.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesResult"
+        }
+      }
+    },
+    {
+      "name": "folders.files.remove",
+      "summary": "Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesRemoveParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesResult"
+        }
+      }
+    },
+    {
+      "name": "folders.instructions.get",
+      "summary": "A managed folder's instructions, from the project store (never read back from the context file).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersInstructionsResult"
+        }
+      }
+    },
+    {
+      "name": "folders.instructions.set",
+      "summary": "Store a managed folder's instructions and write its context file again; open chats keep their prompt. Refused (5063) when too long (data.reason instructions_too_long) or when hermes would drop the whole context file for them (data.reason instructions_blocked, data.findings, data.line: the first line that matches on its own).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersInstructionsSetParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersInstructionsResult"
+        }
+      }
+    },
+    {
+      "name": "folders.list",
+      "summary": "Every managed folder of the profile (the projects Athena made), oldest first.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/ProfileParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersListResult"
+        }
+      }
+    },
+    {
+      "name": "folders.location",
+      "summary": "\"Where folders are kept\": the location new folders are made in, and who set it.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/ProfileParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersLocationInfo"
+        }
+      }
+    },
+    {
+      "name": "folders.prepare",
+      "summary": "Before a chat moves into a managed folder (F18 slice 32): look at files/ (as folders.files.list does) and write the folder's context file again, so the prompt hermes builds at the chat's next turn reads it as it is now. Answers as folders.files.list; status missing when the disk folder is gone.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesResult"
+        }
+      }
+    },
+    {
+      "name": "folders.set_location",
+      "summary": "Store the user's \"Where folders are kept\"; refused (5063) when it is not a full path or an administrator locked it.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersSetLocationParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersLocationInfo"
+        }
+      }
+    },
+    {
+      "name": "folders.update",
+      "summary": "projects.update (the name and look of any project), then, for a managed folder, its context file (.hermes.md) written again with the new name. The disk folder is never renamed or moved, so the folder's chats stay with it. An unknown project answers 5063.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/ProjectsUpdateParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ProjectResult"
+        }
+      }
+    },
+    {
       "name": "free_tier.ack_notice",
       "summary": "Mark the one-time availability notice as shown on the free-tier identity.",
       "params": [
@@ -19192,6 +19408,679 @@
         "title": "FileAttachResult",
         "type": "object"
       },
+      "FolderFailedCopy": {
+        "additionalProperties": false,
+        "description": "A source that was not added: its name, the path given, and why (``not found``, a disk error, ...).",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "reason"
+        ],
+        "title": "FolderFailedCopy",
+        "type": "object"
+      },
+      "FolderFileInfo": {
+        "additionalProperties": false,
+        "description": "``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``. ``text``\nonly for a document (PDF, Word, ...), and only in an Athena install with row F18 on.",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "number"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FolderTextInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "size",
+          "modified"
+        ],
+        "title": "FolderFileInfo",
+        "type": "object"
+      },
+      "FolderTextInfo": {
+        "additionalProperties": false,
+        "description": "A document's markdown copy (F18 slice 15, ``hermes_cli/athena_folder_texts.py::text_info``). ``status``:\n``converting`` (queued or running, in the background), ``ready`` (``markdown``: the copy's path from the disk\nfolder), ``failed`` (no copy; ``reason`` says why) or ``waiting`` (not converted yet).",
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Markdown"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "no_text_pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "No Text Pages"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "FolderTextInfo",
+        "type": "object"
+      },
+      "FoldersCreateParams": {
+        "additionalProperties": false,
+        "description": "The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one\nfolder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` /\n``board_slug`` are refused (5063). ``location`` overrides where the folder is made, unless an\nadministrator locked it.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Icon"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Color"
+          },
+          "use": {
+            "default": false,
+            "title": "Use",
+            "type": "boolean"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Location"
+          },
+          "folders": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folders"
+          },
+          "primary_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Primary Path"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Slug"
+          },
+          "board_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Board Slug"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FoldersCreateParams",
+        "type": "object"
+      },
+      "FoldersCreateResult": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ProjectInfo"
+          },
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          }
+        },
+        "required": [
+          "project",
+          "folder"
+        ],
+        "title": "FoldersCreateResult",
+        "type": "object"
+      },
+      "FoldersDeleteParams": {
+        "additionalProperties": false,
+        "description": "``delete_files``: also delete the disk folder Athena made and the folder's chats. Without it only the\nproject goes; the disk folder and the chats stay (the chats then show under Home).",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "delete_files": {
+            "default": false,
+            "title": "Delete Files",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FoldersDeleteParams",
+        "type": "object"
+      },
+      "FoldersDeleteResult": {
+        "additionalProperties": false,
+        "description": "``projects.delete``'s payload, plus what was deleted.",
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectInfo"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "active_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Active Id"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "string"
+          },
+          "deleted_sessions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted Sessions",
+            "type": "array"
+          },
+          "removed_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Removed Path"
+          }
+        },
+        "required": [
+          "projects",
+          "deleted",
+          "deleted_sessions"
+        ],
+        "title": "FoldersDeleteResult",
+        "type": "object"
+      },
+      "FoldersFilesAddParams": {
+        "additionalProperties": false,
+        "description": "``paths``: full paths on the backend's machine (the Desktop's own: a local gateway). A directory is copied\nwith its sub-folders.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paths",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "paths"
+        ],
+        "title": "FoldersFilesAddParams",
+        "type": "object"
+      },
+      "FoldersFilesAddResult": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileInfo"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileInfo"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFailedCopy"
+            },
+            "title": "Failed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder",
+          "status",
+          "files",
+          "added",
+          "failed"
+        ],
+        "title": "FoldersFilesAddResult",
+        "type": "object"
+      },
+      "FoldersFilesParams": {
+        "additionalProperties": false,
+        "description": "``id``: the project id of a managed folder. A project made from an existing disk folder is refused.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FoldersFilesParams",
+        "type": "object"
+      },
+      "FoldersFilesRemoveParams": {
+        "additionalProperties": false,
+        "description": "``path``: the file's path from ``files/``, as listed.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ],
+        "title": "FoldersFilesRemoveParams",
+        "type": "object"
+      },
+      "FoldersFilesResult": {
+        "additionalProperties": false,
+        "description": "``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``:\nevery file under ``files/``, sub-folders included, each with its path from there; hidden files and links\nleading outside are left out.",
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileInfo"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder",
+          "status",
+          "files"
+        ],
+        "title": "FoldersFilesResult",
+        "type": "object"
+      },
+      "FoldersInstructionsResult": {
+        "additionalProperties": false,
+        "description": "``instructions``: the stored text (``\"\"`` when none). ``refused``: the pattern ids hermes's context scan matches\nin it now; empty unless the text was stored before hermes's patterns changed (the context file then leaves it out).",
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "refused": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder",
+          "instructions",
+          "refused"
+        ],
+        "title": "FoldersInstructionsResult",
+        "type": "object"
+      },
+      "FoldersInstructionsSetParams": {
+        "additionalProperties": false,
+        "description": "``instructions``: the new text; empty removes it. At most 4,000 characters.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instructions"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FoldersInstructionsSetParams",
+        "type": "object"
+      },
+      "FoldersListResult": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedFolderInfo"
+            },
+            "title": "Folders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "FoldersListResult",
+        "type": "object"
+      },
+      "FoldersLocationInfo": {
+        "additionalProperties": false,
+        "description": "``hermes_cli/athena_folders_location.py::FoldersLocation.to_dict``: where new folders are made.",
+        "properties": {
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "default": {
+            "type": "string",
+            "title": "Default"
+          },
+          "setting": {
+            "title": "Setting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "path",
+          "source",
+          "locked",
+          "default",
+          "setting"
+        ],
+        "title": "FoldersLocationInfo",
+        "type": "object"
+      },
+      "FoldersSetLocationParams": {
+        "additionalProperties": false,
+        "description": "``location`` ``null`` or empty: back to the default. Must be a full path once ``~`` is expanded.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Location"
+          }
+        },
+        "title": "FoldersSetLocationParams",
+        "type": "object"
+      },
       "ForeignSessionRow": {
         "additionalProperties": false,
         "description": "``hermes_cli/foreign_sessions_browser.py::list_foreign_sessions`` \u2014 ``id`` is an opaque\nhandle, never a path.",
@@ -23728,6 +24617,36 @@
           }
         },
         "title": "MachineInfo",
+        "type": "object"
+      },
+      "ManagedFolderInfo": {
+        "additionalProperties": false,
+        "description": "``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one managed folder.",
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "path",
+          "location",
+          "created_at"
+        ],
+        "title": "ManagedFolderInfo",
         "type": "object"
       },
       "McpCatalogEntry": {

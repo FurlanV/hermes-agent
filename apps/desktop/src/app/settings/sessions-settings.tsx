@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useState } from 'react'
 
 import { restoreListedSession } from '@/app/session/hooks/use-session-actions/utils'
+import { FoldersLocationSetting } from '@/athena/folders/location-setting'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tip } from '@/components/ui/tooltip'
@@ -57,6 +58,7 @@ export function SessionsSettings({ subpage }: SessionsSettingsProps = {}) {
     return (
       <SettingsContent>
         <DefaultProjectDirSetting />
+        <FoldersLocationSetting />
       </SettingsContent>
     )
   }
@@ -158,6 +160,7 @@ function ArchivedSessionsSettings({ includeDefaultDirectory }: { includeDefaultD
   return (
     <SettingsContent>
       {includeDefaultDirectory && <DefaultProjectDirSetting />}
+      {includeDefaultDirectory && <FoldersLocationSetting />}
 
       <AutoArchiveSetting />
 

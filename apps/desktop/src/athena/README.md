@@ -2695,6 +2695,397 @@ each handler also asks row F20's flag.
     work while every operation of the socket answers `paused`. Stop then
     answers `no_command`: the pause already hung up the command.
 
+## Project folders (F18)
+
+Plan: okf `backlog/2026-12-03-project-folders`. Two feature rows, both keep
+(on by default), just before `P10` in `electron/athena/feature-registry.ts`
+(so `P10`, `F28`, `F27`, `F23`, `F19` and `F20` stay the last rows) and in
+athena's copy of `features.json`. Their names and entries are in
+`electron/athena/project-folders-types.ts`. Renderer code is in
+`src/athena/folders/`. Interface text says "folder"; code and store keep
+upstream's "project".
+
+- **Row `F18p`, Projects (slice 01).** Upstream's Projects as the fork ships
+  it, so an admin can switch it off per role. Entries: `rpc:projects.*`
+  (every project JSON-RPC, refused at the renderer's seam at the top of
+  `HermesGateway.request`), `rest:/api/profiles/projects/tree` (the
+  all-profiles tree), `pane:project-tree` (the sidebar's "Project"
+  grouping), `dialog:project` (the project dialog), `palette:project-*`
+  (the palette's Projects group) and `keybind:workspace.openFolder` (⌘O).
+  With the row off: the left panel lists chats by date (`$sidebarGrouping`
+  never answers `project`, the grouping menu and its cycle leave it out, and
+  a stored Project grouping falls back to the flat one); "New project" in
+  the blank panel is gone and `openProjectCreate` does nothing; File › Open
+  Folder… opens the folder in a chat and makes no project; an entered
+  project is left (`installProjectsGate`, from `managed/boot.ts`). Not this
+  row: `S102` (Settings › Sessions, the folder a new chat starts in), `S39`
+  and `S40` (Workspace), "Move to project" (`session.workspace.move`), and
+  the agent's `desktop_project` tool (athena's catalog entry
+  `desktop-projects`). The Electron menu item stays; it no longer makes a
+  project.
+- **Row `F18`, Project folders.** Athena's folders, built on `F18p`. Each
+  later slice lists its new entries under it. With it off, or in a stock
+  build, the left panel and the new-chat actions are upstream's.
+- **Grouped by folder by default (slice 06).** `folders/default-view.ts`.
+  The one-profile scope's Project flag
+  (`hermes.desktop.agentsGroupedByWorkspace`) is stored as a choice: `true`
+  or `false` once the user picks a grouping, absent until then. With no
+  choice the left panel groups by folder while `$foldersFirst`
+  (`$athenaFoldersOn`) holds, by date otherwise, so a config change flips
+  it live. A stored choice wins (a user who once picked date keeps date),
+  switching to date and back is remembered, and "Reset view" removes the
+  choice, so it goes back to folders and is not offered on a fresh
+  Profile. The all-profiles view keeps upstream's date default. Chats
+  outside any folder stay in upstream's "Home" group (the backend's
+  `__no_project__` bucket). Tests: `folders/default-view.test.ts` (a
+  restart is a fresh load of the store over the same localStorage).
+- **The switches** (`folders/gate.ts`): `$projectTreeOn`,
+  `projectDialogAllowed()` / `useProjectDialogAllowed()` (row `F18p`, from
+  the live feature filter: always true in a stock build and under the
+  `report` and `off` master switches), and `$athenaFoldersOn`,
+  `athenaFoldersActive()` / `useAthenaFolders()` (the Athena build, row
+  `F18`'s own flag, and Projects on).
+- **Create a folder by typing a name (slice 05).** Row `F18` lists
+  `rpc:folders.*`. In the Athena build with the row on, "New project" opens
+  `folders/folder-create-dialog.tsx` ("New folder": a name, Create, and "Use
+  an existing folder"). `ProjectDialog` (upstream) renders it while
+  `useAthenaFolderCreate()`; "Use an existing folder"
+  (`chooseExistingFolder`) hands that open dialog to upstream's project
+  dialog with the typed name, which picks folders on disk as today. Create
+  is `createFolder(name)` (`folders/store.ts`): upstream's `createProject`
+  with `rpcMethod: 'folders.create'`, then `enterProject`, so the folder
+  shows in the left panel and a new chat starts in its disk folder. The
+  backend (fork, `hermes_cli/athena_folders.py` behind
+  `tui_gateway/methods_folders.py`) makes `<location>/<safe name>/` with
+  `files/` inside, never reusing a directory, registers the project with
+  it as primary path and records it in its own table
+  `athena_managed_folders`; `folders.list` answers the managed ones
+  (`$managedFolders`, `refreshManagedFolders()`, `isManagedFolder(id)`).
+  Names: `hermes_cli/athena_folder_names.py`. Tests:
+  `folders/folder-create.test.tsx`, and the fork's
+  `tests/hermes_cli/test_athena_folders.py`,
+  `test_athena_folder_names.py` and `tests/tui_gateway/test_folders_rpc.py`.
+- **Where folders are kept (slice 07).** Row `F18` lists
+  `settings-control:folders-location`. Settings › Sessions (its main view
+  and the "Default directory" subpage) shows
+  `folders/location-setting.tsx`: the location new folders are made in,
+  Change (a folder picker) and "Use the default". The backend holds the
+  setting (`athena.folders.location` in the Profile's `config.yaml`, no
+  environment variable) and answers it: `folders.location` and
+  `folders.set_location` (fork, `hermes_cli/athena_folders_location.py`;
+  default `~/Documents/Athena`, `~` is the user's home on each system).
+  `folders/location.ts` caches the answer (`$foldersLocation`,
+  `loadFoldersLocation()`, `setFoldersLocation()`). Folders already made
+  keep their directory. An unwritable location fails the create with a
+  message that names the setting. Tests: `folders/location-setting.test.tsx`
+  and the fork's `tests/hermes_cli/test_athena_folders_location.py`,
+  `tests/tui_gateway/test_folders_location_rpc.py`.
+- **Where folders are kept, set by an administrator (slice 29).** The
+  role's client config has `folders.location` (unset) and
+  `folders.location_locked` (false). athena's applier writes them into
+  hermes managed scope: `athena.folders.default_location` (replaces
+  `~/Documents/Athena`; a user's own choice still wins) or, locked,
+  `athena.folders.location` (pins the key the user's setting writes). The
+  backend reads them from managed scope only and stays the authority:
+  locked, `folders.set_location` is refused and so is a `folders.create`
+  that names another place (`error.data.reason: location_locked`), and an
+  unwritable admin location says it is set by the administrator. Main
+  forwards the whole verified document, so nothing in main changes;
+  `electron/athena/folders-config.ts` (`foldersConfig`) reads the section
+  tolerantly and `$adminFoldersLocation` (`folders/location.ts`) shows the
+  lock ("Set by your administrator", no Change) before the applier's
+  write reaches the backend. A laptop with no signed config, or an older
+  Desktop, behaves as in slice 07. Tests: `folders/admin-location.test.tsx`,
+  `electron/athena/folders-config.test.ts`, the fork's
+  `tests/hermes_cli/test_athena_folders_admin_location.py` and
+  `tests/tui_gateway/test_folders_admin_location_rpc.py`, and athena's
+  `tests/platform/test_folders_config.py` and `test_console_folders.py`.
+- **Add files to a folder and list them (slice 08).** Row `F18` lists
+  `route:/folder`. The folder page (`folders/folder-page.tsx`, a `routes`
+  contribution at `/folder?id=<project id>`, there only while
+  `$athenaFoldersOn`; `installFolderPages()` from `managed/boot.ts`, which
+  also keeps `$managedFolders` in step with `$projects`) shows a managed
+  folder's name, its disk folder's path, "New chat" (upstream's
+  `requestStartWorkSession` on the folder's path), "Add files" (the system
+  picker) and the file list: every file under `files/` with its path from
+  there, size and date, and Remove (after a confirm). No chats: they stay in
+  the left panel. Opening a folder in the left panel enters it as upstream
+  does and calls `openFolderPage(id)` (one hook in the sidebar's
+  `onEnterProject`); a project made from an existing disk folder has no page
+  and no "Add files". The folder's menu gets "Add files…" (`useFolderMenu`,
+  `folders/folder-menu.tsx`), and the left panel's words say "folder"
+  (`useFolderSidebarText`, `useFolderProjectText`: "New folder", "Folders",
+  "All folders", the delete confirm). The sidebar's two hooks are one call
+  (`folders/sidebar.ts`: `useFolderSidebar`, `enterFolder`), so `index.tsx`
+  does not grow (its code-health caps are its size on main). `folders/files.ts` asks and caches
+  (`$folderFiles`, `loadFolderFiles`, `addFilesToFolder`,
+  `pickFilesForFolder`, `removeFolderFile`). The backend copies, lists and
+  removes (fork, `hermes_cli/athena_folder_files.py` behind
+  `folders.files.list|add|remove`): picked files are sent as absolute paths,
+  because the backend is the Desktop's local gateway on the same machine
+  (a remote gateway gets no "Add files"); each copy goes to a hidden temporary
+  name in `files/` and is then given the first free name ("name 2.ext"), so
+  nothing is replaced and a failed copy (missing source, full disk) leaves
+  nothing and is told by name; the destination is always a direct child of
+  `files/`; hidden files and links leading outside are not listed or
+  removed. Tests: `folders/folder-page.test.tsx`,
+  `folders/folder-menu.test.tsx` (shared: `folders/folder-tree-fixture.tsx`),
+  and the fork's `tests/hermes_cli/test_athena_folder_files.py`,
+  `tests/tui_gateway/test_folders_files_rpc.py`.
+- **Drop files on a folder (slice 09).** `useFolderFileDrop(project)`
+  (`folders/folder-drop.ts`) on upstream's project row: files and
+  directories dropped from the system (paths through the preload's
+  `getPathForFile`, as the composer reads a drop, plus the in-app
+  `application/x-hermes-paths` drag) go through `addFilesToFolder`; the row
+  shows `data-athena-file-drop` (the same outline as a chat drop) while files
+  are over it. A directory is copied with its sub-folders, never merged into
+  one with the same name ("Survey 2"); hidden entries and links inside it are
+  not copied. A project made from an existing disk folder takes the drop and
+  says why nothing was added. Dragging a chat onto a folder is upstream's
+  pointer drag and is untouched. Tests: `folders/folder-drop.test.tsx`, and
+  the fork's `tests/hermes_cli/test_athena_folder_files_dirs.py`,
+  `tests/tui_gateway/test_folders_files_drop_rpc.py`.
+- **A folder's disk folder that is gone (slice 30).** `folders.files.list`
+  answers `status: missing` when the disk folder was moved or deleted
+  outside Athena, and the backend never makes it again (only `files/` is made
+  again when only it is missing); `folders.files.add` is refused
+  (`error.data.reason: folder_missing`). The folder page says so with the
+  path, offers no "New chat" and no "Add files", and offers "Check again"
+  and "Remove folder" (upstream's `projects.delete`: the project only). It
+  asks again when it opens and when the window gets focus, so a folder put
+  back works without a restart. A new chat in such a folder from the left
+  panel ("+" or its drag) does not start and says why
+  (`folders/folder-gone.ts`: `useFolderNewChatGuard`, on the sidebar's
+  new-chat handlers). The
+  folder's chats stay listed (upstream's tree keeps an explicit project's
+  chats), and a message in one is refused by upstream
+  (`workspace_unavailable`). Tests: `folders/folder-gone.test.tsx`, and the
+  fork's `tests/hermes_cli/test_athena_folder_files_gone.py`,
+  `tests/tui_gateway/test_folders_files_gone_rpc.py`.
+- **Delete a folder with its files and chats (slice 13).** For a managed
+  folder the menu's Delete opens `FolderDeleteDialog`
+  (`folders/folder-delete-dialog.tsx`) with "Also delete its files and chats".
+  Unticked: upstream's `projects.delete` (the disk folder and the chats stay;
+  the chats are then listed under Home). Ticked: `deleteFolder`
+  (`folders/folder-delete.ts`) calls `folders.delete` with `delete_files`
+  first, through upstream's `deleteProject` (new `DeleteProjectOptions`).
+  The backend checks the disk folder before it touches any chat: only the
+  directory Athena made, a real directory (not a link) whose parent is the
+  location recorded when it was made, whatever the setting says now
+  (`hermes_cli/athena_folders.py::remove_disk_folder`); anything else is
+  refused and no chat is closed or deleted. Then it closes the folder's open
+  chats, deletes each with `session.delete` itself and removes the
+  directory. Only after that answer does the renderer drop those chats from
+  its caches (tombstones, the listed sessions, their tabs and cached
+  transcripts), as the sidebar's own delete does. A project made from
+  an existing disk folder keeps upstream's delete. Tests:
+  `folders/folder-delete.test.tsx`, and the fork's
+  `tests/hermes_cli/test_athena_folders_delete.py`,
+  `tests/tui_gateway/test_folders_delete_rpc.py`.
+- **Tell the agent what a folder holds (slice 10).** Backend only; nothing in
+  the Desktop changes. A managed folder's disk folder holds `.hermes.md`,
+  which hermes loads into a new chat's system prompt: the folder's name and
+  every file under `files/` with its path from there, size and type, never
+  text from inside a file (fork, `hermes_cli/athena_folder_context.py`:
+  `build_context`, `write_context_file`). The file is an output: written from
+  the store after `folders.create`, `folders.files.add|remove`, and by hooks
+  before a new chat's first turn (`on_session_open`) and before and after each
+  turn (`pre_llm_call`, `post_llm_call`) of a chat in the folder
+  (`hermes_cli/athena_folder_hooks.py`, added to each profile's hook table by
+  hermes's plugin discovery). A write that changes nothing leaves the file.
+  Names hermes's context scan would refuse ("check-in with", "Havoc") are
+  shown with a `·` inside a word, and the list is cut at 19,000 characters
+  with the count left out and "list `files/`". Only in an Athena install with
+  row `F18` on: managed scope `athena.brand: true` and no
+  `athena.folders.enabled: false` (athena's applier writes that while row
+  `F18` or `F18p` is off); a stock hermes writes nothing and registers no
+  hook. Tests: the fork's `tests/hermes_cli/test_athena_folder_context.py`,
+  `test_athena_folder_sync.py`, `test_athena_folder_hooks.py` (hermes's real
+  agent loop against a recording stand-in model) and
+  `tests/tui_gateway/test_folders_context_rpc.py`.
+- **Rename a folder without moving it (slice 28).** Upstream's rename
+  (`renameProject` → `updateProject`) sends `projectUpdateRpc()`
+  (`folders/gate.ts`): `folders.update` while Athena's folders are on, which
+  is `projects.update` (name and look, any project) and then, for a managed
+  folder, its context file written again with the new name. Upstream's
+  `projects.update` already leaves the disk alone, and so does this: the disk
+  folder keeps the name it was made with, so the folder's chats (which belong
+  to it by their working folder) stay listed under it, a new chat starts in
+  the same disk folder, and the files stay. The folder page already shows the
+  disk folder's path ("On disk"). Two folders may share a name and share no
+  file. Tests: `folders/folder-rename.test.tsx`, and the fork's
+  `tests/tui_gateway/test_folders_rename_rpc.py`.
+- **Give a folder instructions (slice 11).** The folder page has an
+  "Instructions" field under the file list (`folders/folder-instructions.tsx`,
+  `folders/instructions.ts`: `$folderInstructions`, `loadFolderInstructions`,
+  `saveFolderInstructions`). The text is kept in the project store (fork,
+  `hermes_cli/athena_folder_instructions.py`: table
+  `athena_folder_instructions`, removed with the project) behind
+  `folders.instructions.get|set`, and written into the folder's context file
+  under its own heading; empty text leaves no section. The file is never read
+  back: the field always shows the stored text, and an edit in the file is
+  replaced at the next write. New chats read it; an open chat keeps its system
+  prompt. Text hermes's context scan would refuse (it then drops the whole
+  file) is not saved: the backend answers `instructions_blocked` with the
+  first line that matches, and the page asks the user to change that line.
+  The create dialog still asks only for a name. Tests:
+  `folders/folder-instructions.test.tsx`, and the fork's
+  `tests/tui_gateway/test_folders_instructions_rpc.py`,
+  `tests/hermes_cli/test_athena_folder_instructions.py`.
+- **Convert uploaded documents to markdown (slice 15).** A document added to
+  a folder (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB) gets a
+  markdown copy at `.athena/text/<its path under files/>.md` in the disk
+  folder, made on this computer in the background (fork,
+  `hermes_cli/athena_folder_convert.py`, `athena_folder_texts.py`,
+  `athena_folder_text_jobs.py`): `folders.files.add` answers at once and
+  one gateway thread converts in turn, then writes the context file again,
+  which lists each copy beside its file and says to search `.athena/text/`
+  (hermes's `search_files` skips hidden directories). PDFs go to
+  `firecrawl-anydoc` (never `ocr="hosted"`); when it refuses a PDF (a page
+  it takes for a scan, often wrongly), each page's text is taken with
+  `pypdf` (decision 12; `pypdf==6.21.4` is now a core dependency of the
+  fork, so every Payload has it). Other formats go through hermes's
+  `extract_document_bytes`. `.csv`, `.txt` and other text files get no
+  copy. Removing a file removes its copy. What is known about each copy
+  (the file's size and time, made or not and why) is in `projects.db`
+  (`athena_folder_texts`); a copy is listed only while it is of the file
+  as it is. Links on the way under `.athena/` are never followed. The
+  folder page marks a file while it converts ("Making a text copy…",
+  asking again every 2 s) and one that has no copy ("No text copy";
+  `folders/file-text.tsx`). `folders.files.*` sends `file.text` only in
+  an Athena install with row `F18` on. Tests: `folders/file-text.test.tsx`,
+  and the fork's `tests/hermes_cli/test_athena_folder_convert.py`
+  (including the network blocked), `test_athena_folder_texts.py`,
+  `test_athena_folder_text_jobs.py`, `tests/tui_gateway/test_folders_text_rpc.py`.
+- **Report scanned pages of a PDF (slice 16).** Every PDF is also read page
+  by page with `pypdf`; the pages where it finds no text (scans, pictures)
+  are listed at the top of the file's markdown ("Pages with no text: 2-3 of
+  4", and to tell the user rather than guess), in the context file's line
+  for the file ("pages with no text (scanned, not readable): 2-3") and on
+  the folder page ("Scanned: no text on pages 2-3", `FileTextMark`). These
+  are pypdf's empty pages, not the pages anydoc flags (it flags some text
+  pages). Reading them is left out (decision 8). Tests:
+  `folders/scanned-mark.test.tsx`, and the fork's
+  `tests/hermes_cli/test_athena_folder_scanned_pages.py`,
+  `tests/tui_gateway/test_folders_scanned_rpc.py`.
+- **Use files the user arranged on disk (slice 31).** Backend only; the
+  folder page already lists what is on disk and asks again when it opens
+  and on focus. `folders.files.list` and the `on_session_open` hook (before
+  a new chat in the folder) look at `files/` (fork,
+  `athena_folder_sync.scan`, `athena_folder_texts.reconcile`; the
+  directory is not watched): a document put there by hand is queued for
+  conversion (never waited for: until its copy is made the context file
+  lists it with no markdown path), one moved or renamed by hand (same
+  size, time and extension) keeps its copy, moved to the matching path,
+  one deleted by hand loses its copy, and one changed by hand is converted
+  again. Links that lead outside `files/` are not listed or read, and a
+  link under `.athena/` stops any write, move or delete there. Tests: the
+  fork's `tests/tui_gateway/test_folders_by_hand_rpc.py`,
+  `tests/hermes_cli/test_athena_folder_by_hand_session.py`.
+- **Tell an open chat about a file added to its folder (slice 12).**
+  Backend only. `folders.files.add` records each upload (fork,
+  `hermes_cli/athena_folder_notes.py`, table `athena_folder_uploads`), and
+  each chat in a managed folder has a row (`athena_folder_chats`: its
+  folder, the last upload it was told about). Before each turn the
+  `pre_llm_call` hook (`around_turn`) puts the uploads to the chat's folder
+  since its last message that are still on disk in one note ("[System note:
+  File added to this folder: `files/…` (size, type; its text: …)]") on
+  hermes's own one-shot per-turn note of the agent running the turn
+  (`agent._gateway_turn_context_notes`, found with
+  `get_active_subagent_parent()`), which hermes appends to the user message
+  and stores in its `api_content`, so later turns replay it byte for byte.
+  The system prompt is not rebuilt. Each file is announced once per chat;
+  chats in another folder or in none get nothing (nothing is kept about a
+  chat outside every folder), and files the agent writes or a person puts in
+  `files/` by hand are not uploads. No hermes core file changes. Tests: the
+  fork's `tests/hermes_cli/test_athena_folder_notes.py` (hermes's real agent
+  loop: the Desktop's path with a fresh agent per turn, and a kept agent).
+- **Move a chat into a folder (slice 32).** Upstream's moves stay: "Move
+  to project" in the chat's menu and a drag onto a project
+  (`moveSessionToProject`, `session.workspace.move`), the composer's folder
+  picker on an open chat (`session.cwd.set`), and the agent's
+  `desktop_project` tool; the chat is listed under the folder that holds its
+  working folder. While Athena's folders are on (`folders/move-words.ts`):
+  the words say "folder" ("Move to folder", "No other folders", "That
+  folder has no disk folder to move into", and "use Move to folder" on the
+  card for a chat whose working folder is gone), and before the menu, a
+  drag or the picker moves a chat into a managed folder, `checkFolderMove`
+  calls `folders.prepare` (`folders/folder-move.ts`; it scans `files/` as
+  `folders.files.list` does and always writes the folder's context file
+  again) before the move, and a folder
+  whose disk folder is gone is refused with slice 30's message, the chat
+  staying where it was (the backend also refuses a working folder that does
+  not exist). What the moved chat knows: on the Desktop's path (the gateway
+  daemon) a move drops the cached agent and the next turn rebuilds the
+  system prompt from the new working folder, so it has the new folder's
+  context file and not the old one (upstream's one cache break). A route
+  that keeps the prompt (the TUI gateway's `session.workspace.move` /
+  `session.cwd.set`, and `desktop_project` there) gets one note at the next
+  turn instead (fork, `hermes_cli/athena_folder_notes.py`, through slice
+  12's mechanism): that the chat left its old folder, and the new folder's
+  name, instructions and files as its context file has them. On the
+  gateway daemon `desktop_project` moves the chat as the user's move does,
+  when the turn ends (upstream, since v0.23.5). Tests: `folders/folder-move.test.tsx`, and
+  the fork's `tests/hermes_cli/test_athena_folder_move_notes.py`.
+- **Let the agent make a managed folder (slice 33).** Backend only. In an
+  Athena install with row `F18` on, the agent's `desktop_project` `create`
+  with no path makes a managed folder (fork,
+  `hermes_cli/athena_folder_agent.py`, `make_agent_folder`): the same
+  `make_managed_folder(conn, name)` as the create dialog's `folders.create`,
+  with no location, so the folders location (the user's setting, an
+  administrator's location and lock), the rules for names ("Lab 2") and the
+  managed record are the same; its context file is written, and the tool
+  then moves the chat into it as `switch` does (one hook in upstream
+  `tools/project_tools.py`). Since v0.23.5 upstream's `create` never moves
+  the chat; this one does, because the owner decided that the chat that
+  asked for a folder is listed in it (decision 11). A location that cannot be written is the tool's
+  error, with nothing left behind. With no live chat (the CLI) the folder
+  is made; nothing moves and the active project stays. `create` with a
+  path (which moves nothing), `switch` and `list` are upstream's, and so is the whole tool with
+  row `F18` off or in a stock hermes. Athena's description of the tool
+  ("Leave path out to make a new folder") comes from
+  `dynamic_schema_overrides`, only while the folders are on; hermes pins a
+  chat's tool definitions, so a chat keeps the ones it started with. On the
+  gateway daemon (the Desktop's local backend) the move lands when the turn
+  ends: the tool answers `moved: "pending"`. Tests: the fork's
+  `tests/hermes_cli/test_athena_folder_agent.py`.
+- **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
+  their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
+  in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
+  every check in `folders/upstream-when-off.tsx` with row `F18` off, in a
+  stock build and with no snapshot. A later slice that changes the left
+  panel or a new-chat action adds a check there. `folders/folders-fixture.ts`
+  (`applyFoldersConfig`, `foldersSnapshot`) puts the renderer in a build and
+  a config.
+
+`folders.*` is also in upstream's generated list of what `hermes serve` exposes
+(`tests/hermes_cli/serve_handler_ledger.json` and the methods list in
+`website/docs/developer-guide/programmatic-integration.md`): after a change to
+these RPCs run `scripts/gen_serve_handler_ledger.py` and
+`scripts/gen_gateway_contracts.py`. Row `F18p` names upstream's project
+entries, so `electron/athena/open-entries.json` no longer lists them.
+
+### Upstream files touched (F18)
+
+Keep the F18 diff to these, plus `src/athena/**` and `electron/athena/**`.
+`managed/diff-scope.test.ts` reads this table as well as the F02 and F14
+ones.
+
+| File                                     | Change                                                                                                                                                                      |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01). The one-profile Project flag is a stored choice (`STORED_CHOICE`, null until picked); with none `$sidebarAgentsGrouped` reads `$foldersFirst`; `$sidebarViewCustomized` compares with the scope's shipped grouping; "Reset view" clears the choice (F18 slice 06) |
+| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05). `deleteProject(id, { rpcMethod, params })` picks the delete RPC (`folders.delete` with `delete_files`) (F18 slice 13). `updateProject` sends `projectUpdateRpc()`: `folders.update` while Athena's folders are on, else `projects.update` (F18 slice 28). `moveSessionToProject` throws `moveTextNow('moveNoFolder')` and, while `athenaFoldersActive()`, awaits `checkFolderMove(cwd)` before `session.workspace.move` (F18 slice 32) |
+| `src/app/settings/sessions-settings.tsx` | Renders Athena's `FoldersLocationSetting` ("Where folders are kept", null unless row F18 is on in the Athena build) after the default project directory, in the main view and the "Default directory" subpage (F18 slice 07) |
+| `src/app/chat/sidebar/project-dialog.tsx` | `ProjectDialog` renders Athena's `FolderCreateDialog` while `useAthenaFolderCreate()`, else upstream's dialog, now `UpstreamProjectDialog` (F18 slice 05) |
+| `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
+| `src/app/chat/sidebar/index.tsx`         | `s` comes from Athena's `useFolderSidebar(t.sidebar, …)` (the projects' words say "folder"), and `onEnterProject` calls `enterFolder(id)` (upstream's `enterProject`, then `openFolderPage`) in place of `enterProject`, whose import goes (F18 slice 08). The project tree's new-chat handlers are that hook's `newChat` (`useFolderNewChatGuard`) (F18 slice 30). Net zero lines |
+| `src/app/chat/sidebar/projects/project-menu.tsx` | `useProjectActions` puts `useFolderMenu`'s items ("Add files…") first and uses its delete and dialog for a managed folder; `p` is `useFolderProjectText(...)` (F18 slices 08, 13) |
+| `src/app/chat/sidebar/projects/overview-row.tsx` | The row's wrapper spreads `useFolderFileDrop(project)` and adds `FOLDER_DROP_CLASS` (F18 slice 09) |
+| `src/app/chat/sidebar/session-actions-menu.tsx` | `MoveToProjectItems` and `useSessionActions` take `t` from Athena's `useFolderI18n()` (the move's words say "folder" while Athena's folders are on); one changed line each (F18 slice 32) |
+| `src/app/session/hooks/use-cwd-actions.ts` | `changeSessionCwd` on an open chat sends `session.cwd.set` through Athena's `afterFolderMoveCheck(cwd, …)` (after `checkFolderMove` while `athenaFoldersActive()`, at once otherwise) (F18 slice 32) |
+| `src/lib/error-surface-copy.ts` | `errorCardText` reads a code's copy through `folderErrorCopy` ("Move to folder" in the `workspace_unavailable` card while Athena's folders are on) (F18 slice 32) |
+| `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |
+
 ## Cluster facts (F23)
 
 Plan: okf `backlog/2026-12-09-hpc-faq-cluster-facts`. Feature row `F23`,
