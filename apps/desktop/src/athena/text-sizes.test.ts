@@ -30,7 +30,7 @@ test('names the order of the layers before its own, so it may load before the pa
   expect(css.indexOf('@layer theme, base, components, utilities;')).toBeLessThan(css.indexOf('@layer components {'))
 })
 
-test('the five sizes are 11, 12, 13, 15 and 20 pixels at the default text size, in rem', () => {
+test('the five sizes are 11, 12.5, 13, 15 and 22 pixels at the default text size, in rem', () => {
   const look = /:root\[data-athena-look\] \{([^}]*)\}/.exec(css)![1]!
 
   const pixels = SIZES.map(size => {
@@ -41,7 +41,7 @@ test('the five sizes are 11, 12, 13, 15 and 20 pixels at the default text size, 
     return Number(/^([\d.]+)rem$/.exec(rem)![1]) * 16
   })
 
-  expect(pixels).toEqual([11, 12, 13, 15, 20])
+  expect(pixels).toEqual([11, 12.5, 13, 15, 22])
 })
 
 test.each(SIZES)('cn() keeps text-%s beside a colour, and it replaces another size', size => {

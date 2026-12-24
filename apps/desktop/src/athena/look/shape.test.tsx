@@ -36,25 +36,35 @@ beforeAll(() => {
 beforeEach(() => root.setAttribute('data-athena-look', ''))
 afterEach(cleanup)
 
-const sizes = ['default', 'xs', 'sm', 'lg', 'icon', 'icon-xs', 'icon-sm', 'icon-lg', 'icon-titlebar'] as const
-
 describe('the corners of the look', () => {
-  test.each(sizes)('a %s button is 6px', size => {
+  test.each([
+    ['default', '8px'],
+    ['sm', '8px'],
+    ['lg', '8px'],
+    ['xs', '6px'],
+    ['icon', '7px'],
+    ['icon-xs', '7px'],
+    ['icon-sm', '7px'],
+    ['icon-lg', '7px'],
+    ['icon-titlebar', '7px']
+  ] as const)('a %s button is %s', (size, radius) => {
     render(<Button size={size}>Go</Button>)
-    expect(corners(screen.getByRole('button')).all).toBe('6px')
+    expect(corners(screen.getByRole('button')).all).toBe(radius)
   })
 
-  test('fields are 6px, the boxed search field too', () => {
+  test('fields are 8px, the boxed search field too, and a small field 6px', () => {
     render(
       <>
         <Input aria-label="One line" />
+        <Input aria-label="Small" size="xs" />
         <Textarea aria-label="Many lines" />
         <SearchField onChange={() => {}} placeholder="Search" value="" variant="box" />
       </>
     )
-    expect(corners(screen.getByLabelText('One line')).all).toBe('6px')
-    expect(corners(screen.getByLabelText('Many lines')).all).toBe('6px')
-    expect(corners(screen.getByPlaceholderText('Search').parentElement!).all).toBe('6px')
+    expect(corners(screen.getByLabelText('One line')).all).toBe('8px')
+    expect(corners(screen.getByLabelText('Small')).all).toBe('6px')
+    expect(corners(screen.getByLabelText('Many lines')).all).toBe('8px')
+    expect(corners(screen.getByPlaceholderText('Search').parentElement!).all).toBe('8px')
   })
 
   test('a pill stays round, and the underlined search field has no corners', () => {
@@ -65,9 +75,9 @@ describe('the corners of the look', () => {
         <SearchField onChange={() => {}} placeholder="Search" value="" />
       </>
     )
-    expect(corners(screen.getByText('Pill')).all).not.toBe('6px')
-    expect(corners(screen.getByText('Grip')).all).not.toBe('6px')
-    expect(corners(screen.getByPlaceholderText('Search').parentElement!).all).not.toBe('6px')
+    expect(corners(screen.getByText('Pill')).all).not.toBe('8px')
+    expect(corners(screen.getByText('Grip')).all).not.toBe('7px')
+    expect(corners(screen.getByPlaceholderText('Search').parentElement!).all).not.toBe('8px')
   })
 
   test('the two halves of a split button meet square', () => {
@@ -85,7 +95,34 @@ describe('the corners of the look', () => {
   test('nothing changes without the look', () => {
     root.removeAttribute('data-athena-look')
     render(<Button>Go</Button>)
-    expect(corners(screen.getByRole('button')).all).not.toBe('6px')
+    expect(corners(screen.getByRole('button')).all).not.toBe('8px')
+  })
+})
+
+describe('the size of a button', () => {
+  const size = (element: Element) => {
+    const style = getComputedStyle(element)
+
+    return `${style.getPropertyValue('font-size')}, ${style.getPropertyValue('padding')}`
+  }
+
+  test('a page’s own buttons, and those at the foot of a dialog, have 13px words', () => {
+    render(
+      <>
+        <Button>Default</Button>
+        <Button size="lg">Large</Button>
+        <Button size="sm">In a row</Button>
+        <div data-slot="dialog-footer">
+          <Button size="sm">In a dialog</Button>
+        </div>
+      </>
+    )
+
+    for (const name of ['Default', 'Large', 'In a dialog']) {
+      expect(size(screen.getByText(name))).toBe('0.8125rem, 0.375rem 0.8125rem')
+    }
+
+    expect(size(screen.getByText('In a row'))).not.toContain('0.8125rem')
   })
 })
 

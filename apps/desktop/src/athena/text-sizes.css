@@ -1,6 +1,6 @@
 /* The five text sizes of Athena's pages (F37), in rem so the text size setting scales them:
-   small print 11px, label 12px, body 13px, section title 15px, page title 20px.
-   With the look off the two titles keep the 14px and 16px they had.
+   small print 11px, label 12.5px, body 13px, section title 15px, page title 22px.
+   With the look off the label is 12px and the two titles keep the 14px and 16px they had.
    In the components layer, so `leading-*` and `font-*` still win. cn() knows them (src/lib/utils.ts). */
 
 /* Tailwind's own order, named here too: this file can load first, and a layer ranks by where it is first named.
@@ -8,17 +8,25 @@
 @layer theme, base, components, utilities;
 
 :root {
+  --text-label-size: 0.75rem;
+  --text-label-leading: calc(1 / 0.75);
   --text-section-size: 0.875rem;
   --text-section-weight: 500;
+  --text-section-leading: calc(1.25 / 0.875);
   --text-page-title-size: 1rem;
   --text-page-title-leading: 1.5;
+  --text-page-title-tracking: normal;
 }
 
 :root[data-athena-look] {
+  --text-label-size: 0.78125rem;
+  --text-label-leading: 1.5;
   --text-section-size: 0.9375rem;
   --text-section-weight: 600;
-  --text-page-title-size: 1.25rem;
-  --text-page-title-leading: 1.4;
+  --text-section-leading: 1.5;
+  --text-page-title-size: 1.375rem;
+  --text-page-title-leading: 1.3;
+  --text-page-title-tracking: -0.015em;
 }
 
 @layer components {
@@ -28,8 +36,8 @@
   }
 
   .text-label {
-    font-size: 0.75rem;
-    line-height: calc(1 / 0.75);
+    font-size: var(--text-label-size);
+    line-height: var(--text-label-leading);
   }
 
   .text-body {
@@ -40,12 +48,13 @@
   .text-section {
     font-size: var(--text-section-size);
     font-weight: var(--text-section-weight);
-    line-height: calc(1.25 / 0.875);
+    line-height: var(--text-section-leading);
   }
 
   .text-page-title {
     font-size: var(--text-page-title-size);
     font-weight: 600;
+    letter-spacing: var(--text-page-title-tracking);
     line-height: var(--text-page-title-leading);
   }
 
