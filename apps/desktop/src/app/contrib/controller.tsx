@@ -220,7 +220,8 @@ registry.registerMany([
       hideOnly: true,
       tabTitle: () => <LocalizedTabTitle select={t => t.sidebar.sessions} />,
       tabTitleText: () => translateNow('sidebar.sessions'),
-      width: `${SIDEBAR_DEFAULT_WIDTH}px`,
+      // Athena (F37): the look gives the panel another width to start with (look/nav.css).
+      width: `var(--athena-panel-width, ${SIDEBAR_DEFAULT_WIDTH}px)`,
       minWidth: `${SIDEBAR_DEFAULT_WIDTH}px`,
       maxWidth: `${SIDEBAR_MAX_WIDTH}px`
     },

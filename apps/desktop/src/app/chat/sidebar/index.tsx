@@ -8,6 +8,8 @@ import { useLocation } from 'react-router'
 import { PlatformAvatar } from '@/app/messaging/platform-icon'
 import { useSidebarDisplayScope } from '@/app/session/hooks/bot-mode-fetch-scope'
 import { enterFolder, useFolderSidebar } from '@/athena/folders/sidebar'
+import { useAthenaLook } from '@/athena/look/look'
+import { NavIcon, NavShortcut } from '@/athena/look/nav'
 import { PanelFoot } from '@/athena/look/panel-foot'
 import { usePanelChats } from '@/athena/panel/chats'
 import { usePanelSections } from '@/athena/panel/layout'
@@ -17,7 +19,6 @@ import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { GlyphSpinner } from '@/components/ui/glyph-spinner'
-import { KbdGroup } from '@/components/ui/kbd'
 import { SearchField } from '@/components/ui/search-field'
 import {
   Sidebar,
@@ -32,7 +33,6 @@ import { Tip, TipKeybindLabel } from '@/components/ui/tooltip'
 import { useContributions } from '@/contrib/react/use-contributions'
 import { type SessionInfo, type SessionSearchResult } from '@/hermes'
 import { useI18n } from '@/i18n'
-import { comboTokens } from '@/lib/keybinds/combo'
 import { sessionMatchesSearch } from '@/lib/session-search'
 import { normalizeSessionSource, sessionSourceLabel } from '@/lib/session-source'
 import { cn } from '@/lib/utils'
@@ -420,6 +420,7 @@ export function ChatSidebar({
   const { t } = useI18n()
   const { newChat, s } = useFolderSidebar(t.sidebar, onNewSessionInWorkspace, onNewSessionSplit)
   const { pathname } = useLocation()
+  const look = useAthenaLook()
   // Contributed nav rows (plugins pairing a page with a sidebar entry) render
   // below the built-ins with the same chrome; active = at their route.
   const navContributions = useContributions(SIDEBAR_NAV_AREA)
@@ -552,7 +553,6 @@ export function ChatSidebar({
   const gatewayState = useStore($gatewayState)
   const dismissedAutoProjects = useStore($dismissedAutoProjectIds)
   const newSessionCombo = useStore($bindings)['session.new']?.[0]
-  const newSessionKbd = newSessionCombo ? comboTokens(newSessionCombo) : []
   const [searchQuery, setSearchQuery] = useState('')
   const [newSessionKbdFlash, setNewSessionKbdFlash] = useState(false)
   const [messagingLoadMorePending, setMessagingLoadMorePending] = useState<Record<string, boolean>>({})
@@ -1584,6 +1584,8 @@ export function ChatSidebar({
                 const isInteractive = Boolean(item.action) || Boolean(item.route)
 
                 const active =
+                  // Athena (F37): an empty new chat is a place too.
+                  (look && item.id === 'new-session' && currentView === 'chat' && !selectedSessionId) ||
                   (item.id === 'capabilities' && currentView === 'capabilities') ||
                   (item.id === 'messaging' && currentView === 'messaging') ||
                   (item.id === 'artifacts' && currentView === 'artifacts') ||
@@ -1595,6 +1597,7 @@ export function ChatSidebar({
 
                 const button = (
                   <SidebarMenuButton
+                    aria-current={look && active ? 'page' : undefined}
                     aria-disabled={!isInteractive}
                     className={cn(
                       // no-drag: these rows sit directly under the titlebar's
@@ -1658,7 +1661,10 @@ export function ChatSidebar({
                     }
                     type="button"
                   >
-                    <item.icon className="size-4 shrink-0 text-[color-mix(in_srgb,currentColor_72%,transparent)]" />
+                    <NavIcon
+                      className="size-4 shrink-0 text-[color-mix(in_srgb,currentColor_72%,transparent)]"
+                      item={item}
+                    />
                     {/* Shrink-to-fit, not flex-1: the label carries the row's
                         `data-tour` handle, and anything anchored to it should
                         land at the end of the WORD, not out at the sidebar's
@@ -1672,11 +1678,7 @@ export function ChatSidebar({
                       {s.nav[item.id] ?? item.label}
                     </span>
                     {isNewSession && (
-                      <KbdGroup
-                        className={cn('ml-auto', newSessionKbdFlash && 'opacity-55')}
-                        keys={newSessionKbd}
-                        size="sm"
-                      />
+                      <NavShortcut className={newSessionKbdFlash ? 'opacity-55' : undefined} combo={newSessionCombo} />
                     )}
                     {item.trailing && <item.trailing />}
                   </SidebarMenuButton>

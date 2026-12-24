@@ -12,6 +12,7 @@ import { installFolderPages } from '../folders/folder-page'
 import { installProjectsGate } from '../folders/gate'
 import { installNewChatProject } from '../folders/new-chat-project'
 import { installAthenaLook } from '../look/look'
+import { installNavOrder } from '../look/nav'
 import { installWindowFrame } from '../look/window-frame'
 import { installAppUpdateStatusItem } from '../update/update-status-item'
 import { connectAppUpdate } from '../update/update-store'
@@ -89,6 +90,8 @@ installExpeditionSessionLabel()
 // what ran across the user's projects and one project's jobs and runs.
 installExpeditionPage()
 installExpeditionJobsSections()
+// F37: the order of the left panel's rows, while the look is on.
+installNavOrder()
 // F28 slice 36: the page's Agent sessions (End, Open chat) and Trash (the settings row's list) sections.
 installExpeditionSessionsSections()
 // F37 slice 20: what was last read of the jobs Athena submitted, for their cards in the chats, while row F37c is on.

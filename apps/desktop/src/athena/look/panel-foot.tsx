@@ -8,16 +8,14 @@
  */
 
 import { useStore } from '@nanostores/react'
+import { IconSettings } from '@tabler/icons-react'
 import { useNavigate } from 'react-router'
 
 import { useStatusbarContributions } from '@/app/contrib/panes'
 import { SETTINGS_ROUTE } from '@/app/routes'
-import { Codicon } from '@/components/ui/codicon'
-import { KbdGroup } from '@/components/ui/kbd'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { ContribRender } from '@/contrib/react/boundary'
 import { useI18n } from '@/i18n'
-import { comboTokens } from '@/lib/keybinds/combo'
 import { cn } from '@/lib/utils'
 import { recordAction } from '@/store/desktop-metrics'
 import { $interfaceMode } from '@/store/interface-mode'
@@ -29,6 +27,7 @@ import { useFeatureFilter } from '../managed/features'
 import { isCaptureBadge } from '../managed/simple-mode-items'
 import { AppUpdatePanelLine } from '../update/update-status-item'
 
+import { NavShortcut, PANEL_ICON_STROKE } from './nav'
 import { $panelFootShown } from './panel-foot-shown'
 
 /** The rows at the top of the panel, as sidebar/index.tsx draws them. */
@@ -61,12 +60,9 @@ function Foot() {
             }}
             type="button"
           >
-            <Codicon
-              className="size-4 shrink-0 text-[color-mix(in_srgb,currentColor_72%,transparent)]"
-              name="settings-gear"
-            />
+            <IconSettings aria-hidden className="size-4 shrink-0" stroke={PANEL_ICON_STROKE} />
             <span className="min-w-0 truncate">{t.commandCenter.nav.settings.title}</span>
-            {combo && <KbdGroup className="ml-auto" keys={comboTokens(combo)} size="sm" />}
+            <NavShortcut combo={combo} />
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
