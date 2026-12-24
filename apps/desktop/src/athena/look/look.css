@@ -1,0 +1,3 @@
+/* The Athena look (F37). Every rule starts with `:root[data-athena-look]`, which look.ts sets while row F37 is on.
+   Not in a cascade layer, so a rule here wins over Tailwind's classes without `!important`.
+   One file per part of the app; look-css.test.ts checks the selectors. */

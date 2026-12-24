@@ -8,6 +8,7 @@
 // Side-effect: applies the stored chat width before the first conversation paints (F36 slice 15).
 import '../chat-width'
 
+import { installAthenaLook } from '../look/look'
 import { installAppUpdateStatusItem } from '../update/update-status-item'
 import { connectAppUpdate } from '../update/update-store'
 
@@ -39,6 +40,8 @@ import { installToolInstallPolicy } from './tool-installs'
 
 installFeaturePolicy()
 connectClientConfig()
+// F37: the look, from the snapshot just read, so the first frame has it.
+installAthenaLook()
 installEntryPointPolicies()
 installDesktopPins()
 installModelPolicy()

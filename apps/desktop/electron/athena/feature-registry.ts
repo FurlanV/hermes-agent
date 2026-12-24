@@ -696,6 +696,9 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // laptop: no server route takes them. Off by default, and only hidden: the tags already saved are kept, and are back
   // with the row on. F36 is the row of the same plan's slice 14 (Simple mode).
   row('F36b', 'disable', 'Message box', 'Project tag', ['slot:composer.actions/athena:project-tag']),
+  // F37: the Athena look (src/athena/look). While it is on, <html> has `data-athena-look` and look.css applies; off, the
+  // Desktop looks as it did before. No entries: the window asks the row's own flag, as for F36.
+  row('F37', 'keep', 'Appearance', 'The Athena look'),
   // P10 (v0.23.4 upgrade, 80e7764720): Settings › Backup & Transfer. "Back up this agent" downloads a zip of the whole
   // profile: every conversation (state.db) and its credentials (.env, auth.json). Off by default; an admin turns it
   // on per role. Its transfer half is S84's. Command Center › Maintenance has its own backup (POST /api/ops/backup),

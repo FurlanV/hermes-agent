@@ -3551,3 +3551,16 @@ Keep the F36 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/i18n/types_approval.ts`, `src/i18n/en_approval.ts`, `src/i18n/de_approval.ts`, `src/i18n/es_approval.ts`, `src/i18n/fr_approval.ts`, `src/i18n/ja_approval.ts`, `src/i18n/ru_approval.ts`, `src/i18n/zh_approval.ts`, `src/i18n/ar_assistant.ts`, `src/i18n/zh-hant_assistant.ts` | `runAgain` (slice 01) |
 | `src/i18n/types_memory_layers.ts`, `src/i18n/en_memory_layers.ts`, `src/i18n/ar_memory_layers.ts`, `src/i18n/de_memory_layers.ts`, `src/i18n/es_memory_layers.ts`, `src/i18n/fr_memory_layers.ts`, `src/i18n/ja_memory_layers.ts`, `src/i18n/ru_memory_layers.ts`, `src/i18n/zh_memory_layers.ts`, `src/i18n/zh-hant_memory_layers.ts` | `noProviderFixedDesc`, `builtinFixedDesc` (slice 12) |
 | `src/i18n/types.ts`, `src/i18n/en.ts`, `src/i18n/de.ts`, `src/i18n/es.ts`, `src/i18n/fr.ts`, `src/i18n/ja.ts`, `src/i18n/ru.ts`, `src/i18n/zh.ts`, `src/i18n/ar_settings.ts`, `src/i18n/zh-hant_settings.ts` | Chat width text (slice 15) |
+
+## The Athena look (F37)
+
+A calmer look and projects as the way work is organised (okf plan `2026-12-23-desktop-visual-refresh`).
+
+**The switch (slice 01).** Row F37 (on) has no entries: `look/look.ts` asks its flag. While it is on, `<html>` has `data-athena-look`, set from the preload's snapshot before the first render, and the stylesheets in `look/` apply. With it off, and in the stock variant, the app looks as Hermes draws it. The HUD, the pet and the other see-through windows never get it. A change goes in this order of preference: colours in `theme.ts`, shapes and spacing in `look/*.css`, and an upstream component only when CSS cannot reach it, usually with a `data-slot`. `look/look-css.test.ts` fails when a rule is not behind the attribute, or asks for a `data-slot` the app no longer has.
+
+### Upstream files touched (F37)
+
+Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `managed/diff-scope.test.ts` reads this table.
+
+| File | Change |
+|---|---|

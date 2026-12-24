@@ -1138,6 +1138,14 @@
       "config_keys": []
     },
     {
+      "id": "F37",
+      "mark": "keep",
+      "default": "on",
+      "area": "Appearance",
+      "title": "The Athena look",
+      "config_keys": []
+    },
+    {
       "id": "P10",
       "mark": "disable",
       "default": "off",
