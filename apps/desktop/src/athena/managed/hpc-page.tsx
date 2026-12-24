@@ -132,9 +132,9 @@ function HpcPageHeader() {
   return (
     <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pb-4 pt-[calc(var(--titlebar-height)+1.5rem)]">
       <div className="grid min-w-0 gap-1">
-        <h1 className="text-base font-semibold text-foreground">{HPC_PAGE.title}</h1>
+        <h1 className="text-page-title text-foreground">{HPC_PAGE.title}</h1>
         <p
-          className="flex items-center gap-2 text-sm text-foreground"
+          className="flex items-center gap-2 text-body was-14px text-foreground"
           data-athena-hpc-state={connection.state}
           data-testid="athena-hpc-page-state"
         >
@@ -142,7 +142,7 @@ function HpcPageHeader() {
           <span>{hpcStatusSentence(connection)}</span>
         </p>
         {connection.username || host ? (
-          <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-(--ui-text-tertiary)">
+          <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-label text-(--ui-text-tertiary)">
             {connection.username ? (
               <div className="flex gap-1">
                 <dt>User name</dt>
@@ -161,9 +161,9 @@ function HpcPageHeader() {
             ) : null}
           </dl>
         ) : null}
-        {paused ? <p className="text-xs text-(--ui-text-tertiary)">{HPC_STATUS.pausedHint}</p> : null}
+        {paused ? <p className="text-label text-(--ui-text-tertiary)">{HPC_STATUS.pausedHint}</p> : null}
         {pauseFailed ? (
-          <p className="text-xs text-destructive" role="alert">
+          <p className="text-label text-destructive" role="alert">
             {HPC_STATUS.pauseFailed}
           </p>
         ) : null}
@@ -195,7 +195,7 @@ function HpcPageNotice({ action, onAction, text }: { action: string; onAction: (
       className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-(--ui-stroke-tertiary) px-4 py-3"
       data-testid="athena-hpc-page-notice"
     >
-      <p className="text-sm text-(--ui-text-secondary)">{text}</p>
+      <p className="text-body was-14px text-(--ui-text-secondary)">{text}</p>
       <Button onClick={onAction} size="sm">
         {action}
       </Button>
@@ -233,7 +233,7 @@ export function HpcPage() {
               ) : null}
               {sections.map(({ id, Section, title }) => (
                 <section className="grid gap-2" data-testid={`athena-hpc-page-section-${id}`} key={id}>
-                  <h2 className="text-sm font-medium text-foreground">{title}</h2>
+                  <h2 className="text-section text-foreground">{title}</h2>
                   <Section connected={connected} />
                 </section>
               ))}

@@ -45,7 +45,7 @@ export function ExpeditionSessionLabel() {
     <Tip label={EXPEDITION_LABEL.tip(session.projectName)}>
       <span
         aria-label={`${EXPEDITION_LABEL.name}: ${session.projectName}`}
-        className="inline-flex h-6 min-w-0 max-w-48 shrink items-center gap-1.5 rounded-md border border-(--ui-stroke-tertiary) px-2 text-[0.6875rem] text-(--ui-text-secondary)"
+        className="inline-flex h-6 min-w-0 max-w-48 shrink items-center gap-1.5 rounded-md border border-(--ui-stroke-tertiary) px-2 text-small-print text-(--ui-text-secondary)"
         data-testid="athena-expedition-label"
         role="note"
       >

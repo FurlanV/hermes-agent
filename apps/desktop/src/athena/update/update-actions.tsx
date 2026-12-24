@@ -38,11 +38,11 @@ function RestartToUpdate({ running, state }: { running: RunningChats; state: App
 
   return (
     <div className="grid gap-1.5" data-testid="athena-update-ready">
-      <p className="text-xs text-foreground" data-testid="athena-update-ready-text">
+      <p className="text-label text-foreground" data-testid="athena-update-ready-text">
         {UPDATE_TEXT.ready(download.version)}
       </p>
       {running.count > 0 ? (
-        <div className="grid gap-0.5 text-xs" data-testid="athena-update-running-chats">
+        <div className="grid gap-0.5 text-label" data-testid="athena-update-running-chats">
           <p className="text-destructive">{UPDATE_TEXT.stopsChats(running.count)}</p>
           <ul className="list-disc pl-4 text-foreground">
             {listed.map((title, index) => (
@@ -55,7 +55,7 @@ function RestartToUpdate({ running, state }: { running: RunningChats; state: App
         </div>
       ) : null}
       {state.restartError ? (
-        <p className="text-xs text-destructive" data-testid="athena-update-restart-error" role="alert">
+        <p className="text-label text-destructive" data-testid="athena-update-restart-error" role="alert">
           {state.restartError}
         </p>
       ) : null}
@@ -103,7 +103,7 @@ export function AppUpdateActions({ state, view }: { state: AppUpdateState; view:
             style={view.percent === null ? undefined : { width: `${view.percent}%` }}
           />
         </div>
-        <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center justify-between gap-2 text-label">
           <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="athena-update-percent">
             <Loader2 className="size-3 animate-spin" />
             {UPDATE_TEXT.downloading(view.percent)}
@@ -128,7 +128,7 @@ export function AppUpdateActions({ state, view }: { state: AppUpdateState; view:
   return (
     <div className="grid gap-1.5">
       {download.phase === 'failed' ? (
-        <p className="text-xs text-destructive" data-testid="athena-update-download-error" role="alert">
+        <p className="text-label text-destructive" data-testid="athena-update-download-error" role="alert">
           {UPDATE_TEXT.downloadFailed(download.message)}
         </p>
       ) : null}

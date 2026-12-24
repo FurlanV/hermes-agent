@@ -21,7 +21,7 @@ export function AthenaSplash() {
         draggable={false}
         src={logoUrl}
       />
-      <h1 className="m-0 text-4xl font-semibold tracking-tight text-primary">{branding.display}</h1>
+      <h1 className="m-0 text-wordmark font-semibold tracking-tight text-primary">{branding.display}</h1>
       <p className="m-0 leading-normal tracking-tight text-muted-foreground">{branding.tagline}</p>
     </div>
   )

@@ -25,7 +25,7 @@ import { AppUpdateActions } from './update-actions'
 import { $appUpdate, $appUpdateOn, type AppUpdateState, UPDATE_TEXT, type UpdateView, updateView } from './update-store'
 
 const ITEM_CLASS =
-  'inline-flex h-full items-center gap-1 rounded-none px-1.5 text-[0.6875rem] transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground'
+  'inline-flex h-full items-center gap-1 rounded-none px-1.5 text-small-print transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground'
 
 /** The few words in the bar. */
 export function updateItemLabel(view: UpdateView): string {
@@ -42,7 +42,7 @@ export function updateItemLabel(view: UpdateView): string {
 
 export function AppUpdatePopover({ state, view }: { state: AppUpdateState; view: UpdateView }) {
   return (
-    <div className="grid gap-2 text-xs" data-testid="athena-update-popover">
+    <div className="grid gap-2 text-label" data-testid="athena-update-popover">
       <p className="font-medium text-foreground" data-testid="athena-update-popover-headline">
         {view.headline}
       </p>

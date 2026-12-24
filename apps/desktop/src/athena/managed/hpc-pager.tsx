@@ -108,13 +108,13 @@ export function HpcPager<S extends number = number>({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-1" data-testid="athena-hpc-pager">
-      <span className="text-xs tabular-nums text-(--ui-text-tertiary)" data-testid="athena-hpc-pager-range">
+      <span className="text-label tabular-nums text-(--ui-text-tertiary)" data-testid="athena-hpc-pager-range">
         {HPC_PAGER.range(start, end, total)}
       </span>
       {sizes && sizes.length > 1 ? (
         <div
           aria-label={HPC_PAGER.perPage}
-          className="flex items-center gap-2 text-xs text-(--ui-text-tertiary)"
+          className="flex items-center gap-2 text-label text-(--ui-text-tertiary)"
           data-testid="athena-hpc-pager-sizes"
           role="group"
         >

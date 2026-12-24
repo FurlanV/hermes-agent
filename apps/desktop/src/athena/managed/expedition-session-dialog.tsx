@@ -175,7 +175,7 @@ export function SessionSelect({
   return (
     <div className="grid min-w-0 content-start justify-items-start gap-1.5" data-athena-expedition-field={name}>
       <label
-        className="text-[length:var(--conversation-text-font-size)] font-medium leading-4 text-foreground"
+        className="text-body font-medium leading-4 text-foreground"
         htmlFor={id}
       >
         {label}
@@ -197,7 +197,7 @@ export function SessionSelect({
       </select>
       {problem ? (
         <p
-          className="text-xs leading-4 text-destructive"
+          className="text-label leading-4 text-destructive"
           data-testid={name.replace(/^(athena-expedition-[a-z]+)-/, '$1-problem-')}
           id={`${id}-problem`}
           role="alert"
@@ -207,7 +207,7 @@ export function SessionSelect({
       ) : null}
       {hint ? (
         <p
-          className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)"
+          className="max-w-prose text-label leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)"
           id={`${id}-hint`}
         >
           {hint}
@@ -263,7 +263,7 @@ function SessionFrame({
     <>
       <DialogHeader className="px-5 pb-4 pr-10 pt-4">
         <DialogTitle>{EXPEDITION_SESSION_DIALOG.title}</DialogTitle>
-        <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
+        <DialogDescription className="text-body text-(--ui-text-secondary)">
           {intro}
           {note ? <span className="block text-(--ui-text-tertiary)">{note}</span> : null}
         </DialogDescription>
@@ -280,13 +280,13 @@ function SessionFrame({
       </div>
       <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
         {failed ? (
-          <p className="text-xs text-destructive" data-testid="athena-expedition-session-error" role="alert">
+          <p className="text-label text-destructive" data-testid="athena-expedition-session-error" role="alert">
             {EXPEDITION_SESSION_DIALOG.failed}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p
-            className="min-w-0 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+            className="min-w-0 text-label text-(--ui-text-tertiary)"
             data-testid={waiting > 0 ? 'athena-expedition-session-more' : undefined}
           >
             {waiting > 0 ? EXPEDITION_SESSION_DIALOG.more(waiting) : null}
@@ -338,10 +338,10 @@ function SameAsLast({
                   className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
                   key={label}
                 >
-                  <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
+                  <dt className="text-label text-(--ui-text-tertiary)">
                     {label}
                   </dt>
-                  <dd className="min-w-0 break-all text-xs text-foreground">{value}</dd>
+                  <dd className="min-w-0 break-all text-label text-foreground">{value}</dd>
                 </div>
               ))}
             </dl>
@@ -483,7 +483,7 @@ function SessionForm({ request, waiting }: { request: ExpeditionSessionRequest; 
                 ))}
               </SessionSelect>
               <p
-                className="max-w-prose text-xs text-(--ui-text-secondary)"
+                className="max-w-prose text-label text-(--ui-text-secondary)"
                 data-athena-permission={project?.permission ?? 'none'}
                 data-testid="athena-expedition-session-permission"
               >
@@ -538,7 +538,7 @@ function SessionForm({ request, waiting }: { request: ExpeditionSessionRequest; 
                 </SessionSelect>
               </HpcFieldRow>
               <p
-                className="max-w-prose text-xs text-(--ui-text-secondary)"
+                className="max-w-prose text-label text-(--ui-text-secondary)"
                 data-testid="athena-expedition-session-quota"
               >
                 {options.quota

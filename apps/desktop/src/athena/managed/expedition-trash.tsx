@@ -134,7 +134,7 @@ export function ExpeditionEmptyTrash({ disabled, onAnswer }: ExpeditionEmptyTras
 
   return confirming ? (
     <span className="flex flex-wrap items-center gap-2" data-testid="athena-expedition-trash-confirming">
-      <span className="text-xs text-(--ui-text-secondary)">{EXPEDITION_TRASH.emptyTrashQuestion}</span>
+      <span className="text-label text-(--ui-text-secondary)">{EXPEDITION_TRASH.emptyTrashQuestion}</span>
       <Button disabled={busy} onClick={() => setConfirming(false)} size="sm" type="button" variant="ghost">
         {EXPEDITION_TRASH.emptyTrashCancel}
       </Button>
@@ -199,18 +199,18 @@ function ExpeditionTrashItemRow({
       <div className="grid min-w-0 flex-1 gap-0.5">
         {place ? (
           <p
-            className="truncate font-mono text-xs text-foreground"
+            className="truncate font-mono text-label text-foreground"
             data-testid="athena-expedition-trash-item-path"
             title={place}
           >
             {place}
           </p>
         ) : (
-          <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-expedition-trash-item-path">
+          <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-expedition-trash-item-path">
             {EXPEDITION_TRASH.unknownPlace}
           </p>
         )}
-        <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-expedition-trash-item-details">
+        <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-expedition-trash-item-details">
           {item.projectName}
           {' · '}
           {item.deletedAt === null ? (
@@ -224,7 +224,7 @@ function ExpeditionTrashItemRow({
           {item.kind === 'folder' ? ` · ${EXPEDITION_TRASH.folder}` : null}
         </p>
         {failure ? (
-          <p className="text-xs text-destructive" data-testid="athena-expedition-trash-item-failure" role="alert">
+          <p className="text-label text-destructive" data-testid="athena-expedition-trash-item-failure" role="alert">
             {failure}
           </p>
         ) : null}
@@ -312,7 +312,7 @@ export function ExpeditionTrashList({
 
   if (!ready) {
     return (
-      <p className="text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-trash-not-ready">
+      <p className="text-label text-(--ui-text-secondary)" data-testid="athena-expedition-trash-not-ready">
         {notReady}
       </p>
     )
@@ -342,7 +342,7 @@ export function ExpeditionTrashList({
   return (
     <div className="grid gap-2" data-testid="athena-expedition-trash">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-trash-total" role="status">
+        <p className="text-label text-(--ui-text-secondary)" data-testid="athena-expedition-trash-total" role="status">
           {note ?? (listed && !nothing && total > 0 ? sizeOf(total) : null)}
         </p>
         <span className="flex flex-wrap items-center gap-2">
@@ -363,17 +363,17 @@ export function ExpeditionTrashList({
         </span>
       </div>
       {failure ? (
-        <p className="text-xs text-destructive" data-testid="athena-expedition-trash-failure" role="alert">
+        <p className="text-label text-destructive" data-testid="athena-expedition-trash-failure" role="alert">
           {failure}
         </p>
       ) : null}
       {listed && listed.unread.length > 0 ? (
-        <p className="text-xs text-destructive" data-testid="athena-expedition-trash-unread" role="alert">
+        <p className="text-label text-destructive" data-testid="athena-expedition-trash-unread" role="alert">
           {EXPEDITION_TRASH.unread(listed.unread.join(', '))}
         </p>
       ) : null}
       {listed && !listed.canChange ? (
-        <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-expedition-trash-read-only">
+        <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-expedition-trash-read-only">
           {EXPEDITION_TRASH.cannotChange}
         </p>
       ) : null}
@@ -389,14 +389,14 @@ export function ExpeditionTrashList({
           ))}
         </ul>
       ) : nothing ? (
-        <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-expedition-trash-empty-state">
+        <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-expedition-trash-empty-state">
           {listed.projects === 0 ? EXPEDITION_TRASH.noProjects : EXPEDITION_TRASH.trashEmpty}
         </p>
       ) : listed === null && loading ? (
-        <p className="text-sm text-(--ui-text-tertiary)">{EXPEDITION_TRASH.loading}</p>
+        <p className="text-body was-14px text-(--ui-text-tertiary)">{EXPEDITION_TRASH.loading}</p>
       ) : null}
       {listed?.more ? (
-        <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-expedition-trash-more">
+        <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-expedition-trash-more">
           {EXPEDITION_TRASH.more}
         </p>
       ) : null}

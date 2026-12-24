@@ -169,7 +169,7 @@ function RequestForm({ busy, onCancel, onSend, title }: { busy: boolean; onCance
     >
       <input
         aria-label={`Why you need ${title} (optional)`}
-        className="min-w-0 flex-1 rounded border border-(--ui-stroke-secondary) bg-transparent px-2 py-1 text-[0.68rem]"
+        className="min-w-0 flex-1 rounded border border-(--ui-stroke-secondary) bg-transparent px-2 py-1 text-small-print"
         maxLength={500}
         onChange={event => setReason(event.target.value)}
         placeholder="Why you need it (optional)"
@@ -197,7 +197,7 @@ function SettingsForm({ id, settings }: { id: string; settings: CatalogSetting[]
 
   if (settings.some(isSecretSetting)) {
     return (
-      <p className="text-[0.68rem] text-destructive" data-slot="athena-catalog-settings-refused" role="alert">
+      <p className="text-small-print text-destructive" data-slot="athena-catalog-settings-refused" role="alert">
         This package asks for a secret setting, which Athena does not allow. Ask its publisher to remove it.
       </p>
     )
@@ -310,7 +310,7 @@ function CardDetails({ card, id }: { card: CatalogCard; id: string }) {
   const examples = entry.examples ?? []
 
   return (
-    <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.68rem]" data-slot="athena-catalog-details" id={id}>
+    <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-small-print" data-slot="athena-catalog-details" id={id}>
       <dt className="text-(--ui-text-tertiary)">Tools</dt>
       <dd className="font-mono">{tools.join(', ') || '—'}</dd>
       {entry.provides.toolsets.length > 0 && (
@@ -388,7 +388,7 @@ function CardDetails({ card, id }: { card: CatalogCard; id: string }) {
 function UpdateLine({ busy, onAccept, title, update }: { busy: boolean; onAccept: () => void; title: string; update: PackageUpdate }) {
   if (update.kind === 'updated') {
     return (
-      <p className="text-[0.68rem] text-(--ui-text-secondary)" data-slot="athena-catalog-updated">
+      <p className="text-small-print text-(--ui-text-secondary)" data-slot="athena-catalog-updated">
         Updated from v{update.from}
       </p>
     )
@@ -396,14 +396,14 @@ function UpdateLine({ busy, onAccept, title, update }: { busy: boolean; onAccept
 
   if (update.kind === 'held') {
     return (
-      <p className="text-[0.68rem] text-(--ui-text-secondary)" data-slot="athena-catalog-held" role="note">
+      <p className="text-small-print text-(--ui-text-secondary)" data-slot="athena-catalog-held" role="note">
         Not updated: {update.reason}. Off in new chats until Athena is updated.
       </p>
     )
   }
 
   return (
-    <div className="mt-1 rounded bg-(--status-warning-soft) px-2 py-1 text-[0.68rem]" data-slot="athena-catalog-update-review" role="note">
+    <div className="mt-1 rounded bg-(--status-warning-soft) px-2 py-1 text-small-print" data-slot="athena-catalog-update-review" role="note">
       <p className="font-medium">Update needs review: v{update.version} is off in new chats until you accept it.</p>
       <ul className="list-disc pl-4">
         {update.changes.map(change => (
@@ -445,12 +445,12 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
 
   if (access?.blocked && !(view === 'browse' && installed)) {
     control = access.suspended ? (
-      <span className="shrink-0 text-xs text-(--ui-text-tertiary)" data-slot="athena-catalog-suspended">
+      <span className="shrink-0 text-label text-(--ui-text-tertiary)" data-slot="athena-catalog-suspended">
         Suspended
       </span>
     ) : access.missing.length === 0 ? (
       <span
-        className="shrink-0 text-xs text-(--ui-text-tertiary)"
+        className="shrink-0 text-label text-(--ui-text-tertiary)"
         data-slot="athena-catalog-requested"
         title="An administrator has been asked; it turns on once they grant it"
       >
@@ -461,7 +461,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
     )
   } else if (view === 'browse') {
     control = installed ? (
-      <span className="shrink-0 text-xs text-(--ui-text-tertiary)" data-slot="athena-catalog-installed">
+      <span className="shrink-0 text-label text-(--ui-text-tertiary)" data-slot="athena-catalog-installed">
         {isBuiltIn(entry) ? 'Built-in' : 'Installed'}
       </span>
     ) : (
@@ -479,7 +479,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
   } else if (managed) {
     control = (
       <span
-        className="inline-flex shrink-0 items-center gap-1 text-xs text-(--ui-text-tertiary)"
+        className="inline-flex shrink-0 items-center gap-1 text-label text-(--ui-text-tertiary)"
         data-slot="athena-catalog-managed"
         title="Your administrator decides whether this is on"
       >
@@ -488,7 +488,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
     )
   } else {
     control = (
-      <label className="inline-flex shrink-0 items-center gap-2 text-xs text-(--ui-text-secondary)">
+      <label className="inline-flex shrink-0 items-center gap-2 text-label text-(--ui-text-secondary)">
         <span>{on ? 'On' : 'Off'}</span>
         <Switch aria-label={entry.title} checked={on} disabled={busy} onCheckedChange={onToggle} size="xs" />
       </label>
@@ -505,8 +505,8 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
         <Icon className="mt-0.5 size-4 shrink-0 text-(--ui-text-tertiary)" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <h3 className="text-sm font-medium">{entry.title}</h3>
-            <span className="text-[0.68rem] tabular-nums text-(--ui-text-tertiary)">v{entry.version}</span>
+            <h3 className="text-body was-14px font-medium">{entry.title}</h3>
+            <span className="text-small-print tabular-nums text-(--ui-text-tertiary)">v{entry.version}</span>
             {experimental && (
               <Badge data-slot="athena-experimental-badge" size="xs" variant="warn">
                 Experimental
@@ -519,17 +519,17 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
             )}
           </div>
           {entry.publisher && (
-            <p className="text-[0.68rem] text-(--ui-text-tertiary)" data-slot="athena-catalog-publisher">
+            <p className="text-small-print text-(--ui-text-tertiary)" data-slot="athena-catalog-publisher">
               {entry.publisher.name}
             </p>
           )}
-          <p className="text-xs text-(--ui-text-secondary)">{entry.summary}</p>
+          <p className="text-label text-(--ui-text-secondary)">{entry.summary}</p>
           {banner && (
             <p
               className={
                 banner.kind === 'withdrawn'
-                  ? 'mt-1 rounded bg-(--status-danger-soft) px-2 py-1 text-[0.68rem] text-(--status-danger)'
-                  : 'mt-1 rounded bg-(--status-warning-soft) px-2 py-1 text-[0.68rem] text-(--status-warning)'
+                  ? 'mt-1 rounded bg-(--status-danger-soft) px-2 py-1 text-small-print text-(--status-danger)'
+                  : 'mt-1 rounded bg-(--status-warning-soft) px-2 py-1 text-small-print text-(--status-warning)'
               }
               data-slot={`athena-catalog-${banner.kind}`}
               role="note"
@@ -537,22 +537,22 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
               {banner.text}
             </p>
           )}
-          <p className="text-[0.68rem] text-(--ui-text-tertiary)" data-slot="athena-catalog-sends">
+          <p className="text-small-print text-(--ui-text-tertiary)" data-slot="athena-catalog-sends">
             {sendsLine(entry)}
           </p>
           {update && <UpdateLine busy={busy} onAccept={onAccept} title={entry.title} update={update} />}
           {access && !access.blocked && (access.pending.length > 0 || access.missing.length > 0) && (
-            <p className="text-[0.68rem] text-(--ui-text-secondary)" data-slot="athena-catalog-pending">
+            <p className="text-small-print text-(--ui-text-secondary)" data-slot="athena-catalog-pending">
               Not granted yet: {[...access.pending.map(t => `${t} (requested)`), ...access.missing].join(', ')}
               {access.missing.length > 0 && !asking && (
-                <Button className="ml-2 h-auto px-0 text-[0.68rem]" disabled={busy} onClick={() => setAsking(true)} size="xs" variant="text">
+                <Button className="ml-2 h-auto px-0 text-small-print" disabled={busy} onClick={() => setAsking(true)} size="xs" variant="text">
                   Request access
                 </Button>
               )}
             </p>
           )}
           {access?.suspended && (
-            <p className="text-[0.68rem] text-(--ui-text-secondary)" data-slot="athena-catalog-suspended-note" role="note">
+            <p className="text-small-print text-(--ui-text-secondary)" data-slot="athena-catalog-suspended-note" role="note">
               Suspended by Athena&apos;s administrators: new chats leave it out.
             </p>
           )}
@@ -568,13 +568,13 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
             />
           )}
           {worksBestWith && (
-            <p className="text-[0.68rem] text-(--ui-text-secondary)" data-slot="athena-catalog-works-best-with">
+            <p className="text-small-print text-(--ui-text-secondary)" data-slot="athena-catalog-works-best-with">
               {worksBestWith}
             </p>
           )}
           {unreachable && on && (
             <p
-              className="mt-1 rounded bg-(--status-warning-soft) px-2 py-1 text-[0.68rem] text-(--status-warning)"
+              className="mt-1 rounded bg-(--status-warning-soft) px-2 py-1 text-small-print text-(--status-warning)"
               data-slot="athena-catalog-unreachable"
               role="status"
             >
@@ -582,7 +582,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
               get its tools once it connects.
               <Button
                 aria-label={`Check ${entry.title} again`}
-                className="ml-2 h-auto px-0 text-[0.68rem]"
+                className="ml-2 h-auto px-0 text-small-print"
                 data-slot="athena-catalog-check-again"
                 disabled={busy}
                 onClick={onCheck}
@@ -594,7 +594,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
             </p>
           )}
           {note && (
-            <p className="text-[0.68rem] text-(--ui-text-secondary)" data-slot="athena-catalog-note" role="status">
+            <p className="text-small-print text-(--ui-text-secondary)" data-slot="athena-catalog-note" role="status">
               {note}
             </p>
           )}
@@ -610,7 +610,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
           <Button
             aria-controls={detailsId}
             aria-expanded={open}
-            className="mt-1 h-auto px-0 text-[0.68rem]"
+            className="mt-1 h-auto px-0 text-small-print"
             onClick={() => setOpen(value => !value)}
             size="xs"
             variant="text"
@@ -620,7 +620,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
           {view === 'installed' && removable && (
             <Button
               aria-label={`Remove ${entry.title}`}
-              className="mt-1 ml-3 h-auto px-0 text-[0.68rem]"
+              className="mt-1 ml-3 h-auto px-0 text-small-print"
               data-slot="athena-catalog-remove"
               disabled={busy}
               onClick={onRemove}
@@ -641,7 +641,7 @@ function CatalogCardView({ busy, card, note, onAccept, onCheck, onInstall, onRem
 /** The page's diagnostics line: the catalog version and where it came from (F03 slices 02 and 19). */
 export function CatalogDiagnostics({ current }: { current: CurrentCatalog }) {
   return (
-    <p className="mt-6 text-[0.68rem] text-(--ui-text-tertiary)" data-slot="athena-catalog-diagnostics">
+    <p className="mt-6 text-small-print text-(--ui-text-tertiary)" data-slot="athena-catalog-diagnostics">
       Catalog {current.version}
       {current.remoteVersion && ` + remote ${current.remoteVersion}`} · source: {current.source}
       {current.error && <span title={current.error}> ({current.source === 'bundled' ? 'fallback' : current.error})</span>}
@@ -897,8 +897,8 @@ export function AthenaCatalogPage() {
       data-slot="athena-catalog-page"
     >
       <header className="shrink-0 px-6 pb-3 pt-[calc(var(--titlebar-height)+1.5rem)]">
-        <h1 className="text-base font-semibold">Capabilities</h1>
-        <p className="mb-3 text-xs text-(--ui-text-secondary)">
+        <h1 className="text-page-title">Capabilities</h1>
+        <p className="mb-3 text-label text-(--ui-text-secondary)">
           Tools approved by {branding.organization} Research IT. Changes apply to new chats.
         </p>
         <ViewTabs onChange={setView} view={view} />
@@ -914,13 +914,13 @@ export function AthenaCatalogPage() {
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8">
         {groups.length === 0 && (
-          <p className="py-6 text-xs text-(--ui-text-tertiary)">
+          <p className="py-6 text-label text-(--ui-text-tertiary)">
             {cards.length === 0 ? 'No tools are available for your role.' : 'No tools match your search.'}
           </p>
         )}
         {groups.map(({ cards: groupCardsList, group }) => (
           <section aria-label={group} className="mt-4 first:mt-0" data-group={group} key={group}>
-            <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-(--ui-text-tertiary)">{group}</h2>
+            <h2 className="mb-2 text-label font-medium uppercase tracking-wide text-(--ui-text-tertiary)">{group}</h2>
             <ul className="grid gap-2">
               {groupCardsList.map(card => (
                 <CatalogCardView
@@ -943,7 +943,7 @@ export function AthenaCatalogPage() {
         ))}
         {view === 'installed' && <LearnedSkills />}
         {requestUrl && (
-          <p className="mt-6 text-xs text-(--ui-text-secondary)" data-slot="athena-catalog-request">
+          <p className="mt-6 text-label text-(--ui-text-secondary)" data-slot="athena-catalog-request">
             Need another tool?{' '}
             <a
               className="font-medium text-primary hover:underline"

@@ -110,7 +110,7 @@ export function HpcField({
     <div className="grid min-w-0 content-start justify-items-start gap-1.5" data-athena-hpc-field={name}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <label
-          className="text-[length:var(--conversation-text-font-size)] font-medium leading-4 text-foreground"
+          className="text-body font-medium leading-4 text-foreground"
           htmlFor={id}
         >
           {label}
@@ -133,13 +133,13 @@ export function HpcField({
         <Input {...control} onChange={event => onChange(event.target.value)} />
       )}
       {problem ? (
-        <p className="text-xs leading-4 text-destructive" data-testid={problemTestId} id={problemId} role="alert">
+        <p className="text-label leading-4 text-destructive" data-testid={problemTestId} id={problemId} role="alert">
           {problem}
         </p>
       ) : null}
       {hint ? (
         <p
-          className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)"
+          className="max-w-prose text-label leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)"
           id={hintId}
         >
           {hint}
@@ -170,7 +170,7 @@ export function HpcFieldGroup({
 
   return (
     <section aria-labelledby={id} className="grid min-w-0 gap-2" {...props}>
-      <h3 className="text-[0.6875rem] font-semibold uppercase tracking-wider text-(--ui-text-secondary)" id={id}>
+      <h3 className="text-small-print font-semibold uppercase tracking-wider text-(--ui-text-secondary)" id={id}>
         {title}
       </h3>
       <div
@@ -194,7 +194,7 @@ export function HpcFieldRow({ children }: { children: ReactNode }) {
 export function HpcCallout({ children, ...props }: { children: ReactNode; 'data-testid'?: string }) {
   return (
     <div
-      className="flex max-w-prose items-start gap-2 rounded-lg border border-(--status-warning)/30 bg-(--status-warning-soft) px-3 py-2 text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-foreground"
+      className="flex max-w-prose items-start gap-2 rounded-lg border border-(--status-warning)/30 bg-(--status-warning-soft) px-3 py-2 text-label leading-(--conversation-caption-line-height) text-foreground"
       role="note"
       {...props}
     >

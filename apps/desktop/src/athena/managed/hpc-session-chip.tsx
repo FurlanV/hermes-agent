@@ -133,7 +133,7 @@ export function hpcChipLabel(
 
 // The look of the model pill beside it. It may shrink and its label truncates, and it is never wider than 11rem.
 const CHIP = cn(
-  'h-(--composer-control-size) max-w-44 min-w-0 shrink gap-1 rounded-md px-2 text-xs font-normal',
+  'h-(--composer-control-size) max-w-44 min-w-0 shrink gap-1 rounded-md px-2 text-label font-normal',
   'text-(--ui-text-tertiary) hover:bg-(--chrome-action-hover) hover:text-foreground'
 )
 
@@ -241,7 +241,7 @@ function ChipPopover({
   }
 
   return (
-    <div className="grid gap-2 text-xs" data-testid="athena-hpc-chip-popover">
+    <div className="grid gap-2 text-label" data-testid="athena-hpc-chip-popover">
       <p className="text-foreground">{HPC_CHIP.title}</p>
       {state === 'not_connected' ? <p className={TERM}>{HPC_CHIP.notConnectedHint}</p> : null}
       {session.dialogOpen ? <p className="text-foreground">{HPC_CHIP.waiting}</p> : null}

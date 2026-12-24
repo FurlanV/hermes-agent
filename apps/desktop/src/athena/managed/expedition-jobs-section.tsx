@@ -200,7 +200,7 @@ const failureOf = (result: { status: string } | null): string =>
 
 function Failure({ testId, text }: { testId: string; text: string }) {
   return (
-    <p className="text-xs text-destructive" data-testid={testId} role="alert">
+    <p className="text-label text-destructive" data-testid={testId} role="alert">
       {text}
     </p>
   )
@@ -208,7 +208,7 @@ function Failure({ testId, text }: { testId: string; text: string }) {
 
 function NotReady() {
   return (
-    <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-expedition-jobs-not-ready">
+    <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-expedition-jobs-not-ready">
       {EXPEDITION_JOBS.notReady}
     </p>
   )
@@ -311,7 +311,7 @@ export function ExpeditionOverviewSection({ ready }: ExpeditionPageSectionProps)
   return (
     <div className="grid gap-2" data-testid="athena-expedition-overview">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-overview-counts" role="status">
+        <p className="text-label text-(--ui-text-secondary)" data-testid="athena-expedition-overview-counts" role="status">
           {overview
             ? EXPEDITION_JOBS.counts(
                 overview.summary.running,
@@ -323,7 +323,7 @@ export function ExpeditionOverviewSection({ ready }: ExpeditionPageSectionProps)
         </p>
         <span className="flex items-center gap-2">
           {overview ? (
-            <span className="text-xs text-(--ui-text-tertiary)">{EXPEDITION_JOBS.readAgo(when(overview.read_at))}</span>
+            <span className="text-label text-(--ui-text-tertiary)">{EXPEDITION_JOBS.readAgo(when(overview.read_at))}</span>
           ) : null}
           <Button
             data-testid="athena-expedition-overview-refresh"
@@ -338,7 +338,7 @@ export function ExpeditionOverviewSection({ ready }: ExpeditionPageSectionProps)
       </div>
       {failure ? <Failure testId="athena-expedition-overview-failure" text={failure} /> : null}
       {overview && overview.jobs.length > 0 ? (
-        <table className="w-full rounded-lg border border-(--ui-stroke-tertiary) text-xs">
+        <table className="w-full rounded-lg border border-(--ui-stroke-tertiary) text-label">
           <thead>
             <tr>
               <th className={HEAD}>{EXPEDITION_JOBS.project}</th>
@@ -354,21 +354,21 @@ export function ExpeditionOverviewSection({ ready }: ExpeditionPageSectionProps)
           </tbody>
         </table>
       ) : overview ? (
-        <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-expedition-overview-empty">
+        <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-expedition-overview-empty">
           {EXPEDITION_JOBS.empty}
         </p>
       ) : reading ? (
-        <p className="text-sm text-(--ui-text-tertiary)">{EXPEDITION_JOBS.loading}</p>
+        <p className="text-body was-14px text-(--ui-text-tertiary)">{EXPEDITION_JOBS.loading}</p>
       ) : null}
       {overview?.left_out.length ? (
-        <p className="text-xs text-(--ui-text-tertiary)">{EXPEDITION_JOBS.leftOut(names(overview.left_out))}</p>
+        <p className="text-label text-(--ui-text-tertiary)">{EXPEDITION_JOBS.leftOut(names(overview.left_out))}</p>
       ) : null}
       {overview?.runs_not_read.length ? (
-        <p className="text-xs text-(--ui-text-tertiary)">
+        <p className="text-label text-(--ui-text-tertiary)">
           {EXPEDITION_JOBS.runsNotRead(names(overview.runs_not_read))}
         </p>
       ) : null}
-      {overview?.more_jobs ? <p className="text-xs text-(--ui-text-tertiary)">{EXPEDITION_JOBS.moreJobs}</p> : null}
+      {overview?.more_jobs ? <p className="text-label text-(--ui-text-tertiary)">{EXPEDITION_JOBS.moreJobs}</p> : null}
     </div>
   )
 }
@@ -432,7 +432,7 @@ export function ExpeditionRunOutputDialog({
         </DialogHeader>
         {shown ? (
           <>
-            <p className="text-sm text-foreground" data-testid="athena-expedition-run-output-state">
+            <p className="text-body was-14px text-foreground" data-testid="athena-expedition-run-output-state">
               <RunState run={shown.run} />
               {shown.run.failure ? (
                 <span className="ml-1.5 text-(--ui-text-secondary)">{expeditionFailureWords(shown.run.failure)}</span>
@@ -441,13 +441,13 @@ export function ExpeditionRunOutputDialog({
             {output?.status === 'read' ? (
               <>
                 {output.truncated ? (
-                  <p className="text-xs text-(--ui-text-tertiary)">{EXPEDITION_JOBS.outputCut}</p>
+                  <p className="text-label text-(--ui-text-tertiary)">{EXPEDITION_JOBS.outputCut}</p>
                 ) : null}
                 {output.content === '' ? (
-                  <p className="text-sm text-(--ui-text-secondary)">{EXPEDITION_JOBS.outputEmpty}</p>
+                  <p className="text-body was-14px text-(--ui-text-secondary)">{EXPEDITION_JOBS.outputEmpty}</p>
                 ) : (
                   <pre
-                    className="min-h-24 flex-1 overflow-auto rounded-lg border border-(--ui-stroke-tertiary) p-3 font-mono text-xs whitespace-pre-wrap break-all text-foreground"
+                    className="min-h-24 flex-1 overflow-auto rounded-lg border border-(--ui-stroke-tertiary) p-3 font-mono text-label whitespace-pre-wrap break-all text-foreground"
                     data-testid="athena-expedition-run-output-text"
                     ref={scroll}
                     tabIndex={0}
@@ -457,7 +457,7 @@ export function ExpeditionRunOutputDialog({
                 )}
               </>
             ) : output ? (
-              <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-expedition-run-output-none">
+              <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-expedition-run-output-none">
                 {EXPEDITION_JOBS.outputNone[output.why]}
               </p>
             ) : null}
@@ -465,7 +465,7 @@ export function ExpeditionRunOutputDialog({
         ) : answered ? (
           <Failure testId="athena-expedition-run-output-failure" text={failureOf(result)} />
         ) : (
-          <p className="text-sm text-(--ui-text-tertiary)">{EXPEDITION_JOBS.outputReading}</p>
+          <p className="text-body was-14px text-(--ui-text-tertiary)">{EXPEDITION_JOBS.outputReading}</p>
         )}
         <div className="flex justify-end">
           <Button
@@ -516,7 +516,7 @@ function RunRow({
 
   return (
     <li
-      className="flex flex-wrap items-center justify-between gap-2 py-1 text-xs"
+      className="flex flex-wrap items-center justify-between gap-2 py-1 text-label"
       data-testid={`athena-expedition-run-${run.id}`}
     >
       <span className="min-w-0">
@@ -596,10 +596,10 @@ export function ExpeditionJobsSection({ level, ready }: ExpeditionPageSectionPro
     <div className="grid gap-2" data-testid="athena-expedition-jobs">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {projects.length > 0 ? (
-          <label className="flex items-center gap-2 text-xs text-(--ui-text-secondary)">
+          <label className="flex items-center gap-2 text-label text-(--ui-text-secondary)">
             {EXPEDITION_JOBS.project}
             <select
-              className="rounded-md border border-(--ui-stroke-tertiary) bg-transparent px-2 py-1 text-xs text-foreground"
+              className="rounded-md border border-(--ui-stroke-tertiary) bg-transparent px-2 py-1 text-label text-foreground"
               data-testid="athena-expedition-jobs-project"
               onChange={event => setChosen(event.target.value)}
               value={projectId ?? ''}
@@ -626,9 +626,9 @@ export function ExpeditionJobsSection({ level, ready }: ExpeditionPageSectionPro
       </div>
       {failure ? <Failure testId="athena-expedition-jobs-failure" text={failure} /> : null}
       {overview && projects.length === 0 ? (
-        <p className="text-sm text-(--ui-text-secondary)">{EXPEDITION_JOBS.empty}</p>
+        <p className="text-body was-14px text-(--ui-text-secondary)">{EXPEDITION_JOBS.empty}</p>
       ) : shownList && shownList.jobs.length === 0 ? (
-        <p className="text-sm text-(--ui-text-secondary)">{EXPEDITION_JOBS.jobsEmpty}</p>
+        <p className="text-body was-14px text-(--ui-text-secondary)">{EXPEDITION_JOBS.jobsEmpty}</p>
       ) : shownList ? (
         <ul className="rounded-lg border border-(--ui-stroke-tertiary)" data-testid="athena-expedition-jobs-list">
           {shownList.jobs.map(job => (
@@ -637,16 +637,16 @@ export function ExpeditionJobsSection({ level, ready }: ExpeditionPageSectionPro
               data-testid={`athena-expedition-job-${job.id}`}
               key={job.id}
             >
-              <p className="text-sm text-foreground">
+              <p className="text-body was-14px text-foreground">
                 {job.name}
                 {job.athena ? (
-                  <span className="ml-1.5 text-xs text-(--ui-text-tertiary)" title={EXPEDITION_JOBS.athenaHint}>
+                  <span className="ml-1.5 text-label text-(--ui-text-tertiary)" title={EXPEDITION_JOBS.athenaHint}>
                     {EXPEDITION_JOBS.athena}
                   </span>
                 ) : null}
               </p>
-              <p className="font-mono text-xs text-(--ui-text-secondary)">{job.script}</p>
-              {job.schedule ? <p className="text-xs text-(--ui-text-tertiary)">{scheduleOf(job)}</p> : null}
+              <p className="font-mono text-label text-(--ui-text-secondary)">{job.script}</p>
+              {job.schedule ? <p className="text-label text-(--ui-text-tertiary)">{scheduleOf(job)}</p> : null}
               {job.runs && job.runs.length > 0 ? (
                 <ul>
                   {job.runs.map(run => (
@@ -662,15 +662,15 @@ export function ExpeditionJobsSection({ level, ready }: ExpeditionPageSectionPro
                   ))}
                 </ul>
               ) : (
-                <p className="text-xs text-(--ui-text-tertiary)">{EXPEDITION_JOBS.noRuns}</p>
+                <p className="text-label text-(--ui-text-tertiary)">{EXPEDITION_JOBS.noRuns}</p>
               )}
             </li>
           ))}
         </ul>
       ) : reading || !overview ? (
-        <p className="text-sm text-(--ui-text-tertiary)">{EXPEDITION_JOBS.loading}</p>
+        <p className="text-body was-14px text-(--ui-text-tertiary)">{EXPEDITION_JOBS.loading}</p>
       ) : null}
-      {shownList?.truncated ? <p className="text-xs text-(--ui-text-tertiary)">{EXPEDITION_JOBS.truncated}</p> : null}
+      {shownList?.truncated ? <p className="text-label text-(--ui-text-tertiary)">{EXPEDITION_JOBS.truncated}</p> : null}
       {output ? (
         <ExpeditionRunOutputDialog jobName={output.jobName} onClose={() => setOutput(null)} run={output.run} />
       ) : null}

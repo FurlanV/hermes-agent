@@ -386,7 +386,7 @@ function ModelChoice({ state }: { state: HpcModelDialogState }) {
       </DialogHeader>
       {options.length ? (
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-(--ui-text-secondary)">{HPC_MODEL_DIALOG.model}</span>
+          <span className="text-label font-medium text-(--ui-text-secondary)">{HPC_MODEL_DIALOG.model}</span>
           <SearchableSelect
             emptyMessage={HPC_MODEL_DIALOG.noResults}
             onChange={setPicked}
@@ -395,23 +395,23 @@ function ModelChoice({ state }: { state: HpcModelDialogState }) {
             value={option?.entry.label ?? ''}
           />
           {option?.offline ? (
-            <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-hpc-model-dialog-connect">
+            <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-hpc-model-dialog-connect">
               {HPC_MODEL_DIALOG.connectFirst}
             </p>
           ) : null}
         </div>
       ) : (
-        <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-model-dialog-none">
+        <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-hpc-model-dialog-none">
           {words.noModel}
         </p>
       )}
       {busy && options.length ? (
-        <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-hpc-model-dialog-busy">
+        <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-hpc-model-dialog-busy">
           {HPC_MODEL_DIALOG.busy}
         </p>
       ) : null}
       {failed ? (
-        <p className="text-xs text-destructive" role="alert">
+        <p className="text-label text-destructive" role="alert">
           {HPC_MODEL_DIALOG.failed}
         </p>
       ) : null}

@@ -166,7 +166,7 @@ export function HpcSessionCommand({ command }: { command: HpcViewCommand }) {
   const elapsed = useHpcCommandElapsed(command)
 
   return (
-    <p className="flex min-w-0 items-baseline gap-2 text-xs" data-testid="athena-hpc-session-command">
+    <p className="flex min-w-0 items-baseline gap-2 text-label" data-testid="athena-hpc-session-command">
       <span className="shrink-0 text-(--ui-text-tertiary)">{HPC_SESSIONS.running}</span>
       <code className="min-w-0 truncate font-mono text-foreground" title={command.text}>
         {command.text}
@@ -207,34 +207,34 @@ function HpcSessionRow({ session, title }: { session: HpcViewSession; title: str
     >
       <div className="grid min-w-0 flex-1 gap-0.5">
         {heading ? (
-          <p className="truncate text-sm text-foreground" data-testid="athena-hpc-session-title" title={heading}>
+          <p className="truncate text-body was-14px text-foreground" data-testid="athena-hpc-session-title" title={heading}>
             {heading}
           </p>
         ) : null}
         {directory ? (
           <p
-            className={`truncate font-mono text-xs ${heading ? 'text-(--ui-text-secondary)' : 'text-foreground'}`}
+            className={`truncate font-mono text-label ${heading ? 'text-(--ui-text-secondary)' : 'text-foreground'}`}
             data-testid="athena-hpc-session-directory"
             title={directory}
           >
             {directory}
           </p>
         ) : (
-          <p className="text-xs text-(--ui-text-tertiary)">{HPC_SESSIONS.noSession}</p>
+          <p className="text-label text-(--ui-text-tertiary)">{HPC_SESSIONS.noSession}</p>
         )}
         {defaults || environment ? (
-          <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-hpc-session-details">
+          <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-hpc-session-details">
             {[defaults, environment ? HPC_SESSIONS.environment[environment] : ''].filter(Boolean).join(' · ')}
           </p>
         ) : null}
         {session.dialogOpen ? (
-          <p className="text-xs text-foreground" data-testid="athena-hpc-session-waiting">
+          <p className="text-label text-foreground" data-testid="athena-hpc-session-waiting">
             {HPC_SESSIONS.waiting}
           </p>
         ) : null}
         {command ? <HpcSessionCommand command={command} /> : null}
         {failure ? (
-          <p className="text-xs text-destructive" data-testid="athena-hpc-session-failure" role="alert">
+          <p className="text-label text-destructive" data-testid="athena-hpc-session-failure" role="alert">
             {failure}
           </p>
         ) : null}
@@ -280,7 +280,7 @@ export function HpcSessionsSection({ connected }: HpcPageSectionProps) {
   if (!connected) {
     return (
       // One line: the page's own notice, above, has the Connect button.
-      <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-sessions-not-connected">
+      <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-hpc-sessions-not-connected">
         {HPC_SESSIONS.notConnected}
       </p>
     )
@@ -288,7 +288,7 @@ export function HpcSessionsSection({ connected }: HpcPageSectionProps) {
 
   if (sessions.length === 0) {
     return (
-      <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-sessions-empty">
+      <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-hpc-sessions-empty">
         {HPC_SESSIONS.empty}
       </p>
     )

@@ -83,7 +83,7 @@ export function ChatWidthSetting({ id }: { id: string }) {
               step={step}
               value={value}
             />
-            <span className="w-9 text-right text-[length:var(--conversation-caption-font-size)] tabular-nums text-(--ui-text-tertiary)">
+            <span className="w-9 text-right text-label tabular-nums text-(--ui-text-tertiary)">
               {value}
             </span>
             <SegmentedControl

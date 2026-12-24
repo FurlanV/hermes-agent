@@ -135,7 +135,7 @@ export function HpcAthenaJobsRow({
       below={
         text ? (
           <p
-            className={count === 'failed' ? 'mt-1 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}
+            className={count === 'failed' ? 'mt-1 text-label text-destructive' : 'mt-1 text-label text-muted-foreground'}
             data-testid="athena-hpc-jobs-count"
             role={count === 'failed' ? 'alert' : 'status'}
           >

@@ -10,6 +10,7 @@
 
 // Before the look: always defined, and the look gives them other values.
 import '../status-colors.css'
+import '../text-sizes.css'
 import './look.css'
 
 import { useStore } from '@nanostores/react'

@@ -100,18 +100,18 @@ function HpcTrashItemRow({ item, onRestored }: { item: HpcTrashListItem; onResto
         {place ? (
           // One line; all of a long path is in the tooltip.
           <p
-            className="truncate font-mono text-xs text-foreground"
+            className="truncate font-mono text-label text-foreground"
             data-testid="athena-hpc-trash-item-path"
             title={place}
           >
             {place}
           </p>
         ) : (
-          <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-hpc-trash-item-path">
+          <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-hpc-trash-item-path">
             {HPC_TRASH_SECTION.unknownPlace}
           </p>
         )}
-        <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-hpc-trash-item-details">
+        <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-hpc-trash-item-details">
           {item.deletedAt === null ? (
             HPC_TRASH_SECTION.unknownTime
           ) : (
@@ -123,7 +123,7 @@ function HpcTrashItemRow({ item, onRestored }: { item: HpcTrashListItem; onResto
           {item.kind === 'folder' ? ` · ${HPC_TRASH_SECTION.folder}` : null}
         </p>
         {failure ? (
-          <p className="text-xs text-destructive" data-testid="athena-hpc-trash-item-failure" role="alert">
+          <p className="text-label text-destructive" data-testid="athena-hpc-trash-item-failure" role="alert">
             {failure}
           </p>
         ) : null}
@@ -188,7 +188,7 @@ export function HpcTrashSection({ connected }: HpcPageSectionProps) {
   if (!connected) {
     return (
       // One line: the page's own notice, above, has the Connect button.
-      <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-trash-not-connected">
+      <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-hpc-trash-not-connected">
         {HPC_TRASH_SECTION.notConnected}
       </p>
     )
@@ -204,9 +204,9 @@ export function HpcTrashSection({ connected }: HpcPageSectionProps) {
 
   return (
     <div className="grid gap-2" data-testid="athena-hpc-trash">
-      <p className="max-w-prose text-xs text-(--ui-text-tertiary)">{HPC_TRASH_SECTION.hint}</p>
+      <p className="max-w-prose text-label text-(--ui-text-tertiary)">{HPC_TRASH_SECTION.hint}</p>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-(--ui-text-secondary)" data-testid="athena-hpc-trash-total" role="status">
+        <p className="text-label text-(--ui-text-secondary)" data-testid="athena-hpc-trash-total" role="status">
           {listed && !nothing ? HPC_TRASH_SECTION.size(listed.kilobytes) : null}
         </p>
         <span className="flex items-center gap-2">
@@ -231,7 +231,7 @@ export function HpcTrashSection({ connected }: HpcPageSectionProps) {
         </span>
       </div>
       {failure ? (
-        <p className="text-xs text-destructive" data-testid="athena-hpc-trash-failure" role="alert">
+        <p className="text-label text-destructive" data-testid="athena-hpc-trash-failure" role="alert">
           {failure}
         </p>
       ) : null}
@@ -242,14 +242,14 @@ export function HpcTrashSection({ connected }: HpcPageSectionProps) {
           ))}
         </ul>
       ) : nothing ? (
-        <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-trash-empty-state">
+        <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-hpc-trash-empty-state">
           {HPC_TRASH_SECTION.empty}
         </p>
       ) : listed === null && loading ? (
-        <p className="text-sm text-(--ui-text-tertiary)">{HPC_TRASH_SECTION.loading}</p>
+        <p className="text-body was-14px text-(--ui-text-tertiary)">{HPC_TRASH_SECTION.loading}</p>
       ) : null}
       {listed?.more ? (
-        <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-hpc-trash-more">
+        <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-hpc-trash-more">
           {HPC_TRASH_SECTION.more}
         </p>
       ) : null}

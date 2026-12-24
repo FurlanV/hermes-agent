@@ -40,16 +40,16 @@ function SkillBody({ name }: { name: string }) {
   })
 
   if (content.isLoading) {
-    return <p className="text-xs text-(--ui-text-tertiary)">Loading…</p>
+    return <p className="text-label text-(--ui-text-tertiary)">Loading…</p>
   }
 
   if (content.isError || !content.data) {
-    return <p className="text-xs text-destructive">Could not read this skill.</p>
+    return <p className="text-label text-destructive">Could not read this skill.</p>
   }
 
   return (
     <pre
-      className="max-h-80 overflow-auto whitespace-pre-wrap wrap-break-word rounded-md bg-muted/40 p-2 font-mono text-[0.68rem] leading-relaxed text-(--ui-text-secondary)"
+      className="max-h-80 overflow-auto whitespace-pre-wrap wrap-break-word rounded-md bg-muted/40 p-2 font-mono text-small-print leading-relaxed text-(--ui-text-secondary)"
       data-selectable-text="true"
       data-slot="athena-learned-skill-body"
     >
@@ -91,21 +91,21 @@ export function LearnedSkills() {
     <section aria-label="Learned skills" className="mt-6" data-slot="athena-learned-skills">
       <button
         aria-expanded={open}
-        className="flex w-full items-center gap-2 rounded-md py-1 text-left text-sm font-medium"
+        className="flex w-full items-center gap-2 rounded-md py-1 text-left text-body was-14px font-medium"
         onClick={() => setOpen(value => !value)}
         type="button"
       >
         <Starmap className="size-4 text-(--ui-text-tertiary)" />
         <span>Learned skills{data ? ` (${learned.length})` : ''}</span>
         {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-        <span className="font-normal text-xs text-(--ui-text-tertiary)">Skills the agent wrote for you</span>
+        <span className="font-normal text-label text-(--ui-text-tertiary)">Skills the agent wrote for you</span>
       </button>
       {open && (
         <div className="mt-2 grid gap-2 pl-6">
-          {isLoading && <p className="text-xs text-(--ui-text-tertiary)">Loading…</p>}
-          {isError && <p className="text-xs text-destructive">Could not list your skills.</p>}
+          {isLoading && <p className="text-label text-(--ui-text-tertiary)">Loading…</p>}
+          {isError && <p className="text-label text-destructive">Could not list your skills.</p>}
           {data && learned.length === 0 && (
-            <p className="text-xs text-(--ui-text-tertiary)">
+            <p className="text-label text-(--ui-text-tertiary)">
               None yet. When the agent saves a way of working as a skill, it shows up here.
             </p>
           )}
@@ -117,9 +117,9 @@ export function LearnedSkills() {
             >
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{skill.name}</div>
+                  <div className="truncate text-body was-14px font-medium">{skill.name}</div>
                   {skill.description && (
-                    <div className="truncate text-xs text-(--ui-text-secondary)">{skill.description}</div>
+                    <div className="truncate text-label text-(--ui-text-secondary)">{skill.description}</div>
                   )}
                 </div>
                 <Button

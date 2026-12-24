@@ -92,7 +92,7 @@ export function HpcHomeLine() {
   return (
     // The splash above ends with its own padding: the line sits in it, right under the tagline.
     <p
-      className="-mt-4 mb-2 text-center text-xs text-(--ui-text-tertiary)"
+      className="-mt-4 mb-2 text-center text-label text-(--ui-text-tertiary)"
       data-athena-hpc-state={connection.state}
       data-testid="athena-hpc-home-connect"
       role="status"
@@ -180,7 +180,7 @@ export function HpcComposerConnect() {
 
   return (
     <div
-      className="mx-3 mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-(--ui-border-subtle) px-3 py-2 text-xs text-(--ui-text-secondary)"
+      className="mx-3 mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-(--ui-border-subtle) px-3 py-2 text-label text-(--ui-text-secondary)"
       data-athena-hpc-state={offer.connecting ? 'connecting' : 'not_connected'}
       data-testid="athena-hpc-composer-connect"
       role="status"

@@ -135,9 +135,9 @@ function ExpeditionPageHeader({ state }: { state: ExpeditionState }) {
   return (
     <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pb-4 pt-[calc(var(--titlebar-height)+1.5rem)]">
       <div className="grid min-w-0 gap-1">
-        <h1 className="text-base font-semibold text-foreground">{EXPEDITION_PAGE.title}</h1>
+        <h1 className="text-page-title text-foreground">{EXPEDITION_PAGE.title}</h1>
         <p
-          className="flex items-center gap-2 text-sm text-foreground"
+          className="flex items-center gap-2 text-body was-14px text-foreground"
           data-athena-expedition-state={itemState}
           data-testid="athena-expedition-page-state"
         >
@@ -145,7 +145,7 @@ function ExpeditionPageHeader({ state }: { state: ExpeditionState }) {
           <span>{expeditionStatusSentence(state)}</span>
         </p>
         {username || state.baseUrl ? (
-          <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-(--ui-text-tertiary)">
+          <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-label text-(--ui-text-tertiary)">
             {username ? (
               <div className="flex gap-1">
                 <dt>{EXPEDITION_PAGE.user}</dt>
@@ -164,9 +164,9 @@ function ExpeditionPageHeader({ state }: { state: ExpeditionState }) {
             ) : null}
           </dl>
         ) : null}
-        {paused ? <p className="text-xs text-(--ui-text-tertiary)">{EXPEDITION_PAGE.pausedHint}</p> : null}
+        {paused ? <p className="text-label text-(--ui-text-tertiary)">{EXPEDITION_PAGE.pausedHint}</p> : null}
         {pauseFailed ? (
-          <p className="text-xs text-destructive" role="alert">
+          <p className="text-label text-destructive" role="alert">
             {EXPEDITION_PAGE.pauseFailed}
           </p>
         ) : null}
@@ -198,7 +198,7 @@ function ExpeditionPageNotice({ text }: { text: string }) {
       className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-(--ui-stroke-tertiary) px-4 py-3"
       data-testid="athena-expedition-page-notice"
     >
-      <p className="text-sm text-(--ui-text-secondary)">{text}</p>
+      <p className="text-body was-14px text-(--ui-text-secondary)">{text}</p>
       <Button onClick={openExpeditionSettings} size="sm">
         {EXPEDITION_PAGE.openSettings}
       </Button>
@@ -231,7 +231,7 @@ export function ExpeditionPage() {
               {state.key.refused ? <ExpeditionPageNotice text={EXPEDITION_PAGE.keyRefused} /> : null}
               {sections.map(({ id, Section, title }) => (
                 <section className="grid gap-2" data-testid={`athena-expedition-page-section-${id}`} key={id}>
-                  <h2 className="text-sm font-medium text-foreground">{title}</h2>
+                  <h2 className="text-section text-foreground">{title}</h2>
                   <Section level={level} ready={ready} />
                 </section>
               ))}

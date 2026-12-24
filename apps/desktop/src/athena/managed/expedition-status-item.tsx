@@ -134,7 +134,7 @@ export const EXPEDITION_STATUS_DOT: Readonly<Record<ExpeditionItemState, string>
 }
 
 const ITEM_CLASS =
-  'inline-flex h-full items-center gap-1 rounded-none px-1.5 text-[0.6875rem] text-(--ui-text-tertiary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground'
+  'inline-flex h-full items-center gap-1 rounded-none px-1.5 text-small-print text-(--ui-text-tertiary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground'
 
 /** The item itself. Renders nothing while row F28 is off, in a stock build, and before main answered. */
 export function ExpeditionStatusItem() {
@@ -192,7 +192,7 @@ export function ExpeditionStatusItem() {
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-3" side="top">
-        <div className="grid gap-2 text-xs" data-testid="athena-expedition-status-popover">
+        <div className="grid gap-2 text-label" data-testid="athena-expedition-status-popover">
           <p className="text-foreground" data-testid="athena-expedition-status-sentence">
             {expeditionStatusSentence(state)}
           </p>

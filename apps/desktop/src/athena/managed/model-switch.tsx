@@ -341,7 +341,7 @@ function NoModelBanner() {
 
   return blocked && !offered ? (
     <div
-      className="mx-3 mb-1 rounded-md border border-(--ui-border-subtle) px-3 py-2 text-xs text-(--ui-text-secondary)"
+      className="mx-3 mb-1 rounded-md border border-(--ui-border-subtle) px-3 py-2 text-label text-(--ui-text-secondary)"
       data-testid="athena-no-model"
       role="alert"
     >

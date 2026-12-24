@@ -220,14 +220,14 @@ export function HpcJobOutputDialog({ job, onClose }: { job: Pick<HpcViewJob, 'id
         </DialogHeader>
         {result?.ok ? (
           <>
-            {result.truncated ? <p className="text-xs text-(--ui-text-tertiary)">{HPC_JOBS.outputCut}</p> : null}
+            {result.truncated ? <p className="text-label text-(--ui-text-tertiary)">{HPC_JOBS.outputCut}</p> : null}
             {result.text === '' ? (
-              <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-job-output-empty">
+              <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-hpc-job-output-empty">
                 {HPC_JOBS.outputEmpty}
               </p>
             ) : (
               <pre
-                className="min-h-24 flex-1 overflow-auto rounded-lg border border-(--ui-stroke-tertiary) p-3 font-mono text-xs whitespace-pre-wrap break-all text-foreground"
+                className="min-h-24 flex-1 overflow-auto rounded-lg border border-(--ui-stroke-tertiary) p-3 font-mono text-label whitespace-pre-wrap break-all text-foreground"
                 data-testid="athena-hpc-job-output-text"
                 ref={scroll}
                 tabIndex={0}
@@ -237,11 +237,11 @@ export function HpcJobOutputDialog({ job, onClose }: { job: Pick<HpcViewJob, 'id
             )}
           </>
         ) : result ? (
-          <p className="text-sm text-destructive" data-testid="athena-hpc-job-output-failure" role="alert">
+          <p className="text-body was-14px text-destructive" data-testid="athena-hpc-job-output-failure" role="alert">
             {HPC_JOB_OUTPUT_FAILURES[result.failure] ?? HPC_JOB_OUTPUT_FAILURES.failed}
           </p>
         ) : (
-          <p className="text-sm text-(--ui-text-tertiary)">{HPC_JOBS.outputReading}</p>
+          <p className="text-body was-14px text-(--ui-text-tertiary)">{HPC_JOBS.outputReading}</p>
         )}
         <div className="flex justify-end">
           <Button
@@ -433,7 +433,7 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
   if (!reads) {
     return (
       // One line: the page's own notice, above, has the Connect button.
-      <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-jobs-not-connected">
+      <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-hpc-jobs-not-connected">
         {HPC_JOBS.notConnected}
       </p>
     )
@@ -447,7 +447,7 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
   return (
     <div className="grid gap-2" data-testid="athena-hpc-jobs">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-xs text-foreground">
+        <label className="flex items-center gap-2 text-label text-foreground">
           <Checkbox
             checked={onlyAthena}
             data-testid="athena-hpc-jobs-only-athena"
@@ -470,17 +470,17 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
         </Button>
       </div>
       {view.failure ? (
-        <p className="text-xs text-destructive" data-testid="athena-hpc-jobs-failure" role="alert">
+        <p className="text-label text-destructive" data-testid="athena-hpc-jobs-failure" role="alert">
           {HPC_JOBS_FAILURES[view.failure]}
         </p>
       ) : null}
-      {listed && !view.queueRead ? <p className="text-xs text-(--ui-text-tertiary)">{HPC_JOBS.noQueue}</p> : null}
+      {listed && !view.queueRead ? <p className="text-label text-(--ui-text-tertiary)">{HPC_JOBS.noQueue}</p> : null}
       {listed && !view.accountingRead ? (
-        <p className="text-xs text-(--ui-text-tertiary)">{HPC_JOBS.noAccounting}</p>
+        <p className="text-label text-(--ui-text-tertiary)">{HPC_JOBS.noAccounting}</p>
       ) : null}
       {jobs.length > 0 ? (
         <div className="@container overflow-x-auto rounded-lg border border-(--ui-stroke-tertiary)">
-          <table className="w-full border-collapse text-xs" data-testid="athena-hpc-jobs-table">
+          <table className="w-full border-collapse text-label" data-testid="athena-hpc-jobs-table">
             <thead>
               <tr>
                 <th className={HEAD}>{HPC_JOBS.columns.id}</th>
@@ -500,11 +500,11 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
           </table>
         </div>
       ) : listed ? (
-        <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-hpc-jobs-empty">
+        <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-hpc-jobs-empty">
           {onlyAthena && view.jobs.length > 0 ? HPC_JOBS.emptyAthena : HPC_JOBS.empty}
         </p>
       ) : view.loading ? (
-        <p className="text-sm text-(--ui-text-tertiary)">{HPC_JOBS.loading}</p>
+        <p className="text-body was-14px text-(--ui-text-tertiary)">{HPC_JOBS.loading}</p>
       ) : null}
       {jobs.length > HPC_JOBS_PAGE_SIZE ? (
         <HpcPager

@@ -50,7 +50,7 @@ export function AthenaUpdateCard({ state }: { state: AppUpdateState | null }) {
   return (
     <div
       className={cn(
-        'rounded-xl border px-4 py-3 text-sm',
+        'rounded-xl border px-4 py-3 text-body was-14px',
         view.required
           ? 'border-destructive/35 bg-destructive/5'
           : view.offered
@@ -69,23 +69,23 @@ export function AthenaUpdateCard({ state }: { state: AppUpdateState | null }) {
           <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-(--status-success)" />
         ) : null}
         <div className="min-w-0 grid gap-1">
-          <p className="text-xs text-muted-foreground" data-testid="athena-update-running">
+          <p className="text-label text-muted-foreground" data-testid="athena-update-running">
             {state.installed ? UPDATE_TEXT.running(state.installed) : UPDATE_TEXT.versionUnknown}
           </p>
           <p className="font-medium" data-testid="athena-update-headline">
             {view.headline}
           </p>
-          {view.hint ? <p className="text-xs text-destructive">{view.hint}</p> : null}
+          {view.hint ? <p className="text-label text-destructive">{view.hint}</p> : null}
           {view.offered && view.terminalOnly ? (
-            <p className="text-xs text-muted-foreground">{UPDATE_TEXT.linuxHint}</p>
+            <p className="text-label text-muted-foreground">{UPDATE_TEXT.linuxHint}</p>
           ) : null}
           {failed ? (
-            <p className="text-xs text-destructive" data-testid="athena-update-check-error" role="alert">
+            <p className="text-label text-destructive" data-testid="athena-update-check-error" role="alert">
               {UPDATE_TEXT.checkFailed(state.checkError as string)}
             </p>
           ) : null}
           {state.supported ? (
-            <p className="text-xs text-muted-foreground" data-testid="athena-update-checked">
+            <p className="text-label text-muted-foreground" data-testid="athena-update-checked">
               {ago ? UPDATE_TEXT.lastChecked(ago) : UPDATE_TEXT.neverChecked}
             </p>
           ) : null}
@@ -94,9 +94,9 @@ export function AthenaUpdateCard({ state }: { state: AppUpdateState | null }) {
 
       {view.notes ? (
         <div className="mt-3 grid gap-1">
-          <p className="text-xs font-medium text-muted-foreground">{UPDATE_TEXT.notes}</p>
+          <p className="text-label font-medium text-muted-foreground">{UPDATE_TEXT.notes}</p>
           <p
-            className="max-h-48 overflow-y-auto whitespace-pre-wrap text-xs text-foreground"
+            className="max-h-48 overflow-y-auto whitespace-pre-wrap text-label text-foreground"
             data-testid="athena-update-notes"
           >
             {view.notes}

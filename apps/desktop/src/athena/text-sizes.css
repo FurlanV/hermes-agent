@@ -1,0 +1,63 @@
+/* The five text sizes of Athena's pages (F37), in rem so the text size setting scales them:
+   small print 11px, label 12px, body 13px, section title 15px, page title 20px.
+   With the look off the two titles keep the 14px and 16px they had.
+   In the components layer, so `leading-*` and `font-*` still win. cn() knows them (src/lib/utils.ts). */
+
+/* Tailwind's own order, named here too: this file can load first, and a layer ranks by where it is first named.
+   Without it the page's resets win over these sizes. */
+@layer theme, base, components, utilities;
+
+:root {
+  --text-section-size: 0.875rem;
+  --text-section-weight: 500;
+  --text-page-title-size: 1rem;
+  --text-page-title-leading: 1.5;
+}
+
+:root[data-athena-look] {
+  --text-section-size: 0.9375rem;
+  --text-section-weight: 600;
+  --text-page-title-size: 1.25rem;
+  --text-page-title-leading: 1.4;
+}
+
+@layer components {
+  /* The line height is the one around it: small print sits in bars and beside other text. */
+  .text-small-print {
+    font-size: 0.6875rem;
+  }
+
+  .text-label {
+    font-size: 0.75rem;
+    line-height: calc(1 / 0.75);
+  }
+
+  .text-body {
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  .text-section {
+    font-size: var(--text-section-size);
+    font-weight: var(--text-section-weight);
+    line-height: calc(1.25 / 0.875);
+  }
+
+  .text-page-title {
+    font-size: var(--text-page-title-size);
+    font-weight: 600;
+    line-height: var(--text-page-title-leading);
+  }
+
+  /* The name of the app drawn large, as a logo. */
+  .text-wordmark {
+    font-size: 2.25rem;
+    line-height: calc(2.5 / 2.25);
+  }
+
+  /* Beside `text-body`: text that is 14px again when the look is off. */
+  :root:not([data-athena-look]) .was-14px {
+    font-size: 0.875rem;
+    line-height: calc(1.25 / 0.875);
+  }
+}

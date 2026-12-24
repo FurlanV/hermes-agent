@@ -56,7 +56,7 @@ export function AthenaLocalModelStatus({ model, provider }: { model: string; pro
 
   return (
     <span
-      className="shrink-0 font-sans text-[0.62rem] uppercase tracking-wide opacity-80"
+      className="shrink-0 font-sans text-small-print uppercase tracking-wide opacity-80"
       data-athena-local-model-status={local.state}
     >
       {statusTag(local)}
@@ -132,7 +132,7 @@ export function AthenaLocalModelsSettings() {
   const modelRows = models.localModels.configured.map(entry => (
     <ListRow
       action={
-        <span className="text-xs text-muted-foreground" data-testid={`athena-local-model-${entry.configId}`}>
+        <span className="text-label text-muted-foreground" data-testid={`athena-local-model-${entry.configId}`}>
           {statusLine(localModelStatus(entry, status, Boolean(findModelEntry(models, entry.id))))}
         </span>
       }
@@ -145,7 +145,7 @@ export function AthenaLocalModelsSettings() {
     return (
       <section data-athena-hpc-connection="elsewhere" data-testid="athena-local-models-settings">
         <SectionHeading icon={Network} title={LOCAL_MODELS_SETTINGS.title} />
-        <p className="mb-3 text-xs text-muted-foreground">{LOCAL_MODELS_SETTINGS.introElsewhere}</p>
+        <p className="mb-3 text-label text-muted-foreground">{LOCAL_MODELS_SETTINGS.introElsewhere}</p>
         <div className="grid gap-1">{modelRows}</div>
         <Button data-testid="athena-local-models-hpc-connection" onClick={openHpcSettings} size="inline" variant="link">
           {LOCAL_MODELS_SETTINGS.hpcConnection}
@@ -157,7 +157,7 @@ export function AthenaLocalModelsSettings() {
   return (
     <section data-testid="athena-local-models-settings">
       <SectionHeading icon={Network} title={LOCAL_MODELS_SETTINGS.title} />
-      <p className="mb-3 text-xs text-muted-foreground">
+      <p className="mb-3 text-label text-muted-foreground">
         {status?.passwordSaving ? LOCAL_MODELS_SETTINGS.introSaving : LOCAL_MODELS_SETTINGS.intro}
         {cluster ? ` ${LOCAL_MODELS_SETTINGS.introCluster}` : null}
       </p>

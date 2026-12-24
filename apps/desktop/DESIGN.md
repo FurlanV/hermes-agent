@@ -394,6 +394,14 @@ It does not resize the sidebar, settings, toolbars, media, or pane geometry.
 Conversation size and line-height tokens are derived inside the transcript/editor
 from their root base tokens; do not multiply the global tokens or nest CSS zoom.
 
+## Text sizes on Athena's pages
+
+Files in `src/athena/` use five sizes and no others (`src/athena/text-sizes.css`): `text-small-print` (11px),
+`text-label` (12), `text-body` (13), `text-section` (15, section titles) and `text-page-title` (20). They are in rem.
+Weights: 400 for text, 500 for labels and buttons, 600 for titles, which the two title classes set themselves. With
+row F37 off the titles are 14px and 16px, and `was-14px` beside `text-body` keeps text that was 14px. They take no
+Tailwind variant (`sm:text-label` does nothing). Hermes's own pages keep their sizes.
+
 ## Chat, tools & boot surfaces
 
 - The transcript and composer are built on `@assistant-ui/react`. Extend the

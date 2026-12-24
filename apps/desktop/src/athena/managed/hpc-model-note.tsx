@@ -55,7 +55,7 @@ export function HpcReadSentence() {
 /** The sentence under the HPC settings' title. */
 export function HpcModelNote() {
   return (
-    <p className="text-xs text-(--ui-text-tertiary)" data-testid="athena-hpc-model-note">
+    <p className="text-label text-(--ui-text-tertiary)" data-testid="athena-hpc-model-note">
       {HPC_MODEL_LINE.settings}
     </p>
   )

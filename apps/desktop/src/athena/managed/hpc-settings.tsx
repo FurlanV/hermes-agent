@@ -269,7 +269,7 @@ function HpcStatusStrip({
       <div className="grid gap-3 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-start">
         <div className="grid min-w-0 gap-1">
           <p
-            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--conversation-text-font-size)] text-foreground"
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body text-foreground"
             data-athena-hpc-status={paused ? 'paused' : state.signedIn ? 'connected' : state.saved ? 'saved' : 'empty'}
             data-testid="athena-hpc-status-line"
             role="status"
@@ -286,12 +286,12 @@ function HpcStatusStrip({
               ) : null}
             </span>
           </p>
-          <p className="text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
+          <p className="text-label leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
             {HPC_SETTINGS.host(state.host)}
           </p>
           {view && connection.shown && connection.localModels && !state.signedIn ? (
             <p
-              className="text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)"
+              className="text-label leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)"
               data-athena-hpc-state={connection.state}
               data-testid="athena-hpc-connection"
               role="status"
@@ -318,13 +318,13 @@ function HpcStatusStrip({
             test
           )}
           {testHint ? (
-            <p className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{testHint}</p>
+            <p className="text-label text-(--ui-text-tertiary)">{testHint}</p>
           ) : null}
         </div>
       </div>
       {outcome ? (
         <p
-          className={outcome === 'passed' ? 'text-xs text-foreground' : 'text-xs text-destructive'}
+          className={outcome === 'passed' ? 'text-label text-foreground' : 'text-label text-destructive'}
           data-athena-hpc-test={outcome}
           data-testid="athena-hpc-test-result"
           role={outcome === 'passed' ? 'status' : 'alert'}
@@ -338,7 +338,7 @@ function HpcStatusStrip({
       ) : null}
       {offerSignOut ? (
         <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) pt-3 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-center">
-          <p className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
+          <p className="max-w-prose text-label leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
             {passwordSaved ? (
               <>
                 <span className="font-medium text-foreground">{HPC_SETTINGS.passwordSaved}.</span>{' '}
@@ -366,7 +366,7 @@ function HpcStatusStrip({
       ) : null}
       {rememberedUser ? (
         <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) pt-3 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-center">
-          <p className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
+          <p className="max-w-prose text-label leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
             <span className="font-medium text-foreground">{HPC_SETTINGS.rememberedUser}:</span>{' '}
             <span data-testid="athena-hpc-remembered-user">{rememberedUser}</span>
             {`. ${HPC_SETTINGS.forgetUserHint}`}
@@ -564,7 +564,7 @@ function HpcSettingsForm({
         ) : null}
         {note ? (
           <span
-            className={note.failed ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+            className={note.failed ? 'text-label text-destructive' : 'text-label text-muted-foreground'}
             data-testid="athena-hpc-note"
             role={note.failed ? 'alert' : 'status'}
           >
@@ -636,7 +636,7 @@ function HpcTrashRow({ pageOn, signedIn }: { pageOn: boolean; signedIn: boolean 
       below={
         text ? (
           <p
-            className={size === 'failed' ? 'mt-1 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}
+            className={size === 'failed' ? 'mt-1 text-label text-destructive' : 'mt-1 text-label text-muted-foreground'}
             data-testid="athena-hpc-trash-size"
             role={size === 'failed' ? 'alert' : 'status'}
           >
@@ -704,7 +704,7 @@ export function AthenaHpcSettings() {
     <section className="grid max-w-[56rem] gap-5" data-testid="athena-hpc-settings">
       <div>
         <SectionHeading icon={Terminal} page title={HPC_SETTINGS.title} />
-        <p className="max-w-prose text-xs text-muted-foreground">{HPC_SETTINGS.intro}</p>
+        <p className="max-w-prose text-label text-muted-foreground">{HPC_SETTINGS.intro}</p>
         {/* F26 slice 07: only the models the administrator allows may use the HPC tools. */}
         <HpcModelNote />
       </div>
@@ -733,7 +733,7 @@ export function AthenaHpcSettings() {
           }
           below={
             pauseFailed ? (
-              <p className="mt-1 text-xs text-destructive" data-testid="athena-hpc-pause-failed" role="alert">
+              <p className="mt-1 text-label text-destructive" data-testid="athena-hpc-pause-failed" role="alert">
                 {HPC_SETTINGS.pauseFailed}
               </p>
             ) : null
@@ -749,7 +749,7 @@ export function AthenaHpcSettings() {
         {/* With the HPC page (row F20) the jobs are there, "Cancel all Athena jobs" too (hpc-jobs-section.tsx). */}
         {state.saved ? pageOn ? <HpcJobsOnPageRow /> : <HpcAthenaJobsRow signedIn={state.signedIn} /> : null}
       </HpcFieldGroup>
-      <div className="text-xs text-muted-foreground" data-testid="athena-hpc-limits">
+      <div className="text-label text-muted-foreground" data-testid="athena-hpc-limits">
         <p className="font-medium text-foreground">{HPC_SETTINGS.limitsTitle}</p>
         <ul className="mt-1 max-w-prose list-disc pl-4">
           {HPC_SETTINGS.limits.map(line => (

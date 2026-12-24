@@ -204,7 +204,7 @@ function SignInForm() {
         <DialogTitle>{words.title}</DialogTitle>
         <DialogDescription>{words.intro}</DialogDescription>
       </DialogHeader>
-      <label className="grid gap-1 text-xs text-(--ui-text-secondary)">
+      <label className="grid gap-1 text-label text-(--ui-text-secondary)">
         {LOCAL_MODELS_DIALOG.username}
         <Input
           autoComplete="off"
@@ -216,7 +216,7 @@ function SignInForm() {
         />
         {cluster ? <span className="text-(--ui-text-tertiary)">{HPC_CLUSTER_DIALOG.usernameHint}</span> : null}
       </label>
-      <label className="grid gap-1 text-xs text-(--ui-text-secondary)">
+      <label className="grid gap-1 text-label text-(--ui-text-secondary)">
         {LOCAL_MODELS_DIALOG.password}
         <Input
           // Not offered to a password manager or to form history: the password is not to be saved anywhere.
@@ -233,12 +233,12 @@ function SignInForm() {
       </label>
       {saving?.refused && !error ? (
         // The saved password was refused and removed: why the dialog asks (F23 slice 12).
-        <p className="text-xs text-(--ui-text-secondary)" data-testid="athena-hpc-saved-refused" role="status">
+        <p className="text-label text-(--ui-text-secondary)" data-testid="athena-hpc-saved-refused" role="status">
           {SAVE_PASSWORD.refused}
         </p>
       ) : null}
       {saving ? (
-        <div className="grid gap-1 text-xs text-(--ui-text-tertiary)">
+        <div className="grid gap-1 text-label text-(--ui-text-tertiary)">
           <label className="flex items-center gap-2 text-(--ui-text-secondary)">
             <Checkbox
               checked={save && saving.canSave}
@@ -253,10 +253,10 @@ function SignInForm() {
           <p>{SAVE_PASSWORD.worth}</p>
         </div>
       ) : (
-        <p className="text-xs text-(--ui-text-tertiary)">{LOCAL_MODELS_DIALOG.passwordKept}</p>
+        <p className="text-label text-(--ui-text-tertiary)">{LOCAL_MODELS_DIALOG.passwordKept}</p>
       )}
       {error ? (
-        <p className="text-xs text-destructive" data-testid="athena-local-models-error" role="alert">
+        <p className="text-label text-destructive" data-testid="athena-local-models-error" role="alert">
           {error}
         </p>
       ) : null}

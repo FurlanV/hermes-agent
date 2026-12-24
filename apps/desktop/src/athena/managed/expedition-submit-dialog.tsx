@@ -442,7 +442,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
     >
       <DialogHeader className="px-5 pb-4 pr-10 pt-4">
         <DialogTitle>{changing ? EXPEDITION_CHANGE_DIALOG.title : EXPEDITION_SUBMIT_DIALOG.title}</DialogTitle>
-        <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
+        <DialogDescription className="text-body text-(--ui-text-secondary)">
           {changing
             ? EXPEDITION_CHANGE_DIALOG.intro(changing.name, request.projectName)
             : EXPEDITION_SUBMIT_DIALOG.intro(request.projectName)}
@@ -461,12 +461,12 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
               className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
               key={label}
             >
-              <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{label}</dt>
+              <dt className="text-label text-(--ui-text-tertiary)">{label}</dt>
               <dd
                 className={
                   mono
-                    ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
-                    : 'min-w-0 whitespace-pre-wrap text-xs text-foreground'
+                    ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-label text-foreground'
+                    : 'min-w-0 whitespace-pre-wrap text-label text-foreground'
                 }
                 data-testid={testId}
               >
@@ -479,16 +479,16 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
           <>
             {changing.athena ? null : (
               <p
-                className="max-w-prose text-xs text-(--ui-text-secondary)"
+                className="max-w-prose text-label text-(--ui-text-secondary)"
                 data-testid="athena-expedition-submit-not-athena"
               >
                 {EXPEDITION_CHANGE_DIALOG.notAthena}
               </p>
             )}
             <div className="grid gap-1" data-testid="athena-expedition-submit-changes">
-              <p className="text-xs font-medium text-foreground">{EXPEDITION_CHANGE_DIALOG.changes}</p>
+              <p className="text-label font-medium text-foreground">{EXPEDITION_CHANGE_DIALOG.changes}</p>
               {changes.length === 0 ? (
-                <p className="text-xs text-(--ui-text-secondary)">{EXPEDITION_CHANGE_DIALOG.noChanges}</p>
+                <p className="text-label text-(--ui-text-secondary)">{EXPEDITION_CHANGE_DIALOG.noChanges}</p>
               ) : (
                 <dl className="grid">
                   {changes.map(row => (
@@ -497,16 +497,16 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
                       data-testid={`athena-expedition-submit-change-${row.name}`}
                       key={row.name}
                     >
-                      <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
+                      <dt className="text-label text-(--ui-text-tertiary)">
                         {EXPEDITION_CHANGE_DIALOG.field[row.name]}
                       </dt>
                       <dd
-                        className="min-w-0 break-all text-xs text-(--ui-text-secondary) line-through"
+                        className="min-w-0 break-all text-label text-(--ui-text-secondary) line-through"
                         data-athena-change="old"
                       >
                         {row.before}
                       </dd>
-                      <dd className="min-w-0 break-all text-xs text-foreground" data-athena-change="new">
+                      <dd className="min-w-0 break-all text-label text-foreground" data-athena-change="new">
                         {row.after}
                       </dd>
                     </div>
@@ -516,7 +516,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
             </div>
             {changing.environment && changing.environment.length > 0 ? (
               <p
-                className="max-w-prose text-xs text-(--ui-text-secondary)"
+                className="max-w-prose text-label text-(--ui-text-secondary)"
                 data-testid="athena-expedition-submit-environment"
               >
                 {EXPEDITION_CHANGE_DIALOG.environment(changing.environment.join(', '))}
@@ -525,7 +525,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
           </>
         ) : (
           <p
-            className="max-w-prose text-xs text-(--ui-text-secondary)"
+            className="max-w-prose text-label text-(--ui-text-secondary)"
             data-athena-output={kept ? 'kept' : 'not_kept'}
             data-testid="athena-expedition-submit-output"
           >
@@ -604,10 +604,10 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
               ))}
             </SessionSelect>
           </HpcFieldRow>
-          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-session">
+          <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-expedition-submit-session">
             {EXPEDITION_SUBMIT_DIALOG.sessionLargest(expeditionJobSizeText(request.session))}
           </p>
-          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-quota">
+          <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-expedition-submit-quota">
             {options.quota ? EXPEDITION_SESSION_DIALOG.quota(options.quota) : EXPEDITION_SESSION_DIALOG.quotaUnknown}
           </p>
         </HpcFieldGroup>
@@ -661,7 +661,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
             ))}
           </SessionSelect>
           <p
-            className="max-w-prose text-xs text-(--ui-text-secondary)"
+            className="max-w-prose text-label text-(--ui-text-secondary)"
             data-athena-repeats={repeats ? 'yes' : 'no'}
             data-testid="athena-expedition-submit-repeats"
           >
@@ -669,7 +669,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
           </p>
         </HpcFieldGroup>
         {repeating || changing ? null : (
-          <label className="flex items-start gap-2 text-xs text-foreground">
+          <label className="flex items-start gap-2 text-label text-foreground">
             <Checkbox
               checked={dontAskAgain}
               data-testid="athena-expedition-submit-dont-ask"
@@ -780,7 +780,7 @@ function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiti
     >
       <DialogHeader className="px-5 pb-4 pr-10 pt-4">
         <DialogTitle>{EXPEDITION_RUN_DIALOG.title}</DialogTitle>
-        <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
+        <DialogDescription className="text-body text-(--ui-text-secondary)">
           {EXPEDITION_RUN_DIALOG.intro(job.name, request.projectName)}
           <span className="block text-(--ui-text-tertiary)">{EXPEDITION_RUN_DIALOG.introNote}</span>
         </DialogDescription>
@@ -792,12 +792,12 @@ function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiti
               className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
               key={label}
             >
-              <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{label}</dt>
+              <dt className="text-label text-(--ui-text-tertiary)">{label}</dt>
               <dd
                 className={
                   mono
-                    ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
-                    : 'min-w-0 whitespace-pre-wrap text-xs text-foreground'
+                    ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-label text-foreground'
+                    : 'min-w-0 whitespace-pre-wrap text-label text-foreground'
                 }
                 data-testid={`athena-expedition-submit-${testId}`}
               >
@@ -808,14 +808,14 @@ function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiti
         </dl>
         {job.athena ? null : (
           <p
-            className="max-w-prose text-xs text-(--ui-text-secondary)"
+            className="max-w-prose text-label text-(--ui-text-secondary)"
             data-testid="athena-expedition-submit-not-athena"
           >
             {EXPEDITION_RUN_DIALOG.notAthena}
           </p>
         )}
         {repeats ? (
-          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-repeats">
+          <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-expedition-submit-repeats">
             {EXPEDITION_RUN_DIALOG.alsoRepeats(repeats)}
           </p>
         ) : null}
@@ -866,18 +866,18 @@ function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiti
               ))}
             </SessionSelect>
           </HpcFieldRow>
-          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-now">
+          <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-expedition-submit-now">
             {EXPEDITION_RUN_DIALOG.now(expeditionJobSizeText(job.current))} {EXPEDITION_RUN_DIALOG.sizesSaved}
           </p>
-          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-session">
+          <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-expedition-submit-session">
             {EXPEDITION_SUBMIT_DIALOG.sessionLargest(expeditionJobSizeText(request.session))}
           </p>
-          <p className="max-w-prose text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-submit-quota">
+          <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-expedition-submit-quota">
             {options.quota ? EXPEDITION_SESSION_DIALOG.quota(options.quota) : EXPEDITION_SESSION_DIALOG.quotaUnknown}
           </p>
         </HpcFieldGroup>
         {offerDontAsk ? (
-          <label className="flex items-start gap-2 text-xs text-foreground">
+          <label className="flex items-start gap-2 text-label text-foreground">
             <Checkbox
               checked={dontAskAgain}
               data-testid="athena-expedition-submit-dont-ask"
@@ -901,13 +901,13 @@ function SubmitFooter({ busy, failed, id, waiting }: { busy: boolean; failed: bo
   return (
     <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
       {failed ? (
-        <p className="text-xs text-destructive" data-testid="athena-expedition-submit-error" role="alert">
+        <p className="text-label text-destructive" data-testid="athena-expedition-submit-error" role="alert">
           {EXPEDITION_SUBMIT_DIALOG.failed}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p
-          className="min-w-0 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+          className="min-w-0 text-label text-(--ui-text-tertiary)"
           data-testid={waiting > 0 ? 'athena-expedition-submit-more' : undefined}
         >
           {waiting > 0 ? EXPEDITION_SUBMIT_DIALOG.more(waiting) : null}

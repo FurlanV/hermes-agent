@@ -118,7 +118,7 @@ const PopoverClose = createContext<() => void>(() => {})
 export const useCloseHpcStatusPopover = (): (() => void) => useContext(PopoverClose)
 
 const ITEM_CLASS =
-  'inline-flex h-full items-center gap-1 rounded-none px-1.5 text-[0.6875rem] text-(--ui-text-tertiary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground'
+  'inline-flex h-full items-center gap-1 rounded-none px-1.5 text-small-print text-(--ui-text-tertiary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground'
 
 function HpcStatusPopover({ close, connection }: { close: () => void; connection: HpcConnection }) {
   const [busy, setBusy] = useState(false)
@@ -136,7 +136,7 @@ function HpcStatusPopover({ close, connection }: { close: () => void; connection
   }
 
   return (
-    <div className="grid gap-2 text-xs" data-testid="athena-hpc-status-popover">
+    <div className="grid gap-2 text-label" data-testid="athena-hpc-status-popover">
       <p className="text-foreground" data-athena-hpc-state={connection.state} data-testid="athena-hpc-status-sentence">
         {hpcStatusSentence(connection)}
       </p>
