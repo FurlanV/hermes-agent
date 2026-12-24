@@ -346,8 +346,16 @@ focusing its composer.
   spacing. When you do need one, it's a single `--ui-stroke-tertiary` hairline.
 - **Panel headings:** `SidebarPanelLabel` and `SidebarDateDivider`. With the Athena
   look on they are 12px, weight 500, tertiary text in sentence case, with no square and
-  no line, and one that opens and closes always shows its arrow
+  no line. The arrow of one that opens and closes comes with the pointer and the
+  keyboard's focus, and always shows while the list is closed
   (`src/athena/look/panel.css`). Write the words in sentence case.
+- **Rows of the left panel (Athena look):** 32px high with no gap, 13px text, 7px
+  corners, a 16px Tabler icon at 19px and the words at 45px. A chat has no icon; it
+  begins at 19px, or at 43px under its project. The right side is empty until there is
+  something to say (a working, waiting or unread chat, a job's mark, "1 running"). The
+  age, the count, the arrow and the menus come with the pointer and with the keyboard's
+  focus, so nothing is for the pointer only. A name is cut at its end and never moves.
+  The panel opens 248px wide (`src/athena/look/nav.css`, `panel-rows.css`).
 
 ## Panel titlebars
 

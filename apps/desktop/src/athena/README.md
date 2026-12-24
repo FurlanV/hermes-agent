@@ -3988,7 +3988,11 @@ A calmer look and projects as the way work is organised (okf plan `2026-12-23-de
 
 **The window's top edge (03, 13).** The bar is 46px (`LOOK_TITLEBAR_HEIGHT` in `electron/athena/window-chrome-types.ts`), through `useTitlebarHeight` in the page and `--athena-bar` in `sheet.css`. `look/window-frame.ts` puts where the left panel is on `<html>` as `data-athena-panel`, and tells main what is under the macOS buttons. `electron/athena/window-chrome.ts` then moves them to the middle of the bar there, and keeps the place for the next start, when the window is up before the page. Where the system draws its buttons over the sheet's corner (Windows, WSLg), `data-athena-caption` keeps the sheet at the window's edge on that side. `look/titlebar-icons.ts` has the icons of the bar.
 
-**Headings (04).** `look/panel.css` restyles `SidebarPanelLabel`, `SidebarDateDivider` and the layout picker's labels as small grey words, for every pane that uses them. The arrow of a heading that opens and closes is always visible. A component inside a tooltip loses its own `data-slot` to the tooltip's, so the menu rows are found by `data-sidebar`.
+**Headings (04).** `look/panel.css` restyles `SidebarPanelLabel`, `SidebarDateDivider` and the layout picker's labels as small grey words, for every pane that uses them. The arrow of a heading that opens and closes comes with the pointer and with the keyboard's focus, and stays while the list is closed. A component inside a tooltip loses its own `data-slot` to the tooltip's, so the menu rows are found by `data-sidebar`.
+
+**The left panel's rows (04).** `look/nav.tsx` has the icons, the order and the shortcuts of the rows at the top, and `look/nav.css` their sizes; a row that is not in its tables (Messaging, a plugin's) keeps Hermes' icon and comes after them. The panel opens 248px wide (`--athena-panel-width`); a width the user dragged wins. `look/panel-rows.css` draws a chat and a project as 32px rows. At rest the right side is empty: a dot only when the chat works, waits or is unread, and a job's mark in its place. The buttons come with the pointer and with the keyboard's focus. `panel/project-row.tsx` gives a project a folder, open when its chats show, in the project's own colour if it has one. These rules hang on Hermes' own class names where it has no `data-slot`, and `look-css.test.ts` fails when one of them is gone.
+
+**Search in the left panel (04).** The second row (`look/panel-search.tsx`) opens the command palette, as ⌘K does. Hermes' own search of the panel, which filters the chats while you type and also reads what was said in them, is the same row turned into a field: with ⌘⇧F, or from the palette's last row, "Search inside chats for …", which brings the words along. Escape, or leaving the field empty, gives the row back.
 
 **Start screen (07) and message box in the middle (16).** On an empty chat `AthenaSplash` draws `start/start-screen.tsx`: Athena's name with the hospital's logo small before it, a question, and the tasks of `start/starters.ts`. Each starter has `available` and either `text`, which goes in the message box and is not sent, or `run`; the first four available are shown. `look/start-composer.tsx` measures the pane and shifts the docked message box between the question and the tasks. It is the same box, not a second one. Nothing is shifted when the box is popped out or the pane is too short. The start screen must keep the slots `athena-start-question` and `athena-start-tasks`. While it is there the chat has `data-athena-start`, and `start.css` gives all three one column of 47.5rem, in the middle or at the bottom. The chat width from Settings begins with the first message.
 
@@ -4041,7 +4045,11 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/app/chat/composer/reasoning-pill.tsx` | The effort in words with the look on (slice 11) |
 | `src/themes/context.tsx` | Paints `--look-frame` and `--look-sheet`; the window's background is the sheet with the row on, and repaints with it (slice 03) |
 | `src/app/shell/sidebar-label.tsx` | `data-slot="sidebar-panel-label"` (slice 04) |
-| `src/app/chat/sidebar/chrome.tsx` | `data-slot` on the date heading and the group row (slice 04) |
+| `src/app/chat/sidebar/chrome.tsx` | `data-slot` on the date heading and the group row (slice 04); `icon` on the add button of a heading (slice 04) |
+| `src/app/chat/sidebar/projects/overview-row.tsx` | `PanelProjectIcon` in place of the project's icon (slice 04) |
+| `src/app/command-palette/index.tsx` | `withChatTextSearch` adds the last row (slice 04) |
+| `src/app/contrib/controller.tsx` | The left panel's width is `--athena-panel-width`, else Hermes' 237px (slice 04) |
+| `src/app/chat/sidebar/chat-sidebar.integration.test.tsx` | Runs in the stock variant (slice 04) |
 | `src/components/pane-shell/tree/renderer/layout-picker.tsx` | `data-slot="layout-picker-label"` (slice 04) |
 | `src/app/chat/composer/hooks/use-composer-metrics.ts` | With the look on, the docked box is always on two rows and its pills keep their words until it is tight (slice 11) |
 | `src/app/chat/composer/index.tsx` | `data-slot` on the menu, the controls and the placeholder surface (slice 11) |
@@ -4073,7 +4081,7 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/components/assistant-ui/tool/approval.tsx` | The title and the icon of `look/approval-parts.tsx`, and `data-slot` on the title row (slice 12) |
 | `src/components/assistant-ui/tool/run-summary.ts` | The words for a run of steps go through `joinSteps` (slice 12) |
 | `src/app/routes.ts`, `src/app/types.ts` | `trailing`: a page can put something at the right of its row (slice 22) |
-| `src/app/chat/sidebar/index.tsx` | Draws `item.trailing` inside the row's button (slice 22); mounts `<PanelFoot />` above the profile rail (slice 15) |
+| `src/app/chat/sidebar/index.tsx` | Draws `item.trailing` inside the row's button (slice 22); mounts `<PanelFoot />` above the profile rail (slice 15); the rows' icons and shortcuts from `look/nav.tsx`, `PanelSearch` as the second row, and `aria-current` on the open row, which is New chat while an empty one is in front (slice 04) |
 | `src/app/chat/session-status-dot.tsx` | `data-slot="session-status-dot"` (slice 22) |
 | `src/app/chat/session-drag.ts` | A drop on a project goes through `sayMove` (slice 25) |
 | `src/components/ui/pane-tab.tsx` | `PaneTabLabel` takes a `tip` (slice 24) |
