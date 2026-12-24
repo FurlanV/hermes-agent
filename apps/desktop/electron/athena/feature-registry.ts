@@ -733,6 +733,9 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'settings-control:folders-location',
     'route:/folder'
   ]),
+  // F24: the left panel as three sections, Pinned, Projects and Chats (src/athena/panel). It needs Athena's folders
+  // (F18); off, the panel is the one F18 has. No entries: the window asks the row's own flag, as for F37.
+  row('F24', 'keep', 'Projects', 'Left panel: Pinned, Projects and Chats'),
   // P10 (v0.23.4 upgrade, 80e7764720): Settings › Backup & Transfer. "Back up this agent" downloads a zip of the whole
   // profile: every conversation (state.db) and its credentials (.env, auth.json). Off by default; an admin turns it
   // on per role. Its transfer half is S84's. Command Center › Maintenance has its own backup (POST /api/ops/backup),

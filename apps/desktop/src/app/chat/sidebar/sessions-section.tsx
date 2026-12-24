@@ -108,7 +108,7 @@ function SidebarSectionHeader({
   )
 }
 
-interface SidebarSessionsSectionProps {
+export interface SidebarSessionsSectionProps {
   label: string
   open: boolean
   onToggle: () => void

@@ -9,6 +9,7 @@ import { PlatformAvatar } from '@/app/messaging/platform-icon'
 import { useSidebarDisplayScope } from '@/app/session/hooks/bot-mode-fetch-scope'
 import { enterFolder, useFolderSidebar } from '@/athena/folders/sidebar'
 import { PanelFoot } from '@/athena/look/panel-foot'
+import { PanelSection } from '@/athena/panel/panel-section'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -1757,7 +1758,7 @@ export function ChatSidebar({
             )}
 
             {!trimmedQuery && (
-              <SidebarSessionsSection
+              <PanelSection
                 activeSessionId={activeSidebarSessionId}
                 // Inbox style rides whichever view is active — pinned rows
                 // included, so one column never mixes card and inline
@@ -1786,7 +1787,7 @@ export function ChatSidebar({
 
             {!trimmedQuery && inProject && projectLoadFailed && <SidebarLoadErrorState onRetry={retryProject} />}
             {!trimmedQuery && (
-              <SidebarSessionsSection
+              <PanelSection
                 activeProjectId={activeProjectId}
                 activeSessionId={activeSidebarSessionId}
                 // Inbox style is a render variant, not a grouping — it rides

@@ -1178,6 +1178,14 @@
       "config_keys": []
     },
     {
+      "id": "F24",
+      "mark": "keep",
+      "default": "on",
+      "area": "Projects",
+      "title": "Left panel: Pinned, Projects and Chats",
+      "config_keys": []
+    },
+    {
       "id": "P10",
       "mark": "disable",
       "default": "off",

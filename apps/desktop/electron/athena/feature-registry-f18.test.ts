@@ -41,7 +41,7 @@ describe('feature rows F18p and F18, project folders', () => {
     const ids = FEATURE_ROWS.map(row => row.id)
 
     expect([PROJECTS_FEATURE, FOLDERS_FEATURE]).toEqual(['F18p', 'F18'])
-    expect(ids.slice(ids.indexOf('P10') - 2, ids.indexOf('P10'))).toEqual(['F18p', 'F18'])
+    expect(ids.slice(ids.indexOf('F18p'), ids.indexOf('P10'))).toEqual(['F18p', 'F18', 'F24'])
     expect(FEATURE_ROWS.find(row => row.id === 'F18p')).toMatchObject({
       area: 'Projects',
       entries: [...PROJECTS_ENTRIES],
