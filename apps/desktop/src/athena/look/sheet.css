@@ -1,0 +1,103 @@
+/* The frame and the sheet (F37 slice 03). The left panel and the status bar are the frame, and the chat, the pages and
+   the panes docked beside them are one sheet on it. theme.ts works both colours out from the theme in use.
+
+   The sheet reaches the window's top, right and bottom, and only the corners that meet the frame are round. It is not
+   inset: the title bar's controls, the traffic lights and the Windows buttons have fixed places in a 34px band at the
+   window's top edge, and 8px of frame above the sheet would run through them. */
+:root[data-athena-look] {
+  --athena-frame: var(--look-frame);
+  --athena-sheet: var(--look-sheet);
+  --ui-bg-chrome: var(--athena-sheet);
+  --ui-bg-sidebar: var(--athena-frame);
+}
+
+/* What shows behind the sheet's round corners. */
+:root[data-athena-look] [data-contrib-shell] {
+  background-color: var(--athena-frame);
+}
+
+:root[data-athena-look] [data-sheet-surface='frame'] {
+  --ui-chat-surface-background: var(--ui-sidebar-surface-background);
+  --ui-editor-surface-background: var(--ui-sidebar-surface-background);
+}
+
+/* The tab strip and the file pane are on the sheet like the chat. A page that opens over the app keeps its two tones. */
+:root[data-athena-look] [data-sheet-surface='sheet'] {
+  --ui-sidebar-surface-background: var(--ui-chat-surface-background);
+}
+
+:root[data-athena-look] [data-sheet-surface='sheet'] [data-overlay-surface] {
+  --ui-sidebar-surface-background: var(--athena-frame);
+}
+
+:root[data-athena-look] [data-sheet-edge='start'] > :is([data-tree-group], [data-tree-split]) {
+  position: relative;
+  overflow: clip;
+  border-start-start-radius: 12px;
+  border-end-start-radius: 12px;
+}
+
+:root[data-athena-look] [data-sheet-edge='end'] > :is([data-tree-group], [data-tree-split]) {
+  position: relative;
+  overflow: clip;
+  border-start-end-radius: 12px;
+  border-end-end-radius: 12px;
+}
+
+/* The sheet's own line follows its corners, so the straight one of the sash goes. The sash still lights up under the
+   pointer. Panes that share the sheet are told apart by their line, which is faint without the look. */
+:root[data-athena-look] [data-sheet-edge] > :is([data-tree-group], [data-tree-split])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 0 solid var(--ui-stroke-tertiary);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+:root[data-athena-look] [data-sheet-edge='start'] > :is([data-tree-group], [data-tree-split])::after {
+  border-inline-start-width: 1px;
+}
+
+:root[data-athena-look] [data-sheet-edge='end'] > :is([data-tree-group], [data-tree-split])::after {
+  border-inline-end-width: 1px;
+}
+
+:root[data-athena-look] [data-sheet-surface='sheet'] [data-sash-overlap] > span:first-child {
+  background-color: var(--ui-stroke-tertiary);
+  opacity: 1;
+}
+
+:root[data-athena-look]
+  :is([data-sheet-edge='start'], [data-sheet-surface='sheet'] + [data-sheet-surface='frame'])
+  > [data-sash-overlap]
+  > span:first-child {
+  opacity: 0;
+}
+
+/* Glass. <body> is still the one painter of the frame, now across the whole window, so that the corners show it. With
+   glass on the panel only, the sheet is opaque on top of it. */
+:root[data-athena-look][data-hermes-glass] body {
+  background: color-mix(in srgb, var(--athena-frame) var(--translucency-glass-keep, 100%), transparent);
+}
+
+:root[data-athena-look][data-hermes-glass][data-hermes-glass-scope='sidebar'] {
+  --ui-chat-surface-background: var(--athena-sheet);
+  --ui-editor-surface-background: var(--athena-sheet);
+}
+
+/* No seam under the status bar any more: it is glass, like the panel above it. */
+:root[data-athena-look][data-hermes-glass][data-hermes-glass-scope='sidebar'] [data-slot='statusbar'] {
+  --ui-sidebar-surface-background: transparent;
+}
+
+/* With glass on the whole window, one coat over the frame's makes the sheet. The surfaces inside stay clear. */
+:root[data-athena-look][data-hermes-glass]:not([data-hermes-glass-scope='sidebar'])
+  [data-sheet-surface='sheet']
+  > :is([data-tree-group], [data-tree-split]) {
+  background-color: color-mix(
+    in srgb,
+    var(--athena-sheet) calc(var(--translucency-glass-keep, 100%) * 0.7),
+    transparent
+  );
+}

@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { contrastRatio } from '@hermes/shared/color'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
@@ -15,8 +16,11 @@ import { Kbd } from '@/components/ui/kbd'
 import { SearchField } from '@/components/ui/search-field'
 import { ANNOTATE_PILL_BG } from '@/lib/preview-annotate/tokens'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
+import { getBaseColors } from '@/themes/context'
+import { BUILTIN_THEMES } from '@/themes/presets'
 
-import { type Mode, type PaintedTheme, paintedTheme } from './painted-theme-fixture'
+import { declared, type Mode, type PaintedTheme, paintedTheme, withoutComments } from './painted-theme-fixture'
+import { lookSurfaces } from './theme'
 
 const AA = 4.5
 const PAGE = 'var(--dt-background)'
@@ -182,4 +186,45 @@ test.each(['light', 'dark'] as Mode[])('other skins keep their own text strength
     expect(painted.hex(PAGE, color)).toBe(painted.hex(PAGE, cap(caps[variant])))
     cleanup()
   }
+})
+
+describe.each(['light', 'dark'] as const)('the frame and the sheet of the look (F37) in %s mode', mode => {
+  const css = withoutComments(readFileSync(path.join(src, 'athena/look/sheet.css'), 'utf8'))
+  const look = async (skin: string) => (await paintedTheme(skin, mode)).with(declared(css, ':root[data-athena-look]'))
+  const FRAME = 'var(--athena-frame)'
+  const SHEET = 'var(--athena-sheet)'
+
+  test('every step of text is readable on both, and on a row under the pointer or selected', async () => {
+    const painted = await look('athena')
+
+    const surfaces = [
+      [FRAME],
+      [SHEET],
+      [FRAME, 'var(--ui-row-hover-background)'],
+      [FRAME, 'var(--ui-row-active-background)'],
+      [FRAME, 'var(--ui-control-active-background)']
+    ]
+
+    for (const layers of surfaces) {
+      for (const ink of ['foreground', 'text-secondary', 'text-tertiary', 'text-quaternary']) {
+        const color = ink === 'foreground' ? 'var(--dt-foreground)' : `var(--ui-${ink})`
+
+        expect(painted.contrast(color, layers), `${ink} on ${layers.join(' + ')}`).toBeGreaterThanOrEqual(AA)
+      }
+    }
+  })
+
+  test('the panel is painted as the frame, and the chat as the sheet', async () => {
+    const painted = await look('athena')
+
+    expect(painted.hex('var(--ui-sidebar-surface-background)')).toBe(painted.hex(FRAME))
+    expect(painted.hex('var(--ui-chat-surface-background)')).toBe(painted.hex(SHEET))
+    expect(painted.hex(PAGE)).toBe(painted.hex(SHEET))
+  })
+
+  test.each(Object.keys(BUILTIN_THEMES))('they are two colours in the theme %s', skin => {
+    const { frame, sheet } = lookSurfaces(getBaseColors(skin, mode), mode === 'dark')
+
+    expect(contrastRatio(frame, sheet)).toBeGreaterThan(1.05)
+  })
 })

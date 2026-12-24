@@ -28,11 +28,11 @@ export const LOOK_ATTRIBUTE = 'data-athena-look'
 export const rowIsOn = (snapshot: ClientConfigSnapshot | null, feature: string): boolean =>
   snapshot?.variant !== 'stock' && featureStates(snapshot?.config ?? {}).flag(feature)
 
+/** The row itself, in every kind of window: what a window stores for the others to start with follows this one. */
+export const $athenaLookRow = computed($clientConfig, snapshot => rowIsOn(snapshot, LOOK_FEATURE))
+
 /** The HUD, the pet and the other see-through windows draw themselves, and never have the look. */
-export const $athenaLook = computed(
-  $clientConfig,
-  snapshot => !isTransparentWindow() && rowIsOn(snapshot, LOOK_FEATURE)
-)
+export const $athenaLook = computed($athenaLookRow, on => on && !isTransparentWindow())
 
 export const useAthenaLook = (): boolean => useStore($athenaLook)
 

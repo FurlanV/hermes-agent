@@ -13,6 +13,8 @@ import { ensureContrast, mix, parseColor } from '@hermes/shared/color'
 import { useStore } from '@nanostores/react'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
+import { $athenaLookRow } from '@/athena/look/look'
+import { lookSurfaces } from '@/athena/theme'
 import { $registryVersion } from '@/contrib/registry'
 import { matchesQuery, useMediaQuery } from '@/hooks/use-media-query'
 import { persistString, persistStringRecord, storedString, storedStringRecord } from '@/lib/storage'
@@ -351,8 +353,13 @@ function applyTheme(theme: DesktopTheme, mode: 'light' | 'dark', chatFontFamily 
     '--theme-bubble-seed': c.userBubble ?? c.popover
   }
 
+  // Athena (F37): the two colours of the look. sheet.css uses them only while the row is on.
+  const surfaces = lookSurfaces(c, isDark)
+
   // shadcn/Tailwind tokens that aren't derived from the seed chain.
   const palette: Record<string, string> = {
+    '--look-frame': surfaces.frame,
+    '--look-sheet': surfaces.sheet,
     '--dt-primary-foreground': c.primaryForeground,
     '--dt-secondary-foreground': c.secondaryForeground,
     '--dt-accent-foreground': c.accentForeground,
@@ -396,7 +403,7 @@ function applyTheme(theme: DesktopTheme, mode: 'light' | 'dark', chatFontFamily 
 
   applyTypographyKnobs(root, typo)
 
-  const chromeBg = chromeBackground(c.background, isDark)
+  const chromeBg = $athenaLookRow.get() ? surfaces.sheet : chromeBackground(c.background, isDark)
 
   window.hermesDesktop?.setTitleBarTheme?.({
     background: chromeBg,
@@ -631,7 +638,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // in front of the theme's own stack, so an empty value is exactly the theme.
   const chatFontFamily = useStore($chatFontFamily)
 
-  useEffect(() => applyTheme(paintedTheme, paintedMode, chatFontFamily), [paintedTheme, paintedMode, chatFontFamily])
+  // Athena (F37): the window's own background changes with the look's row.
+  const look = useStore($athenaLookRow)
+
+  useEffect(
+    () => applyTheme(paintedTheme, paintedMode, chatFontFamily),
+    [paintedTheme, paintedMode, chatFontFamily, look]
+  )
 
   // Keep the native window appearance pinned to the app theme (vibrancy
   // material, titlebar, new-window pre-paint background).

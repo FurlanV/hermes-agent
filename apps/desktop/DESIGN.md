@@ -147,6 +147,10 @@ changing defaults must not overwrite a user's existing choices. The shared
 `apps/shared/src/translucency.ts` resolver owns these defaults for both the
 renderer and Electron's first window paint.
 
+With the Athena look on, `<body>` paints the frame's glass across the whole window
+and the sheet lies on it: opaque with glass on the sidebar only, one more coat with
+glass on the whole window. `src/athena/look/sheet.css` has these rules.
+
 ## Stroke & color tokens
 
 | Token | Use |
@@ -162,6 +166,7 @@ renderer and Electron's first window paint.
 | `--chrome-action-hover` | hover fill for quiet controls |
 | `--theme-primary`, `--ui-accent` | brand/accent |
 | `--status-success / -warning / -danger / -info / -neutral` | status text on Athena's pages (`src/athena/status-colors.css`), each with a soft fill, `--status-…-soft`. `info` is running, `neutral` is cancelled. Always beside a word or an icon |
+| `--athena-frame`, `--athena-sheet` | the window's two surfaces, only with the Athena look on: the frame is the left panel and the status bar, the sheet is the chat, the pages and the panes docked there. `lookSurfaces` in `src/athena/theme.ts` works them out for any theme |
 
 Words need 4.5:1. The tertiary step is the faintest that has it in Athena, so do not
 put `opacity-*` or `/80` on top of it for text, a placeholder or a shortcut hint.

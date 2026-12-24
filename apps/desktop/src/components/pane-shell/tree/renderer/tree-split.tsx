@@ -9,6 +9,7 @@
 import { useStore } from '@nanostores/react'
 import { type PointerEvent as ReactPointerEvent, useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
 
+import { sheetAttributes } from '@/athena/look/sheet'
 import { beginSashDrag, endSashDrag } from '@/components/pane-shell/geometry'
 import { useContributions } from '@/contrib/react/use-contributions'
 import { guardGuestPointers } from '@/lib/guest-pointer-guard'
@@ -678,6 +679,9 @@ export function TreeSplit({
     return { child, collapsed, minimized, narrowCollapsed, sizing, track }
   })
 
+  // Athena (F37): the left panel's column is the frame of the look, the rest its sheet.
+  const sheet = sheetAttributes(tracks, horizontal)
+
   const growable = tracks.map((_, i) => i).filter(i => !tracks[i].collapsed && !tracks[i].minimized)
   const allFixed = growable.length > 0 && growable.every(i => tracks[i].track !== null)
 
@@ -746,6 +750,7 @@ export function TreeSplit({
           <div
             className="relative flex min-h-0 min-w-0"
             key={child.id}
+            {...sheet[i]}
             style={
               collapsed
                 ? { display: 'none' }
