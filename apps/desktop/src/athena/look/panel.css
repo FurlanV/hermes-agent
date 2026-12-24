@@ -1,0 +1,40 @@
+/* The left panel's headings (F37 slice 04): quiet words in place of small blue capitals with a square. The panes beside
+   the chat, the filters of Capabilities and the layout picker share them. */
+:root[data-athena-look] [data-slot='sidebar-panel-label'],
+:root[data-athena-look] [data-slot='sidebar-date-divider'] > span,
+:root[data-athena-look] [data-slot='sidebar-date-divider'] > button > span,
+:root[data-athena-look] [data-slot='layout-picker-label'] {
+  color: var(--ui-text-tertiary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+:root[data-athena-look] [data-slot='sidebar-panel-label'] > span[aria-hidden='true'] {
+  display: none;
+}
+
+/* Small letters go below the line, where capitals did not: a line of 1 cuts them. */
+:root[data-athena-look] [data-slot='sidebar-panel-label'] > span {
+  line-height: 1.35;
+}
+
+/* The date heading's line keeps its room, which holds the buttons at the row's end. */
+:root[data-athena-look] [data-slot='sidebar-date-divider'] span[aria-hidden='true'] {
+  background-color: transparent;
+}
+
+/* Without capitals, a heading that opens and closes has only its arrow to say so. It no longer waits for the pointer. */
+:root[data-athena-look] [data-slot='sidebar-panel-label'] ~ .codicon,
+:root[data-athena-look] [data-slot='sidebar-date-divider'] > button > .codicon,
+:root[data-athena-look] [data-slot='sidebar-group-row'] button[aria-expanded] > .codicon {
+  opacity: 1;
+}
+
+/* The page that is open has a fill and no outline. The words stay where the outline had them.
+   By `data-sidebar`: a row with a tooltip has the tooltip's data-slot. */
+:root[data-athena-look] [data-sidebar='menu-button'] {
+  padding-inline: calc(0.5rem + 1px);
+  border-width: 0;
+}

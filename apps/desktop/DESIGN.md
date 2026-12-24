@@ -331,6 +331,10 @@ focusing its composer.
   rows. Flat, flush-left; no per-row indentation that fights flush headers.
 - **No dividers between rows** unless the list genuinely needs them; prefer
   spacing. When you do need one, it's a single `--ui-stroke-tertiary` hairline.
+- **Panel headings:** `SidebarPanelLabel` and `SidebarDateDivider`. With the Athena
+  look on they are 12px, weight 500, tertiary text in sentence case, with no square and
+  no line, and one that opens and closes always shows its arrow
+  (`src/athena/look/panel.css`). Write the words in sentence case.
 
 ## Panel titlebars
 
