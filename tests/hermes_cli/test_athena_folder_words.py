@@ -21,6 +21,7 @@ MODULES = [
     "hermes_cli/athena_folder_files.py",
     "hermes_cli/athena_folder_instructions.py",
     "hermes_cli/athena_folder_texts.py",
+    "hermes_cli/athena_overview.py",
     "tui_gateway/methods_folders.py",
 ]
 DISK_FOLDER = re.compile(

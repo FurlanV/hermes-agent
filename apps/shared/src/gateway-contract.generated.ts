@@ -4926,6 +4926,33 @@ export interface FoldersInstructionsSetParams {
   id: string
   instructions?: string | null
 }
+/** A project's overview, each section's lines in their order. ``updated_at``: when it last changed, in seconds; null for a project without one. */
+export interface OverviewResult {
+  folder: ManagedFolderInfo
+  question: OverviewLine[]
+  now: OverviewLine[]
+  decided: OverviewLine[]
+  open: OverviewLine[]
+  updated_at: number | null
+}
+/** ``owner``: ``user`` for a line the user wrote. No line is ``athena``'s yet. */
+export interface OverviewLine {
+  id: number
+  text: string
+  owner: 'user' | 'athena'
+}
+/** ``sections``: every line of the overview, in order. Empty and repeated lines are left out. */
+export interface OverviewSetParams {
+  profile?: string | null
+  id: string
+  sections: OverviewSections
+}
+export interface OverviewSections {
+  question: string[]
+  now: string[]
+  decided: string[]
+  open: string[]
+}
 export interface GroupsAttachmentUploadParams {
   profile?: string | null
   room_id: string
@@ -6826,6 +6853,10 @@ export interface RpcMethods {
   'onboarding.start': { params: OnboardingStartParams; result: OnboardingStartResult }
   /** Whether desktop first-run onboarding is due, and the chat in progress; reads the root profile's config. */
   'onboarding.state': { params: OnboardingStateParams; result: OnboardingRunStateResult }
+  /** The overview the user wrote for a project (Athena, F37 slice 28), from the project store. */
+  'overview.get': { params: FoldersFilesParams; result: OverviewResult }
+  /** Store a project's overview, all four sections at once; a chat of the project is told with its next message. A line whose text did not change keeps its id. Refused (5063) with data.section when a line is over 500 characters (data.reason overview_too_long) or a section has over 10 lines (overview_too_many). */
+  'overview.set': { params: OverviewSetParams; result: OverviewResult }
   /** Spill a large paste to a file and hand back the inline placeholder. */
   'paste.collapse': { params: PasteCollapseParams; result: PasteCollapseResult }
   /** Render a PDF's pages to PNG and queue them as images for the next turn. */
@@ -7251,6 +7282,8 @@ export const RPC_METHODS = [
   'onboarding.skip',
   'onboarding.start',
   'onboarding.state',
+  'overview.get',
+  'overview.set',
   'paste.collapse',
   'pdf.attach',
   'pet.cancel',

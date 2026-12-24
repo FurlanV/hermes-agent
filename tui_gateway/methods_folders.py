@@ -1,4 +1,5 @@
-"""Athena folders RPC surface (``folders.*``, F18): managed project folders.
+"""Athena folders RPC surface (``folders.*``, F18): managed project folders. Also a project's overview (``overview.*``,
+F37 slice 28).
 
 An addition beside ``methods_projects.py``; no ``projects.*`` handler changes. The work is in
 ``hermes_cli/athena_folders.py`` so the agent's ``desktop_project`` tool makes the same folders.
@@ -251,6 +252,23 @@ def _(params, af, conn) -> dict:
     set_instructions(conn, folder.project_id, params.get("instructions"))
     _folders_write_context(conn, folder.project_id)
     return _folders_instructions_payload(conn, folder)
+
+
+# ── a project's overview (F37 slice 28) ───────────────────────────────────────
+
+
+@_folders_method("overview.get")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_overview import overview_view
+    folder = _folders_require(af, conn, params)
+    return {"folder": folder.to_dict(), **overview_view(conn, folder.project_id)}
+
+
+@_folders_method("overview.set")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_overview import set_overview
+    folder = _folders_require(af, conn, params)
+    return {"folder": folder.to_dict(), **set_overview(conn, folder.project_id, params.get("sections"))}
 
 
 # ── deleting a folder (F18 slice 13) ──────────────────────────────────────────

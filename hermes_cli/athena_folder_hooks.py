@@ -17,8 +17,9 @@ hermes hooks, which hermes already fires; no hermes turn code is changed:
 Each runs in the chat's own context, so the working folder is the one hermes reads the file from. A write that would
 not change the file leaves it untouched (no new time, no prompt change), so a chat whose file nobody touched is not
 affected. Callbacks return ``None``. Before a turn, the chat's note (slice 12: files uploaded to its folder since
-its last message; slice 32: a move on a route that kept its system prompt) is put on hermes's own per-turn note of
-the agent (:func:`_stage_note`); a chat with nothing to be told gets nothing added to its user message.
+its last message; slice 32: a move on a route that kept its system prompt) and its project's overview (F37 slice 28,
+``hermes_cli/athena_overview.py``) are put on hermes's own per-turn note of the agent (:func:`_stage_note`,
+:func:`_stage_overview`); a chat with nothing to be told gets nothing added to its user message.
 
 **Where they live.** Not a plugin: :func:`register` is called by hermes's plugin discovery for each profile's
 plugin manager (one line in ``hermes_cli/plugins.py``) and adds the callbacks to that manager's hook table, as the
@@ -76,14 +77,20 @@ def _prompt_elsewhere(prompt: Optional[str]) -> bool:
     return bool(stored) and stored != str(resolve_agent_cwd())
 
 
+def _told_agent() -> Any:
+    """The agent running this turn, to put a note on; ``None`` for a delegated child, which is told nothing."""
+    from agent.subagent_lifecycle import get_active_subagent_parent
+    agent = get_active_subagent_parent()
+    return None if getattr(agent, "platform", None) == "subagent" else agent
+
+
 def _stage_note(session_id: Optional[str], cwd: Optional[str]) -> None:
     """Before a turn (F18 slices 12, 32): put what the chat must be told (files uploaded to its folder since its last
     message; a move on a route that kept its system prompt; ``hermes_cli/athena_folder_notes.py``) on hermes's one-shot
-    per-turn note of the agent running this turn, which ``agent/turn_context.py`` appends to this turn's user message.
-    A delegated child is told nothing."""
-    from agent.subagent_lifecycle import get_active_subagent_parent
-    agent = get_active_subagent_parent()
-    if agent is None or getattr(agent, "platform", None) == "subagent":
+    per-turn note of the agent running this turn, which ``agent/turn_context.py`` appends to this turn's user
+    message."""
+    agent = _told_agent()
+    if agent is None:
         return
     from hermes_cli.athena_folder_notes import note_for_turn
     prompt = getattr(agent, "_cached_system_prompt", None)
@@ -94,9 +101,20 @@ def _stage_note(session_id: Optional[str], cwd: Optional[str]) -> None:
         append_turn_note(agent, note)
 
 
+def _stage_overview(session_id: Optional[str], cwd: Optional[str], history: Any) -> None:
+    """The same for the project's overview (F37 slice 28), when the chat does not have it as it is now."""
+    agent = _told_agent()
+    if agent is None:
+        return
+    from agent.onboarding_session import append_turn_note
+    from hermes_cli.athena_overview import note_for_turn
+    append_turn_note(agent, note_for_turn(session_id or getattr(agent, "session_id", None), cwd, history))
+
+
 def around_turn(**kwargs: Any) -> None:
     """Before and after each turn (``pre_llm_call``, ``post_llm_call``): write the chat's folder's context file.
-    Before a turn (only ``pre_llm_call`` passes ``is_first_turn``) also stage the chat's note (:func:`_stage_note`)."""
+    Before a turn (only ``pre_llm_call`` passes ``is_first_turn``) also stage the chat's notes (:func:`_stage_note`,
+    :func:`_stage_overview`)."""
     cwd = None
     try:
         cwd = _turn_cwd()
@@ -109,6 +127,10 @@ def around_turn(**kwargs: Any) -> None:
         _stage_note(kwargs.get("session_id"), cwd)
     except Exception:  # health: allow BLE001 -- fail-open: a turn never fails on the folder's note
         logger.warning("Athena folder note not staged before a turn", exc_info=True)
+    try:
+        _stage_overview(kwargs.get("session_id"), cwd, kwargs.get("conversation_history"))
+    except Exception:  # health: allow BLE001 -- fail-open: a turn never fails on the project's overview
+        logger.warning("Athena project overview not staged before a turn", exc_info=True)
 
 
 CALLBACKS = (("on_session_open", on_session_open), ("pre_llm_call", around_turn), ("post_llm_call", around_turn))

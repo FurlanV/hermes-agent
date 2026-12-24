@@ -2,14 +2,16 @@
 
 Added by the Athena fork beside ``projects.*`` (``projects_pets.py``); no ``projects.*`` method
 changes. The Athena Desktop calls these only with feature row F18 on, and its JSON-RPC seam
-refuses ``rpc:folders.*`` while the row is off. Every method is profile-scoped like the
-project methods.
+refuses ``rpc:folders.*`` while the row is off; ``overview.*`` (F37 slice 28) is row F37d's in
+the same way. Every method is profile-scoped like the project methods.
 """
 
 from __future__ import annotations
 
+from typing import Literal
+
 from .common import ProfileParams
-from .base import Result
+from .base import Params, Result
 from .projects_pets import ProjectInfo, ProjectResult, ProjectsPayload, ProjectsUpdateParams
 from .registry import method
 
@@ -256,3 +258,46 @@ method("folders.instructions.set", params=FoldersInstructionsSetParams, result=F
            "Refused (5063) when too long (data.reason instructions_too_long) or when hermes would drop the whole "
            "context file for them (data.reason instructions_blocked, data.findings, data.line: the first line that "
            "matches on its own).")
+
+
+class OverviewLine(Result):
+    """``owner``: ``user`` for a line the user wrote. No line is ``athena``'s yet."""
+
+    id: int
+    text: str
+    owner: Literal["user", "athena"]
+
+
+class OverviewResult(Result):
+    """A project's overview, each section's lines in their order. ``updated_at``: when it last changed, in seconds;
+    null for a project without one."""
+
+    folder: ManagedFolderInfo
+    question: list[OverviewLine]
+    now: list[OverviewLine]
+    decided: list[OverviewLine]
+    open: list[OverviewLine]
+    updated_at: int | None
+
+
+method("overview.get", params=FoldersFilesParams, result=OverviewResult,
+       doc="The overview the user wrote for a project (Athena, F37 slice 28), from the project store.")
+
+
+class OverviewSections(Params):
+    question: list[str]
+    now: list[str]
+    decided: list[str]
+    open: list[str]
+
+
+class OverviewSetParams(FoldersFilesParams):
+    """``sections``: every line of the overview, in order. Empty and repeated lines are left out."""
+
+    sections: OverviewSections
+
+
+method("overview.set", params=OverviewSetParams, result=OverviewResult,
+       doc="Store a project's overview, all four sections at once; a chat of the project is told with its next "
+           "message. A line whose text did not change keeps its id. Refused (5063) with data.section when a line is "
+           "over 500 characters (data.reason overview_too_long) or a section has over 10 lines (overview_too_many).")
