@@ -113,6 +113,20 @@
   opacity: 0;
 }
 
+/* The sheet's boxes are anchors, for what lies over it: the first one gives its left and top, the last one its right
+   and bottom. */
+:root[data-athena-look] [data-sheet-start] > :is([data-tree-group], [data-tree-split]) {
+  anchor-name: --sheet-first;
+}
+
+:root[data-athena-look] [data-sheet-surface='sheet'] > :is([data-tree-group], [data-tree-split]) {
+  anchor-name: --sheet-last;
+}
+
+:root[data-athena-look] [data-sheet-surface='sheet'][data-sheet-start] > :is([data-tree-group], [data-tree-split]) {
+  anchor-name: --sheet-first, --sheet-last;
+}
+
 /* The controls at the window's top: in the middle of the bar they are over. The panel button is at the end of the open
    panel, and beside the window's own buttons while it is closed. */
 :root[data-athena-look] [data-titlebar-cluster] {
@@ -142,7 +156,7 @@
 
 :root[data-athena-look][data-athena-panel='start'] [data-titlebar-cluster='left'] {
   left: auto;
-  right: calc(100vw - var(--workspace-left) + 14px);
+  right: calc(anchor(--sheet-first left, calc(100vw - var(--workspace-left, 100vw))) + 14px);
 }
 
 /* What moves the window is the band beside that button. A region under it would take its clicks. */

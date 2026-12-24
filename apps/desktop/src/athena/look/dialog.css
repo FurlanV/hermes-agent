@@ -1,21 +1,8 @@
 /* Dialogs (F37): the wireframes' "New project" box, for every dialog of the app. The veil covers the sheet and leaves
    the panel clear; the layer that takes the clicks still covers the window, so nothing outside a dialog can be used.
 
-   The sheet's own boxes are anchors: the first one gives its left and top, the last one its right and bottom. A window
-   without a sheet has the veil and the dialog over all of it, from the fallbacks. */
-:root[data-athena-look] :is([data-sheet-edge='start'], [data-sheet-start]) > :is([data-tree-group], [data-tree-split]) {
-  anchor-name: --sheet-first;
-}
-
-:root[data-athena-look] [data-sheet-surface='sheet'] > :is([data-tree-group], [data-tree-split]) {
-  anchor-name: --sheet-last;
-}
-
-:root[data-athena-look]
-  [data-sheet-surface='sheet']:is([data-sheet-edge='start'], [data-sheet-start])
-  > :is([data-tree-group], [data-tree-split]) {
-  anchor-name: --sheet-first, --sheet-last;
-}
+   It is placed by the sheet's anchors (sheet.css). A window without a sheet has the veil and the dialog over all of it,
+   from the fallbacks. */
 
 /* A scrim of its own (a picture opened large) stays. */
 :root[data-athena-look] [data-slot='dialog-overlay'][class~='bg-black/22'] {
