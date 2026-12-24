@@ -36,6 +36,7 @@ import { PanelContext } from './context'
 import { $projectsSectionOpen, usePanelSections } from './layout'
 import { PinDropZone } from './pin'
 import { PanelProjectsContext, useHiddenOrMoved, usePanelProjects } from './project-row'
+import { useOwnReorder } from './reorder'
 import { leaveProjectOf, useProjectEntered, withoutProject } from './scope'
 import { PANEL_TEXT } from './text'
 
@@ -65,7 +66,7 @@ function Sections(props: SidebarSessionsSectionProps) {
   return (
     <PanelContext.Provider value>
       {props.pinned ? (
-        <SidebarSessionsSection {...props} />
+        <PinnedSection {...props} />
       ) : (
         <>
           <ProjectsSection {...props} />
@@ -73,6 +74,16 @@ function Sections(props: SidebarSessionsSectionProps) {
         </>
       )}
     </PanelContext.Provider>
+  )
+}
+
+function PinnedSection(props: SidebarSessionsSectionProps) {
+  const [around, reorder] = useOwnReorder(props.onReorderSessions)
+
+  return (
+    <div className="contents" ref={around}>
+      <SidebarSessionsSection {...props} onReorderSessions={reorder} />
+    </div>
   )
 }
 
@@ -144,7 +155,8 @@ function ChatsSection(props: SidebarSessionsSectionProps) {
   const filtered = useStore($sidebarFiltersActive)
   const failed = useStore($sessionsLoadError)
   const waiting = treeAwaited(props)
-  const { onNewSessionInWorkspace, onNewSessionSplit, onReorderSessions } = props
+  const { onNewSessionInWorkspace, onNewSessionSplit } = props
+  const [around, onReorderSessions] = useOwnReorder(props.onReorderSessions)
 
   // Chats that are only in projects: "no chats yet" would be wrong, and with more to load nothing is known.
   const elsewhere =
@@ -154,7 +166,7 @@ function ChatsSection(props: SidebarSessionsSectionProps) {
 
   return (
     // Where session-drag.ts finds the place to drop a chat that leaves its project (`chatsDropTargets`).
-    <div className="contents" data-panel-chats="">
+    <div className="contents" data-panel-chats="" ref={around}>
       <SidebarSessionsSection
         {...props}
         contentClassName={cn(
