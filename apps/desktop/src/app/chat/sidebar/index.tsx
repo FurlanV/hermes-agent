@@ -11,6 +11,7 @@ import { enterFolder, useFolderSidebar } from '@/athena/folders/sidebar'
 import { useAthenaLook } from '@/athena/look/look'
 import { NavIcon, NavShortcut } from '@/athena/look/nav'
 import { PanelFoot } from '@/athena/look/panel-foot'
+import { isSearchRow, PanelSearch, withSearchRow } from '@/athena/look/panel-search'
 import { usePanelChats } from '@/athena/panel/chats'
 import { usePanelSections } from '@/athena/panel/layout'
 import { PanelSection } from '@/athena/panel/panel-section'
@@ -460,8 +461,12 @@ export function ChatSidebar({
   const navPrefs = useContributions(SIDEBAR_NAV_PREFS_AREA)
 
   const navItems = useMemo(
-    () => applySidebarNavPrefs([...SIDEBAR_NAV, ...contributedNav].filter(shownInMode(interfaceMode)), navPrefs),
-    [contributedNav, interfaceMode, navPrefs]
+    () =>
+      withSearchRow(
+        applySidebarNavPrefs([...SIDEBAR_NAV, ...contributedNav].filter(shownInMode(interfaceMode)), navPrefs),
+        look
+      ),
+    [contributedNav, interfaceMode, look, navPrefs]
   )
 
   const panesFlipped = useStore($panesFlipped)
@@ -1581,6 +1586,18 @@ export function ChatSidebar({
           <SidebarGroupContent>
             <SidebarMenu className="gap-px">
               {navItems.map(item => {
+                // Athena (F37): the search field below, as a row.
+                if (isSearchRow(item)) {
+                  return (
+                    <PanelSearch
+                      inputRef={searchInputRef}
+                      key={item.id}
+                      onChange={setSearchQuery}
+                      value={searchQuery}
+                    />
+                  )
+                }
+
                 const isInteractive = Boolean(item.action) || Boolean(item.route)
 
                 const active =
@@ -1717,7 +1734,7 @@ export function ChatSidebar({
 
         <SidebarStorageCorruptNotice />
 
-        {showSessionSections && (
+        {showSessionSections && !look && (
           <div className="shrink-0 px-2 pb-1 pt-1">
             <SearchField
               aria-label={s.searchAria}

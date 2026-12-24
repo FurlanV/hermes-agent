@@ -43,10 +43,10 @@ const rows = () =>
 const row = (name: string) => screen.getByText(name).closest('button')!
 
 describe('the rows', () => {
-  test('stand in the order of the wireframes, and a row they do not have at the end', () => {
+  test('stand in the order of the wireframes, with Search second and a row they do not have at the end', () => {
     renderPanel()
 
-    expect(rows()).toEqual(['New session', 'Artifacts', 'Capabilities', 'HPC', 'Expedition', 'Messaging'])
+    expect(rows()).toEqual(['New session', 'Search', 'Artifacts', 'Capabilities', 'HPC', 'Expedition', 'Messaging'])
   })
 
   test('stand as before with the look off, and follow the row without a restart', () => {
@@ -55,7 +55,7 @@ describe('the rows', () => {
     expect(rows()).toEqual(['New session', 'Capabilities', 'Messaging', 'Artifacts', 'HPC', 'Expedition'])
 
     act(() => look('on'))
-    expect(rows().slice(0, 2)).toEqual(['New session', 'Artifacts'])
+    expect(rows().slice(0, 3)).toEqual(['New session', 'Search', 'Artifacts'])
   })
 
   test('leave the order to a plugin that has its own', () => {
@@ -69,7 +69,7 @@ describe('the rows', () => {
     )
     renderPanel()
 
-    expect(rows().slice(0, 3)).toEqual(['New session', 'Capabilities', 'Artifacts'])
+    expect(rows().slice(0, 4)).toEqual(['New session', 'Search', 'Capabilities', 'Artifacts'])
   })
 })
 

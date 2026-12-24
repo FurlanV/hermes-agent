@@ -43,7 +43,7 @@ import { $gatewayGroupCollapsed } from './gateway-group-preferences'
 
 import { ChatSidebar } from './index'
 
-// Athena (F37): the panel as Hermes draws it. With the look: src/athena/look/nav.test.tsx.
+// Athena (F37): the panel as Hermes draws it. With the look: src/athena/look/nav.test.tsx and panel-search.test.tsx.
 beforeEach(() => $clientConfig.set({ ...lookConfig('off'), variant: 'stock' }))
 afterEach(() => $clientConfig.set(null))
 

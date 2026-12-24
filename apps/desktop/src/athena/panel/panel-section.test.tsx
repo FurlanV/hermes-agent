@@ -10,6 +10,7 @@ import {
   $sidebarSessionOrderManual,
   $sidebarShowArchived,
   $sidebarStatusFilter,
+  SESSION_SEARCH_FOCUS_EVENT,
   setSidebarAgentsGrouped
 } from '@/store/layout'
 import { $activeProjectId, $projectDialog, $projectTree } from '@/store/projects'
@@ -243,6 +244,7 @@ describe('what the layout leaves alone (F24 slice 04)', () => {
   it("has upstream's sections in Archived, and its results in a search", () => {
     const { container } = renderPanel()
 
+    act(() => void window.dispatchEvent(new CustomEvent(SESSION_SEARCH_FOCUS_EVENT)))
     fireEvent.change(screen.getByPlaceholderText('Search sessions…'), { target: { value: 'free' } })
     expect(headings(container)).toEqual(['Results'])
     fireEvent.change(screen.getByPlaceholderText('Search sessions…'), { target: { value: '' } })
