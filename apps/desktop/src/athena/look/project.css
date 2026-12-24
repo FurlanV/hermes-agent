@@ -52,3 +52,8 @@
 :root[data-athena-look] [data-slot='athena-project-jobs'] [data-slot='athena-job-name'] {
   font-size: 0.84375rem;
 }
+
+/* The menu of the page: its items for the overview are longer than the menu of a row in the left panel is wide. */
+:root[data-athena-look] [data-slot='dropdown-menu-content']:has([data-slot='athena-overview-menu-item']) {
+  width: max-content;
+}

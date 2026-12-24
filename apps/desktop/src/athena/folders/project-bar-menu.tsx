@@ -1,6 +1,6 @@
 /**
  * The project's menu at the right end of the bar over its page (F37): the one its row in the left panel has, under the
- * dots. It is there while the page is.
+ * dots, with the items for the overview on this page (`overview-menu.tsx`). It is there while the page is.
  */
 
 import { useStore } from '@nanostores/react'
@@ -17,6 +17,8 @@ import { cn } from '@/lib/utils'
 import { exitProjectScope } from '@/store/project-scope'
 import { $activeProjectId, $projectTree } from '@/store/projects'
 
+import { OverviewMenu } from './overview-menu'
+
 export const PROJECT_BAR_MENU_ID = 'athena-project-menu'
 
 export function ProjectBarMenu({ projectId }: { projectId: string }) {
@@ -29,24 +31,26 @@ export function ProjectBarMenu({ projectId }: { projectId: string }) {
   }
 
   return (
-    <ProjectMenu
-      isActive={active}
-      onExitScope={exitProjectScope}
-      project={project}
-      scoped
-      trigger={
-        <Button
-          aria-label={t.sidebar.projects.menu}
-          className={cn(titlebarButtonClass, 'bg-transparent select-none')}
-          onPointerDown={event => event.stopPropagation()}
-          size="icon-titlebar"
-          type="button"
-          variant="ghost"
-        >
-          <MoreHorizontal aria-hidden className="size-[1.0625rem]" />
-        </Button>
-      }
-    />
+    <OverviewMenu value>
+      <ProjectMenu
+        isActive={active}
+        onExitScope={exitProjectScope}
+        project={project}
+        scoped
+        trigger={
+          <Button
+            aria-label={t.sidebar.projects.menu}
+            className={cn(titlebarButtonClass, 'bg-transparent select-none')}
+            onPointerDown={event => event.stopPropagation()}
+            size="icon-titlebar"
+            type="button"
+            variant="ghost"
+          >
+            <MoreHorizontal aria-hidden className="size-[1.0625rem]" />
+          </Button>
+        }
+      />
+    </OverviewMenu>
   )
 }
 

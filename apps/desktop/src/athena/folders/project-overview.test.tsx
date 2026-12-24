@@ -242,7 +242,7 @@ describe('the heading', () => {
     await show()
     expect(screen.getByText(words)).toBeTruthy()
     expect(screen.queryByRole('button', { name: TEXT.undoLabel })).toBeNull()
-    expect(screen.queryByRole('button', { name: TEXT.resumeLabel }) !== null).toBe(state === 'paused')
+    expect(screen.queryByRole('button', { name: TEXT.menuResume }) !== null).toBe(state === 'paused')
   })
 
   test('while Athena reads it says so in the place of the sentence, and announces nothing', async () => {
@@ -259,7 +259,7 @@ describe('the heading', () => {
     stored.writer = writer({ state: 'paused' })
     await show()
     stored.writer = writer()
-    await click(TEXT.resumeLabel)
+    await click(TEXT.menuResume)
     expect(request).toHaveBeenLastCalledWith(OVERVIEW_PAUSE_RPC, { id: ID, paused: false, profile: 'default' })
     expect(screen.getByText(TEXT.keeps)).toBeTruthy()
     expect(window.document.activeElement).toBe(button(TEXT.editLabel))

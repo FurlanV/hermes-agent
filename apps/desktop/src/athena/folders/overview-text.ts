@@ -7,6 +7,10 @@ const chats = (count: number) => `${count} ${count === 1 ? 'chat' : 'chats'}`
 export const OVERVIEW_TEXT = {
   accept: 'Accept',
   acceptLabel: (line: string) => `Accept what Athena suggests for “${line}”`,
+  buildAsk: (count: number) =>
+    `Athena reads ${count === 1 ? 'the 1 earlier chat' : `the ${count} earlier chats`} of this project and writes what it learns in the overview. The lines you wrote stay as they are.`,
+  buildTitle: 'Build the overview from earlier chats?',
+  buildYes: 'Build it',
   cancel: 'Cancel',
   changed: 'changed',
   deletedChat: 'a deleted chat',
@@ -27,6 +31,9 @@ export const OVERVIEW_TEXT = {
   label: { decided: 'Decided', now: 'Now', open: 'Open', question: 'Question' },
   leftOut: (count: number) =>
     `${chats(count)} used the HPC or Expedition, and no model chosen for overviews may read ${count === 1 ? 'it' : 'them'}.`,
+  menuBuild: 'Build the overview from earlier chats…',
+  menuPause: 'Pause overview updates',
+  menuResume: 'Resume overview updates',
   moreSources: (count: number) => `+${count} ${count === 1 ? 'source' : 'sources'}`,
   note: 'Every chat in this project reads it',
   notDone: 'That did not work',
@@ -50,7 +57,6 @@ export const OVERVIEW_TEXT = {
   },
   removed: 'Removed',
   resume: 'Resume',
-  resumeLabel: 'Resume overview updates',
   save: 'Save',
   showChanges: 'Show what changed',
   showFile: (name: string) => `Show ${name} in its folder`,

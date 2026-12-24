@@ -17,6 +17,7 @@ import type { ActionItemSpec } from '@/components/ui/actions-menu'
 import { canAddFiles, FILES_TEXT, pickFilesForFolder } from './files'
 import { FolderDeleteDialog } from './folder-delete-dialog'
 import { useAthenaFolders } from './gate'
+import { useOverviewMenu } from './overview-menu'
 import { $managedFolders } from './store'
 
 export const FOLDER_MENU_TEXT = {
@@ -40,10 +41,12 @@ export interface FolderMenu {
   onDelete: (() => void) | null
 }
 
-/** The folder's menu additions: "Add files…" and the delete with files and chats, for a managed folder only. */
+/** The folder's menu additions: "Add files…", its page's items for the overview, and the delete with files and chats, for
+ *  a managed folder only. */
 export function useFolderMenu(project: SidebarProjectTree, onDeleted?: () => void): FolderMenu {
   const managed = useManagedFolder(project.id)
   const [deleting, setDeleting] = useState(false)
+  const overview = useOverviewMenu(project.id)
 
   if (!managed) {
     return { dialog: null, items: [], onDelete: null }
@@ -60,7 +63,8 @@ export function useFolderMenu(project: SidebarProjectTree, onDeleted?: () => voi
         key: 'athena-add-files',
         label: FOLDER_MENU_TEXT.addFiles,
         onSelect: () => void pickFilesForFolder(project.id)
-      }
+      },
+      ...overview
     ],
     onDelete: () => setDeleting(true)
   }

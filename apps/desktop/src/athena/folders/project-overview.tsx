@@ -88,7 +88,7 @@ function Note({
         <span className="flex gap-x-2">
           {OVERVIEW_TEXT.paused}
           <button
-            aria-label={OVERVIEW_TEXT.resumeLabel}
+            aria-label={OVERVIEW_TEXT.menuResume}
             className={cn(QUIET_LINK, 'font-medium text-(--ui-text-secondary)')}
             onClick={onResume}
             type="button"

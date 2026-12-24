@@ -7,8 +7,9 @@
  * - `$overviewOn`: row F37d. Off, there is no section, no request and no note to a chat.
  * - `$projectOverviews`: the last answer, by project. Every call answers with the whole overview, and one that says
  *   nothing new changes nothing here.
- * - `refreshOverview(id)` asks for it; `saveOverview`, `undoOverview`, `answerSuggestion` and `pauseOverview` change it.
- *   Changes of a project go one after the other, and an answer that a later call has overtaken is left out.
+ * - `refreshOverview(id)` asks for it; `saveOverview`, `undoOverview`, `answerSuggestion`, `pauseOverview` and
+ *   `readEarlierChats` change it. Changes of a project go one after the other, and an answer that a later call has
+ *   overtaken is left out.
  */
 
 import {
@@ -34,6 +35,7 @@ export type { OverviewLine, OverviewSource, OverviewSuggestion, OverviewUpdate, 
 export const OVERVIEW_FEATURE = 'F37d'
 export const OVERVIEW_GET_RPC = 'overview.get'
 export const OVERVIEW_PAUSE_RPC = 'overview.pause'
+export const OVERVIEW_READ_EARLIER_RPC = 'overview.read_earlier'
 export const OVERVIEW_SET_RPC = 'overview.set'
 export const OVERVIEW_SUGGESTION_RPC = 'overview.suggestion'
 export const OVERVIEW_UNDO_RPC = 'overview.undo'
@@ -189,4 +191,9 @@ export function answerSuggestion(projectId: string, suggestion: number, accept: 
 /** Whether Athena keeps this project's overview up to date. */
 export function pauseOverview(projectId: string, paused: boolean): Promise<ProjectOverview> {
   return change(projectId, OVERVIEW_PAUSE_RPC, { paused })
+}
+
+/** Have Athena read the project's chats from before, too. It does so in the background: the answer says `working`. */
+export function readEarlierChats(projectId: string): Promise<ProjectOverview> {
+  return change(projectId, OVERVIEW_READ_EARLIER_RPC)
 }
