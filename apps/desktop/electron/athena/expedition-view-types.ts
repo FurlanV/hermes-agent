@@ -15,7 +15,7 @@
 import type { ExpeditionCallFailure } from './expedition-call'
 import type { ExpeditionCancelResult } from './expedition-cancel'
 import type { ExpeditionJobsResult } from './expedition-jobs'
-import type { ExpeditionOverviewResult } from './expedition-overview'
+import type { ExpeditionOverviewJob, ExpeditionOverviewResult } from './expedition-overview'
 
 /** The Expedition page's path (its feature entry is `route:/expedition`, on row F28). */
 export const EXPEDITION_PAGE_ROUTE = '/expedition'
@@ -55,8 +55,13 @@ export interface ExpeditionViewRun {
 /** Why main did not do what the page asked: the workbench's, or a request main could not read. */
 export type ExpeditionViewFailure = ExpeditionCallFailure | 'bad_request'
 
-/** What the page's overview is told: `expedition_jobs`'s with no project (expedition-overview.ts). */
-export type ExpeditionViewOverviewResult = ExpeditionOverviewResult
+/** A job of the page's overview, with the chat it was submitted from (F37 slice 22). The agent is not told the chat. */
+export type ExpeditionViewOverviewJob = ExpeditionOverviewJob & { chat?: null | string }
+
+/** What the page's overview is told: `expedition_jobs`'s with no project (expedition-overview.ts), and each job's chat. */
+export type ExpeditionViewOverviewResult =
+  | (Omit<Extract<ExpeditionOverviewResult, { status: 'overview' }>, 'jobs'> & { jobs: ExpeditionViewOverviewJob[] })
+  | Exclude<ExpeditionOverviewResult, { status: 'overview' }>
 
 /** One project's jobs and their latest runs. */
 export type ExpeditionViewJobsResult =

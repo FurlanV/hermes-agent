@@ -1,0 +1,40 @@
+/* The left panel's rows and foot (F37 slices 22 and 15). */
+
+/* The jobs at the right of the HPC and Expedition rows. It gives way first: the page's name is cut last. */
+:root[data-athena-look] [data-slot='nav-job-status'] {
+  margin-left: auto;
+  min-width: 0;
+  flex-shrink: 9999;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-athena-look] [data-slot='nav-job-status'][data-athena-job-status='danger'] {
+  color: var(--status-danger);
+}
+
+/* The mark of a chat's row. */
+:root[data-athena-look] [data-athena-job-mark] {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  font-size: 0.75rem;
+  color: var(--status-info);
+}
+
+:root[data-athena-look] [data-athena-job-mark='failed'] {
+  color: var(--status-danger);
+}
+
+/* One mark a row: the job's takes the place of the dot and of the moving edge. */
+:root[data-athena-look] .row-hover:has([data-athena-job-mark]) .arc-border {
+  display: none;
+}
+
+:root[data-athena-look] .row-hover:has([data-athena-job-mark]) [data-slot='session-status-dot'] {
+  visibility: hidden;
+}

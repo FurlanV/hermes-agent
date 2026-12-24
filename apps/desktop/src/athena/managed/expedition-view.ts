@@ -3,8 +3,9 @@
  * electron/athena/expedition-view.ts), and how often.
  *
  * - The overview across the user's projects, one project's jobs and runs, one run's output, and Stop. Each sends a
- *   project's id, or a run's three ids, and nothing else. Slice 36: End of a chat's session, which sends the chat's id. What comes back is for the section that asked: it is kept in
- *   no store, and a run's output never leaves the window.
+ *   project's id, or a run's three ids, and nothing else. Slice 36: End of a chat's session, which sends the chat's id.
+ *   What comes back is for the section that asked: only the overview is kept in a store (`$expeditionOverview`, F37
+ *   slice 22), and a run's output never leaves the window.
  * - They are the user's own: they work while the agent's Expedition access is paused, and open no card.
  * - `useExpeditionPageReads` reads again once a minute while the page is open and the window is visible, and when the
  *   window shows again after a read was due (as the HPC page's Jobs section does).
@@ -65,9 +66,19 @@ async function asked<T>(call: (api: AthenaExpeditionViewApi) => Promise<T> | und
   }
 }
 
+/** The last overview read, by the page or for the left panel's count (F37 slice 22); null before the first. */
+export const $expeditionOverview = atom<Extract<ExpeditionViewOverviewResult, { status: 'overview' }> | null>(null)
+
 /** The overview across the user's projects; `refresh` reads anew instead of what main kept for a minute. */
-export const readExpeditionOverview = (refresh = false): Promise<ExpeditionViewOverviewResult | null> =>
-  asked(api => api.overview?.(refresh ? { refresh: true } : undefined))
+export async function readExpeditionOverview(refresh = false): Promise<ExpeditionViewOverviewResult | null> {
+  const result = await asked(api => api.overview?.(refresh ? { refresh: true } : undefined))
+
+  if (result?.status === 'overview') {
+    $expeditionOverview.set(result)
+  }
+
+  return result
+}
 
 /** One project's jobs and their latest runs. */
 export const readExpeditionJobs = (projectId: string): Promise<ExpeditionViewJobsResult | null> =>

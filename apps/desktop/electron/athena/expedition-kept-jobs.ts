@@ -9,7 +9,7 @@
 //   the Expedition page (slice 35) does too, and `expedition_cancel` (slice 34) stops a run of such a job with no card.
 // - Slice 30 (`expedition_submit`) keeps the id of each job the window's Submit creates (`keepExpeditionJob`). No
 //   earlier slice creates a job, so the file is absent until then and no job is marked.
-// - The newest first, at most `EXPEDITION_JOBS_KEPT`. It holds ids and times, (slice 46) whether the job keeps its
+// - The newest first, at most `EXPEDITION_JOBS_KEPT`. It holds ids (F37: the chat's too) and times, (slice 46) whether the job keeps its
 //   output and (slice 33) the path of the user's script the job runs, which the workbench lists as Athena's wrapper
 //   for a job that keeps its output. Never a script's content, a name or an output.
 
@@ -23,6 +23,8 @@ export const EXPEDITION_JOBS_KEPT = 500
 
 /** A job Athena created on the workbench, as it is kept. */
 export interface ExpeditionKeptJob {
+  /** F37 slice 22: hermes's id of the chat it was submitted from. Left out for a request with no chat, and by earlier builds. */
+  chat?: string
   id: string
   /**
    * Slice 46: whether its runs keep their output for Athena to read (`wrapper`: it runs Athena's wrapper under

@@ -46,6 +46,7 @@ import { openExpeditionSettings } from './expedition-settings-page'
 import { EXPEDITION_STATUS_DOT, expeditionItemState, expeditionStatusSentence } from './expedition-status-item'
 import { $expeditionLevel } from './expedition-view'
 import { HPC_PAGE_ID } from './hpc-page'
+import { ExpeditionRowStatus, JobPageSeen } from './job-attention-rows'
 import { SetupCard, SetupHeader } from './setup-card'
 
 export { EXPEDITION_PAGE_ROUTE }
@@ -317,7 +318,12 @@ function register(): () => void {
       area: ROUTES_AREA,
       data: { path: EXPEDITION_PAGE_ROUTE } satisfies RouteContribution,
       id: EXPEDITION_PAGE_ID,
-      render: () => <ExpeditionPage />,
+      render: () => (
+        <>
+          <JobPageSeen place="expedition" />
+          <ExpeditionPage />
+        </>
+      ),
       source: 'athena',
       title: EXPEDITION_PAGE.title
     },
@@ -326,7 +332,8 @@ function register(): () => void {
       data: {
         codicon: 'cloud',
         label: EXPEDITION_PAGE.title,
-        path: EXPEDITION_PAGE_ROUTE
+        path: EXPEDITION_PAGE_ROUTE,
+        trailing: ExpeditionRowStatus
       } satisfies SidebarNavContribution,
       id: EXPEDITION_PAGE_ID,
       source: 'athena'

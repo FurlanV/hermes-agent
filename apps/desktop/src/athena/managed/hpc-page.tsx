@@ -47,6 +47,7 @@ import {
   hpcStatusSentence,
   useCloseHpcStatusPopover
 } from './hpc-status-item'
+import { HpcRowStatus, JobPageSeen } from './job-attention-rows'
 import { SetupCard, SetupHeader } from './setup-card'
 
 export { HPC_PAGE_ROUTE }
@@ -320,13 +321,23 @@ function register(): () => void {
       area: ROUTES_AREA,
       data: { path: HPC_PAGE_ROUTE } satisfies RouteContribution,
       id: HPC_PAGE_ID,
-      render: () => <HpcPage />,
+      render: () => (
+        <>
+          <JobPageSeen place="hpc" />
+          <HpcPage />
+        </>
+      ),
       source: 'athena',
       title: HPC_PAGE.title
     },
     {
       area: SIDEBAR_NAV_AREA,
-      data: { codicon: 'server', label: HPC_PAGE.title, path: HPC_PAGE_ROUTE } satisfies SidebarNavContribution,
+      data: {
+        codicon: 'server',
+        label: HPC_PAGE.title,
+        path: HPC_PAGE_ROUTE,
+        trailing: HpcRowStatus
+      } satisfies SidebarNavContribution,
       id: HPC_PAGE_ID,
       source: 'athena'
     },

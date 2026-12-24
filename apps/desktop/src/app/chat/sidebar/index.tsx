@@ -436,7 +436,8 @@ export function ChatSidebar({
             label: data.label,
             icon: (props: { className?: string }) => <Codicon name={codicon} {...props} />,
             route: data.path,
-            tier: data.tier
+            tier: data.tier,
+            trailing: data.trailing
           }
         ]
       }),
@@ -1669,6 +1670,7 @@ export function ChatSidebar({
                         size="sm"
                       />
                     )}
+                    {item.trailing && <item.trailing />}
                   </SidebarMenuButton>
                 )
 

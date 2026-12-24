@@ -34,6 +34,7 @@ import { installHpcSessionsSection } from './hpc-sessions-section'
 import { installHpcStatusItem } from './hpc-status-item'
 import { installHpcTrashSection } from './hpc-trash-section'
 import { connectHpcView } from './hpc-view'
+import { installJobAttention } from './job-attention-rows'
 import { installModelPolicy } from './model-policy'
 import { connectSettingsMenu } from './settings-menu'
 import { installSimpleModeItems } from './simple-mode-items'
@@ -86,6 +87,8 @@ installExpeditionSessionsSections()
 // F28 slice 44: which open chats used Expedition (they continue only on models allowed for it; the dialog of F26
 // says so, as connectHpcModelRefusals takes Expedition's refusals too).
 connectExpeditionChats()
+// F37 slice 22: running and failed jobs in the left panel, while the look is on.
+installJobAttention()
 // F27 slices 05 and 06: main's update state, for the update item in the status bar and the card in About.
 connectAppUpdate()
 installAppUpdateStatusItem()

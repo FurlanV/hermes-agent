@@ -1,5 +1,5 @@
 import { atom, onMount } from 'nanostores'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 
 import { noteActiveTreeGroup, revealTreePane } from '@/components/pane-shell/tree/store'
 import { registry } from '@/contrib/registry'
@@ -136,6 +136,8 @@ export interface SidebarNavContribution {
   path: string
   /** `'advanced'` keeps the row out of Simple mode; unset shows it everywhere. */
   tier?: InterfaceTier
+  /** Athena (F37): drawn at the end of the row, inside its button. */
+  trailing?: ComponentType
 }
 
 // ── Contributed profile-group header — the `sidebar.profileGroup.header` area ─

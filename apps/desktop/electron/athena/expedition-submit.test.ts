@@ -396,7 +396,7 @@ describe('`submit` over the socket, against the stand-in', () => {
     expect(standin.requests.find(r => r.method === 'POST' && r.path.endsWith('/runs'))!.body).toBe('{}')
 
     // The id is kept, readable by the user only; `expedition_jobs` marks the job as Athena's.
-    expect(readExpeditionKeptJobs(athenaDir)).toMatchObject([{ id: job!.id, projectId }])
+    expect(readExpeditionKeptJobs(athenaDir)).toMatchObject([{ chat: 'chat-1', id: job!.id, projectId }])
 
     if (posix) {
       expect(statSync(path.join(athenaDir, EXPEDITION_JOBS_FILE)).mode & 0o777).toBe(0o600)
