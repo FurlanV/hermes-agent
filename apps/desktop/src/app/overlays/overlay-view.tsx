@@ -28,6 +28,8 @@ interface OverlayViewProps {
    *  beside the card, not inside it — the card clips its own overflow. */
   edgeBadge?: ReactNode
   headerContent?: ReactNode
+  /** Athena (F37): drawn as a page in the sheet beside the left panel (src/athena/look/settings.css). */
+  page?: boolean
   rootClassName?: string
   /** Controls rendered on the close button's row, to its left. They ride the
    *  titlebar strip, so keep them titlebar-sized and quiet. */
@@ -42,6 +44,7 @@ export function OverlayView({
   contentRole,
   edgeBadge,
   headerContent,
+  page,
   rootClassName,
   titlebarActions
 }: OverlayViewProps) {
@@ -91,6 +94,7 @@ export function OverlayView({
       // the global type-to-focus / soft `/` / Enter down, so keystrokes don't
       // leak into the hidden composer (and the overlay's own bare-key shortcuts,
       // e.g. star map's Space, keep working).
+      data-overlay-page={page ? '' : undefined}
       data-overlay-surface=""
       onClick={event => {
         if (event.target === event.currentTarget) {
@@ -116,7 +120,10 @@ export function OverlayView({
           // (see the [data-glass-raised] rules in styles.css). Inert otherwise.
           data-glass-raised=""
         >
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[calc(var(--titlebar-height)+0.1875rem)] [-webkit-app-region:drag]">
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[calc(var(--titlebar-height)+0.1875rem)] [-webkit-app-region:drag]"
+            data-slot="overlay-bar"
+          >
             {headerContent && (
               <div className="pointer-events-auto absolute left-1/2 top-[calc(0.5rem+var(--titlebar-height)/2)] -translate-x-1/2 -translate-y-1/2 [-webkit-app-region:no-drag]">
                 {headerContent}

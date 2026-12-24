@@ -4,6 +4,7 @@ import { type ComponentProps, type MouseEvent, type ReactNode, useEffect, useSta
 import { useLocation, useNavigate } from 'react-router'
 
 import { hudTargetSessionId } from '@/app/hud/handoff'
+import { useAthenaLook } from '@/athena/look/look'
 import { $titlebarArrangement, TitlebarMoreMenu } from '@/athena/look/titlebar-tools'
 import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
 import { toggleLayoutEditMode } from '@/components/pane-shell/edit-mode'
@@ -195,6 +196,7 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
   const unreadCount = useStore($unreadSessionCount)
   const appActionsSide = useStore($titlebarAppActionsSide)
   const arrangement = useStore($titlebarArrangement)
+  const look = useAthenaLook()
   const interfaceMode = useStore($interfaceMode)
   const unreadBadge = unreadCount > 0 ? unreadCount : undefined
   const unreadHint = unreadBadge ? ` · ${t.titlebar.unreadSessions(unreadBadge)}` : ''
@@ -338,7 +340,10 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
   // Overlays own the window. These clusters are `fixed` at a higher z-index
   // than the overlay card, so they'd otherwise bleed over it — hide them (and
   // the nested titleBar slots) and let the overlay's own chrome take over.
-  if (isOverlayView(view)) {
+  // Athena (F37): Settings is a page beside the panel, so the panel keeps its button.
+  const settingsPage = look && view === 'settings'
+
+  if (isOverlayView(view) && !settingsPage) {
     return null
   }
 
@@ -346,6 +351,22 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
     titlebarToolClusterClass,
     'left-(--titlebar-controls-left) top-(--titlebar-controls-top) translate-y-(--titlebar-controls-y-nudge)'
   )
+
+  if (settingsPage) {
+    return (
+      <div
+        aria-label={t.shell.windowControls}
+        className={
+          panesFlipped
+            ? cn(titlebarToolClusterClass, 'right-(--titlebar-tools-right) top-(--titlebar-controls-top)')
+            : leftClusterClass
+        }
+        data-titlebar-cluster={panesFlipped ? 'right' : 'left'}
+      >
+        <TitlebarToolButton navigate={navigate} tool={panesFlipped ? rightSidebarTool : sidebarTool} />
+      </div>
+    )
+  }
 
   // A contributed full page (`extension`) yields the fixed clusters only while
   // it actually projects chrome into the band — page-mounted `titleBar.*` slots

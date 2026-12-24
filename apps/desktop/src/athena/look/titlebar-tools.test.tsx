@@ -20,7 +20,11 @@ import { managedSnapshot, SOL } from '../managed/managed-models-fixture'
 
 import { $titlebarArrangement } from './titlebar-tools'
 
-vi.mock('@/store/hud', async original => ({ ...(await original<typeof hud>()), canUseHud: () => true, toggleHud: vi.fn() }))
+vi.mock('@/store/hud', async original => ({
+  ...(await original<typeof hud>()),
+  canUseHud: () => true,
+  toggleHud: vi.fn()
+}))
 
 function look(on: boolean) {
   const snapshot = managedSnapshot([SOL])
@@ -30,9 +34,9 @@ function look(on: boolean) {
 
 const openSettings = vi.fn()
 
-function draw() {
+function draw(path = '/') {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <I18nProvider configClient={null} initialLocale="en">
         <TitlebarControls onOpenSettings={openSettings} />
       </I18nProvider>
@@ -40,7 +44,8 @@ function draw() {
   )
 }
 
-const cluster = (side: 'left' | 'right') => window.document.querySelector<HTMLElement>(`[data-titlebar-cluster="${side}"]`)!
+const cluster = (side: 'left' | 'right') =>
+  window.document.querySelector<HTMLElement>(`[data-titlebar-cluster="${side}"]`)!
 
 const names = (side: 'left' | 'right') =>
   within(cluster(side))
@@ -116,6 +121,33 @@ describe('the buttons of the title bar under the look', () => {
         cleanup()
       }
     }
+  })
+})
+
+// Settings is a page in the sheet: the panel beside it keeps its button, and the page has its own at the right.
+describe('beside Settings', () => {
+  afterEach(() => $panesFlipped.set(false))
+
+  test('the title bar has the button of the panel and no other', () => {
+    draw('/settings')
+    expect(names('left')).toEqual([expect.stringMatching(/sidebar/)])
+    expect(cluster('right')).toBeNull()
+
+    cleanup()
+    $panesFlipped.set(true)
+    draw('/settings')
+    expect(cluster('left')).toBeNull()
+    expect(names('right')).toEqual([expect.stringMatching(/sidebar/)])
+  })
+
+  test('another overlay, or Settings with the row off, has no button of the title bar', () => {
+    draw('/command-center')
+    expect(cluster('left')).toBeNull()
+
+    cleanup()
+    look(false)
+    draw('/settings')
+    expect(cluster('left')).toBeNull()
   })
 })
 

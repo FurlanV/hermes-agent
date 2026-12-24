@@ -60,6 +60,7 @@ export function OverlaySplitLayout({ children, className }: OverlaySplitLayoutPr
         'grid h-full min-h-0 flex-1 grid-cols-[13rem_minmax(0,1fr)] overflow-hidden bg-transparent max-[47.5rem]:grid-cols-1 max-[47.5rem]:grid-rows-[auto_minmax(0,1fr)]',
         className
       )}
+      data-slot="overlay-split"
     >
       {children}
     </div>
@@ -186,13 +187,23 @@ export interface OverlayNavGroup extends OverlayNavLink {
 // dropdown in PageSearchShell), so every OverlaySplitLayout pane degrades the
 // same way instead of stacking its whole sidebar. Drop it in as the first
 // child of an OverlaySplitLayout, before OverlayMain.
-export function OverlayNav({ footer, groups }: { footer?: ReactNode; groups: OverlayNavGroup[] }) {
+export function OverlayNav({
+  footer,
+  groups,
+  title
+}: {
+  footer?: ReactNode
+  groups: OverlayNavGroup[]
+  /** Athena (F37): the page's name, above the entries. */
+  title?: string
+}) {
   const { t } = useI18n()
   const navId = useId()
   const [disclosures, setDisclosures] = useState<Record<string, boolean>>({})
   const activeGroup = groups.find(group => group.active)
   const activeGroupId = activeGroup?.id
   const activeChildId = activeGroup?.children?.find(child => child.active)?.id
+  const heading = title ? <h1 className="shrink-0 text-page-title text-foreground">{title}</h1> : null
 
   // Route entry reveals its branch. Explicitly opened inactive branches stay
   // open, while automatically revealed branches fold when leaving them.
@@ -216,6 +227,7 @@ export function OverlayNav({ footer, groups }: { footer?: ReactNode; groups: Ove
   return (
     <>
       <OverlaySidebar className={RAIL_HIDDEN}>
+        {heading}
         {groups.map(group => {
           const hasChildren = Boolean(group.children?.length)
           const expanded = disclosures[group.id] ?? group.active
@@ -317,7 +329,9 @@ export function OverlayNav({ footer, groups }: { footer?: ReactNode; groups: Ove
           'pointer-events-none relative z-20 h-[calc(var(--titlebar-height)+0.1875rem)] items-center justify-between gap-2 pl-3 pr-[calc(var(--titlebar-tools-right,0.75rem)+2.25rem)]',
           BAR_HIDDEN
         )}
+        data-slot="overlay-nav-bar"
       >
+        {heading}
         <div className="pointer-events-auto min-w-0 [-webkit-app-region:no-drag]">
           <TabDropdown
             align="start"

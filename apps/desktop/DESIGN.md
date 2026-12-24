@@ -53,7 +53,9 @@ one-off at the call site.
 - **Route overlays are short tasks.** Settings, Command Center, Cron, Profiles,
   Agents, and Starmap render as `OverlayView` cards and return to the previous
   route on close. Model/session pickers and dialogs layer above the current
-  surface; they are not navigation stacks.
+  surface; they are not navigation stacks. Under the Athena look Settings is
+  drawn as a page in the sheet beside the left panel (`OverlayView page`,
+  `src/athena/look/settings.css`); how it opens and closes is the same.
 - **Panes are working context.** Preview, files, review, and terminal remain
   attached to the current task. Their state survives temporary hiding and chat
   switches where the underlying tool is meant to persist.
@@ -248,9 +250,11 @@ Notes:
 - Text buttons are square (no radius) and sized by padding + line-height (no
   fixed heights). Only icon buttons carry the shared 4px radius.
 - Under the Athena look (row F37, `src/athena/look/shape.css`) `--radius-scalar`
-  is 0.5: 5px rows, 6px cards and menus. Text buttons, icon buttons, fields and
-  the boxed `SearchField` are 6px, dialogs and overlay cards 12px, pills stay
-  round, and `outline` is a soft fill with no line. Keep a control's own radius
+  is 0.5: 5px rows, 6px cards and menus. Text buttons and fields are 8px, icon
+  buttons 7px, `xs` ones and the boxed `SearchField` 6px, overlay cards 12px and
+  dialogs 14px, pills stay round, and `outline` is a soft fill with no line.
+  `default` and `lg` buttons, and those at the foot of a dialog, are 32px high.
+  A field is a soft fill with a line. Keep a control's own radius
   in the primitive: the look matches the primitive's class, so a call site that
   sets another one keeps it.
 - SVGs inherit `size-3.5` (`size-3` at `xs`). Don't re-set icon size.
@@ -276,6 +280,11 @@ Sudo password dialogs keep the backdrop unblurred (`DialogContent`'s
 password field. Long commands wrap and scroll; missing backend context is
 explicit, never inferred from another tool row. Other dialogs retain the shared
 blurred backdrop.
+
+Under the Athena look (`src/athena/look/dialog.css`) no backdrop blurs. A veil covers
+the sheet, the left panel stays clear, and the dialog is in the middle of the sheet:
+480px wide unless it sets its own width, 22px 24px 20px of padding, a 17px title and
+fields of 34px. The whole window still ignores clicks outside the dialog.
 
 ## Form controls
 
@@ -328,6 +337,9 @@ focusing its composer.
   counts under breadcrumb-owned chrome; embedded callers keep their headings.
   Narrow windows keep every destination available in the shared navigation dropdown.
   Search and saved field links resolve to the owning child before highlighting.
+  Under the Athena look the entries are 32px rows without icons, a page's name is a
+  17px heading after the entry it is under, and a page is 560px wide at most, with a
+  hairline above and below each `ListRow`.
 - **Rows:** `ListRow` (settings `primitives.tsx`) for label/description/action
   rows. Flat, flush-left; no per-row indentation that fights flush headers.
 - **No dividers between rows** unless the list genuinely needs them; prefer
@@ -440,9 +452,9 @@ from their root base tokens; do not multiply the global tokens or nest CSS zoom.
 ## Text sizes on Athena's pages
 
 Files in `src/athena/` use five sizes and no others (`src/athena/text-sizes.css`): `text-small-print` (11px),
-`text-label` (12), `text-body` (13), `text-section` (15, section titles) and `text-page-title` (20). They are in rem.
+`text-label` (12.5), `text-body` (13), `text-section` (15, section titles) and `text-page-title` (22). They are in rem.
 Weights: 400 for text, 500 for labels and buttons, 600 for titles, which the two title classes set themselves. With
-row F37 off the titles are 14px and 16px, and `was-14px` beside `text-body` keeps text that was 14px. They take no
+row F37 off `text-label` is 12px, the titles are 14px and 16px, and `was-14px` beside `text-body` keeps text that was 14px. They take no
 Tailwind variant (`sm:text-label` does nothing). Hermes's own pages keep their sizes.
 
 ## Jobs on Athena's pages

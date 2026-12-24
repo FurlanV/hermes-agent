@@ -1,0 +1,318 @@
+/* Settings (F37): the wireframes' page in the sheet, with the panel beside it. It is still the overlay it was, over the
+   chat that stays there, and lies on the sheet by the anchors of dialog.css. A window without a sheet has it over all
+   of it. The other overlays (Command Center, Profiles, Scheduled jobs…) keep their card. */
+:root[data-athena-look] [data-overlay-page] {
+  --titlebar-height: var(--athena-bar, 46px) !important;
+  top: anchor(--sheet-first top, 0);
+  right: anchor(--sheet-last right, 0);
+  bottom: anchor(--sheet-last bottom, 0);
+  left: anchor(--sheet-first left, 0);
+  padding: 0;
+  border-radius: var(--sheet-radius, 0);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-athena-look][data-athena-caption] [data-overlay-page] {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-glass-raised] {
+  container: athena-settings / inline-size;
+  border-color: var(--ui-stroke-tertiary);
+  border-radius: inherit;
+  background: var(--athena-sheet);
+  box-shadow: none;
+}
+
+:root[data-athena-look] [data-overlay-page] > :first-child {
+  border-radius: inherit;
+}
+
+/* The bar. What moves the window is the band of the page underneath: a region here would take the clicks of the
+   panel's button. */
+:root[data-athena-look] [data-overlay-page] [data-slot='overlay-bar'] {
+  -webkit-app-region: none;
+  height: var(--titlebar-height);
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='overlay-bar'] > * {
+  top: 50%;
+}
+
+:root[data-athena-look]:not([data-athena-caption]) [data-overlay-page] [data-slot='overlay-bar'] > * {
+  right: 11px;
+}
+
+/* With the panel at the right and closed, its button is there first. */
+:root[data-athena-look][data-athena-panel='closed']:not([data-athena-caption])
+  body:has([data-titlebar-cluster='right'])
+  [data-overlay-page]
+  [data-slot='overlay-bar']
+  > * {
+  right: calc(17px + var(--titlebar-control-size));
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='settings-search'] {
+  height: var(--titlebar-control-size);
+  border-color: transparent;
+  border-radius: 7px;
+  background: none;
+  box-shadow: none;
+  color: var(--ui-text-secondary);
+  scale: none;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='settings-search']:is(:hover, :focus-visible) {
+  background: var(--ui-control-hover-background);
+}
+
+/* The two columns: the entries, and a page of 560px at most, whose scroll bar is at the sheet's edge. */
+:root[data-athena-look] [data-overlay-page] [data-slot='overlay-split'] {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: 11.875rem minmax(0, 1fr);
+  column-gap: 2.25rem;
+  padding-inline-start: 2rem;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] {
+  display: flex;
+  gap: 0;
+  padding: calc(var(--titlebar-height) + 0.1875rem) 0 1.75rem;
+  background: none;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] > h1 {
+  margin: 0 0 0.75rem 0.5625rem;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='overlay-nav-bar'] {
+  display: none;
+}
+
+:root[data-athena-look] [data-overlay-page] main {
+  --settings-gutter: 0.5rem;
+  container: athena-settings-main / inline-size;
+  max-width: none;
+  margin: 0;
+  padding-top: calc(var(--titlebar-height) + 2.9375rem);
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='athena-settings-heading'] {
+  max-width: calc(35rem + var(--settings-gutter));
+  margin-bottom: 0.375rem;
+  padding-inline: var(--settings-gutter) 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='settings-content'] {
+  padding-block: 0.375rem 2rem;
+  /* The bar takes 8px of it. */
+  padding-inline: var(--settings-gutter) max(1.5rem, calc(100% - 35.5rem - var(--settings-gutter)));
+  scrollbar-gutter: stable;
+}
+
+/* The entries: rows of 32px with their words only, and the selected one as dark as in the panel. The arrow that opens an entry without going there comes with the
+   pointer or the keyboard. */
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] > div {
+  flex: none;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] > [aria-hidden] {
+  display: none;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] div:has(> [data-tour^='nav-']) {
+  gap: 0;
+  margin: 0;
+  padding: 0;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] .row-hover {
+  height: 2rem;
+  padding: 0 0.5625rem;
+  border: 0;
+  border-radius: 7px;
+  font-size: 0.8125rem;
+  color: var(--ui-text-secondary);
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] .row-hover > .shrink-0:first-child {
+  display: none;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] .row-hover:not(:hover, [aria-current]) {
+  background: none;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] .row-hover[aria-current] {
+  background: linear-gradient(var(--ui-row-active-background)), var(--athena-frame);
+  color: var(--ui-text-primary);
+  font-weight: 500;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] > [id] .row-hover {
+  padding-inline-start: 1.4375rem;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] > [id] > div .row-hover {
+  padding-inline-start: 2.3125rem;
+}
+
+@media (hover: hover) {
+  :root[data-athena-look]
+    [data-overlay-page]
+    [data-tour='overlay-nav']
+    > :not(:hover)
+    > [data-tour^='nav-toggle-']:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
+/* A row of a page: a line, the name and what it does, and its control at the right. */
+:root[data-athena-look] [data-overlay-page] [data-slot='settings-row'] {
+  border-block: 1px solid var(--ui-stroke-tertiary);
+}
+
+/* The next row's line, also when either one is in a box of its own. */
+:root[data-athena-look]
+  [data-overlay-page]
+  :is(
+    [data-slot='settings-row']:has(+ [data-slot='settings-row'], + * > [data-slot='settings-row']:first-child),
+    :has(+ [data-slot='settings-row'], + * > [data-slot='settings-row']:first-child)
+      > [data-slot='settings-row']:last-child
+  ) {
+  border-bottom: 0;
+}
+
+:root[data-athena-look]
+  [data-overlay-page]
+  :is([class~='gap-1']:has(> * > [data-slot='settings-row']), :has(> [data-slot='settings-row'])) {
+  row-gap: 0;
+}
+
+/* In a box the box's own line is enough. */
+:root[data-athena-look]
+  [data-overlay-page]
+  [class~='rounded-lg'][class~='border']
+  > [data-slot='settings-row']:first-child {
+  border-top: 0;
+}
+
+:root[data-athena-look]
+  [data-overlay-page]
+  [class~='rounded-lg'][class~='border']
+  > [data-slot='settings-row']:last-child {
+  border-bottom: 0;
+}
+
+:root[data-athena-look] [data-overlay-page] :has(> [data-slot='settings-row']) + [class~='justify-end'] {
+  padding-top: 0.75rem;
+}
+
+:root[data-athena-look] [data-overlay-page] h3[class~='uppercase'] {
+  color: var(--ui-text-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='settings-row'] > div {
+  gap: 0.75rem 1rem;
+  padding-block: 0.875rem;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='settings-row'] > div > :first-child > :first-child {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='settings-row'] > div > :first-child > :first-child + div {
+  margin-top: 0.125rem;
+  font-size: 0.78125rem;
+  line-height: 1.5;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='settings-row'] > div > :first-child + div {
+  max-width: 100%;
+}
+
+@container athena-settings-main (min-width: 36rem) {
+  :root[data-athena-look] [data-overlay-page] [data-slot='settings-row'] > div:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr) fit-content(18rem);
+    align-items: center;
+  }
+
+  :root[data-athena-look] [data-overlay-page] [data-slot='settings-row'] > div > :first-child + div {
+    justify-content: end;
+    justify-self: end;
+  }
+
+  /* A field has no width of its own to give. */
+  :root[data-athena-look]
+    [data-overlay-page]
+    [data-slot='settings-row']
+    > div
+    > :first-child
+    + div:has(input, textarea, [data-slot='select-trigger']) {
+    width: 14rem;
+  }
+}
+
+:root[data-athena-look]
+  [data-overlay-page]
+  [data-slot='settings-row']
+  > div:has(> :nth-child(2) > [data-slot='switch']:only-child) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+/* A switch 38px by 22px, with a white knob. */
+:root[data-athena-look] [data-overlay-page] [data-slot='switch'][class~='w-9'] {
+  width: 2.375rem;
+  height: 1.375rem;
+  padding-inline: 0.125rem;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='switch'][class~='w-9'][data-state='unchecked'] {
+  background: var(--ui-text-tertiary);
+}
+
+:root[data-athena-look] [data-overlay-page] [data-slot='switch'][class~='w-9'] > * {
+  background: white;
+}
+
+/* A narrow sheet has one column, and the entries are a menu beside the page's name, under the bar. */
+@container athena-settings (max-width: 43.99rem) {
+  :root[data-athena-look] [data-overlay-page] [data-slot='overlay-split'] {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline-start: 0;
+  }
+
+  :root[data-athena-look] [data-overlay-page] [data-tour='overlay-nav'] {
+    display: none;
+  }
+
+  :root[data-athena-look] [data-overlay-page] [data-slot='overlay-nav-bar'] {
+    display: flex;
+    height: auto;
+    padding: calc(var(--titlebar-height) + 0.1875rem) 2rem 1rem;
+  }
+
+  :root[data-athena-look] [data-overlay-page] [data-slot='overlay-nav-bar'] > h1 {
+    margin-inline-end: auto;
+  }
+
+  :root[data-athena-look] [data-overlay-page] main {
+    --settings-gutter: 2rem;
+    padding-top: 0;
+  }
+}

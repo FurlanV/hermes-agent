@@ -15,7 +15,7 @@ import { $fileBrowserOpen, $leftSideOpen, CHAT_SIDEBAR_PANE_ID, FILE_BROWSER_PAN
 import { REVIEW_PANE_ID } from '@/store/review'
 import { setTitlebarAppActionsSide } from '@/store/titlebar-app-actions'
 
-import { ROUTES_AREA } from '../routes'
+import { COMMAND_CENTER_ROUTE, ROUTES_AREA } from '../routes'
 
 import { TITLEBAR_CHROME_CHANGED_EVENT } from './titlebar'
 import { TitlebarControls, type TitlebarTool } from './titlebar-controls'
@@ -79,7 +79,7 @@ describe('TitlebarControls fixed clusters', () => {
   })
 
   it('hides the app clusters on an overlay', () => {
-    renderControls('/settings')
+    renderControls(COMMAND_CENTER_ROUTE)
 
     expect(windowControls()).toBeNull()
     expect(appControls()).toBeNull()
