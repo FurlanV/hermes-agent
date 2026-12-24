@@ -1,11 +1,17 @@
 /** F37: the title bar's icons under the look, by Hermes' name for each. */
 
-import { type Icon, IconDots, IconLayoutSidebar, IconLayoutSidebarRight, IconSettings } from '@tabler/icons-react'
+import {
+  type Icon,
+  IconLayoutDashboard,
+  IconLayoutSidebar,
+  IconLayoutSidebarRight,
+  IconSettings
+} from '@tabler/icons-react'
 
 import { useAthenaLook } from './look'
 
 const LOOK_ICONS: Record<string, Icon | undefined> = {
-  ellipsis: IconDots,
+  layout: IconLayoutDashboard,
   'layout-sidebar-left': IconLayoutSidebar,
   'layout-sidebar-right': IconLayoutSidebarRight,
   'settings-gear': IconSettings

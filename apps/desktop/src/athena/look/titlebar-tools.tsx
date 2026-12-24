@@ -1,6 +1,6 @@
 /**
  * F37: the buttons of the title bar under the look. Settings and the right panel stay buttons; layout, the HUD and
- * swap sides are in one "More" menu. With the row off, the title bar is Hermes' own.
+ * swap sides are in one "Layout" menu. It has its own icon: the dots beside it are the menu of the chat or the project. With the row off, the title bar is Hermes' own.
  */
 import { computed } from 'nanostores'
 import { useState } from 'react'
@@ -42,6 +42,8 @@ export const $titlebarArrangement = computed([$athenaLook, $panelFootShown], (lo
   return foot ? PANEL_OPEN_ARRANGEMENT : LOOK_ARRANGEMENT
 })
 
+const MENU_LABEL = 'Layout'
+
 /** The tools in the menu, in order. The layout button's own tooltip has no shortcut, so its action is named here. */
 const MENU_TOOLS = [
   { action: 'layout.editMode', id: 'layout' },
@@ -59,18 +61,18 @@ export function TitlebarMoreMenu({ tools }: { tools: readonly TitlebarTool[] }) 
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
               <Button
-                aria-label="More"
+                aria-label={MENU_LABEL}
                 className={cn(titlebarButtonClass, 'bg-transparent select-none')}
                 onPointerDown={event => event.stopPropagation()}
                 size="icon-titlebar"
                 type="button"
                 variant="ghost"
               >
-                <TitlebarIcon name="ellipsis" />
+                <TitlebarIcon name="layout" />
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>More</TooltipContent>
+          <TooltipContent>{MENU_LABEL}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
       <DropdownMenuContent align="end" className="w-56">

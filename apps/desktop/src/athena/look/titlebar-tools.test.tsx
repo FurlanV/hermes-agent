@@ -53,7 +53,7 @@ const names = (side: 'left' | 'right') =>
     .map(button => button.getAttribute('aria-label'))
 
 const openMenu = () => {
-  fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' })
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Layout' }), { key: 'Enter' })
 
   return screen.getByRole('menu')
 }
@@ -82,10 +82,10 @@ afterEach(() => {
 })
 
 describe('the buttons of the title bar under the look', () => {
-  test('Advanced shows Settings, More and the right panel; Simple shows Settings only', () => {
+  test('Advanced shows Settings, Layout and the right panel; Simple shows Settings only', () => {
     draw()
     expect(names('left')).toHaveLength(1)
-    expect(names('right')).toEqual(['Open settings', 'More', expect.stringMatching(/right sidebar/)])
+    expect(names('right')).toEqual(['Open settings', 'Layout', expect.stringMatching(/right sidebar/)])
 
     cleanup()
     setInterfaceMode('simple')
@@ -151,7 +151,7 @@ describe('beside Settings', () => {
   })
 })
 
-describe('the More menu', () => {
+describe('the Layout menu', () => {
   test('opens by keyboard, names each item and shows its shortcut', async () => {
     draw()
 
