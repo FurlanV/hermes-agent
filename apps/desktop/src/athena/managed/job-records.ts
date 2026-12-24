@@ -166,6 +166,10 @@ const RUN_PHASES: Partial<Record<ExpeditionRunState, HpcViewJob['phase']>> = {
   timed_out: 'ended'
 }
 
+/** Whether a run waits, runs or ended. */
+export const expeditionRunPhase = (run: Pick<ExpeditionWireRun, 'ended_at' | 'state'>): HpcViewJob['phase'] =>
+  RUN_PHASES[run.state] ?? (run.ended_at ? 'ended' : 'running')
+
 function takeRun(name: string, id: ExpeditionViewRun, run: ExpeditionWireRun, at: number) {
   const failure = expeditionFailureWords(run.failure)
 
@@ -177,7 +181,7 @@ function takeRun(name: string, id: ExpeditionViewRun, run: ExpeditionWireRun, at
       ...(failure ? { failure } : {}),
       limit: null,
       name,
-      phase: RUN_PHASES[run.state] ?? (run.ended_at ? 'ended' : 'running'),
+      phase: expeditionRunPhase(run),
       reason: '',
       state: run.state
     } satisfies JobRecord

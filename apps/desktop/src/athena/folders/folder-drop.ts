@@ -82,7 +82,7 @@ export const FOLDER_DROP_CLASS =
  * made from an existing disk folder takes the drop and says why nothing was added. None for Home and for auto
  * projects, and none while Athena's folders are off.
  */
-export function useFolderFileDrop(project: SidebarProjectTree): FolderDropProps {
+export function useFolderFileDrop(project: Pick<SidebarProjectTree, 'id' | 'isAuto' | 'isNoProject'>): FolderDropProps {
   const on = useAthenaFolders()
   const managed = useManagedFolder(project.id)
   const [over, setOver] = useState(false)

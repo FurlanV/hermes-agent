@@ -13,6 +13,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
+import { useProjectChatStart } from '@/athena/folders/project-chat-start'
 import { $titlebarArrangement } from '@/athena/look/titlebar-tools'
 import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { AthenaChatSessionDialog } from '@/athena/managed/chat-session-dialog'
@@ -762,6 +763,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
     sttEnabled,
     updateSessionState
   })
+
+  useProjectChatStart({ startSessionInWorkspace, submitText }) // Athena (F37)
 
   // Runs outside the selected ChatBar so queues belonging to background
   // sessions continue once those sessions are idle. The session dispatcher

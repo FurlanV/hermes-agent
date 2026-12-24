@@ -159,7 +159,7 @@ afterEach(() => {
 
 describe('row F18 on, Athena build', () => {
   beforeEach(() => {
-    restore = applyFoldersConfig({})
+    restore = applyFoldersConfig({ F37: 'off' }) // the page as F18 drew it; the look's is in project-page.test.tsx
   })
 
   test('opening a managed folder shows its page; a project from an existing disk folder has none', async () => {

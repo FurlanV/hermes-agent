@@ -20,6 +20,7 @@
  * the id is deferred to a later pass instead of being dropped.
  */
 
+import { isProjectDraftScope } from '@/athena/folders/project-draft'
 import { getSession } from '@/hermes'
 import { mapPool } from '@/lib/pool'
 import { clearSessionDraft, isFreshDraftScope, stashedDraftScopes } from '@/store/composer'
@@ -166,7 +167,7 @@ function collectCandidates(): string[] {
   return [...candidates].filter(id => {
     const expiresAt = alive.get(id)
 
-    return !(expiresAt !== undefined && Date.now() < expiresAt) && !inFlight.has(id)
+    return !(expiresAt !== undefined && Date.now() < expiresAt) && !inFlight.has(id) && !isProjectDraftScope(id) // Athena (F37)
   })
 }
 

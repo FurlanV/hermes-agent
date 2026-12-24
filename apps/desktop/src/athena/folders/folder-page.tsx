@@ -16,6 +16,8 @@
  *   files", and offers "Check again" and "Remove project" (the project only, upstream's `deleteProject`: nothing on
  *   disk is touched). It asks the backend when it opens and when the window gets focus, so a folder put back works
  *   again without a restart. Nothing is ever made at the old path.
+ * - **In the Athena look (F37 slice 23)** the same page is laid out by `ProjectLayout` (project-layout.tsx): a message
+ *   box first, and at the right what runs now, the files and the instructions.
  * - **Managed folders cache.** `installFolderPages` also keeps `$managedFolders` in step with the project list.
  */
 
@@ -33,7 +35,9 @@ import { $projects, deleteProject, requestStartWorkSession } from '@/store/proje
 import { requestRoute } from '@/store/recovery-requests'
 
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
+import { useAthenaLook } from '../look/look'
 
+import { formatFileDate, formatFileSize } from './file-details'
 import { FileTextMark, useTextCopyRefresh } from './file-text'
 import {
   $folderFiles,
@@ -48,9 +52,10 @@ import {
 import { folderGone } from './folder-gone'
 import { FolderInstructions } from './folder-instructions'
 import { $athenaFoldersOn, athenaFoldersActive } from './gate'
+import { ProjectLayout } from './project-layout'
 import { $managedFolders, isManagedFolder, refreshManagedFolders } from './store'
 
-export { FOLDER_PAGE_ROUTE }
+export { FOLDER_PAGE_ROUTE, formatFileSize }
 
 /** The id of the page's route contribution. */
 export const FOLDER_PAGE_ID = 'athena-folder-page'
@@ -102,35 +107,12 @@ export async function openFolderPage(projectId: string): Promise<boolean> {
 
 // ── the page ────────────────────────────────────────────────────────────────
 
-const SIZE_UNITS = ['KB', 'MB', 'GB', 'TB'] as const
-
-/** `1536` → `1.5 KB`. */
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`
-  }
-
-  let value = bytes / 1024
-  let unit = 0
-
-  while (value >= 1024 && unit < SIZE_UNITS.length - 1) {
-    value /= 1024
-    unit += 1
-  }
-
-  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${SIZE_UNITS[unit]}`
-}
-
-function formatDate(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-}
-
 function FileRow({ file, onRemove }: { file: FolderFileInfo; onRemove: () => void }) {
   const folder = file.path.includes('/') ? file.path.slice(0, file.path.length - file.name.length) : ''
 
   return (
     <li
-      className="flex items-center gap-3 border-b border-(--ui-stroke-tertiary) px-1 py-1.5 text-sm last:border-b-0"
+      className="flex items-center gap-3 border-b border-(--ui-stroke-tertiary) px-1 py-1.5 text-body was-14px last:border-b-0"
       data-testid="athena-folder-file"
     >
       <Codicon className="shrink-0 text-(--ui-text-tertiary)" name="file" size="0.875rem" />
@@ -139,8 +121,10 @@ function FileRow({ file, onRemove }: { file: FolderFileInfo; onRemove: () => voi
         <span className="text-foreground">{file.name}</span>
       </span>
       <FileTextMark text={file.text} />
-      <span className="w-20 shrink-0 text-right text-xs text-(--ui-text-tertiary)">{formatFileSize(file.size)}</span>
-      <span className="w-40 shrink-0 text-right text-xs text-(--ui-text-tertiary)">{formatDate(file.modified)}</span>
+      <span className="w-20 shrink-0 text-right text-label text-(--ui-text-tertiary)">{formatFileSize(file.size)}</span>
+      <span className="w-40 shrink-0 text-right text-label text-(--ui-text-tertiary)">
+        {formatFileDate(file.modified)}
+      </span>
       <Button aria-label={`${FOLDER_PAGE_TEXT.remove} ${file.path}`} onClick={onRemove} size="sm" variant="ghost">
         {FOLDER_PAGE_TEXT.remove}
       </Button>
@@ -167,9 +151,9 @@ function MissingNotice({
       data-testid="athena-folder-missing"
       role="alert"
     >
-      <p className="text-sm font-medium text-foreground">{FOLDER_PAGE_TEXT.missingTitle}</p>
-      <p className="break-all font-mono text-xs text-(--ui-text-secondary)">{path}</p>
-      <p className="text-xs text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.missingHint}</p>
+      <p className="text-section text-foreground">{FOLDER_PAGE_TEXT.missingTitle}</p>
+      <p className="break-all font-mono text-label text-(--ui-text-secondary)">{path}</p>
+      <p className="text-label text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.missingHint}</p>
       <div className="flex gap-1.5">
         <Button onClick={onCheck} size="sm" variant="outline">
           {FOLDER_PAGE_TEXT.checkAgain}
@@ -194,11 +178,38 @@ function MissingNotice({
   )
 }
 
+/** Asks before a file is deleted; `file` null: closed. */
+function RemoveFileDialog({
+  file,
+  onClose,
+  projectId
+}: {
+  file: FolderFileInfo | null
+  onClose: () => void
+  projectId: string
+}) {
+  return (
+    <ConfirmDialog
+      confirmLabel={FOLDER_PAGE_TEXT.remove}
+      description={FOLDER_PAGE_TEXT.removeConfirm}
+      destructive
+      onClose={onClose}
+      onConfirm={async () => {
+        if (file) {
+          await removeFolderFile(projectId, file.path)
+        }
+      }}
+      open={file !== null}
+      title={file ? FOLDER_PAGE_TEXT.removeTitle(file.path) : ''}
+    />
+  )
+}
+
 function FileList({ projectId, view }: { projectId: string; view: FolderFilesView }) {
   const [removing, setRemoving] = useState<FolderFileInfo | null>(null)
 
   if (!view.files.length) {
-    return <p className="text-sm text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.empty}</p>
+    return <p className="text-body was-14px text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.empty}</p>
   }
 
   return (
@@ -208,19 +219,7 @@ function FileList({ projectId, view }: { projectId: string; view: FolderFilesVie
           <FileRow file={file} key={file.path} onRemove={() => setRemoving(file)} />
         ))}
       </ul>
-      <ConfirmDialog
-        confirmLabel={FOLDER_PAGE_TEXT.remove}
-        description={FOLDER_PAGE_TEXT.removeConfirm}
-        destructive
-        onClose={() => setRemoving(null)}
-        onConfirm={async () => {
-          if (removing) {
-            await removeFolderFile(projectId, removing.path)
-          }
-        }}
-        open={removing !== null}
-        title={removing ? FOLDER_PAGE_TEXT.removeTitle(removing.path) : ''}
-      />
+      <RemoveFileDialog file={removing} onClose={() => setRemoving(null)} projectId={projectId} />
     </>
   )
 }
@@ -228,6 +227,8 @@ function FileList({ projectId, view }: { projectId: string; view: FolderFilesVie
 /** The page for the folder in `?id=`. Nothing while Athena's folders are off. */
 export function FolderPage() {
   const on = useStore($athenaFoldersOn)
+  const look = useAthenaLook()
+  const [removing, setRemoving] = useState<FolderFileInfo | null>(null)
   const [params] = useSearchParams()
   const projectId = params.get('id') ?? ''
   const view = useStore($folderFiles)[projectId]
@@ -266,6 +267,31 @@ export function FolderPage() {
   const name = project?.name ?? path.split(/[\\/]/).pop() ?? ''
   const missing = view?.status === 'missing'
 
+  if (look) {
+    return (
+      <PageSearchShell data-testid="athena-folder-page" searchHidden>
+        <ProjectLayout
+          key={projectId}
+          name={name}
+          notice={
+            view && missing ? (
+              <MissingNotice name={name} onCheck={load} path={view.folder.path} projectId={projectId} />
+            ) : error ? (
+              <div className="grid gap-1 text-body text-(--ui-text-secondary)">
+                <p role="alert">{error}</p>
+                {view ? null : <p>{FOLDER_PAGE_TEXT.notAFolder}</p>}
+              </div>
+            ) : null
+          }
+          onRemove={setRemoving}
+          projectId={projectId}
+          view={view}
+        />
+        <RemoveFileDialog file={removing} onClose={() => setRemoving(null)} projectId={projectId} />
+      </PageSearchShell>
+    )
+  }
+
   const newChat = async () => {
     if (!(await folderGone(path))) {
       requestStartWorkSession(path)
@@ -277,12 +303,12 @@ export function FolderPage() {
       <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
         <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pb-4 pt-[calc(var(--titlebar-height)+1.5rem)]">
           <div className="grid min-w-0 gap-1">
-            <h1 className="flex items-center gap-2 text-base font-semibold text-foreground">
+            <h1 className="flex items-center gap-2 text-page-title text-foreground">
               <Codicon name="folder" size="1rem" />
               <span className="truncate">{name}</span>
             </h1>
             {path ? (
-              <p className="break-all text-xs text-(--ui-text-tertiary)" data-testid="athena-folder-path">
+              <p className="break-all text-label text-(--ui-text-tertiary)" data-testid="athena-folder-path">
                 {FOLDER_PAGE_TEXT.onDisk}: {path}
               </p>
             ) : null}
@@ -302,7 +328,7 @@ export function FolderPage() {
         </header>
         <div className="flex flex-col gap-4 px-6 pb-6">
           {error ? (
-            <p className="text-sm text-(--ui-text-secondary)" role="alert">
+            <p className="text-body was-14px text-(--ui-text-secondary)" role="alert">
               {error}
             </p>
           ) : null}
@@ -311,7 +337,9 @@ export function FolderPage() {
           ) : null}
           {view && !missing ? <FileList projectId={projectId} view={view} /> : null}
           {view && !missing ? <FolderInstructions projectId={projectId} /> : null}
-          {!view && error ? <p className="text-sm text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.notAFolder}</p> : null}
+          {!view && error ? (
+            <p className="text-body was-14px text-(--ui-text-tertiary)">{FOLDER_PAGE_TEXT.notAFolder}</p>
+          ) : null}
         </div>
       </div>
     </PageSearchShell>

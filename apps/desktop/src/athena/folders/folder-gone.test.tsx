@@ -151,7 +151,7 @@ afterEach(() => {
 
 describe('row F18 on, Athena build', () => {
   beforeEach(() => {
-    restore = applyFoldersConfig({})
+    restore = applyFoldersConfig({ F37: 'off' })
   })
 
   test('a gone disk folder: the page says so with the path, offers no New chat or Add files, and can be removed', async () => {

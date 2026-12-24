@@ -14,7 +14,7 @@ import { isSecondaryWindow } from '@/store/windows'
 
 import { claimFloatingComposer } from '../floating-target'
 import { requestComposerFocus } from '../focus'
-import { useComposerSurfaceId } from '../scope'
+import { useComposerScope, useComposerSurfaceId } from '../scope'
 import { useComposerVisible } from '../visibility'
 
 import { useComposerPopoutGestures } from './use-popout-drag'
@@ -88,7 +88,8 @@ function usePopoutPlacement(
 export function useComposerPopout({ composerRef }: UseComposerPopoutOptions) {
   const surfaceId = useComposerSurfaceId()
   const gesturesEnabled = useStore($composerPopoutGesturesEnabled)
-  const popoutAllowed = gesturesEnabled && !isSecondaryWindow()
+  const { inPage } = useComposerScope() // Athena (F37)
+  const popoutAllowed = gesturesEnabled && !inPage && !isSecondaryWindow()
   const state = useStore($composerPopout)
   const poppedOut = state.poppedOut && popoutAllowed
 

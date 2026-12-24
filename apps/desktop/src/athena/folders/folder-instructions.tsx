@@ -23,10 +23,13 @@ import {
 } from './instructions'
 
 export const INSTRUCTIONS_TEXT = {
+  add: 'Add instructions',
   blocked: (line: string) =>
     line
       ? `Not saved. The agent would get no project information at all with this line, so change it: "${line}"`
       : 'Not saved. The agent would get no project information at all with these instructions. Change their wording.',
+  cancel: 'Cancel',
+  edit: 'Edit',
   failed: 'The instructions could not be saved',
   hint: 'Every new chat in this project follows these. Chats that are already open keep what they started with.',
   label: 'Instructions',
@@ -46,7 +49,8 @@ function refusalText(error: unknown): string {
   return `${INSTRUCTIONS_TEXT.failed}: ${error instanceof Error ? error.message : String(error)}`
 }
 
-export function FolderInstructions({ projectId }: { projectId: string }) {
+/** The field with Save. `onDone`: it is there only while the user edits; it is called after a save and by Cancel. */
+export function FolderInstructions({ onDone, projectId }: { onDone?: (saved: boolean) => void; projectId: string }) {
   const on = useAthenaFolders()
   const stored = useStore($folderInstructions)[projectId]
   const [text, setText] = useState<null | string>(null)
@@ -76,6 +80,7 @@ export function FolderInstructions({ projectId }: { projectId: string }) {
 
       setText(view.instructions)
       setStatus({ kind: 'saved', message: INSTRUCTIONS_TEXT.saved })
+      onDone?.(true)
     } catch (error) {
       setStatus({ kind: 'error', message: refusalText(error) })
     } finally {
@@ -85,11 +90,13 @@ export function FolderInstructions({ projectId }: { projectId: string }) {
 
   return (
     <section className="grid gap-2" data-testid="athena-folder-instructions">
-      <label className="text-sm font-medium text-foreground" htmlFor={`athena-instructions-${projectId}`}>
+      <label className="text-section text-foreground" htmlFor={`athena-instructions-${projectId}`}>
         {INSTRUCTIONS_TEXT.label}
       </label>
-      <p className="text-xs text-(--ui-text-tertiary)">{INSTRUCTIONS_TEXT.hint}</p>
+      <p className="text-label text-(--ui-text-tertiary)">{INSTRUCTIONS_TEXT.hint}</p>
       <Textarea
+        // Edit was clicked for the field.
+        autoFocus={onDone !== undefined}
         className="min-h-28"
         disabled={!stored}
         id={`athena-instructions-${projectId}`}
@@ -103,23 +110,28 @@ export function FolderInstructions({ projectId }: { projectId: string }) {
         value={value}
       />
       {stored && stored.refused.length > 0 && text === null ? (
-        <p className="text-xs text-(--ui-text-secondary)" role="alert">
+        <p className="text-label text-(--ui-text-secondary)" role="alert">
           {INSTRUCTIONS_TEXT.storedRefused}
         </p>
       ) : null}
       {status ? (
         <p
-          className="text-xs text-(--ui-text-secondary)"
+          className="text-label text-(--ui-text-secondary)"
           data-testid="athena-folder-instructions-status"
           role={status.kind === 'error' ? 'alert' : 'status'}
         >
           {status.message}
         </p>
       ) : null}
-      <div>
+      <div className={onDone && 'flex gap-1.5'}>
         <Button disabled={busy || !changed || !stored} onClick={() => void save()} size="sm" variant="outline">
           {INSTRUCTIONS_TEXT.save}
         </Button>
+        {onDone ? (
+          <Button onClick={() => onDone(false)} size="sm" variant="ghost">
+            {INSTRUCTIONS_TEXT.cancel}
+          </Button>
+        ) : null}
       </div>
     </section>
   )

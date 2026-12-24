@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from 'react'
 
+import { isProjectDraftScope } from '@/athena/folders/project-draft'
 import { useI18n } from '@/i18n'
 import { $backendTransitions, transitionProfileKey } from '@/store/backend-transition'
 import { isFreshDraftScope } from '@/store/composer'
@@ -257,7 +258,7 @@ export function useBackgroundQueueDrain({
       // A fresh draft key has no session yet: its follow-ups wait for the
       // creation handoff to re-key them onto the stored id. Draining here
       // would exhaust the budget and drop them as a gone session.
-      if (isFreshDraftScope(sessionKey)) {
+      if (isFreshDraftScope(sessionKey) || isProjectDraftScope(sessionKey) /* Athena (F37) */) {
         continue
       }
 

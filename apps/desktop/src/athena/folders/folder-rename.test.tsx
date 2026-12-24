@@ -109,7 +109,7 @@ afterEach(() => {
 
 describe('row F18 on, Athena build', () => {
   beforeEach(() => {
-    restore = applyFoldersConfig({})
+    restore = applyFoldersConfig({ F37: 'off' })
   })
 
   test('a rename goes through folders.update and changes the name only', async () => {

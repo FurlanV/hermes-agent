@@ -109,7 +109,7 @@ afterEach(() => {
 
 describe('row F18 on, Athena build', () => {
   beforeEach(() => {
-    restore = applyFoldersConfig({})
+    restore = applyFoldersConfig({ F37: 'off' })
   })
 
   test('a file with no text copy says so; a converted one and a .csv show no mark', async () => {

@@ -99,7 +99,7 @@ afterEach(() => {
 
 describe('row F18 on, Athena build', () => {
   beforeEach(() => {
-    restore = applyFoldersConfig({})
+    restore = applyFoldersConfig({ F37: 'off' })
   })
 
   test('the folder page shows the stored instructions under the file list', async () => {
