@@ -102,6 +102,7 @@ import { installSettingsMenu } from './athena/settings-menu'
 import { installAthenaToolPrefs } from './athena/tool-prefs'
 import { createUpstreamSetupGate } from './athena/upstream-setup'
 import { installAthenaUserKeys } from './athena/user-key'
+import { installAthenaWindowChrome } from './athena/window-chrome'
 import { joinBackendApiUrl } from './backend-api-url'
 import { stopBackendChild as stopBackendChildImpl, waitForBackendExit } from './backend-child'
 import {
@@ -1683,7 +1684,7 @@ function getTitleBarOverlayOptions(win?) {
   return titleBarOverlayOptions({
     platform: IS_MAC ? 'mac' : IS_WINDOWS ? 'windows' : IS_WSL ? 'wslg' : 'linux',
     darwinMajor: DARWIN_MAJOR,
-    titlebarHeight: TITLEBAR_HEIGHT,
+    titlebarHeight: athenaWindowChrome.barHeight(win) ?? TITLEBAR_HEIGHT,
     color: TITLEBAR_OVERLAY_COLOR,
     foreground:
       rendererTitleBarTheme && isHexColor(rendererTitleBarTheme.foreground) ? rendererTitleBarTheme.foreground : null,
@@ -6329,6 +6330,23 @@ function sendWindowStateChanged(nextIsFullscreen?: boolean, target = mainWindow)
 
   webContents.send('hermes:window-state-changed', state)
 }
+
+// Athena (F37): the window's top bar and its native buttons under the Athena look.
+const athenaWindowChrome = installAthenaWindowChrome<BrowserWindow>({
+  apply: win => {
+    if (IS_MAC) {
+      win.setWindowButtonPosition(athenaWindowChrome.buttons(win) ?? WINDOW_BUTTON_POSITION)
+    }
+
+    applyTitleBarOverlay(win, getTitleBarOverlayOptions(win))
+    sendWindowStateChanged(undefined, win)
+  },
+  file: path.join(app.getPath('userData'), 'athena-window-chrome.json'),
+  ipcMain,
+  isPrimary: win => win === mainWindow,
+  log: rememberLog,
+  windowOf: sender => BrowserWindow.fromWebContents(sender)
+})
 
 // Athena (F36 slice 18): Athena › Settings… in the macOS app menu.
 const athenaSettingsMenuItems = installSettingsMenu<BrowserWindow>({
@@ -13141,7 +13159,7 @@ function createWindow() {
     // macOS it just reserves a content inset alongside the traffic lights.
     titleBarStyle: 'hidden',
     titleBarOverlay: getTitleBarOverlayOptions(),
-    trafficLightPosition: IS_MAC ? WINDOW_BUTTON_POSITION : undefined,
+    trafficLightPosition: IS_MAC ? (athenaWindowChrome.buttons() ?? WINDOW_BUTTON_POSITION) : undefined,
     ...chatWindowSurfaceOptions(),
     icon,
     // Hidden until the first themed paint so macOS `vibrancy` (which ignores
@@ -13172,7 +13190,7 @@ function createWindow() {
   translucencyBackedWindows.add(mainWindow)
 
   if (IS_MAC) {
-    mainWindow.setWindowButtonPosition?.(WINDOW_BUTTON_POSITION)
+    mainWindow.setWindowButtonPosition?.(athenaWindowChrome.buttons() ?? WINDOW_BUTTON_POSITION)
 
     // Packaged builds keep the bundle icon so macOS can style it (#73195).
     if (icon && shouldOverrideDockIcon({ platform: process.platform, isPackaged: app.isPackaged })) {

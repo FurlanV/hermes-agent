@@ -3980,7 +3980,9 @@ A calmer look and projects as the way work is organised (okf plan `2026-12-23-de
 
 **Corners (02).** `look/shape.css` sets the corners of buttons, fields, cards, menus and dialogs and softens their outlines. It matches each shared component, so a new button or field gets the shape by itself. Joined controls stay square where they meet, and pills stay round.
 
-**Frame and sheet (03).** `look/sheet.ts` finds the split where the left panel and the chat part, and marks each column `frame` or `sheet`; `data-sheet-edge` is the side with round corners. `look/sheet.css` paints them from `--athena-frame` and `--athena-sheet`, which come from `lookSurfaces` in `theme.ts`. The sheet reaches the window's top edge because the title bar's controls have fixed places there. With glass on, `<body>` paints the frame across the whole window and the sheet lies on it.
+**Frame and sheet (03).** `look/sheet.ts` finds the split where the left panel and the chat part, and marks each column `frame` or `sheet`. The sheet lies 8px inside the window with a 1px line around it. `data-sheet-start` and `data-sheet-end` are on its first and last pane, where the corners are round, and say what it stands beside there: "panel" or "window". `look/sheet.css` paints it from `--athena-frame` and `--athena-sheet`, which come from `lookSurfaces` in `theme.ts`. With glass on, `<body>` paints the frame across the whole window and the sheet lies on it.
+
+**The window's top edge (03, 13).** The bar is 46px (`LOOK_TITLEBAR_HEIGHT` in `electron/athena/window-chrome-types.ts`), through `useTitlebarHeight` in the page and `--athena-bar` in `sheet.css`. `look/window-frame.ts` puts where the left panel is on `<html>` as `data-athena-panel`, and tells main what is under the macOS buttons. `electron/athena/window-chrome.ts` then moves them to the middle of the bar there, and keeps the place for the next start, when the window is up before the page. Where the system draws its buttons over the sheet's corner (Windows, WSLg), `data-athena-caption` keeps the sheet at the window's edge on that side. `look/titlebar-icons.ts` has the icons of the bar.
 
 **Headings (04).** `look/panel.css` restyles `SidebarPanelLabel`, `SidebarDateDivider` and the layout picker's labels as small grey words, for every pane that uses them. The arrow of a heading that opens and closes is always visible. A component inside a tooltip loses its own `data-slot` to the tooltip's, so the menu rows are found by `data-sidebar`.
 
@@ -4026,6 +4028,11 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/lib/icons.ts` | Exports `Server`, the icon of the "Check my HPC jobs" starter (slice 07) |
 | `src/lib/utils.ts` | `cn()` knows Athena's five text sizes, so it keeps them beside a text colour (slice 06) |
 | `src/components/ui/search-field.tsx` | `data-slot` and `data-variant` on the container (slice 02) |
+| `electron/main.ts` | Installs `athenaWindowChrome`: the height of the title bar's overlay and the place of the macOS buttons (slice 03) |
+| `src/app/shell/use-touch-titlebar.ts`, `src/components/pane-shell/tree/renderer/zone-header-layout.ts` | The bar is `LOOK_TITLEBAR_HEIGHT` with the look on (slice 03) |
+| `src/components/pane-shell/tree/renderer/narrow-overlays.test.tsx`, `src/app/chat/composer/reasoning-pill.test.tsx` | Run in the stock variant (slices 03, 11) |
+| `src/app/shell/titlebar-icon.tsx` | The icons of `look/titlebar-icons.ts` with the look on (slice 13) |
+| `src/app/chat/composer/reasoning-pill.tsx` | The effort in words with the look on (slice 11) |
 | `src/components/pane-shell/tree/renderer/tree-split.tsx` | `sheetAttributes` marks each column as frame or sheet (slice 03) |
 | `src/themes/context.tsx` | Paints `--look-frame` and `--look-sheet`; the window's background is the sheet with the row on, and repaints with it (slice 03) |
 | `src/app/shell/sidebar-label.tsx` | `data-slot="sidebar-panel-label"` (slice 04) |

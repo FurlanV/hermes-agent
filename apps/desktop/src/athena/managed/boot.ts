@@ -12,6 +12,7 @@ import { installFolderPages } from '../folders/folder-page'
 import { installProjectsGate } from '../folders/gate'
 import { installNewChatProject } from '../folders/new-chat-project'
 import { installAthenaLook } from '../look/look'
+import { installWindowFrame } from '../look/window-frame'
 import { installAppUpdateStatusItem } from '../update/update-status-item'
 import { connectAppUpdate } from '../update/update-store'
 
@@ -48,6 +49,7 @@ installFeaturePolicy()
 connectClientConfig()
 // F37: the look, from the snapshot just read, so the first frame has it.
 installAthenaLook()
+installWindowFrame()
 installEntryPointPolicies()
 installDesktopPins()
 installModelPolicy()

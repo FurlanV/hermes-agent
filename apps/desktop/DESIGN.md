@@ -149,7 +149,8 @@ renderer and Electron's first window paint.
 
 With the Athena look on, `<body>` paints the frame's glass across the whole window
 and the sheet lies on it: opaque with glass on the sidebar only, one more coat with
-glass on the whole window. `src/athena/look/sheet.css` has these rules.
+glass on the whole window. The sheet is 8px inside the window, with 10px corners and
+a hairline, and the bar at its top is 46px. `src/athena/look/sheet.css` has these rules.
 
 ## Stroke & color tokens
 

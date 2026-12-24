@@ -10,7 +10,7 @@ import type { ClientConfigSnapshot } from '../managed/client-config'
 
 import { sheetAttributes } from './sheet'
 
-/** `surface edge` of each child of a split, with the children at `closed` taking no room. */
+/** `surface start|end` of each child of a split, with the children at `closed` taking no room. "-" is another pane. */
 const parts = (tree: LayoutNode, closed: number[] = []) => {
   if (tree.type !== 'split') {
     return []
@@ -19,7 +19,9 @@ const parts = (tree: LayoutNode, closed: number[] = []) => {
   const tracks = tree.children.map((child, i) => ({ child, collapsed: closed.includes(i) }))
 
   return sheetAttributes(tracks, tree.orientation === 'row').map(part =>
-    [part['data-sheet-surface'], part['data-sheet-edge']].filter(Boolean).join(' ')
+    part['data-sheet-surface'] === 'sheet'
+      ? `sheet ${part['data-sheet-start'] ?? '-'}|${part['data-sheet-end'] ?? '-'}`
+      : (part['data-sheet-surface'] ?? '')
   )
 }
 
@@ -28,37 +30,48 @@ const files = () => group(['files'])
 const chat = () => group(['workspace'])
 
 describe('the frame and the sheet', () => {
-  test('the left panel is the frame, and the chat meets it with round corners', () => {
-    expect(parts(BASIC_TREE)[0]).toBe('frame')
-    expect(parts(BASIC_TREE)[1]).toBe('sheet start')
+  test('the left panel is the frame, and the sheet goes from it to the edge of the window', () => {
+    expect(parts(BASIC_TREE).slice(0, 2)).toEqual(['frame', 'sheet panel|-'])
+    expect(parts(BASIC_TREE).at(-1)).toBe('sheet -|window')
     expect(parts(DEFAULT_TREE).filter(part => part === 'frame')).toHaveLength(1)
   })
 
   test('on the other side when the panels are swapped', () => {
-    expect(parts(mirrorTreeHorizontal(split('row', [sessions(), chat()])))).toEqual(['sheet end', 'frame'])
+    expect(parts(mirrorTreeHorizontal(split('row', [sessions(), chat()])))).toEqual(['sheet window|panel', 'frame'])
   })
 
-  test('a closed panel leaves the sheet square', () => {
-    expect(parts(split('row', [sessions(), chat()]), [0])).toEqual(['frame', 'sheet'])
+  test('a closed panel leaves the sheet between the two edges of the window', () => {
+    expect(parts(split('row', [sessions(), chat()]), [0])).toEqual(['frame', 'sheet window|window'])
   })
 
-  test('only the pane that meets the panel has round corners, past any that is hidden', () => {
+  test('panes next to each other are one sheet, round at its two ends, past any pane that is hidden', () => {
     const tree = split('row', [sessions(), files(), chat()])
 
-    expect(parts(tree)).toEqual(['frame', 'sheet start', 'sheet'])
+    expect(parts(tree)).toEqual(['frame', 'sheet panel|-', 'sheet -|window'])
     // The hidden one keeps its mark: it is not on screen, and opens with the right corners.
-    expect(parts(tree, [1])).toEqual(['frame', 'sheet start', 'sheet start'])
+    expect(parts(tree, [1])).toEqual(['frame', 'sheet panel|-', 'sheet panel|window'])
+    expect(parts(split('row', [sessions(), chat(), files()]), [2])[1]).toBe('sheet panel|window')
   })
 
   test('a pane docked under the panel is on the frame with it', () => {
-    expect(parts(split('row', [split('column', [sessions(), files()]), chat()]))).toEqual(['frame', 'sheet start'])
+    expect(parts(split('row', [split('column', [sessions(), files()]), chat()]))).toEqual([
+      'frame',
+      'sheet panel|window'
+    ])
   })
 
   test('a split that holds both is told apart inside, and one without the panel is left alone', () => {
     const inner = split('row', [sessions(), chat()])
+    const outer = split('column', [inner, group(['terminal'])])
 
-    expect(parts(split('column', [inner, group(['terminal'])]))).toEqual(['', 'sheet'])
-    expect(parts(inner)).toEqual(['frame', 'sheet start'])
+    expect(parts(outer)).toEqual(['', 'sheet window|window'])
+    // The terminal under them has no bar of the window above it.
+    expect(
+      sheetAttributes(
+        outer.children.map(child => ({ child, collapsed: false })),
+        false
+      ).map(part => part['data-sheet-below'])
+    ).toEqual([undefined, ''])
     expect(parts(split('row', [chat(), files()]))).toEqual(['', ''])
     expect(parts(DEMO_TREE)).toEqual([])
   })

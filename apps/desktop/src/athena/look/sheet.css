@@ -1,14 +1,23 @@
 /* The frame and the sheet (F37 slice 03). The left panel and the status bar are the frame, and the chat, the pages and
-   the panes docked beside them are one sheet on it. theme.ts works both colours out from the theme in use.
+   the panes docked beside them are one sheet on it, 8px in from the window's edges. theme.ts works both colours out
+   from the theme in use.
 
-   The sheet reaches the window's top, right and bottom, and only the corners that meet the frame are round. It is not
-   inset: the title bar's controls, the traffic lights and the Windows buttons have fixed places in a 34px band at the
-   window's top edge, and 8px of frame above the sheet would run through them. */
+   Where the system draws the window's buttons at the right (Windows), the sheet reaches the window's top and right:
+   8px of frame would run through them. window-frame.ts sets the attributes, and main moves the macOS buttons. */
 :root[data-athena-look] {
   --athena-frame: var(--look-frame);
   --athena-sheet: var(--look-sheet);
   --ui-bg-chrome: var(--athena-sheet);
   --ui-bg-sidebar: var(--athena-frame);
+  --athena-bar: 46px;
+  --sheet-inset: 8px;
+  --sheet-top: var(--sheet-inset);
+  --sheet-side: var(--sheet-inset);
+  --sheet-radius: 10px;
+}
+
+:root[data-athena-look][data-athena-caption] {
+  --sheet-top: 0px;
 }
 
 /* What shows behind the sheet's round corners. */
@@ -30,36 +39,65 @@
   --ui-sidebar-surface-background: var(--athena-frame);
 }
 
-:root[data-athena-look] [data-sheet-edge='start'] > :is([data-tree-group], [data-tree-split]) {
-  position: relative;
-  overflow: clip;
-  border-start-start-radius: 12px;
-  border-end-start-radius: 12px;
+:root[data-athena-look] [data-sheet-surface='sheet'] {
+  padding-block: var(--sheet-top) var(--sheet-inset);
 }
 
-:root[data-athena-look] [data-sheet-edge='end'] > :is([data-tree-group], [data-tree-split]) {
-  position: relative;
-  overflow: clip;
-  border-start-end-radius: 12px;
-  border-end-end-radius: 12px;
+:root[data-athena-look] [data-sheet-below] {
+  padding-top: 0;
 }
 
-/* The sheet's own line follows its corners, so the straight one of the sash goes. The sash still lights up under the
-   pointer. Panes that share the sheet are told apart by their line, which is faint without the look. */
-:root[data-athena-look] [data-sheet-edge] > :is([data-tree-group], [data-tree-split])::after {
+:root[data-athena-look] [data-sheet-start='window'] {
+  padding-inline-start: var(--sheet-side);
+}
+
+:root[data-athena-look] [data-sheet-end='window'] {
+  padding-inline-end: var(--sheet-side);
+}
+
+:root[data-athena-look][data-athena-caption] [data-sheet-end='window']:not([data-sheet-below]) {
+  padding-inline-end: 0;
+}
+
+:root[data-athena-look] [data-sheet-surface='sheet'] > :is([data-tree-group], [data-tree-split]) {
+  position: relative;
+  overflow: clip;
+}
+
+:root[data-athena-look] [data-sheet-start] > :is([data-tree-group], [data-tree-split]) {
+  border-start-start-radius: var(--sheet-radius);
+  border-end-start-radius: var(--sheet-radius);
+}
+
+:root[data-athena-look] [data-sheet-end] > :is([data-tree-group], [data-tree-split]) {
+  border-start-end-radius: var(--sheet-radius);
+  border-end-end-radius: var(--sheet-radius);
+}
+
+:root[data-athena-look][data-athena-caption]
+  [data-sheet-end='window']:not([data-sheet-below])
+  > :is([data-tree-group], [data-tree-split]) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+/* The sheet's own line follows its corners, so the straight one of the sash beside the panel goes. The sash still
+   lights up under the pointer. Panes that share the sheet are told apart by theirs, which is faint without the look. */
+:root[data-athena-look] [data-sheet-surface='sheet'] > :is([data-tree-group], [data-tree-split])::after {
   content: '';
   position: absolute;
   inset: 0;
   border: 0 solid var(--ui-stroke-tertiary);
+  border-block-width: 1px;
   border-radius: inherit;
   pointer-events: none;
 }
 
-:root[data-athena-look] [data-sheet-edge='start'] > :is([data-tree-group], [data-tree-split])::after {
+:root[data-athena-look] [data-sheet-start] > :is([data-tree-group], [data-tree-split])::after {
   border-inline-start-width: 1px;
 }
 
-:root[data-athena-look] [data-sheet-edge='end'] > :is([data-tree-group], [data-tree-split])::after {
+:root[data-athena-look] [data-sheet-end] > :is([data-tree-group], [data-tree-split])::after {
   border-inline-end-width: 1px;
 }
 
@@ -69,10 +107,55 @@
 }
 
 :root[data-athena-look]
-  :is([data-sheet-edge='start'], [data-sheet-surface='sheet'] + [data-sheet-surface='frame'])
+  :is([data-sheet-start='panel'], [data-sheet-end='panel'] + [data-sheet-surface='frame'])
   > [data-sash-overlap]
   > span:first-child {
   opacity: 0;
+}
+
+/* The controls at the window's top: in the middle of the bar they are over. The panel button is at the end of the open
+   panel, and beside the window's own buttons while it is closed. */
+:root[data-athena-look] [data-titlebar-cluster] {
+  top: calc(var(--sheet-top) + (var(--athena-bar) - var(--titlebar-control-size)) / 2);
+}
+
+:root[data-athena-look]:not([data-athena-caption]) [data-titlebar-cluster='right'] {
+  right: 1.25rem;
+}
+
+:root[data-athena-look] [data-titlebar-cluster='left'] {
+  left: max(1.375rem, calc(var(--titlebar-controls-left) - 8px));
+}
+
+:root[data-athena-look]:is([data-athena-panel='start'], [data-athena-panel='none']) [data-titlebar-cluster='left'] {
+  top: calc((var(--athena-bar) - var(--titlebar-control-size)) / 2);
+}
+
+:root[data-athena-look][data-athena-panel='none'] [data-titlebar-cluster] {
+  top: calc((var(--athena-bar) - var(--titlebar-control-size)) / 2);
+}
+
+:root[data-athena-look][data-athena-panel='start'] [data-titlebar-cluster='left'] {
+  left: auto;
+  right: calc(100vw - var(--workspace-left) + 14px);
+}
+
+/* What moves the window is the band beside that button. A region under it would take its clicks. */
+:root[data-athena-look][data-athena-panel='start']
+  [data-sheet-surface='frame']
+  [data-window-top]
+  > [data-panel-header]
+  > :first-child {
+  -webkit-app-region: drag;
+  max-width: calc(100% - var(--titlebar-controls-width) - 1.625rem);
+}
+
+:root[data-athena-look][data-athena-panel='start']
+  [data-sheet-surface='frame']
+  [data-window-top]
+  > [data-panel-header]
+  > [data-window-drag-handle] {
+  display: none;
 }
 
 /* Glass. <body> is still the one painter of the frame, now across the whole window, so that the corners show it. With
