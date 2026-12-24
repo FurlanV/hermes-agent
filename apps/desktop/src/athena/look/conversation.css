@@ -1,0 +1,125 @@
+/* The conversation (F37 slice 12): the user's messages are tinted bubbles at the right, tables and steps have no box. */
+:root[data-athena-look] {
+  /* The theme's own bubble colour, in light too. The Message Bubble setting thins it through `--dt-user-bubble`. */
+  --ui-chat-bubble-background: var(--theme-bubble-seed);
+  /* Some themes (Solarized, Everforest) have too little contrast on it with their own text colour. */
+  --athena-bubble-text: color-mix(in srgb, var(--dt-foreground) 75%, #000);
+}
+
+:root.dark[data-athena-look] {
+  --athena-bubble-text: color-mix(in srgb, var(--dt-foreground) 75%, #fff);
+}
+
+:root[data-athena-look] [data-slot='aui_user-message-root'] {
+  padding-bottom: 0.625rem;
+}
+
+/* The row stays as wide as the column, so the pinned message still covers what scrolls behind it. */
+:root[data-athena-look] [data-slot='aui_user-bubble'] {
+  align-self: flex-end;
+  /* A narrow column keeps room at the left for the time and Restore. */
+  max-width: min(75%, 100% - 7.5rem);
+  width: fit-content;
+}
+
+:root[data-athena-look] [data-slot='aui_user-bubble']:has([data-slot='aui_user-fence']) {
+  max-width: 100%;
+}
+
+:root[data-athena-look] [data-slot='aui_user-bubble'] > .composer-human-message {
+  /* No outline on a full tint. It comes back as the setting thins the fill, and under the pointer. */
+  border-color: color-mix(in srgb, var(--ui-stroke-secondary) calc(100% - var(--user-bubble-keep, 100%)), transparent);
+  border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-sm) var(--radius-2xl);
+  color: var(--athena-bubble-text);
+}
+
+:root[data-athena-look] [data-slot='aui_user-bubble'] > .composer-human-message:hover {
+  border-color: var(--ui-stroke-secondary);
+}
+
+/* A short bubble has no room for the time, Stop and Restore, so they stand at its left. With code it can be as wide as
+   the column, and they stay inside. A touch screen keeps its own row of large buttons. */
+:root[data-athena-look]:not([data-hermes-desktop-host='browser'])
+  [data-slot='aui_user-bubble']:not(:has([data-slot='aui_user-fence']))
+  > .composer-human-message {
+  padding: 0.59375rem 0.8125rem 0.40625rem;
+}
+
+:root[data-athena-look]:not([data-hermes-desktop-host='browser'])
+  [data-slot='aui_user-bubble']:not(:has([data-slot='aui_user-fence']))
+  > [data-slot='aui_user-message-actions'] {
+  background: none;
+  bottom: 0.375rem;
+  padding: 0;
+  right: calc(100% + 0.5rem);
+}
+
+:root[data-athena-look] [data-slot='aui_user-attachments'] {
+  justify-content: flex-end;
+}
+
+:root[data-athena-look] [data-slot='aui_user-message-root'] .checkpoint-container {
+  align-self: flex-end;
+}
+
+/* Editing opens at the full width, as a box and not a bubble. */
+:root[data-athena-look] [data-slot='aui_edit-composer-root'] .composer-human-message-container,
+:root[data-athena-look] [data-slot='aui_edit-composer-root'] .composer-human-message {
+  border-radius: var(--radius-2xl);
+}
+
+/* Tables: a hairline under each row. A wide one still scrolls in its own box. */
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table {
+  border: 0;
+  border-radius: 0;
+}
+
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table table {
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table thead {
+  background: none;
+}
+
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table th {
+  color: var(--ui-text-tertiary);
+}
+
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table tr {
+  border-bottom: 1px solid var(--ui-stroke-tertiary);
+}
+
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table :is(th, td) {
+  padding-block: 0.5rem;
+}
+
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md-table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+/* The one line that stands for a run of steps: readable, with its caret in view. */
+:root[data-athena-look] [data-tool-group] > [data-tool-summary] {
+  --conversation-scaffold-text: var(--ui-text-tertiary);
+  --conversation-tool-font-size: var(--conversation-caption-font-size);
+  --disclosure-caret-rest: 0.8;
+  opacity: 1;
+}
+
+/* Approval cards look like the message box. */
+:root[data-athena-look]
+  [data-slot='tool-approval-stack']
+  :is([data-slot='card-stack-surface'], [data-slot='card-stack-edge']) {
+  background: var(--athena-composer-surface);
+  border-color: var(--athena-composer-hairline);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-composer);
+}
+
+:root[data-athena-look] [data-slot='tool-approval-card'] {
+  padding: 0.25rem;
+}

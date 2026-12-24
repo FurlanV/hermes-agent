@@ -3,6 +3,7 @@
    One file per part of the app; look-css.test.ts checks the selectors. */
 
 @import './composer.css';
+@import './conversation.css';
 @import './nav.css';
 @import './pages.css';
 @import './panel.css';

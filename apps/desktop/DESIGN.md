@@ -379,6 +379,14 @@ them. Their wrappers stay unpainted; only the rounded user bubble owns a fill.
 Clipping follows the pinned prompt and its live height without changing layout,
 so glass and message-bubble transparency do not reveal scrolling text.
 
+With the Athena look (row F37) the user's message is a bubble at the right, as wide
+as its text up to 75% of the column, in the theme's `userBubble` colour in both modes,
+with text a little stronger than `foreground` (`--athena-bubble-text`, 4.5:1 in every
+built-in theme), 12px corners and a small one at the bottom right. Its row keeps the
+column's width, so it still covers what scrolls behind it. The time, Stop and Restore
+stand at its left. A bubble with code may use the full width, and editing always does.
+Tables in answers have hairlines and no box (`src/athena/look/conversation.css`).
+
 ## Feedback & empty/error/loading states
 
 - **Loading:** `Loader` (`src/components/ui/loader.tsx`) — animated math/ascii
@@ -630,9 +638,10 @@ long transcript or a busy terminal.
   surfaces out on that variable, not on a width of their own.
 - With the Athena look (row F37) the docked message box always has two rows: the text,
   then attach, model and reasoning at the left and send at the right, so nothing moves
-  while typing. 28px controls, a 32px square send button, 12px corners, a hairline and
-  `--shadow-composer`. Focus darkens the hairline (`--athena-composer-focus`, 3:1). The
-  popped-out box and the HUD keep their own layout (`src/athena/look/composer.css`).
+  while typing. 28px controls, a 32px square send button, 12px corners, a hairline,
+  `--shadow-composer` and a solid fill; approval cards share them. Focus darkens the
+  hairline (`--athena-composer-focus`, 3:1). The popped-out box and the HUD keep their
+  own layout (`src/athena/look/composer.css`).
 - Focused and hovered chat panes both retain full color and opacity. Only panes
   that are neither focused nor hovered recede, with 20% desaturation.
 - Register global shortcuts through the shared layer, not ad-hoc listeners.

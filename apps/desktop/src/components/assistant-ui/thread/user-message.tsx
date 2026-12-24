@@ -287,6 +287,7 @@ const UserBubbleActions: FC<UserBubbleActionsProps> = ({
           ? 'opacity-100'
           : 'opacity-0 group-hover/user-message:opacity-100 group-hover/user-message:transition-none group-focus-within/user-message:opacity-100'
       )}
+      data-slot="aui_user-message-actions"
     >
       {!touch && <MessageHoverTime className={cn(!showStop && !showRestore && 'pr-0.5')} />}
       {showStop ? (
@@ -583,7 +584,7 @@ export const UserMessage: FC<{
           // where the sticky-prompt clip hides its top even at rest. Image refs
           // render as thumbnails, file refs as chips; no border.
           attachmentRefs.length > 0 && !chipOnlyTurn ? (
-            <div className="mb-2 flex flex-wrap gap-1">
+            <div className="mb-2 flex flex-wrap gap-1" data-slot="aui_user-attachments">
               <DirectiveContent text={attachmentRefs.join(' ')} />
             </div>
           ) : null
@@ -605,6 +606,7 @@ export const UserMessage: FC<{
                 // link/image/selection inside the bubble still gets the app
                 // menu, and this handler's selection guard keeps ⌘C flows.
                 data-context-menu-skip=""
+                data-slot="aui_user-bubble"
                 onContextMenu={
                   // Right-click is the desktop reaction gesture. A touch long-press
                   // in the browser-hosted Desktop stays the platform's, so selection
