@@ -25,7 +25,7 @@
   [data-variant]:is(
     [data-size='default'][class~='px-3'],
     [data-size='lg'][class~='px-5'],
-    [data-slot='dialog-footer'] [data-size='sm'][class~='px-2.5']
+    :is([data-slot='dialog-footer'], [data-slot='athena-page-sections']) [data-size='sm'][class~='px-2.5']
   ) {
   padding: 0.375rem 0.8125rem;
   font-size: 0.8125rem;
@@ -33,8 +33,20 @@
   line-height: 1.25rem;
 }
 
+:root[data-athena-look] [data-slot='athena-page-sections'] [data-size='sm'][data-variant='ghost'][class~='px-2.5'] {
+  padding-inline: 0.5rem;
+}
+
+:root[data-athena-look]
+  [data-variant]:is([data-size='default'], [data-size='lg'])
+  svg:not([class*='size-']):not(.animate-spin) {
+  width: 1.0625rem;
+  height: 1.0625rem;
+}
+
 /* A field is a soft box with the look's line, which it changes for the ring's colour while it is used. */
 :root[data-athena-look] .desktop-input-chrome {
+  --dt-input-inset: none;
   background: var(--ui-bg-quaternary);
 }
 

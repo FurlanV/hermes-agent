@@ -36,7 +36,7 @@ interface SetupCardProps {
 /** The page's header while the card shows: no state, no settings button, no pause. */
 export function SetupHeader({ title }: { title: string }) {
   return (
-    <header className="px-6 pb-4 pt-[calc(var(--titlebar-height)+1.5rem)]">
+    <header className="px-6 pb-4 pt-[calc(var(--titlebar-height)+1.5rem)]" data-slot="athena-page-header">
       <h1 className="text-page-title text-foreground">{title}</h1>
     </header>
   )

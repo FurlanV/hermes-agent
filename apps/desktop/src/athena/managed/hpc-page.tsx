@@ -7,7 +7,8 @@
  *   judged as every other page is. Row F19 has no entry for it: `useHpcPageRefused` is the route guard's answer for
  *   that row (entry-point-guards.ts).
  * - The header follows `$hpcConnection`, as the status item does: the state in words, the user name, the login
- *   host, "Pause agent" or "Resume agent", and "HPC settings" (Settings › HPC cluster).
+ *   host, "Pause agent" or "Resume agent", and "HPC settings" (Settings › HPC cluster). In the Athena look it is
+ *   page-header.tsx.
  * - Not set up, the page has the title and the setup card (setup-card.tsx): add your project folder, then connect.
  *   Not connected later on, it shows a Connect button. The page itself asks the cluster nothing; what it shows is what main already sends.
  * - Later slices add the sections (Jobs, Agent sessions, Trash) with `registerHpcPageSection`, with no edit here.
@@ -35,10 +36,18 @@ import { cn } from '@/lib/utils'
 import { SIDEBAR_NAV_PREFS_AREA, type SidebarNavPrefsContribution } from '@/store/sidebar-nav'
 
 import { HPC_PAGE_ROUTE } from '../../../electron/athena/hpc-view-types'
+import { useAthenaLook } from '../look/look'
 
 import { $clientConfig } from './client-config'
 import { $hpcCluster, $hpcClusterOn } from './hpc-cluster'
-import { $hpcConnection, $hpcSetUp, $hpcViewOn, connectToHpc, type HpcConnection, pauseHpcAgent } from './hpc-connection'
+import {
+  $hpcConnection,
+  $hpcSetUp,
+  $hpcViewOn,
+  connectToHpc,
+  type HpcConnection,
+  pauseHpcAgent
+} from './hpc-connection'
 import { openHpcSettings } from './hpc-settings-page'
 import {
   HPC_STATUS,
@@ -48,6 +57,7 @@ import {
   useCloseHpcStatusPopover
 } from './hpc-status-item'
 import { HpcRowStatus, JobPageSeen } from './job-attention-rows'
+import { ConnectedAs, PageHeader } from './page-header'
 import { SetupCard, SetupHeader } from './setup-card'
 
 export { HPC_PAGE_ROUTE }
@@ -122,6 +132,7 @@ function useHpcPageSections(): HpcPageSection[] {
 // ── The page ────────────────────────────────────────────────────────────────
 
 function HpcPageHeader() {
+  const look = useAthenaLook()
   const connection = useStore($hpcConnection)
   const host = useStore($hpcCluster)?.host
   const [busy, setBusy] = useState(false)
@@ -136,6 +147,35 @@ function HpcPageHeader() {
     } finally {
       setBusy(false)
     }
+  }
+
+  if (look) {
+    const named = connection.state === 'connected' && connection.username
+
+    return (
+      <PageHeader
+        address={host ? { label: 'Login host', testId: 'athena-hpc-page-host', value: host } : undefined}
+        dot={HPC_STATUS_DOT[connection.state]}
+        error={pauseFailed ? HPC_STATUS.pauseFailed : null}
+        hint={paused ? HPC_STATUS.pausedHint : null}
+        pause={
+          connection.cluster
+            ? {
+                busy,
+                label: paused ? HPC_STATUS.resume : HPC_STATUS.pause,
+                paused,
+                testId: 'athena-hpc-page-pause',
+                toggle: () => void togglePause()
+              }
+            : undefined
+        }
+        settings={{ label: HPC_PAGE.settings, open: openHpcSettings }}
+        state={named ? <ConnectedAs testId="athena-hpc-page-user" username={named} /> : hpcStatusSentence(connection)}
+        stateProps={{ 'data-athena-hpc-state': connection.state, 'data-testid': 'athena-hpc-page-state' }}
+        title={HPC_PAGE.title}
+        user={!named && connection.username ? { name: connection.username, testId: 'athena-hpc-page-user' } : undefined}
+      />
+    )
   }
 
   return (

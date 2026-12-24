@@ -6,7 +6,7 @@
 
 import type { ComponentType, CSSProperties } from 'react'
 
-import { AlertTriangle, CheckCircle2, Clock, Play, X } from '@/lib/icons'
+import { AlertTriangle, Check, CheckCircle2, Clock, Play, X } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 
 export type JobLook = 'cancelled' | 'completed' | 'failed' | 'running' | 'waiting'
@@ -138,18 +138,20 @@ export function JobStateMark({ look, text }: { look: JobLook | null; text: strin
  * the cluster's own word. An unknown state is a grey tag with its word and no icon.
  */
 export function JobStateTag({ look, text, title }: { look: JobLook | null; text: string; title?: string }) {
-  const Icon = look ? ICONS[look] : null
+  const Icon = look === 'completed' ? Check : look ? ICONS[look] : null
   const status = look ? JOB_LOOK_STATUS[look] : 'neutral'
 
   return (
     <span
       className={cn(
-        'inline-flex max-w-full items-center gap-1 rounded-lg bg-(--job-look-soft) py-0.5 pr-2 align-middle text-label font-medium text-(--job-look)',
+        'inline-flex max-w-full items-center gap-1.25 rounded-lg bg-(--job-look-soft) py-0.5 pr-2 align-middle text-label font-medium text-(--job-look)',
         Icon ? 'pl-1.5' : 'pl-2'
       )}
       data-job-look={look ?? undefined}
       data-slot="athena-job-tag"
-      style={{ '--job-look': `var(--status-${status})`, '--job-look-soft': `var(--status-${status}-soft)` } as CSSProperties}
+      style={
+        { '--job-look': `var(--status-${status})`, '--job-look-soft': `var(--status-${status}-soft)` } as CSSProperties
+      }
       title={title}
     >
       {Icon ? <Icon aria-hidden className="size-3.5 shrink-0" /> : null}

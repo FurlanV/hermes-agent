@@ -27,6 +27,7 @@ import type {
   HpcTrashListResult,
   HpcTrashRestoreFailure
 } from '../../../electron/athena/hpc-cluster-types'
+import { useAthenaLook } from '../look/look'
 
 import { hpcClusterTrashList, hpcClusterTrashRestore } from './hpc-cluster'
 import { $hpcPageOn, type HpcPageSectionProps, registerHpcPageSection } from './hpc-page'
@@ -39,6 +40,7 @@ export const HPC_TRASH_ID = 'trash'
 export const HPC_TRASH_SECTION = {
   deleted: 'Deleted',
   empty: HPC_TRASH.trashEmpty,
+  emptyLook: 'Empty. Files the agent deletes stay here until you empty it.',
   emptyFailed: 'Athena could not empty the trash. Try again.',
   failed: HPC_TRASH.trashFailed,
   folder: 'Folder',
@@ -146,6 +148,7 @@ function HpcTrashItemRow({ item, onRestored }: { item: HpcTrashListItem; onResto
 
 /** The section. It has no Connect button of its own. */
 export function HpcTrashSection({ connected }: HpcPageSectionProps) {
+  const look = useAthenaLook()
   const [listed, setListed] = useState<Listed | null>(null)
   const [failure, setFailure] = useState<null | string>(null)
   const [loading, setLoading] = useState(false)
@@ -205,7 +208,10 @@ export function HpcTrashSection({ connected }: HpcPageSectionProps) {
 
   return (
     <div className="grid gap-2" data-testid="athena-hpc-trash">
-      <p className="max-w-prose text-label text-(--ui-text-tertiary)">{HPC_TRASH_SECTION.hint}</p>
+      {/* In the look one sentence says it while the trash is empty, and there is nothing to empty. */}
+      {look && nothing ? null : (
+        <p className="max-w-prose text-label text-(--ui-text-tertiary)">{HPC_TRASH_SECTION.hint}</p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-label text-(--ui-text-secondary)" data-testid="athena-hpc-trash-total" role="status">
           {listed && !nothing ? HPC_TRASH_SECTION.size(listed.kilobytes) : null}
@@ -217,14 +223,16 @@ export function HpcTrashSection({ connected }: HpcPageSectionProps) {
             onClick={() => void read()}
             testId="athena-hpc-trash-refresh"
           />
-          <HpcEmptyTrash
-            disabled={loading || listed === null || nothing}
-            onAnswer={result => {
-              setFailure(result?.ok ? null : HPC_TRASH_SECTION.emptyFailed)
-              void read()
-            }}
-            signedIn={connected}
-          />
+          {look && nothing ? null : (
+            <HpcEmptyTrash
+              disabled={loading || listed === null || nothing}
+              onAnswer={result => {
+                setFailure(result?.ok ? null : HPC_TRASH_SECTION.emptyFailed)
+                void read()
+              }}
+              signedIn={connected}
+            />
+          )}
         </span>
       </div>
       {failure ? (
@@ -234,17 +242,17 @@ export function HpcTrashSection({ connected }: HpcPageSectionProps) {
       ) : null}
       {listed && listed.items.length > 0 ? (
         <ul
-        className="rounded-lg border border-(--ui-stroke-tertiary)"
-        data-slot="athena-job-list"
-        data-testid="athena-hpc-trash-items"
-      >
+          className="rounded-lg border border-(--ui-stroke-tertiary)"
+          data-slot="athena-job-list"
+          data-testid="athena-hpc-trash-items"
+        >
           {listed.items.map(item => (
             <HpcTrashItemRow item={item} key={item.item} onRestored={() => restored(item)} />
           ))}
         </ul>
       ) : nothing ? (
         <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-hpc-trash-empty-state">
-          {HPC_TRASH_SECTION.empty}
+          {look ? HPC_TRASH_SECTION.emptyLook : HPC_TRASH_SECTION.empty}
         </p>
       ) : listed === null && loading ? (
         <p className="text-body was-14px text-(--ui-text-tertiary)">{HPC_TRASH_SECTION.loading}</p>

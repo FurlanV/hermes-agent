@@ -414,7 +414,7 @@ describe('the page', () => {
 
     await act(async () => cluster.set({ signedIn: true }))
     expect(state().getAttribute('data-athena-hpc-state')).toBe('connected')
-    expect(state().textContent).toBe(`Connected to the HPC as ${USER}.`)
+    expect(state().textContent).toBe(`Connected as ${USER}`)
     expect(notice()).toBeNull()
 
     await act(async () => cluster.set({ paused: true }))

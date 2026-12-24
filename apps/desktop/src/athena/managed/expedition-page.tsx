@@ -7,7 +7,8 @@
  *   entry in the feature registry is `route:/expedition`, on row F28, so with the row off the route guard refuses the
  *   path (in-app links and OS deep links too) and the row is not there.
  * - The header follows `$expedition`, as the status item does: the state in words, the workbench's user, the
- *   workbench's address, "Pause agent" or "Resume agent", and "Expedition settings" (Settings › Expedition).
+ *   workbench's address, "Pause agent" or "Resume agent", and "Expedition settings" (Settings › Expedition). In
+ *   the Athena look it is page-header.tsx.
  * - Until a key is saved and checked once, the page has the title and the setup card (setup-card.tsx). A refused key is
  *   not a setup step: the page says so, and the sections ask nothing.
  * - The sections are added with `registerExpeditionPageSection`, with no edit here: the overview (10) and Jobs and runs
@@ -32,6 +33,7 @@ import { SIDEBAR_NAV_PREFS_AREA, type SidebarNavPrefsContribution } from '@/stor
 import type { ExpeditionLevel } from '../../../electron/athena/expedition-config'
 import { EXPEDITION_NETWORK_SENTENCE } from '../../../electron/athena/expedition-types'
 import { EXPEDITION_PAGE_ROUTE } from '../../../electron/athena/expedition-view-types'
+import { useAthenaLook } from '../look/look'
 
 import {
   $expedition,
@@ -47,6 +49,7 @@ import { EXPEDITION_STATUS_DOT, expeditionItemState, expeditionStatusSentence } 
 import { $expeditionLevel } from './expedition-view'
 import { HPC_PAGE_ID } from './hpc-page'
 import { ExpeditionRowStatus, JobPageSeen } from './job-attention-rows'
+import { ConnectedAs, PageHeader } from './page-header'
 import { SetupCard, SetupHeader } from './setup-card'
 
 export { EXPEDITION_PAGE_ROUTE }
@@ -136,6 +139,7 @@ function useExpeditionPageSections(): ExpeditionPageSection[] {
 // ── The page ────────────────────────────────────────────────────────────────
 
 function ExpeditionPageHeader({ state }: { state: ExpeditionState }) {
+  const look = useAthenaLook()
   const [busy, setBusy] = useState(false)
   const [pauseFailed, setPauseFailed] = useState(false)
   const paused = state.paused === true
@@ -151,6 +155,45 @@ function ExpeditionPageHeader({ state }: { state: ExpeditionState }) {
     } finally {
       setBusy(false)
     }
+  }
+
+  if (look) {
+    const named = itemState === 'connected' && username
+
+    return (
+      <PageHeader
+        address={
+          state.baseUrl
+            ? { label: EXPEDITION_PAGE.address, testId: 'athena-expedition-page-address', value: state.baseUrl }
+            : undefined
+        }
+        dot={EXPEDITION_STATUS_DOT[itemState]}
+        error={pauseFailed ? EXPEDITION_PAGE.pauseFailed : null}
+        hint={paused ? EXPEDITION_PAGE.pausedHint : null}
+        pause={
+          state.baseUrl
+            ? {
+                busy,
+                label: paused ? EXPEDITION_PAGE.resume : EXPEDITION_PAGE.pause,
+                paused,
+                testId: 'athena-expedition-page-pause',
+                toggle: () => void togglePause()
+              }
+            : undefined
+        }
+        settings={{ label: EXPEDITION_PAGE.settings, open: openExpeditionSettings }}
+        state={
+          named ? (
+            <ConnectedAs testId="athena-expedition-page-user" username={named} />
+          ) : (
+            expeditionStatusSentence(state)
+          )
+        }
+        stateProps={{ 'data-athena-expedition-state': itemState, 'data-testid': 'athena-expedition-page-state' }}
+        title={EXPEDITION_PAGE.title}
+        user={!named && username ? { name: username, testId: 'athena-expedition-page-user' } : undefined}
+      />
+    )
   }
 
   return (

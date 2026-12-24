@@ -30,7 +30,14 @@ import { sessionRoute } from '@/app/routes'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog'
 import { registry } from '@/contrib/registry'
 import { requestRoute } from '@/store/recovery-requests'
 
@@ -98,6 +105,7 @@ export const HPC_JOBS = {
   onlyAthena: 'Only from Athena',
   openChat: 'Open chat',
   output: 'Output',
+  outputLook: 'See output',
   outputCut: `The file is longer: this is its last ${HPC_VIEW_OUTPUT_BYTES / 1024} KiB.`,
   outputEmpty: 'The output file is empty.',
   outputReading: 'Reading the output…',
@@ -226,7 +234,9 @@ export function HpcJobOutputDialog({
       <DialogContent className="flex max-h-[85vh] max-w-3xl flex-col gap-3" data-testid="athena-hpc-job-output">
         <DialogHeader>
           <DialogTitle>{HPC_JOBS.outputTitle(job.id)}</DialogTitle>
-          <DialogDescription>{look && job.state ? `${job.name} · ${slurmWord(job.state)}` : job.name}</DialogDescription>
+          <DialogDescription>
+            {look && job.state ? `${job.name} · ${slurmWord(job.state)}` : job.name}
+          </DialogDescription>
         </DialogHeader>
         {result?.ok ? (
           <>
@@ -253,7 +263,7 @@ export function HpcJobOutputDialog({
         ) : (
           <p className="text-body was-14px text-(--ui-text-tertiary)">{HPC_JOBS.outputReading}</p>
         )}
-        <div className="flex justify-end">
+        <DialogFooter>
           <Button
             data-testid="athena-hpc-job-output-refresh"
             disabled={reading}
@@ -263,7 +273,7 @@ export function HpcJobOutputDialog({
           >
             {HPC_JOBS.refresh}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )
@@ -340,19 +350,34 @@ export function HpcJobCancelConfirm({
  * "Cancel" for one that runs or waits (the section asks once), and "Open chat" for a job submitted from a chat.
  */
 export function HpcJobRowActions({ job, onCancel, onOutput }: HpcJobRowHandlers & { job: HpcViewJob }) {
+  const look = useAthenaLook()
+
+  const output =
+    job.phase !== 'waiting' ? (
+      <Button
+        onClick={() => onOutput(asked(job))}
+        size="sm"
+        variant={look && job.phase !== 'ended' ? 'ghost' : 'outline'}
+      >
+        {look ? HPC_JOBS.outputLook : HPC_JOBS.output}
+      </Button>
+    ) : null
+
+  const cancel = job.phase !== 'ended' ? <HpcJobCancel job={job} onCancel={onCancel} /> : null
+
+  const openChat = job.chat ? (
+    <Button onClick={() => openHpcJobChat(job.chat!)} size="sm" variant={look ? 'ghost' : 'outline'}>
+      {HPC_JOBS.openChat}
+    </Button>
+  ) : null
+
   return (
     <div className="flex items-center justify-end gap-1.5" data-testid={`athena-hpc-job-actions-${job.id}`}>
-      {job.phase !== 'waiting' ? (
-        <Button onClick={() => onOutput(asked(job))} size="sm" variant="outline">
-          {HPC_JOBS.output}
-        </Button>
-      ) : null}
-      {job.phase !== 'ended' ? <HpcJobCancel job={job} onCancel={onCancel} /> : null}
-      {job.chat ? (
-        <Button onClick={() => openHpcJobChat(job.chat!)} size="sm" variant="outline">
-          {HPC_JOBS.openChat}
-        </Button>
-      ) : null}
+      {/* In the look the row's main button is the last one, at the table's edge, and the others are quiet. */}
+      {look ? openChat : null}
+      {output}
+      {cancel}
+      {look ? null : openChat}
     </div>
   )
 }
@@ -596,6 +621,7 @@ export function HpcJobsSection({ connected }: HpcPageSectionProps) {
       {/* "Cancel all Athena jobs" (F19 slice 30), moved here from Settings › HPC cluster. It counts every page. */}
       <HpcAthenaJobsRow
         className=""
+        compact={look}
         onCancelled={() => void readHpcJobsView({ refresh: true })}
         signedIn
         watch={view.jobs

@@ -367,18 +367,18 @@ describe('the Jobs section of the HPC page', () => {
       'Running',
       '5 min, limit 2 h',
       'short',
-      'OutputCancelOpen chat'
+      'Open chatSee outputCancel'
     ])
     // A waiting job says why it waits where a running one says how long it has run.
     expect(rowText('1002')).toEqual(['job 10021002 · Athena', 'Waiting', 'Reason: Priority', 'short', 'Cancel'])
-    expect(rowText('991')).toEqual(['call variants991', 'Failed', 'Stopped after 10 min', 'short', 'Output'])
-    expect(rowText('990')).toEqual(['job 990990', 'Finished', 'Took 20 min', 'short', 'Output'])
+    expect(rowText('991')).toEqual(['call variants991', 'Failed', 'Stopped after 10 min', 'short', 'See output'])
+    expect(rowText('990')).toEqual(['job 990990', 'Finished', 'Took 20 min', 'short', 'See output'])
     expect(rowText('1005')).toEqual([
       'per sample1005 (array)',
       '1 waiting, 1 running',
       'One task: 5 min, limit 2 h',
       'short',
-      'OutputCancel'
+      'See outputCancel'
     ])
 
     // Slurm's own word, its own numbers, the account and the nodes are in the tooltips.
@@ -404,7 +404,12 @@ describe('the Jobs section of the HPC page', () => {
       'completed',
       null
     ])
-    expect(['1001', '991', '990', '989'].map(id => tag(id).querySelector('svg') !== null)).toEqual([true, true, true, false])
+    expect(['1001', '991', '990', '989'].map(id => tag(id).querySelector('svg') !== null)).toEqual([
+      true,
+      true,
+      true,
+      false
+    ])
     // An unknown word as it comes.
     expect(tag('989').textContent).toBe('WARP')
 
@@ -601,7 +606,7 @@ describe('the Jobs section of the HPC page', () => {
 
 describe('one job`s output (slice 07)', () => {
   const inRow = (id: string, name: string) => within(row(id)).getByRole('button', { name })
-  const openOutput = (id: string) => act(async () => void fireEvent.click(inRow(id, HPC_JOBS.output)))
+  const openOutput = (id: string) => act(async () => void fireEvent.click(inRow(id, HPC_JOBS.outputLook)))
   const dialog = () => screen.getByTestId('athena-hpc-job-output')
   const shownText = () => screen.getByTestId('athena-hpc-job-output-text')
   const refresh = () => act(async () => void fireEvent.click(screen.getByTestId('athena-hpc-job-output-refresh')))
@@ -618,9 +623,9 @@ describe('one job`s output (slice 07)', () => {
     await boot()
     await show()
 
-    expect(within(row('1001')).queryByRole('button', { name: HPC_JOBS.output })).not.toBeNull()
-    expect(within(row('991')).queryByRole('button', { name: HPC_JOBS.output })).not.toBeNull()
-    expect(within(row('1002')).queryByRole('button', { name: HPC_JOBS.output })).toBeNull()
+    expect(within(row('1001')).queryByRole('button', { name: HPC_JOBS.outputLook })).not.toBeNull()
+    expect(within(row('991')).queryByRole('button', { name: HPC_JOBS.outputLook })).not.toBeNull()
+    expect(within(row('1002')).queryByRole('button', { name: HPC_JOBS.outputLook })).toBeNull()
   })
 
   test('the dialog shows the job`s id and name and the end of the file, at its end; Refresh reads again', async () => {
@@ -829,7 +834,7 @@ describe('a dialog whose job leaves the table (F25 slice 01)', () => {
     await show()
     view.main.output = { at: Date.now(), ok: true, size: 5, text: 'done\n', truncated: false }
 
-    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.output)))
+    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.outputLook)))
     expect(screen.getByTestId('athena-hpc-job-output').textContent).toContain(HPC_JOBS.outputTitle('1001'))
 
     // The section's Refresh, behind the dialog.
@@ -868,7 +873,7 @@ describe('a dialog whose job leaves the table (F25 slice 01)', () => {
     await boot()
     await show()
 
-    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.output)))
+    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.outputLook)))
     expect(screen.getAllByTestId('athena-hpc-job-output')).toHaveLength(1)
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Close' })))
 
@@ -899,6 +904,7 @@ describe('the table a page at a time (F25 slice 02)', () => {
 
   test('25 jobs: 10 rows and the pager under the table; Next shows the next 10, and the last page 5', async () => {
     await boot({ jobs: running(25) })
+    cluster.main.athenaJobs = 1
     await show()
 
     expect(HPC_JOBS_PAGE_SIZE).toBe(10)
@@ -1042,7 +1048,7 @@ describe('the table a page at a time (F25 slice 02)', () => {
     await show()
     view.main.output = { at: Date.now(), ok: true, size: 5, text: 'done\n', truncated: false }
 
-    await act(async () => void fireEvent.click(within(row('3011')).getByRole('button', { name: HPC_JOBS.output })))
+    await act(async () => void fireEvent.click(within(row('3011')).getByRole('button', { name: HPC_JOBS.outputLook })))
 
     // The job ended since: the next read lists it last.
     view.main.jobs = view.main.jobs.map(queued =>
@@ -1076,7 +1082,8 @@ describe('the table a page at a time (F25 slice 02)', () => {
     await flush()
 
     expect(cluster.api.jobs.mock.calls.slice(counts)).toEqual([['count']])
-    expect(screen.getByTestId('athena-hpc-jobs-count').textContent).toBe('No job Athena submitted is in your queue.')
+    // Nothing is left to cancel, so nothing is said of it.
+    expect(screen.queryByTestId('athena-hpc-jobs-count')).toBeNull()
   })
 })
 
@@ -1205,16 +1212,18 @@ describe('"Cancel all Athena jobs" on the page (F19 slice 30, moved by slice 07)
 
     const section = screen.getByTestId('athena-hpc-jobs')
 
+    const notCovered = 'Snakemake or Nextflow run submitted itself are not covered'
+
     expect(section.contains(cancelAll())).toBe(true)
-    expect(section.textContent).toContain(HPC_ATHENA_JOBS.jobs)
-    // What it does not cover is said, as in Settings.
-    expect(section.textContent).toContain('Snakemake or Nextflow run submitted itself are not covered')
+    expect(section.textContent).not.toContain(notCovered)
     expect(said().textContent).toBe('2 jobs Athena submitted are in your queue.')
     expect(cluster.api.jobs.mock.calls).toEqual([['count']])
 
     // The first press only asks; "Keep them" changes nothing.
     fireEvent.click(cancelAll())
     expect(screen.getByTestId('athena-hpc-jobs-confirm').textContent).toBe('Cancel 2 jobs')
+    // What it does not cover is said with the question.
+    expect(section.textContent).toContain(notCovered)
     fireEvent.click(screen.getByText(HPC_ATHENA_JOBS.cancelJobsKeep))
     expect(screen.queryByTestId('athena-hpc-jobs-confirm')).toBeNull()
     expect(cluster.api.jobs.mock.calls).toEqual([['count']])
@@ -1231,7 +1240,7 @@ describe('"Cancel all Athena jobs" on the page (F19 slice 30, moved by slice 07)
     expect(rowIds()).toEqual(['991', '990'])
     // The list changed, so the count was asked again; nothing changed, so the result is still said.
     expect(said().textContent).toBe('Cancelled 2 jobs.')
-    expect(cancelAll().disabled).toBe(true)
+    expect(screen.queryByTestId('athena-hpc-jobs-cancel')).toBeNull()
   })
 
   test('the count follows the list: a job of Athena`s that left the queue is counted out', async () => {

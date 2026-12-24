@@ -39,7 +39,7 @@ export interface JobTableProps {
 }
 
 export function JobTable({ children, extra, first = JOB_TABLE.job, testId }: JobTableProps) {
-  const head = 'py-1.5 pr-3 text-left font-medium text-(--ui-text-tertiary)'
+  const head = 'py-1.75 pr-3 text-left font-medium text-(--ui-text-tertiary)'
 
   return (
     <div className="@container overflow-x-auto">
@@ -50,13 +50,13 @@ export function JobTable({ children, extra, first = JOB_TABLE.job, testId }: Job
       >
         <thead className="text-label @max-[30rem]:hidden">
           <tr>
-            <th className={`${head} @min-[43.75rem]:w-[34%]`} scope="col">
+            <th className={`${head} @min-[43.75rem]:w-[21%]`} scope="col">
               {first}
             </th>
-            <th className={`${head} @min-[43.75rem]:w-[16%]`} scope="col">
+            <th className={`${head} @min-[43.75rem]:w-[17.5%]`} scope="col">
               {JOB_TABLE.state}
             </th>
-            <th className={head} scope="col">
+            <th className={`${head} @min-[43.75rem]:w-[33%]`} scope="col">
               {JOB_TABLE.time}
             </th>
             {extra ? (
@@ -176,7 +176,7 @@ export function JobsRefreshButton({
         type="button"
         variant="ghost"
       >
-        <RefreshCw className="size-3.5" />
+        <RefreshCw />
       </Button>
     </Tip>
   ) : (

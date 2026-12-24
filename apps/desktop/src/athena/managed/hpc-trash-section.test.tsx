@@ -5,7 +5,7 @@
 //   the row, and the item stays.
 // - "Empty trash" asks once, as in Settings, and then the list is empty.
 // - The list is read when the page opens connected and on Refresh, not on a timer. Paused, it still works.
-// - Nothing in the trash: "The trash is empty." Not connected: one line, and no second Connect.
+// - Nothing in the trash: one line, no button to empty it. Not connected: one line, and no second Connect.
 // - With a row off, or in a stock build, the page has no such section and main is asked nothing.
 // Main is a stand-in (`window.athenaDesktop.hpcCluster` and `.hpcView`, hpc-view-fixture.ts).
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -252,22 +252,22 @@ describe('the "Trash" section of the HPC page', () => {
     expect(cluster.api.trash.mock.calls).toEqual([['empty']])
     expect(cluster.main.trash).toEqual([])
     expect(rows()).toEqual([])
-    expect(screen.getByTestId('athena-hpc-trash-empty-state').textContent).toBe('The trash is empty.')
+    expect(screen.getByTestId('athena-hpc-trash-empty-state').textContent).toBe(HPC_TRASH_SECTION.emptyLook)
     // Nothing is left to empty.
-    expect(screen.getByTestId<HTMLButtonElement>('athena-hpc-trash-empty').disabled).toBe(true)
+    expect(screen.queryByTestId('athena-hpc-trash-empty')).toBeNull()
   })
 
   test('with nothing in the trash it says so', async () => {
     await boot({ cluster: { trash: [] } })
 
-    expect(screen.getByTestId('athena-hpc-trash-empty-state').textContent).toBe('The trash is empty.')
+    expect(screen.getByTestId('athena-hpc-trash-empty-state').textContent).toBe(HPC_TRASH_SECTION.emptyLook)
     expect(rows()).toEqual([])
     expect(total()).toBe('')
-    expect(screen.getByTestId<HTMLButtonElement>('athena-hpc-trash-empty').disabled).toBe(true)
+    expect(screen.queryByTestId('athena-hpc-trash-empty')).toBeNull()
   })
 
-  // F23 slice 11: what is in the trash takes space of the user's quota, said once, with items and with none.
-  test('the section says once that the trash counts against the quota until it is emptied, also when empty', async () => {
+  // F23 slice 11: what is in the trash takes space of the user's quota, said once.
+  test('the section says once that the trash counts against the quota until it is emptied', async () => {
     const quota = 'They count against your quota until you empty the trash.'
 
     expect(HPC_TRASH_SECTION.hint).toContain(quota)
@@ -279,9 +279,8 @@ describe('the "Trash" section of the HPC page', () => {
     offs.forEach(off => off())
 
     await boot({ cluster: { trash: [] } })
-    expect(screen.getByTestId('athena-hpc-trash-empty-state')).toBeTruthy()
-    expect(screen.getAllByText(HPC_TRASH_SECTION.hint)).toHaveLength(1)
-    expect(screen.getByTestId('athena-hpc-trash').textContent).toContain(quota)
+    expect(screen.getByTestId('athena-hpc-trash-empty-state').textContent).toContain('until you empty it')
+    expect(screen.queryByText(HPC_TRASH_SECTION.hint)).toBeNull()
   })
 
   test('more items than main lists: the section says so', async () => {
