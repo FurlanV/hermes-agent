@@ -1,7 +1,16 @@
 /* The conversation (F37 slice 12): one column for the text, the cards and the message box; the user's messages are tinted
    bubbles at the right, tables and steps have no box. */
 :root[data-athena-look] {
+  /* 14.5px text, 13px steps and 12.5px small text at the chat text size the app starts with (110%). The user's own size
+     still scales them. */
+  --conversation-text-base-size: calc(0.90625rem / 1.1);
+  --conversation-tool-base-size: calc(0.8125rem / 1.1);
+  --conversation-caption-base-size: calc(0.78125rem / 1.1);
+  --conversation-base-line-height: calc(1.21875rem / 1.1);
+  --conversation-caption-base-line-height: calc(1.125rem / 1.1);
   --message-text-indent: 0px;
+  --paragraph-gap: 0.875rem;
+  --turn-block-gap: 0.875rem;
   /* The bubble starts 14px under the bar, pinned or not: this, 1px and the row's own 4px. */
   --sticky-human-top: 0.5625rem;
   /* The theme's own bubble colour, in light too. The Message Bubble setting thins it through `--dt-user-bubble`. */
@@ -31,9 +40,18 @@
   margin-top: 0.625rem;
 }
 
+:root[data-athena-look] [data-slot='aui_assistant-message-content'] .aui-md {
+  --dt-line-height: 1.65;
+  line-height: 1.65;
+}
+
+:root[data-athena-look] :is([data-slot='aui_user-message-root'], [data-slot='aui_edit-composer-root']) {
+  --human-msg-line-height: 1.5;
+}
+
 :root[data-athena-look] [data-slot='aui_user-message-root'] {
   margin-inline: 0;
-  padding-bottom: 0.625rem;
+  padding-bottom: 1rem;
   padding-inline: 0;
   width: 100%;
 }
@@ -53,7 +71,7 @@
 :root[data-athena-look] [data-slot='aui_user-bubble'] > .composer-human-message {
   /* No outline on a full tint. It comes back as the setting thins the fill, and under the pointer. */
   border-color: color-mix(in srgb, var(--ui-stroke-secondary) calc(100% - var(--user-bubble-keep, 100%)), transparent);
-  border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-sm) var(--radius-2xl);
+  border-radius: 0.875rem 0.875rem 0.25rem;
   color: var(--athena-bubble-text);
 }
 
@@ -66,7 +84,8 @@
 :root[data-athena-look]:not([data-hermes-desktop-host='browser'])
   [data-slot='aui_user-bubble']:not(:has([data-slot='aui_user-fence']))
   > .composer-human-message {
-  padding: 0.59375rem 0.8125rem 0.40625rem;
+  /* With the 1px outline, 9px and 14px. */
+  padding: 0.5rem 0.8125rem;
 }
 
 :root[data-athena-look]:not([data-hermes-desktop-host='browser'])

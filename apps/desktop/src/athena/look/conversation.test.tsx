@@ -70,6 +70,18 @@ describe('the column', () => {
   })
 })
 
+test('the text is 14.5px and the steps 13px at the text size the app starts with, and both follow the setting', async () => {
+  const { $chatTextScale } = await import('@/store/chat-text-scale')
+  const look = lookVariables('conversation.css', 'light')
+
+  const size = (name: string) =>
+    (Number(/^calc\(([\d.]+)rem \/ 1\.1\)$/.exec(look[name]!)![1]) / 1.1) * 16 * ($chatTextScale.get() / 100)
+
+  expect(size('--conversation-text-base-size')).toBeCloseTo(14.5)
+  expect(size('--conversation-tool-base-size')).toBeCloseTo(13)
+  expect(size('--conversation-caption-base-size')).toBeCloseTo(12.5)
+})
+
 describe.each(['light', 'dark'] as const)('the bubble in %s mode', mode => {
   // The look gives `--dt-user-bubble` the theme's own colour, through the variable the app mixes it from.
   const bubble = lookVariables('conversation.css', mode)['--ui-chat-bubble-background']!

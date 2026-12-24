@@ -412,8 +412,8 @@ message starts 14px under the bar, where a pinned one also stays.
 With the Athena look (row F37) the user's message is a bubble at the right, as wide
 as its text up to 75% of the column, in the theme's `userBubble` colour in both modes,
 with text a little stronger than `foreground` (`--athena-bubble-text`, 4.5:1 in every
-built-in theme), 12px corners and a small one at the bottom right. Its row keeps the
-column's width, so it still covers what scrolls behind it. The time, Stop and Restore
+built-in theme), 14px corners and one of 4px at the bottom right, and 22px under it. Its
+row keeps the column's width, so it still covers what scrolls behind it. The time, Stop and Restore
 stand at its left. A bubble with code may use the full width, and editing always does.
 Tables in answers have hairlines and no box (`src/athena/look/conversation.css`).
 
@@ -453,6 +453,8 @@ inline-edit composers.
 It does not resize the sidebar, settings, toolbars, media, or pane geometry.
 Conversation size and line-height tokens are derived inside the transcript/editor
 from their root base tokens; do not multiply the global tokens or nest CSS zoom.
+With the Athena look the base tokens give 14.5px text at a line height of 1.65, 13px
+steps and 12.5px small text at 110%, with 14px between blocks and between paragraphs.
 
 ## Text sizes on Athena's pages
 
