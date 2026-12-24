@@ -16,6 +16,7 @@
   position: absolute;
   top: 0;
   right: 0;
+  flex-wrap: nowrap;
   height: 1.40625rem;
   gap: 0.875rem;
 }
@@ -35,9 +36,13 @@
   height: 1.0625rem;
 }
 
-/* The line those controls were on, while it says nothing. */
+/* The line those controls were on takes no room while it says nothing. */
 :root[data-athena-look] [data-slot='athena-page-section'] :has(> p:empty + [data-slot='athena-section-tools']) {
-  margin-top: -0.5rem;
+  display: contents;
+}
+
+:root[data-athena-look] [data-slot='athena-page-section'] p:empty:has(+ [data-slot='athena-section-tools']) {
+  position: absolute;
 }
 
 /* The jobs: 13.5px, and rows of 60px. */
