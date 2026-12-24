@@ -404,6 +404,11 @@ them. Their wrappers stay unpainted; only the rounded user bubble owns a fill.
 Clipping follows the pinned prompt and its live height without changing layout,
 so glass and message-bubble transparency do not reveal scrolling text.
 
+With the Athena look the text, the bubbles, the cards and the message box have the same
+left and right edges at every pane width and in every chat width of Settings. The scroller
+carries them as padding, so nothing in the transcript adds an indent of its own. The first
+message starts 14px under the bar, where a pinned one also stays.
+
 With the Athena look (row F37) the user's message is a bubble at the right, as wide
 as its text up to 75% of the column, in the theme's `userBubble` colour in both modes,
 with text a little stronger than `foreground` (`--athena-bubble-text`, 4.5:1 in every

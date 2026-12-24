@@ -1,4 +1,8 @@
-// F37 slice 12: the user's message is a tinted bubble that can be read, with its actions beside it.
+// F37 slice 12: the transcript has the message box's edges, and the user's message is a tinted bubble that can be read,
+// with its actions beside it.
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+
 import { AssistantRuntimeProvider, type ThreadMessage, useExternalStoreRuntime } from '@assistant-ui/react'
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
@@ -41,6 +45,30 @@ beforeAll(() => {
   Element.prototype.animate ??= (() => ({ cancel: () => {}, finished: Promise.resolve() })) as never
 })
 afterEach(cleanup)
+
+describe('the column', () => {
+  const css = (file: string) => readFileSync(path.join(import.meta.dirname, file), 'utf8')
+
+  /** A CSS length for a pane of `pane` pixels. */
+  const pixels = (length: string, pane: number): number => {
+    const js = length
+      .replace(/([\d.]+)rem/g, (_, n) => String(Number(n) * 16))
+      .replace(/([\d.]+)%/g, (_, n) => String((Number(n) * pane) / 100))
+      .replace(/px|\bcalc\b/g, '')
+      .replace(/\b(max|min)\b/g, 'Math.$1')
+
+    return new Function(`return ${js}`)() as number
+  }
+
+  test.each([500, 663, 1043, 1491, 2400])('is as wide as the message box in a pane of %i pixels', async pane => {
+    const painted = await paintedTheme('athena', 'light')
+    const padding = /aui_thread-viewport'\][^{]*\{\s*padding-inline: ([^;]+);/.exec(css('conversation.css'))![1]!
+    const box = /composer-dock'\] \{\s*width: ([^;]+);/.exec(css('../../styles.css'))![1]!
+    // The scrollbar takes 8px of each side, and the box has 5px around it for dragging it away.
+    const column = pane - 2 * (pixels(painted.value(padding), pane) + 8)
+    expect(column).toBeCloseTo(pixels(painted.value(box), pane) - 10, 3)
+  })
+})
 
 describe.each(['light', 'dark'] as const)('the bubble in %s mode', mode => {
   // The look gives `--dt-user-bubble` the theme's own colour, through the variable the app mixes it from.
@@ -85,7 +113,9 @@ describe('what belongs to the bubble', () => {
     const { container, getByLabelText } = render(<Chat messages={[message('Hi')]} />)
     const bubble = container.querySelector('[data-slot="aui_user-bubble"]')!
     expect(bubble.textContent).toContain('Hi')
-    expect(getByLabelText('Restore checkpoint').closest('[data-slot="aui_user-message-actions"]')!.parentElement).toBe(bubble)
+    expect(getByLabelText('Restore checkpoint').closest('[data-slot="aui_user-message-actions"]')!.parentElement).toBe(
+      bubble
+    )
   })
 
   test('so is Stop while the answer is written', () => {

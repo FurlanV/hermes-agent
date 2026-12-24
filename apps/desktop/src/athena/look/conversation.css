@@ -1,5 +1,9 @@
-/* The conversation (F37 slice 12): the user's messages are tinted bubbles at the right, tables and steps have no box. */
+/* The conversation (F37 slice 12): one column for the text, the cards and the message box; the user's messages are tinted
+   bubbles at the right, tables and steps have no box. */
 :root[data-athena-look] {
+  --message-text-indent: 0px;
+  /* The bubble starts 14px under the bar, pinned or not: this, 1px and the row's own 4px. */
+  --sticky-human-top: 0.5625rem;
   /* The theme's own bubble colour, in light too. The Message Bubble setting thins it through `--dt-user-bubble`. */
   --ui-chat-bubble-background: var(--theme-bubble-seed);
   /* Some themes (Solarized, Everforest) have too little contrast on it with their own text colour. */
@@ -10,8 +14,28 @@
   --athena-bubble-text: color-mix(in srgb, var(--dt-foreground) 75%, #fff);
 }
 
+/* The transcript has the message box's edges at every pane width. The scroller carries them as padding, because there a
+   percentage is of the whole pane, as it is for the box; inside, the scrollbar would take its 8px off. */
+:root[data-athena-look] [data-slot='aui_thread-viewport']:not([data-athena-start] *) {
+  padding-inline: calc(max(1rem, (100% - var(--composer-width)) / 2) - 0.5rem);
+  scrollbar-gutter: stable both-edges;
+}
+
+:root[data-athena-look] [data-slot='aui_thread-content']:not([data-athena-start] *) {
+  max-width: none;
+  padding-inline: 0;
+}
+
+/* The same place for the first message before and after it is pinned. */
+:root[data-athena-look] [data-slot='aui_thread-content'] > [data-slot='aui_message-group']:first-child {
+  margin-top: 0.625rem;
+}
+
 :root[data-athena-look] [data-slot='aui_user-message-root'] {
+  margin-inline: 0;
   padding-bottom: 0.625rem;
+  padding-inline: 0;
+  width: 100%;
 }
 
 /* The row stays as wide as the column, so the pinned message still covers what scrolls behind it. */
