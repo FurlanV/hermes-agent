@@ -99,14 +99,14 @@ function LocationRow() {
   return (
     <div className="mb-6" data-athena-folders-location="">
       <SectionHeading icon={FolderOpen} title={LOCATION_TEXT.title} />
-      <p className="mb-2 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
+      <p className="mb-2 text-label text-(--ui-text-tertiary)">
         {LOCATION_TEXT.intro}
       </p>
       <ListRow
         action={
           locked ? (
             <span
-              className="inline-flex items-center gap-1 text-[0.75rem] text-(--ui-text-tertiary)"
+              className="inline-flex items-center gap-1 text-label text-(--ui-text-tertiary)"
               data-slot="athena-folders-location-locked"
             >
               <Lock className="size-3" /> {LOCATION_TEXT.admin}

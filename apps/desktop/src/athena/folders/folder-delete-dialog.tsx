@@ -65,7 +65,7 @@ export function FolderDeleteDialog({
       open={open}
       title={DELETE_TEXT.title(project.label)}
     >
-      <label className="flex items-center gap-2 text-sm text-foreground" data-testid="athena-folder-delete-files">
+      <label className="flex items-center gap-2 text-body was-14px text-foreground" data-testid="athena-folder-delete-files">
         <Checkbox
           aria-label={DELETE_TEXT.also}
           checked={withFiles}
