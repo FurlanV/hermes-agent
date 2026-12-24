@@ -7,6 +7,8 @@
   --athena-start-width: 47.5rem;
   --athena-start-pad: 1rem;
   --composer-width: var(--athena-start-width);
+  /* In the middle of the page the box brings its own distance to the tasks. */
+  --composer-shell-pad-block-end: 0.625rem;
 }
 
 /* The width of the message box: never closer than 1rem to the pane's edges. */

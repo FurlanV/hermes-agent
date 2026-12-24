@@ -7,6 +7,8 @@
   --athena-composer-hairline: var(--ui-stroke-secondary);
   /* The height of an empty box, for the placeholder at start-up and the space under the chat until it is measured. */
   --composer-fallback-height: 5.875rem;
+  /* Under the docked box, to the sheet's edge. */
+  --composer-shell-pad-block-end: 1.125rem;
 }
 
 :root.dark[data-athena-look] {
