@@ -95,8 +95,7 @@ function useFolderCheck(open: boolean, name: string, path: string) {
   }, [asked, name, open, path])
 
   /** Show why `folders.create` refused what is typed now. */
-  const refuse = (error: unknown) =>
-    setAnswer(last => ({ asked, check: errorCheck(last?.check ?? null, path, error) }))
+  const refuse = (error: unknown) => setAnswer(last => ({ asked, check: errorCheck(last?.check ?? null, path, error) }))
 
   return { check: answer?.check ?? null, current: answer?.asked === asked, missing: answer?.missing === true, refuse }
 }
@@ -200,7 +199,7 @@ export function NewProjectDialog() {
     <Dialog onOpenChange={next => !next && close()} open={open}>
       <DialogContent
         aria-describedby={undefined}
-        bodyClassName="gap-4"
+        bodyClassName="gap-0"
         className="max-w-[30rem]"
         onInteractOutside={event => event.preventDefault()}
         showCloseButton={false}
@@ -209,8 +208,8 @@ export function NewProjectDialog() {
           <DialogTitle>{NEW_PROJECT_TEXT.title}</DialogTitle>
         </DialogHeader>
 
-        <div className="grid gap-1.5">
-          <label className="text-label text-(--ui-text-secondary)" htmlFor={NAME_ID}>
+        <div className="mt-3.5 grid gap-[0.3125rem]">
+          <label className="text-body text-(--ui-text-secondary)" htmlFor={NAME_ID}>
             {NEW_PROJECT_TEXT.name}
           </label>
           <Input
@@ -226,8 +225,8 @@ export function NewProjectDialog() {
         </div>
 
         {missing ? null : (
-          <div className="grid gap-1.5">
-            <label className="text-label text-(--ui-text-secondary)" htmlFor={FOLDER_ID}>
+          <div className="mt-4 grid gap-[0.3125rem]">
+            <label className="text-body text-(--ui-text-secondary)" htmlFor={FOLDER_ID}>
               {NEW_PROJECT_TEXT.folder}
             </label>
             <div className="flex items-center gap-2">
@@ -252,7 +251,10 @@ export function NewProjectDialog() {
               )}
             </div>
             <p
-              className={cn('min-h-4 text-label', refused ? 'text-(--status-danger)' : 'text-(--ui-text-tertiary)')}
+              className={cn(
+                'mt-px min-h-4.75 text-label',
+                refused ? 'text-(--status-danger)' : 'text-(--ui-text-tertiary)'
+              )}
               id={LINE_ID}
               role="status"
             >
@@ -267,7 +269,7 @@ export function NewProjectDialog() {
           </div>
         )}
 
-        <DialogFooter>
+        <DialogFooter className="mt-5">
           <Button disabled={submitting} onClick={close} size="lg" type="button" variant="secondary">
             {NEW_PROJECT_TEXT.cancel}
           </Button>
