@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 
 import { sessionDotClassName } from '@/app/chat/session-status-dot'
 import { $projectTreeOn } from '@/athena/folders/gate'
+import { $oneProfile } from '@/athena/look/profile-rail'
 import { useFeatureEntry } from '@/athena/managed/features'
 import { usePanelSections } from '@/athena/panel/layout'
 import { Button } from '@/components/ui/button'
@@ -168,6 +169,7 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
   const rowMeta = useStore($sidebarRowMeta)
   const cardRows = useStore($sidebarCardRows)
   const profileRailVisible = useStore($profileRailVisible)
+  const oneProfile = useStore($oneProfile) // Athena (F37)
   const showAllSessions = useStore($sidebarShowAllSessions)
   const statusFilter = useStore($sidebarStatusFilter)
   const projectFilter = useStore($sidebarProjectFilter)
@@ -337,7 +339,7 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
           {/* The colored strip at the sidebar foot. Off, the statusbar grows a
               profile dropdown beside the gateway switcher, so nobody loses the
               door — this is for people whose profiles are bots, not workspaces. */}
-          {showsAdvancedChrome && (
+          {showsAdvancedChrome && !oneProfile && (
             <OptionCheckbox
               checked={profileRailVisible}
               onCheck={toggleProfileRailVisible}

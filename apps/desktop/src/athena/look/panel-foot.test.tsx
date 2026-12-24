@@ -15,7 +15,7 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { createPluginContext } from '@/contrib/plugin'
 import { registry } from '@/contrib/registry'
 import { I18nProvider } from '@/i18n'
-import { $statusbarAthenaOnly, setInterfaceMode } from '@/store/interface-mode'
+import { $statusbarAthenaOnly, setInterfaceMode, setModeContext } from '@/store/interface-mode'
 import { $chatOnboardingSolo } from '@/store/onboarding-intro'
 import { $statusbarVisible } from '@/store/statusbar-prefs'
 import { setTitlebarAppActionsSide, titlebarAppActionsClusterCounts } from '@/store/titlebar-app-actions'
@@ -245,5 +245,29 @@ describe('the status bar of Simple mode', () => {
     closePanel(true)
     expect(within(bar() as HTMLElement).getByText('Athena: full capture')).toBeTruthy()
     expect(screen.getAllByText('Athena: full capture')).toHaveLength(1)
+  })
+})
+
+describe('the profiles under it', () => {
+  const profiles = () => screen.queryByRole('group', { name: 'Profiles' })
+
+  test('one profile has nothing to choose, so nothing shows; a second one or a second gateway brings them', () => {
+    setInterfaceMode('advanced')
+    show()
+    expect(profiles()).toBeNull()
+
+    act(() => setModeContext({ profileCount: 2 }))
+    expect(profiles()).not.toBeNull()
+
+    act(() => setModeContext({ connectionCount: 2, profileCount: 1 }))
+    expect(profiles()).not.toBeNull()
+    act(() => setModeContext({ connectionCount: 1 }))
+  })
+
+  test('without the look they show as before', () => {
+    setInterfaceMode('advanced')
+    look(false)
+    show()
+    expect(profiles()).not.toBeNull()
   })
 })

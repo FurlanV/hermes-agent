@@ -12,6 +12,7 @@ import { useAthenaLook } from '@/athena/look/look'
 import { NavIcon, NavShortcut } from '@/athena/look/nav'
 import { PanelFoot } from '@/athena/look/panel-foot'
 import { isSearchRow, PanelSearch, withSearchRow } from '@/athena/look/panel-search'
+import { $oneProfile } from '@/athena/look/profile-rail'
 import { usePanelChats } from '@/athena/panel/chats'
 import { usePanelSections } from '@/athena/panel/layout'
 import { PanelSection } from '@/athena/panel/panel-section'
@@ -598,6 +599,8 @@ export function ChatSidebar({
 
   const activeSidebarSessionId = currentView === 'chat' ? selectedSessionId : null
   const profileRailVisible = useStore($profileRailVisible)
+  // Athena (F37): one profile leaves nothing to choose.
+  const oneProfile = useStore($oneProfile)
 
   const dndSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -2087,7 +2090,7 @@ export function ChatSidebar({
         {/* Off, the statusbar's profile dropdown (beside the gateway switcher)
             takes over — the rail is a duplicate door for bot-only setups. */}
         {profileRailVisible && (
-          <div className="shrink-0 px-0.5 pb-1 pt-0.5">
+          <div className="shrink-0 px-0.5 pb-1 pt-0.5" hidden={oneProfile}>
             <ProfileRail />
           </div>
         )}
