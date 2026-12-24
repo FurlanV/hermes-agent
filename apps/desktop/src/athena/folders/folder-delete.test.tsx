@@ -127,6 +127,17 @@ describe('row F18 on, Athena build', () => {
     expect($projects.get().map(project => project.id)).toContain(LAB_ID)
   })
 
+  test('Space on the box is for the box: it deletes nothing', async () => {
+    const request = answerFolderRpcs(activeGateway)
+    const dialog = await openDelete()
+
+    fireEvent.keyDown(within(dialog).getByRole('checkbox', { name: DELETE_TEXT.also }), { key: ' ' })
+    await new Promise(done => setTimeout(done))
+
+    expect(request.mock.calls.map(call => call[0])).not.toContain('projects.delete')
+    expect($managedFolders.get().has(LAB_ID)).toBe(true)
+  })
+
   test('without that choice only the project goes (upstream projects.delete)', async () => {
     const request = answerFolderRpcs(activeGateway)
     const deleteSession = vi.fn(async (_id: string) => {})

@@ -68,9 +68,11 @@ export function FolderDeleteDialog({
       title={DELETE_TEXT.title(project.label)}
     >
       {folder?.had_files ? null : (
+        // The question takes Space for its answer, wherever the focus is. Here it is for the checkbox.
         <label
           className="flex items-center gap-2 text-body was-14px text-foreground"
           data-testid="athena-folder-delete-files"
+          onKeyDown={event => event.key === ' ' && event.stopPropagation()}
         >
           <Checkbox
             aria-label={DELETE_TEXT.also}
