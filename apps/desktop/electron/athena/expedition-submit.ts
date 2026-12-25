@@ -1411,6 +1411,7 @@ export class ExpeditionSubmits {
     const key = proposal.chat ?? PROFILE
 
     const job = {
+      chat: proposal.chat,
       jobs: options.jobs,
       projectId,
       proposed: values.values,
@@ -1487,6 +1488,7 @@ export class ExpeditionSubmits {
    */
   private async create(
     job: {
+      chat: null | string
       jobs?: readonly ExpeditionJobChoice[]
       projectId: string
       proposed: ExpeditionJobValues
@@ -1543,6 +1545,7 @@ export class ExpeditionSubmits {
 
     try {
       keepExpeditionJob(this.options.athenaDir, {
+        ...(job.chat ? { chat: job.chat } : {}),
         id,
         keptAt: new Date().toISOString(),
         output: output.output === 'kept' ? 'wrapper' : 'none',

@@ -1,4 +1,5 @@
 import type { useSessionActions } from '@/app/session/hooks/use-session-actions'
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { $workspaceMode, $workspaceNewSessionTarget, $workspaceOwnerKey } from '@/components/pane-shell/workspace-scope'
 
 import { frontUntouchedDraftTab } from './reuse-draft-tab'
@@ -26,7 +27,11 @@ let pendingDraftCreate: null | Promise<void> = null
  * carries plain session tabs alongside bot chats, so a "+" there must never
  * be dead just because the sidebar's current selection has nowhere to route.
  */
-export function openNewSessionTab(openNewSessionTile: OpenNewSessionTile): void {
+export function openNewSessionTab(
+  openNewSessionTile: OpenNewSessionTile,
+  /** Athena (F37b): the plain New chat, in place of the chat in front. */
+  startNewChat?: () => void
+): void {
   const workspaceOwnerKey = $workspaceOwnerKey.get()
   const workspaceNewSessionTarget = $workspaceNewSessionTarget.get()
 
@@ -40,6 +45,12 @@ export function openNewSessionTab(openNewSessionTile: OpenNewSessionTile): void 
         workspaceOwnerKey
       }
     })
+
+    return
+  }
+
+  if (startNewChat && $chatNameInsteadOfTabs.get()) {
+    startNewChat()
 
     return
   }

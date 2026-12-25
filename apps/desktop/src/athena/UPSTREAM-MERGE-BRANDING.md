@@ -43,6 +43,7 @@ python scripts/athena_brand_inventory.py
 | `new open mention: <file>: <text>` | New upstream engine text says Hermes and no hook covers it. | Classify it (section 3). |
 | `test_no_slash_command_description_says_hermes`, `test_every_english_catalog_message_names_athena`, `test_the_system_prompt_names_athena`, `test_the_tools_the_model_receives_name_athena` fail | Covered text still says Hermes after the pass: a new form the rules do not handle. | Add an example and fix the rule (section 5). |
 | Desktop `hermes-residue.test.ts` fails | A new Desktop string says Hermes outside the pass. | Wrap that line in `brandText`, or add a keep rule. |
+| Desktop `chat-word.test.ts` fails | A new Desktop string calls a conversation a session. | Wrap that line in `chatText`, or say why it is not a chat (README, "A conversation is a chat"). |
 | Desktop `hermes-inventory.md is stale` | The Desktop's text changed. | Read the diff of the regenerated file, then commit it. |
 | `hermes-names.test.ts` or `test_the_shared_examples` fails | The Desktop's rules and the engine's rules differ. | Make `hermes-names.ts` and `athena_brand_rules.json` equal again. |
 

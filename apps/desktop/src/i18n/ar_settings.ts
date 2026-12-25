@@ -340,6 +340,7 @@ export const arSettings = {
       chatWidthComfortable: 'مريح',
       chatWidthWide: 'واسع',
       chatWidthFull: 'كامل',
+      tabStripNotChats: 'تعرض المحادثة اسمها دائمًا بدلاً من ذلك.',
       chatTextScaleTitle: 'حجم نص المحادثة',
       chatTextScaleDesc:
         'يضبط حجم نص المحادثة ومحرر الرسائل نسبةً إلى مقياس الواجهة. يبقى حجم الأشرطة الجانبية وعناصر التحكم كما هو.',

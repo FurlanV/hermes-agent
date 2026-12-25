@@ -1,10 +1,12 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { atom } from 'nanostores'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { ChatBarState } from '@/app/chat/composer/types'
 import { PRIMARY_SESSION_VIEW, type SessionView, SessionViewProvider } from '@/app/chat/session-view'
 import { applySessionInfoStatePatch, sessionInfoStatePatch } from '@/app/session/hooks/use-message-stream/utils'
+import { $clientConfig } from '@/athena/managed/client-config'
+import { managedSnapshot } from '@/athena/managed/managed-models-fixture'
 import { createClientSessionState } from '@/lib/chat-runtime'
 import {
   $activeSessionId,
@@ -43,8 +45,12 @@ const tileView = (reasoningEffort: string, reasoningEffortWire = ''): SessionVie
   $turnStartedAt: atom<number | null>(null)
 })
 
+// Hermes' own short labels; the words of the Athena look are tested in src/athena/look/composer.test.tsx.
+beforeEach(() => $clientConfig.set({ ...managedSnapshot([]), variant: 'stock' }))
+
 afterEach(() => {
   cleanup()
+  $clientConfig.set(null)
   $defaultReasoningEffort.set('')
   $activeSessionId.set(null)
   $selectedStoredSessionId.set(null)

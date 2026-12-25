@@ -1,3 +1,4 @@
+import { joinSteps } from '@/athena/look/step-words'
 import { translateNow } from '@/i18n'
 import { summarizeShellCommand } from '@/lib/summarize-command'
 import { firstStringField } from '@/lib/text'
@@ -231,5 +232,9 @@ export function summarizeToolRun(tools: readonly ToolCallLike[], live: boolean):
     clauses.push(translateNow('assistant.tool.failedCalls', failed))
   }
 
-  return [...skillClauses, ...clauses].map((text, index) => (index === 0 ? text : lowerFirst(text))).join(', ')
+  // Athena (F37): the look has its own words for some clauses.
+  return joinSteps(
+    [...skillClauses, ...clauses].map((text, index) => (index === 0 ? text : lowerFirst(text))),
+    tools.map(tool => tool.toolName)
+  )
 }

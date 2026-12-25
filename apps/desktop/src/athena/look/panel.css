@@ -1,0 +1,82 @@
+/* Headings (F37 slice 04): quiet words in place of small blue capitals with a square. The panes beside the chat, the
+   filters of Capabilities and the layout picker share them with the left panel. */
+:root[data-athena-look] [data-slot='sidebar-panel-label'],
+:root[data-athena-look] [data-slot='sidebar-date-divider'] > span,
+:root[data-athena-look] [data-slot='sidebar-date-divider'] > button > span,
+:root[data-athena-look] [data-slot='layout-picker-label'] {
+  color: var(--ui-text-tertiary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+:root[data-athena-look] [data-slot='sidebar-panel-label'] > span[aria-hidden='true'] {
+  display: none;
+}
+
+/* Small letters go below the line, where capitals did not: a line of 1 cuts them. */
+:root[data-athena-look] [data-slot='sidebar-panel-label'] > span {
+  line-height: 1.35;
+}
+
+/* The date heading's line keeps its room, which holds the buttons at the row's end. */
+:root[data-athena-look] [data-slot='sidebar-date-divider'] span[aria-hidden='true'] {
+  background-color: transparent;
+}
+
+/* The arrow of a heading waits for the pointer or the keyboard, as in Hermes. A closed one always shows it: nothing
+   else there says that there is more. */
+:root[data-athena-look] [data-slot='sidebar-panel-label'] ~ .codicon:not(.rotate-90),
+:root[data-athena-look] [data-slot='sidebar-date-divider'] > button[aria-expanded='false'] > .codicon {
+  opacity: 1;
+}
+
+/* The page that is open has a fill and no outline. The words stay where the outline had them.
+   By `data-sidebar`: a row with a tooltip has the tooltip's data-slot. */
+:root[data-athena-look] [data-sidebar='menu-button'] {
+  padding-inline: calc(0.5rem + 1px);
+  border-width: 0;
+}
+
+/* ── The lists of the left panel, in the wireframes' sizes ─────────────────────────────────────────────────────── */
+
+/* The bar of the lists is in the panel's own margin, so that a list's rows are as wide as the rows above it. */
+:root[data-athena-look] [data-tour='sessions-sidebar'] [data-sessions-mode] {
+  margin-inline-end: -0.625rem;
+  padding-inline-end: 0.125rem;
+}
+
+:root[data-athena-look] [data-tour='sessions-sidebar'] .group\/section {
+  height: 1.125rem;
+  margin: 1.125rem 0.5625rem 0.25rem;
+  padding: 0;
+}
+
+:root[data-athena-look] [data-tour='sessions-sidebar'] [data-slot='sidebar-panel-label'] {
+  padding-inline-start: 0;
+}
+
+/* A 24px button with a 15px icon: the icon ends where the rows' marks do. */
+:root[data-athena-look] [data-tour='sessions-sidebar'] .group\/section > :last-child:not(:first-child) {
+  margin-inline-end: -0.28125rem;
+}
+
+/* The filter of Chats waits for the pointer too, unless its menu is open or it hides chats (its own fill says so). */
+:root[data-athena-look]
+  [data-tour='sessions-sidebar']
+  .group\/section:not(:hover, :focus-within)
+  [data-slot='dropdown-menu-trigger'][data-state='closed'][class~='opacity-70'] {
+  opacity: 0;
+}
+
+:root[data-athena-look] [data-tour='sessions-sidebar'] [data-sidebar='group'],
+:root[data-athena-look] [data-tour='sessions-sidebar'] [data-sidebar='group-content'] {
+  gap: 0;
+  padding-block: 0;
+}
+
+/* A date in a long list of chats is a smaller heading. */
+:root[data-athena-look] [data-tour='sessions-sidebar'] [data-slot='sidebar-date-divider'] {
+  padding: 0.75rem 0.5625rem 0.25rem;
+}

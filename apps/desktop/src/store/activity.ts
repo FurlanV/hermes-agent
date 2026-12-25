@@ -1,5 +1,6 @@
 import { atom } from 'nanostores'
 
+import { chatText } from '@/athena/brand-text'
 import { sessionTitle } from '@/lib/chat-runtime'
 import type { PreviewServerRestart } from '@/store/preview'
 import type { ActionStatusResponse, SessionInfo } from '@/types/hermes'
@@ -41,7 +42,7 @@ export function buildRailTasks(
 
     return {
       id: `session:${id}`,
-      label: session ? sessionTitle(session) : 'Session task',
+      label: session ? sessionTitle(session) : chatText('Session task'),
       detail: 'Agent task running',
       status: 'running',
       updatedAt: session?.last_active || Date.now() - index

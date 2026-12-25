@@ -235,16 +235,19 @@ interface PaneTabLabelProps extends React.ComponentProps<'button'> {
   /** `button` when the label is the activation target (preview rail);
    *  default `span` defers to the shell (zone drag/activate). */
   as?: 'button' | 'span'
+  /** Athena (F37): what the tooltip says, whether or not the name fits. */
+  tip?: React.ReactNode
 }
 
 /** Truncating label inside a `PaneTab`, in the name's own case. `className`
  *  merges into the text span. A name that does not fit ends in an ellipsis, which
  *  the hover mask fades like any text, and shows in full in the tooltip. */
 export const PaneTabLabel = React.forwardRef<HTMLElement, PaneTabLabelProps>(function PaneTabLabel(
-  { as = 'span', className, children, ...props },
+  { as = 'span', className, children, tip, ...props },
   ref
 ) {
   const Comp = as as React.ElementType
+  const LabelTip = tip ? Tip : OverflowTip
 
   return (
     <Comp
@@ -252,9 +255,9 @@ export const PaneTabLabel = React.forwardRef<HTMLElement, PaneTabLabelProps>(fun
       ref={ref}
       {...props}
     >
-      <OverflowTip label={children} placement="toolbar">
+      <LabelTip delayDuration={600} label={tip ?? children} placement="toolbar">
         <span className={cn('block min-w-0 truncate font-medium', className)}>{children}</span>
-      </OverflowTip>
+      </LabelTip>
     </Comp>
   )
 })

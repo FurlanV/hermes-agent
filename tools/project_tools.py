@@ -81,15 +81,15 @@ def _resolve(conn, token: str):
     return None
 
 
-def _activated(proj, task_id: Optional[str]) -> str:
+def _activated(proj, task_id: Optional[str], *, set_pointer: bool = True) -> str:
     """Move the live session into *proj*; one that cannot move (CLI/messaging, a pathless project,
     no session found) switches the profile-global pointer instead. A live session that moves owns
     its workspace, so it leaves the pointer alone (a background chat would otherwise redirect the
-    sidebar)."""
+    sidebar). ``set_pointer=False`` (Athena's ``create``) never touches the pointer."""
     from hermes_cli import projects_db as pdb
     primary = _primary_path(proj)
     moved, reason = _apply_workspace(task_id, primary, proj.name)
-    if not moved:
+    if not moved and set_pointer:
         with pdb.connect_closing() as conn:
             pdb.set_active(conn, proj.id)
     result = {"success": True, "id": proj.id, "slug": proj.slug, "name": proj.name,
@@ -100,6 +100,19 @@ def _activated(proj, task_id: Optional[str]) -> str:
         result["note"] = (f"This chat moves to {primary} when this turn ends; commands in this turn still "
                           "run in the current folder. If the folder is gone by then, the chat stays put.")
     return json.dumps(result)
+
+
+def _athena_folder(conn, name: str):
+    """Athena with project folders on: ``create`` with no path makes a managed folder (F18 slice 33,
+    ``hermes_cli/athena_folder_agent.py``), and the chat moves into it. ``None`` elsewhere: upstream's pathless project."""
+    from hermes_cli.athena_folder_agent import make_agent_folder
+    return make_agent_folder(conn, name)
+
+
+def _schema_overrides() -> dict:
+    """Athena's wording of this tool while its project folders are on (F18 slice 33); ``{}`` (this schema) elsewhere."""
+    from hermes_cli.athena_folder_agent import tool_schema_overrides
+    return tool_schema_overrides(registry.get_entry("desktop_project").schema) or {}
 
 
 def _calling_session_project_id(conn, task_id: Optional[str]) -> tuple[bool, Optional[str]]:
@@ -150,6 +163,7 @@ def project_create(name: str, path: Optional[str] = None, task_id: Optional[str]
     folder = (path or "").strip()
     if folder:
         folder = os.path.abspath(os.path.expanduser(folder))
+    managed = None
     try:
         with pdb.connect_closing() as conn:
             existing = pdb.find_by_primary_path(conn, folder) if folder else None
@@ -157,6 +171,8 @@ def project_create(name: str, path: Optional[str] = None, task_id: Optional[str]
                 # Idempotent create: the folder already belongs to a project. Reusing it beats minting
                 # a duplicate — duplicated projects render N identical sidebar subtrees (#75820).
                 proj = existing
+            elif not folder and (managed := _athena_folder(conn, name)) is not None:
+                proj = managed  # Athena (F18): a folder made without a path is a managed one, and the chat moves into it
             else:
                 pid = pdb.create_project(conn, name=name, folders=[folder] if folder else [], primary_path=folder or None)
                 proj = pdb.get_project(conn, pid)
@@ -164,6 +180,8 @@ def project_create(name: str, path: Optional[str] = None, task_id: Optional[str]
         return json.dumps({"success": False, "error": str(exc)})
     if proj is None:
         return json.dumps({"success": False, "error": "project vanished after create"})
+    if managed is not None:  # Athena (F18 slice 33): the chat that asked for a folder moves into it
+        return _activated(proj, task_id, set_pointer=False)
     # Create only creates: this chat stays where it is and the active project is untouched; `switch` moves.
     return json.dumps({"success": True, "id": proj.id, "slug": proj.slug, "name": proj.name,
                        "primary_path": _primary_path(proj)})
@@ -218,4 +236,5 @@ registry.register(
         },
     },
     handler=_handle_project,
+    dynamic_schema_overrides=_schema_overrides,
 )

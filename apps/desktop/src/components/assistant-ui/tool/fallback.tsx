@@ -18,6 +18,9 @@ import {
 } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
+import { StepMark } from '@/athena/look/step-mark'
+import { jobCallOf } from '@/athena/managed/job-calls'
+import { $jobCardsOn } from '@/athena/managed/job-cards-row'
 import { AnsiText } from '@/components/assistant-ui/ansi-text'
 import { MarkdownImage } from '@/components/assistant-ui/markdown-text'
 import { SET_THEME_TOOL, setThemeCall } from '@/components/assistant-ui/theme-picker/args'
@@ -75,6 +78,7 @@ import {
   looksRedundant,
   type SearchResultRow,
   selectMessageRunning,
+  toolCallFailed,
   toolCopyPayload,
   toolEntryDisclosureId,
   type ToolPart,
@@ -254,7 +258,12 @@ function ToolGlyph({
   ) : null
 
   return node ? (
-    <span className={cn(TOOL_HEADER_GLYPH_WRAP_CLASS, legendary && 'tool-memory-legendary-glyph')}>{node}</span>
+    <span
+      className={cn(TOOL_HEADER_GLYPH_WRAP_CLASS, legendary && 'tool-memory-legendary-glyph')}
+      data-slot="tool-glyph"
+    >
+      {node}
+    </span>
   ) : null
 }
 
@@ -877,6 +886,7 @@ export function splitRunItems(toolNames: readonly string[]): RunItem[] {
 // ticker by default; its toggle can reveal the activity before it settles.
 function ToolRunHeader({
   completedAt,
+  failed,
   live,
   onToggle,
   open,
@@ -884,6 +894,7 @@ function ToolRunHeader({
   summary
 }: {
   completedAt?: number
+  failed: boolean
   live: boolean
   onToggle?: () => void
   open: boolean
@@ -897,6 +908,7 @@ function ToolRunHeader({
         open={open}
         trailing={<TimelineTimestamp completedAt={completedAt} timestamp={startedAt} />}
       >
+        <StepMark failed={failed} live={live} />
         <FadeText className={cn(SCAFFOLD_LABEL_CLASS, 'truncate')}>
           {live ? <span className="shimmer">{summary}</span> : summary}
         </FadeText>
@@ -911,6 +923,7 @@ interface ToolRunState {
   count: number
   /** Disclosure id of each row in the run, so the run can tell when one is open. */
   entryIds: readonly string[]
+  failed: boolean
   key: string
   live: boolean
   startedAt?: number
@@ -980,6 +993,7 @@ function useToolRun(startIndex: number, endIndex: number): ToolRunState {
           count: tools.length,
           approvalActivity: tools.length > 0 && tools.every(isApprovalActivity),
           entryIds: tools.map(tool => toolEntryDisclosureId(state.message.id, tool)),
+          failed: tools.some(toolCallFailed),
           key: `${state.message.id}:${tools[0]?.toolCallId ?? ''}`,
           live,
           startedAt: timelineTools.reduce<number | undefined>(
@@ -1021,7 +1035,7 @@ const ToolRun: FC<PropsWithChildren<{ endIndex: number; startIndex: number }>> =
 }) => {
   const messageRunning = useAuiState(selectMessageRunning)
 
-  const { completedAt, count, entryIds, key, live, startedAt, summary, approvalActivity } = useToolRun(
+  const { completedAt, count, entryIds, failed, key, live, startedAt, summary, approvalActivity } = useToolRun(
     startIndex,
     endIndex
   )
@@ -1059,6 +1073,7 @@ const ToolRun: FC<PropsWithChildren<{ endIndex: number; startIndex: number }>> =
         {count > 1 && !representedByApproval && (
           <ToolRunHeader
             completedAt={completedAt}
+            failed={failed}
             live={live}
             onToggle={() => setToolDisclosureOpen(disclosureId, !expanded)}
             open={expanded}
@@ -1100,6 +1115,7 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
   startIndex
 }) => {
   const showToolActivity = useStore($showToolActivity)
+  const jobCards = useStore($jobCardsOn)
 
   // Joined rather than returned as an array: assistant-ui compares selector
   // results with `Object.is` and re-runs them on every store update, so a
@@ -1107,7 +1123,14 @@ export const ToolGroupSlot: FC<PropsWithChildren<{ endIndex: number; startIndex:
   const toolNameKey = useAuiState(state =>
     state.message.parts
       .slice(Math.max(0, startIndex), endIndex + 1)
-      .map(part => (part.type === 'tool-call' ? toolGroupKey(part.toolName, part.args) : ''))
+      .map(part =>
+        part.type !== 'tool-call'
+          ? ''
+          : // Athena: a job the agent started is a card of its own (F37 slice 20).
+            jobCards && jobCallOf(part)
+            ? CONNECTION_CARD_KEY
+            : toolGroupKey(part.toolName, part.args)
+      )
       .join('\u0000')
   )
 

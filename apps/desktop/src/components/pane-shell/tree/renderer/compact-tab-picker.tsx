@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { useI18n } from '@/i18n'
+import { cn } from '@/lib/utils'
 
 import type { TabActionsMenu } from './track-model'
 
@@ -24,9 +25,12 @@ interface CompactTabPickerProps {
   /** A tab's own menu (the strip's right-click one), resolved per row when
    *  the picker opens; undefined = that tab has none. */
   tabActions?: (id: string) => TabActionsMenu | undefined
+  /** Athena (F37b): the same picker at pointer size, named by the chat (src/athena/managed/chat-header.tsx).
+   *  Each row closes its own tab. */
+  compact?: { countLabel: string; onCloseTab: (id: string) => (() => void) | undefined }
 }
 
-interface PickerRowProps {
+interface PickerRowProps extends Pick<CompactTabPickerProps, 'compact'> {
   /** Called when the row MOUNTS (each time the picker opens): the main tab
    *  gains its menu once it holds a session, and the picker's own props do
    *  not change when that happens. */
@@ -35,21 +39,31 @@ interface PickerRowProps {
   tab: CompactTabPickerProps['tabs'][number]
 }
 
-function PickerRow({ hasActions, onActions, tab }: PickerRowProps) {
+function PickerRow({ compact, hasActions, onActions, tab }: PickerRowProps) {
   const { t } = useI18n()
+  const onClose = compact?.onCloseTab(tab.id)
 
   return (
     <div className="flex items-stretch">
-      <DropdownMenuRadioItem className="min-h-11 min-w-0 flex-1" value={tab.id}>
+      <DropdownMenuRadioItem className={cn('min-w-0 flex-1', !compact && 'min-h-11')} value={tab.id}>
         <span className="min-w-0 whitespace-normal break-words">{tab.label ?? tab.title}</span>
       </DropdownMenuRadioItem>
       {hasActions() && (
         <DropdownMenuItem
           aria-label={t.zones.tabActions(tab.title)}
-          className="min-h-11 min-w-11 shrink-0 justify-center"
+          className={cn('shrink-0 justify-center', !compact && 'min-h-11 min-w-11')}
           onSelect={onActions}
         >
           <Codicon name="ellipsis" />
+        </DropdownMenuItem>
+      )}
+      {onClose && (
+        <DropdownMenuItem
+          aria-label={t.zones.closeItem(tab.title)}
+          className="shrink-0 justify-center"
+          onSelect={onClose}
+        >
+          <Codicon name="close" />
         </DropdownMenuItem>
       )}
     </div>
@@ -59,7 +73,15 @@ function PickerRow({ hasActions, onActions, tab }: PickerRowProps) {
 /** A phone's strip shows its current tab and a count; every open tab stays
  * reachable without a hidden horizontal drag gesture, and so does every tab's
  * menu (archive, delete, rename…) — a phone has no strip to right-click. */
-export function CompactTabPicker({ activeId, tabs, onSelect, onClose, newTab, tabActions }: CompactTabPickerProps) {
+export function CompactTabPicker({
+  activeId,
+  compact,
+  tabs,
+  onSelect,
+  onClose,
+  newTab,
+  tabActions
+}: CompactTabPickerProps) {
   const { t } = useI18n()
   const labelId = useId()
   const countId = useId()
@@ -71,7 +93,7 @@ export function CompactTabPicker({ activeId, tabs, onSelect, onClose, newTab, ta
   const handingOff = useRef(false)
   const pickerRef = useRef<HTMLButtonElement>(null)
   const active = tabs.find(tab => tab.id === activeId)
-  const count = t.zones.tabCount(tabs.length)
+  const count = compact?.countLabel ?? t.zones.tabCount(tabs.length)
   const menuFor = menu ? tabActions?.(menu.id) : undefined
 
   return (
@@ -80,15 +102,15 @@ export function CompactTabPicker({ activeId, tabs, onSelect, onClose, newTab, ta
         <DropdownMenuTrigger asChild>
           <Button
             aria-labelledby={`${countId} ${labelId}`}
-            className="min-w-0 flex-1 justify-between"
+            className={cn('min-w-0', compact ? 'shrink text-foreground [-webkit-app-region:no-drag]' : 'flex-1 justify-between')}
             data-slot="compact-tab-picker"
             ref={pickerRef}
-            size="touch"
+            size={compact ? 'sm' : 'touch'}
             variant="ghost"
           >
-            <span className="truncate" id={labelId}>{active?.label ?? active?.title}</span>
+            <span className={cn('truncate', compact && 'text-body font-semibold')} id={labelId}>{active?.label ?? active?.title}</span>
             <span className="shrink-0 text-xs text-muted-foreground" id={countId}>{count}</span>
-            <Codicon name="chevron-down" />
+            <Codicon name="chevron-down" size={compact && '0.75rem'} />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -105,6 +127,7 @@ export function CompactTabPicker({ activeId, tabs, onSelect, onClose, newTab, ta
           <DropdownMenuRadioGroup onValueChange={onSelect} value={activeId}>
             {tabs.map(tab => (
               <PickerRow
+                compact={compact}
                 hasActions={() => Boolean(tabActions?.(tab.id))}
                 key={tab.id}
                 onActions={() => {

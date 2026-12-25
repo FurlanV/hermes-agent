@@ -81,7 +81,10 @@ export function TreeThumbnail({ node, resting }: { node: LayoutNode; resting: Re
 /** Small-caps section heading — the app's SidebarPanelLabel voice. */
 function PickerSectionLabel({ children }: { children: ReactNode }) {
   return (
-    <span className="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-(--ui-text-quaternary)">
+    <span
+      className="text-[0.6rem] font-semibold uppercase tracking-[0.16em] text-(--ui-text-quaternary)"
+      data-slot="layout-picker-label"
+    >
       {children}
     </span>
   )

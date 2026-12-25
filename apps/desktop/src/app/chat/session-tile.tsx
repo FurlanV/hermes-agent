@@ -25,6 +25,8 @@ import { blobToDataUrl } from '@/app/session/hooks/use-prompt-actions/utils'
 import { probeStoredSession, resolveStoredSession } from '@/app/session/hooks/use-session-actions/utils'
 import { ModelMenuPanel } from '@/app/shell/model-menu-panel'
 import { ReasoningMenuPanel } from '@/app/shell/reasoning-menu-panel'
+import { chatText } from '@/athena/brand-text'
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { formatRefValue } from '@/components/assistant-ui/directive-text'
 import { CenteredThreadSpinner } from '@/components/assistant-ui/thread/status'
 import { findGroupOfPane } from '@/components/pane-shell/tree/model'
@@ -92,8 +94,9 @@ import { ChatView } from '.'
 
 const NO_MESSAGES: ChatMessage[] = []
 
-export const WRONG_BACKEND_TILE_ERROR =
+export const WRONG_BACKEND_TILE_ERROR = chatText(
   'Wrong backend — this session lives on another connection. Reconnect to that backend to open it.'
+)
 
 export function sessionTileResumeFailure(
   message: string,
@@ -114,10 +117,10 @@ export function sessionTileResumeFailure(
   }
 
   if (durableSessionFound) {
-    return 'Session is still available — retry resuming it.'
+    return chatText('Session is still available — retry resuming it.')
   }
 
-  return 'Session unavailable — you can retry resuming it.'
+  return chatText('Session unavailable — you can retry resuming it.')
 }
 
 /** True when a persisted tile's owner is a different backend than the one that
@@ -594,7 +597,7 @@ export function SessionTilePane({ storedSessionId }: { storedSessionId: string }
     return (
       <div className="grid h-full place-items-center p-4">
         <div className="max-w-[24rem] space-y-2 text-center font-mono text-[11px]">
-          <div className="text-(--ui-danger,#f87171)">Couldn't open this session</div>
+          <div className="text-(--ui-danger,#f87171)">{chatText("Couldn't open this session")}</div>
           <div className="break-words text-(--ui-text-quaternary)">{tile.error}</div>
           <Button onClick={() => patchSessionTile(storedSessionId, { error: undefined })} size="sm" variant="outline">
             Retry
@@ -961,7 +964,7 @@ const hideWorkspaceTabBar = () => {
 
 const workspaceTabTarget = (storedSessionId: string): SessionTabMenuTarget => ({
   onClose: () => closeTreePane('workspace'),
-  onHideTabBar: hideWorkspaceTabBar,
+  onHideTabBar: $chatNameInsteadOfTabs.get() ? undefined : hideWorkspaceTabBar,
   storedSessionId,
   tabPaneId: 'workspace'
 })

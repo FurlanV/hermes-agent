@@ -203,7 +203,7 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
     ) : (
       <div className="grid gap-1.5">
         <p
-          className="max-w-prose text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-foreground"
+          className="max-w-prose text-label leading-(--conversation-caption-line-height) text-foreground"
           data-testid="athena-hpc-job-tier"
         >
           {tier.text}
@@ -284,7 +284,7 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
     >
       <DialogHeader className="px-5 pb-4 pr-10 pt-4">
         <DialogTitle>{HPC_JOB_DIALOG.title}</DialogTitle>
-        <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
+        <DialogDescription className="text-body text-(--ui-text-secondary)">
           {HPC_JOB_DIALOG.intro}
           <span className="block text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.introNote}</span>
         </DialogDescription>
@@ -296,12 +296,12 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
               className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
               key={label}
             >
-              <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{label}</dt>
+              <dt className="text-label text-(--ui-text-tertiary)">{label}</dt>
               <dd
                 className={
                   mono
-                    ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
-                    : 'min-w-0 whitespace-pre-wrap text-xs text-foreground'
+                    ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-label text-foreground'
+                    : 'min-w-0 whitespace-pre-wrap text-label text-foreground'
                 }
                 data-testid={testId}
               >
@@ -361,12 +361,12 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
             />
           </HpcFieldRow>
         </HpcFieldGroup>
-        <div className="grid gap-1 text-xs" data-testid="athena-hpc-job-totals">
+        <div className="grid gap-1 text-label" data-testid="athena-hpc-job-totals">
           <p className="font-medium text-foreground">
             {HPC_JOB_DIALOG.totals}: <span className="font-normal">{totals ?? HPC_JOB_DIALOG.totalsUnknown}</span>
           </p>
         </div>
-        <label className="flex items-start gap-2 text-xs text-foreground">
+        <label className="flex items-start gap-2 text-label text-foreground">
           <Checkbox
             checked={dontAskAgain}
             data-testid="athena-hpc-job-dont-ask"
@@ -381,13 +381,13 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
       </div>
       <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
         {failed ? (
-          <p className="text-xs text-destructive" data-testid="athena-hpc-job-error" role="alert">
+          <p className="text-label text-destructive" data-testid="athena-hpc-job-error" role="alert">
             {HPC_JOB_DIALOG.failed}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p
-            className="min-w-0 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+            className="min-w-0 text-label text-(--ui-text-tertiary)"
             data-testid={waiting > 0 ? 'athena-hpc-job-more' : undefined}
           >
             {waiting > 0 ? HPC_JOB_DIALOG.more(waiting) : null}
@@ -472,12 +472,12 @@ function WorkflowForm({ request, waiting }: { request: HpcJobRequest; waiting: n
           className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
           key={label}
         >
-          <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">{label}</dt>
+          <dt className="text-label text-(--ui-text-tertiary)">{label}</dt>
           <dd
             className={
               mono
-                ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
-                : 'min-w-0 whitespace-pre-wrap text-xs text-foreground'
+                ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-label text-foreground'
+                : 'min-w-0 whitespace-pre-wrap text-label text-foreground'
             }
             data-testid={testId}
           >
@@ -497,7 +497,7 @@ function WorkflowForm({ request, waiting }: { request: HpcJobRequest; waiting: n
     >
       <DialogHeader className="px-5 pb-4 pr-10 pt-4">
         <DialogTitle>{HPC_JOB_DIALOG.workflowTitle}</DialogTitle>
-        <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
+        <DialogDescription className="text-body text-(--ui-text-secondary)">
           {HPC_JOB_DIALOG.workflowIntro}
           <span className="block text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.introNote}</span>
         </DialogDescription>
@@ -505,7 +505,7 @@ function WorkflowForm({ request, waiting }: { request: HpcJobRequest; waiting: n
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 pb-4" data-testid="athena-hpc-job-body">
         {rows(facts)}
         <HpcFieldGroup title={HPC_JOB_DIALOG.workflowDeclared}>{rows(declared)}</HpcFieldGroup>
-        <div className="grid gap-1 text-xs" data-testid="athena-hpc-job-totals">
+        <div className="grid gap-1 text-label" data-testid="athena-hpc-job-totals">
           <p className="font-medium text-foreground">
             {HPC_JOB_DIALOG.totals}: <span className="font-normal">{hpcWorkflowTotalsText(values, run.maxJobs)}</span>
           </p>
@@ -514,13 +514,13 @@ function WorkflowForm({ request, waiting }: { request: HpcJobRequest; waiting: n
       </div>
       <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
         {failed ? (
-          <p className="text-xs text-destructive" data-testid="athena-hpc-job-error" role="alert">
+          <p className="text-label text-destructive" data-testid="athena-hpc-job-error" role="alert">
             {HPC_JOB_DIALOG.failed}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p
-            className="min-w-0 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+            className="min-w-0 text-label text-(--ui-text-tertiary)"
             data-testid={waiting > 0 ? 'athena-hpc-job-more' : undefined}
           >
             {waiting > 0 ? HPC_JOB_DIALOG.more(waiting) : null}

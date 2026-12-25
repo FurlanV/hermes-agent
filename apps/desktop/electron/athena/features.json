@@ -1138,6 +1138,62 @@
       "config_keys": []
     },
     {
+      "id": "F37",
+      "mark": "keep",
+      "default": "on",
+      "area": "Appearance",
+      "title": "The Athena look",
+      "config_keys": []
+    },
+    {
+      "id": "F37b",
+      "mark": "keep",
+      "default": "on",
+      "area": "Appearance",
+      "title": "The chat's name instead of tabs",
+      "config_keys": []
+    },
+    {
+      "id": "F37c",
+      "mark": "keep",
+      "default": "on",
+      "area": "Chat",
+      "title": "Job cards in the chat",
+      "config_keys": []
+    },
+    {
+      "id": "F37d",
+      "mark": "keep",
+      "default": "on",
+      "area": "Projects",
+      "title": "Projects: overview",
+      "config_keys": []
+    },
+    {
+      "id": "F18p",
+      "mark": "keep",
+      "default": "on",
+      "area": "Projects",
+      "title": "Projects: project tree, project dialog and project RPCs",
+      "config_keys": []
+    },
+    {
+      "id": "F18",
+      "mark": "keep",
+      "default": "on",
+      "area": "Projects",
+      "title": "Projects: page, files and instructions",
+      "config_keys": []
+    },
+    {
+      "id": "F24",
+      "mark": "keep",
+      "default": "on",
+      "area": "Projects",
+      "title": "Left panel: Pinned, Projects and Chats",
+      "config_keys": []
+    },
+    {
       "id": "P10",
       "mark": "disable",
       "default": "off",

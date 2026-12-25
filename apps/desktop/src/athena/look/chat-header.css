@@ -1,0 +1,34 @@
+/* The bar over a chat (../managed/chat-header.tsx): the project, the chat's name, and its menu at the end. */
+
+/* What it says starts 20px from the sheet's edge, and the menu's dots end 16px from the other one. The buttons and the
+   name have 6px of their own, and the dots 3.5px. */
+:root[data-athena-look] [data-slot='chat-header'] {
+  gap: 0;
+  padding-inline: 0.875rem 0.78125rem;
+}
+
+/* Beside the window's own buttons, the zone leaves their room first (tree-group.tsx). An empty cluster at the right is
+   12px from the edge; a button there stands 14px from the dots. */
+:root[data-athena-look] [data-slot='chat-header'][data-beside-controls] {
+  --at-end: var(--panel-titlebar-right, 0px);
+  padding-inline: max(0px, 0.875rem - var(--panel-titlebar-left, 0px))
+    calc(max(0px, 0.78125rem - var(--at-end)) + clamp(0px, var(--at-end) - 12.5px, 7px));
+}
+
+/* The row moves the window itself, with room for the pointer before the menu. */
+:root[data-athena-look] [data-slot='chat-header'][data-beside-controls] + [data-window-drag-handle] {
+  display: none;
+}
+
+:root[data-athena-look]
+  :is([data-slot='chat-name'], [data-slot='compact-tab-picker'], [data-slot='chat-project'] > :not(svg)) {
+  padding-inline: 0.375rem;
+}
+
+:root[data-athena-look] [data-slot='compact-tab-picker'] > :first-child {
+  font-weight: 500;
+}
+
+:root[data-athena-look] [data-slot='chat-project'] > svg {
+  margin-inline: -1px;
+}

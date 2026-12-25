@@ -28,7 +28,25 @@ const PLAN = path.join(
 )
 
 /** Rows added after the F02 audit, in registry order (the audit table does not list them). */
-const LATER_ROWS = ['F05', 'R02', 'F36', 'F36b', 'P10', 'F28', 'F27', 'F23', 'F19', 'F20']
+const LATER_ROWS = [
+  'F05',
+  'R02',
+  'F36',
+  'F36b',
+  'F37',
+  'F37b',
+  'F37c',
+  'F37d',
+  'F18p',
+  'F18',
+  'F24',
+  'P10',
+  'F28',
+  'F27',
+  'F23',
+  'F19',
+  'F20'
+]
 const AUDIT_ROWS = FEATURE_ROWS.filter(row => !LATER_ROWS.includes(row.id))
 
 const exported = () => `${JSON.stringify(exportedFeatureRegistry(), null, 2)}\n`
@@ -66,6 +84,20 @@ describe('the feature registry', () => {
     expect(FEATURE_ROWS.find(row => row.id === 'R02')).toMatchObject({ area: 'Install', entries: [], mark: 'disable' })
     expect(featureStates({}).flag('R02')).toBe(false)
     expect(featureStates({ features: { R02: 'on' } }).flag('R02')).toBe(true)
+  })
+
+  test('F37d, the overview of a project: on by default, and off it refuses the overview RPCs only', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F37d')).toMatchObject({ area: 'Projects', mark: 'keep' })
+    expect(rowsForEntry('rpc:overview.set')).toEqual(['F37d'])
+    expect(featureEntryFilter({})('rpc:overview.get')).toBe(true)
+
+    const off = featureEntryFilter({ features: { F37d: 'off' } })
+
+    expect([off('rpc:overview.get'), off('rpc:overview.set'), off('rpc:folders.instructions.get')]).toEqual([
+      false,
+      false,
+      true
+    ])
   })
 
   test('P10, Backup & Transfer: backup off by default, on by its flag; the transfer to Hermes Cloud stays S84', () => {

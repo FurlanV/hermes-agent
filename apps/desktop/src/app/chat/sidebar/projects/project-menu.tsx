@@ -3,6 +3,7 @@ import { useStore } from '@nanostores/react'
 import type * as React from 'react'
 import { useState } from 'react'
 
+import { useFolderMenu } from '@/athena/folders/folder-menu'
 import {
   type ActionItemSpec,
   ActionsContextMenu,
@@ -61,6 +62,8 @@ function useProjectActions({
   const p = t.sidebar.projects
   const target = { id: project.id, name: project.label }
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  // Athena (F18 slices 08, 13): a managed folder's "Add files…" and its delete that asks about files and chats.
+  const folder = useFolderMenu(project, scoped ? onExitScope : undefined)
 
   const removeAuto = () => {
     // Capture the id now: the row unmounts (and, when scoped, the scope exits)
@@ -97,6 +100,7 @@ function useProjectActions({
   const identityItems: ActionItemSpec[] = project.isAuto
     ? []
     : [
+        ...folder.items,
         { icon: 'edit', key: 'rename', label: p.menuRename, onSelect: () => openProjectRename(target) },
         {
           icon: 'new-folder',
@@ -147,11 +151,11 @@ function useProjectActions({
         icon: 'trash',
         key: 'delete',
         label: `${p.menuDelete}…`,
-        onSelect: () => setConfirmDeleteOpen(true),
+        onSelect: folder.onDelete ?? (() => setConfirmDeleteOpen(true)),
         variant: 'destructive'
       }
 
-  const confirmDialog = (
+  const confirmDialog = folder.dialog ?? (
     <ConfirmDialog
       confirmLabel={p.menuDelete}
       description={p.deleteConfirm}
@@ -174,7 +178,8 @@ export function ProjectMenu({
   isActive,
   scoped = false,
   onExitScope,
-  anchorRef
+  anchorRef,
+  trigger: ownTrigger
 }: {
   project: SidebarProjectTree
   isActive: boolean
@@ -187,6 +192,8 @@ export function ProjectMenu({
   // right-side sidebar drags the picker across the entire panel (the kebab
   // lives at the row's outer edge). Falls back to the kebab when absent.
   anchorRef?: React.RefObject<HTMLElement | null>
+  // Athena (F37): another button in place of the kebab.
+  trigger?: React.ReactElement
 }) {
   const { t } = useI18n()
   const p = t.sidebar.projects
@@ -225,20 +232,22 @@ export function ProjectMenu({
   // of non-forwarding wrappers (#67500).
   const triggerButton = (
     <DropdownMenuTrigger asChild>
-      <button
-        aria-label={p.menu}
-        className={cn(
-          'grid size-4 shrink-0 place-items-center rounded-sm bg-transparent text-(--ui-text-quaternary) opacity-0 transition-opacity hover:bg-(--ui-control-hover-background) hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100',
-          SIDEBAR_FOCUS_VISIBLE,
-          // In the project header reveal on the whole header hover; in overview
-          // rows reveal on the row hover.
-          scoped ? 'group-hover/section:opacity-100' : 'group-hover/workspace:opacity-100'
-        )}
-        onClick={event => event.stopPropagation()}
-        type="button"
-      >
-        <Codicon name="kebab-vertical" size="0.75rem" />
-      </button>
+      {ownTrigger ?? (
+        <button
+          aria-label={p.menu}
+          className={cn(
+            'grid size-4 shrink-0 place-items-center rounded-sm bg-transparent text-(--ui-text-quaternary) opacity-0 transition-opacity hover:bg-(--ui-control-hover-background) hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100',
+            SIDEBAR_FOCUS_VISIBLE,
+            // In the project header reveal on the whole header hover; in overview
+            // rows reveal on the row hover.
+            scoped ? 'group-hover/section:opacity-100' : 'group-hover/workspace:opacity-100'
+          )}
+          onClick={event => event.stopPropagation()}
+          type="button"
+        >
+          <Codicon name="kebab-vertical" size="0.75rem" />
+        </button>
+      )}
     </DropdownMenuTrigger>
   )
 

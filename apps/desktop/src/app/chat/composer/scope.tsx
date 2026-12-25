@@ -27,6 +27,8 @@ export interface ComposerScope {
    *  keep streaming out of the composer's renders; subscribe only off-render
    *  (auto-speak) where the reply edge is the whole point. */
   $messages: ReadableAtom<ChatMessage[]>
+  /** Athena (F37): a box that is part of a page. It stays there (no pop-out), and says this while it is empty. */
+  inPage?: { placeholder: string }
   /** Owner connection of this scope's session — a profile belongs to ONE
    *  gateway, so voice playback mints against it (cross-connection Bots).
    *  undefined → the active connection. */

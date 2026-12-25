@@ -10,6 +10,8 @@ import {
   olderPageReader
 } from '@/app/chat/transcript-backfill'
 import { defaultNewSessionTarget, prepareDefaultNewSession } from '@/app/session/new-session-route'
+import { folderForSend, withNewChatProject } from '@/athena/folders/new-chat-project'
+import { newChatOptions } from '@/athena/managed/new-chat'
 import { revealTreePane } from '@/components/pane-shell/tree/store'
 import { setWorkspaceScope } from '@/components/pane-shell/workspace-scope'
 import {
@@ -499,7 +501,10 @@ export function useSessionActions({
 
   const startFreshSessionDraft = useCallback(
     (options: boolean | FreshSessionDraftOptions = false) => {
-      const draftOptions = typeof options === 'boolean' ? { replaceRoute: options } : options
+      // Athena (F37 slice 24): with the project whose page is open. Asked before the route changes.
+      const draftOptions = withNewChatProject<FreshSessionDraftOptions>(
+        typeof options === 'boolean' ? { replaceRoute: options } : options
+      )
 
       if (!draftOptions.preserveProfileSwitch) {
         invalidateNewChatIntent()
@@ -605,12 +610,14 @@ export function useSessionActions({
         const workspaceTarget = $newChatWorkspaceTarget.get()
         const homeScope = $projectScope.get() === NO_PROJECT_ID
 
-        const cwd =
+        const upstreamCwd =
           workspaceTarget === null || (workspaceTarget === undefined && homeScope)
             ? ''
             : typeof workspaceTarget === 'string'
               ? workspaceTarget.trim()
               : $currentCwd.get().trim() || resolveNewSessionCwd()
+
+        const cwd = folderForSend(upstreamCwd) // Athena (F37 slice 24): the folder the project button says.
 
         // The EXACT owner for this create: an explicit agent route, else the
         // (registry source, profile) pair the draft was made on. Read ONCE at
@@ -904,11 +911,11 @@ export function useSessionActions({
   )
 
   const selectSidebarItem = useCallback(
-    (item: SidebarNavItem) => {
+    (item: Partial<SidebarNavItem>) => {
       if (item.action === 'new-session') {
         prepareDefaultNewSession()
         setWorkspaceScope('sessions')
-        startFreshSessionDraft()
+        startFreshSessionDraft(newChatOptions())
 
         return
       }

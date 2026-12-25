@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { $clientConfig } from '@/athena/managed/client-config'
+import { managedSnapshot } from '@/athena/managed/managed-models-fixture'
 import { registry } from '@/contrib/registry'
 
 import { allPaneIds, group, split } from '../model'
@@ -44,6 +46,9 @@ const PANES: readonly (readonly [string, Record<string, unknown>])[] = [
   // A mirrored session tile — `placement: 'main'` but closeable.
   ['session-tile:abc', { placement: 'main' }]
 ]
+
+// Hermes' own tabs: Athena shows the chat's name instead (F37b).
+beforeEach(() => $clientConfig.set({ ...managedSnapshot([]), variant: 'stock' }))
 
 beforeEach(async () => {
   window.localStorage.clear()

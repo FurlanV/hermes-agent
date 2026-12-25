@@ -15,6 +15,8 @@ import { registry } from '@/contrib/registry'
 import type { Contribution } from '@/contrib/types'
 import { setModeContext } from '@/store/interface-mode'
 
+import { $panelFootShown } from '../look/panel-foot-shown'
+
 const STATUSBAR_AREAS = ['statusBar.left', 'statusBar.right'] as const
 
 /** The mark: `registry.register({ …, data: SIMPLE_MODE_ITEM, source: 'athena' })`. */
@@ -23,22 +25,29 @@ export const SIMPLE_MODE_ITEM = Object.freeze({ simpleMode: true })
 /** The capture badge of athena's `client/desktop-plugins/athena` (`ctx.register({ id: 'policy-badge' })`). */
 const CAPTURE_BADGE = { id: 'athena:policy-badge', source: 'plugin:athena' } as const
 
-export function showsInSimpleMode(item: Contribution): boolean {
-  if (item.source === CAPTURE_BADGE.source) {
-    return item.id === CAPTURE_BADGE.id
-  }
+/** The badge that says chats are recorded. The foot of the left panel draws it while Simple mode has no bar (F37). */
+export const isCaptureBadge = (item: Contribution): boolean =>
+  item.source === CAPTURE_BADGE.source && item.id === CAPTURE_BADGE.id
 
-  return item.source === 'athena' && item.data === SIMPLE_MODE_ITEM
+export function showsInSimpleMode(item: Contribution): boolean {
+  return isCaptureBadge(item) || (item.source === 'athena' && item.data === SIMPLE_MODE_ITEM)
 }
 
-/** Tell the mode policy whether such an item is registered. Called once at boot; returns the removal. */
+/**
+ * Tell the mode policy whether such an item is registered. While the left panel shows its foot, the panel says what
+ * the short bar would (F37 slice 15), so the policy hears of none and the bar goes. Called once at
+ * boot; returns the removal.
+ */
 export function installSimpleModeItems(): () => void {
   const update = () =>
-    setModeContext({ athenaStatusItems: STATUSBAR_AREAS.some(area => registry.getArea(area).some(showsInSimpleMode)) })
+    setModeContext({
+      athenaStatusItems:
+        !$panelFootShown.get() && STATUSBAR_AREAS.some(area => registry.getArea(area).some(showsInSimpleMode))
+    })
 
   const offs = STATUSBAR_AREAS.map(area => registry.subscribeArea(area, update))
 
-  update()
+  offs.push($panelFootShown.subscribe(update))
 
   return () => {
     offs.forEach(off => off())

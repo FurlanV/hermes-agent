@@ -98,6 +98,9 @@ function Composer({ sessionId }: { sessionId: null | string }) {
   )
 }
 
+/** The chip is there while row F37c is off; on, the line and the chat's menu take its place (chat-line.test.tsx). */
+const chipSnapshot = (setup: HpcFixtureRows = {}) => hpcFixtureSnapshot({ ...setup, f37c: 'off' })
+
 interface Setup extends HpcFixtureRows {
   cluster?: Parameters<typeof fakeHpcCluster>[0]
   /** False: the composer is rendered with nothing of the chip installed (the composer "as today"). */
@@ -151,7 +154,7 @@ async function boot(setup: Setup = {}) {
     connectHpcView(),
     ...(setup.installed === false ? [] : [installHpcSessionChip()])
   ]
-  setClientConfigSnapshot(hpcFixtureSnapshot(setup))
+  setClientConfigSnapshot(chipSnapshot(setup))
   await flush()
 
   const shown = render(<Composer sessionId={setup.sessionId === undefined ? 'chat-1' : setup.sessionId} />)
@@ -311,7 +314,7 @@ describe('where the chip shows', () => {
     await act(async () => view.send([ONE]))
     expect(chip()).not.toBeNull()
 
-    await act(async () => setClientConfigSnapshot(hpcFixtureSnapshot({ f20: 'off' })))
+    await act(async () => setClientConfigSnapshot(chipSnapshot({ f20: 'off' })))
     expect(chip()).toBeNull()
     expect(registry.getArea(COMPOSER_AREAS.actions)).toEqual([])
   })

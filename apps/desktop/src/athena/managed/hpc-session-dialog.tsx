@@ -203,7 +203,7 @@ function SessionFrame({
     <>
       <DialogHeader className="px-5 pb-4 pr-10 pt-4">
         <DialogTitle>{HPC_SESSION_DIALOG.title}</DialogTitle>
-        <DialogDescription className="text-[length:var(--conversation-text-font-size)] text-(--ui-text-secondary)">
+        <DialogDescription className="text-body text-(--ui-text-secondary)">
           {intro}
           {note ? <span className="block text-(--ui-text-tertiary)">{note}</span> : null}
         </DialogDescription>
@@ -220,13 +220,13 @@ function SessionFrame({
       </div>
       <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
         {failed ? (
-          <p className="text-xs text-destructive" data-testid="athena-hpc-session-error" role="alert">
+          <p className="text-label text-destructive" data-testid="athena-hpc-session-error" role="alert">
             {HPC_SESSION_DIALOG.failed}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p
-            className="min-w-0 text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)"
+            className="min-w-0 text-label text-(--ui-text-tertiary)"
             data-testid={waiting > 0 ? 'athena-hpc-session-more' : undefined}
           >
             {waiting > 0 ? HPC_SESSION_DIALOG.more(waiting) : null}
@@ -244,7 +244,7 @@ function JobNoticesBox({ busy, jobNotices }: { busy: boolean; jobNotices: [boole
 
   return (
     <HpcFieldGroup title={HPC_SESSION_DIALOG.groupJobs}>
-      <label className="flex items-start gap-2 text-xs text-foreground">
+      <label className="flex items-start gap-2 text-label text-foreground">
         <Checkbox
           checked={checked}
           data-testid="athena-hpc-session-job-notices"
@@ -309,14 +309,14 @@ function SameAsLast({ jobNotices, onEdit, request, waiting }: RequestProps & { o
                     className="grid gap-x-4 gap-y-0.5 border-(--ui-stroke-tertiary) py-1.5 not-first:border-t @md:grid-cols-[9rem_minmax(0,1fr)]"
                     key={label}
                   >
-                    <dt className="text-[length:var(--conversation-caption-font-size)] text-(--ui-text-tertiary)">
+                    <dt className="text-label text-(--ui-text-tertiary)">
                       {label}
                     </dt>
                     <dd
                       className={
                         mono
-                          ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-xs text-foreground'
-                          : 'min-w-0 text-xs text-(--ui-text-secondary)'
+                          ? 'min-w-0 whitespace-pre-wrap break-all font-mono text-label text-foreground'
+                          : 'min-w-0 text-label text-(--ui-text-secondary)'
                       }
                     >
                       {value}

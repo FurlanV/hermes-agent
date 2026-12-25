@@ -13,6 +13,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
+import { useProjectChatStart } from '@/athena/folders/project-chat-start'
+import { $titlebarArrangement } from '@/athena/look/titlebar-tools'
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
+import { AthenaChatSessionDialog } from '@/athena/managed/chat-session-dialog'
 import { AthenaExpeditionSessionDialog } from '@/athena/managed/expedition-session-dialog'
 import { AthenaExpeditionSubmitDialog } from '@/athena/managed/expedition-submit-dialog'
 import { isFeatureAllowed, useFeatureEntry } from '@/athena/managed/features'
@@ -22,6 +26,7 @@ import { AthenaHpcSessionDialog } from '@/athena/managed/hpc-session-dialog'
 import { AthenaLocalModelsDialog } from '@/athena/managed/local-models-dialog'
 import { useManagedReasoningReset } from '@/athena/managed/model-reasoning-reset'
 import { useManagedModelSwitch } from '@/athena/managed/model-switch'
+import { newChatOptions } from '@/athena/managed/new-chat'
 import { formatRefValue } from '@/components/assistant-ui/directive-text'
 import { StartupOverlay } from '@/components/boot-failure-overlay'
 import { ConfirmHost } from '@/components/confirm-host'
@@ -611,7 +616,11 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       const owner = options?.owner
       setWorkspaceScope('sessions')
 
-      if (options?.openTab && mainChatOccupied(activeSessionIdRef.current, $selectedStoredSessionId.get())) {
+      if (
+        options?.openTab &&
+        !$chatNameInsteadOfTabs.get() && // Athena (F37b)
+        mainChatOccupied(activeSessionIdRef.current, $selectedStoredSessionId.get())
+      ) {
         void openNewSessionTile('center', {
           cwd: path,
           listed: false,
@@ -754,6 +763,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
     sttEnabled,
     updateSessionState
   })
+
+  useProjectChatStart({ startSessionInWorkspace, submitText }) // Athena (F37)
 
   // Runs outside the selected ChatBar so queues belonging to background
   // sessions continue once those sessions are idle. The session dispatcher
@@ -1019,7 +1030,10 @@ export function ContribWiring({ children }: { children: ReactNode }) {
   }, [])
 
   // The tab-strip "+" and ⌘T share one action (see `openNewSessionTab`).
-  const openNewSessionTab = useCallback(() => openNewSessionTabAction(openNewSessionTile), [openNewSessionTile])
+  const openNewSessionTab = useCallback(
+    () => openNewSessionTabAction(openNewSessionTile, () => selectSidebarItem({ action: 'new-session' })),
+    [openNewSessionTile, selectSidebarItem]
+  )
 
   // Archive the selected session (rebindable `session.archive` hotkey).
   const archiveSelectedSession = useCallback(() => {
@@ -1038,7 +1052,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
     archiveSelectedSession,
     openNewSessionTab,
     requestGateway,
-    startFreshSession: startFreshSessionDraft,
+    startFreshSession: () => startFreshSessionDraft(newChatOptions()),
     toggleCommandCenter,
     toggleSelectedPin
   })
@@ -1251,7 +1265,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
   const shownTool = shownInMode(interfaceMode)
   const paneToolCount = rightTitlebarTools.filter(tool => !tool.hidden && shownTool(tool)).length
   const leftExtraCount = leftTitlebarTools.filter(tool => !tool.hidden && shownTool(tool)).length
-  const clusters = titlebarAppActionsClusterCounts(appActionsSide, leftExtraCount, 0, interfaceMode)
+  const arrangement = useStore($titlebarArrangement)
+  const clusters = titlebarAppActionsClusterCounts(appActionsSide, leftExtraCount, 0, interfaceMode, arrangement)
   const systemToolsWidth = titlebarToolsWidthCss(clusters.right)
 
   const titlebarToolsWidth =
@@ -1336,6 +1351,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       <AthenaExpeditionSessionDialog />
       {/* Athena (F28 slice 30): a job the agent proposes on the workbench; only this dialog's Submit creates it. */}
       <AthenaExpeditionSubmitDialog />
+      {/* Athena (F37 slice 21): a chat's HPC or Expedition session, opened from the chat's menu. */}
+      <AthenaChatSessionDialog />
       <ModelPickerOverlay
         gateway={gateway || undefined}
         onSelect={selectModel}

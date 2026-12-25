@@ -16,11 +16,11 @@ import { $routeRequest } from '@/store/recovery-requests'
 import { _resetLegacyDiscardForTests } from '@/store/session'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
-import type { ExpeditionState } from '../../../electron/athena/expedition-types'
+import { EXPEDITION_NETWORK_SENTENCE, type ExpeditionState } from '../../../electron/athena/expedition-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { useAppRouteGuard } from './entry-point-guards'
-import { $expedition } from './expedition'
+import { $expedition, $expeditionTest } from './expedition'
 import { EXPEDITION_JOBS, installExpeditionJobsSections } from './expedition-jobs-section'
 import {
   $expeditionPageOn,
@@ -30,6 +30,9 @@ import {
   ExpeditionPage,
   installExpeditionPage
 } from './expedition-page'
+import { EXPEDITION_SETTINGS } from './expedition-settings'
+import { EXPEDITION_SETTINGS_HREF } from './expedition-settings-page'
+import { expeditionStatusSentence } from './expedition-status-item'
 import { EXPEDITION_PAGE_PACE_MS, useExpeditionPageReads } from './expedition-view'
 import { installFeaturePolicy } from './feature-policy'
 import { HPC_PAGE } from './hpc-page'
@@ -108,6 +111,7 @@ function fakeView() {
 
 interface Setup {
   f28?: 'off'
+  f37?: 'off'
   level?: 'full' | 'read'
 }
 
@@ -119,7 +123,7 @@ function snapshot(setup: Setup): ClientConfigSnapshot {
     config: {
       ...base.config,
       expedition: { level: setup.level ?? 'full' },
-      features: { ...(base.config.features as object), F28: setup.f28 ?? 'on' }
+      features: { ...(base.config.features as object), F28: setup.f28 ?? 'on', ...(setup.f37 ? { F37: setup.f37 } : {}) }
     }
   }
 }
@@ -168,6 +172,7 @@ afterEach(() => {
   offs = []
   $clientConfig.set(null)
   $expedition.set(null)
+  $expeditionTest.set({ running: false })
   $routeRequest.set(null)
   clearNotifications()
   vi.useRealTimers()
@@ -286,6 +291,39 @@ describe('the page', () => {
     expect(mark(FAILED.id).textContent).toBe('Failed')
   })
 
+  // F37 slice 09: the row and the tag of the HPC page.
+  test('both tables are the HPC page`s: the state on a tag, and the time in words', async () => {
+    await boot()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(AT) + 12 * 60_000)
+    view.jobs.mockImplementation(async projectId => ({
+      jobs: [{ ...JOB, runs: [RUNNING, { ...FAILED, ended_at: '2026-12-14T04:03:04Z' }] }],
+      project_id: projectId,
+      status: 'listed' as const,
+      truncated: false
+    }))
+    await show()
+
+    const [run, state, time] = screen.getByTestId(`athena-expedition-run-${RUNNING.id}`).children
+
+    expect(document.querySelectorAll('[data-slot=athena-job-table]')).toHaveLength(2)
+    expect(run!.textContent).toContain(RUNNING.id)
+    expect(state!.querySelector('[data-slot=athena-job-tag]')!.textContent).toBe('Running')
+    // The workbench tells no limit.
+    expect(time!.textContent).toBe('12 min')
+    expect(screen.getByTestId(`athena-expedition-run-${FAILED.id}`).children[2]!.textContent).toBe('Stopped after 1 day 2 h')
+    vi.mocked(Date.now).mockRestore()
+  })
+
+  test('with the look (F37) off the overview and the runs are drawn as before', async () => {
+    await boot({ f37: 'off' })
+    await show()
+
+    expect(document.querySelector('[data-slot=athena-job-table]')).toBeNull()
+    expect([...document.querySelectorAll('th')].map(head => head.textContent)).toEqual(['Project', 'Job', 'Latest run', 'Schedule'])
+    expect(screen.getByTestId(`athena-expedition-run-${FAILED.id}`).tagName).toBe('LI')
+    expect(screen.getByTestId('athena-expedition-jobs-refresh').textContent).toBe(EXPEDITION_JOBS.refresh)
+  })
+
   test('Output shows the end of the run`s log as main read it, in a dialog', async () => {
     await boot()
     await show()
@@ -392,14 +430,91 @@ describe('the page', () => {
     expect(screen.getAllByRole('button', { name: EXPEDITION_JOBS.output }).length).toBeGreaterThan(0)
   })
 
-  test('with no key the page says so and asks nothing', async () => {
-    await boot()
-    $expedition.set({ ...STATE, connection: undefined, key: { canSave: true, saved: false } })
-    await show()
+  // F37 slice 08: before setup, one card and one button.
+  describe('before setup', () => {
+    const { setup } = EXPEDITION_PAGE
+    const NO_KEY: ExpeditionState = { ...STATE, connection: undefined, key: { canSave: true, saved: false } }
+    const UNCHECKED: ExpeditionState = { ...STATE, connection: undefined }
 
-    expect(screen.getByTestId('athena-expedition-page-notice').textContent).toContain(EXPEDITION_PAGE.notSetUp)
-    expect(view.overview).not.toHaveBeenCalled()
-    expect(view.jobs).not.toHaveBeenCalled()
+    const card = () => screen.queryByTestId('athena-setup-card')
+    const steps = () => within(card()!).getAllByRole('listitem')
+    const buttons = () => within(screen.getByTestId('athena-expedition-page')).getAllByRole('button')
+
+    test('with no key: the steps, the network it needs and one button to Settings; nothing is asked', async () => {
+      await boot()
+      $expedition.set(NO_KEY)
+      await show()
+
+      expect(card()!.textContent).toContain(EXPEDITION_NETWORK_SENTENCE)
+      expect(steps().map(step => step.dataset.done)).toEqual(['false', 'false'])
+      // No "Pause agent" and no second settings button.
+      expect(buttons().map(button => button.textContent)).toEqual([setup.keyAction])
+      expect(screen.queryByTestId('athena-expedition-page-state')).toBeNull()
+      expect(screen.queryByTestId('athena-expedition-page-notice')).toBeNull()
+      expect(view.overview).not.toHaveBeenCalled()
+      expect(view.jobs).not.toHaveBeenCalled()
+
+      await press(setup.keyAction)
+      expect($routeRequest.get()?.path).toBe(EXPEDITION_SETTINGS_HREF)
+    })
+
+    test('a key saved: its step is ticked, and the one button checks it; then the page is there', async () => {
+      await boot()
+      $expedition.set(UNCHECKED)
+
+      const test = vi.fn(async () => ({ ok: true, state: STATE, username: 'researcher1' }))
+      Object.assign((window as unknown as { athenaDesktop: object }).athenaDesktop, { expedition: { test } })
+      await show()
+
+      expect(steps().map(step => step.dataset.done)).toEqual(['true', 'false'])
+      expect(buttons().map(button => button.textContent)).toEqual([setup.checkAction])
+      expect(test).not.toHaveBeenCalled()
+
+      await press(setup.checkAction)
+      await flush()
+      expect(test).toHaveBeenCalledTimes(1)
+      expect(card()).toBeNull()
+      expect(screen.getByRole('button', { name: EXPEDITION_PAGE.pause })).not.toBeNull()
+    })
+
+    test('a check main did not answer is said in the card', async () => {
+      await boot()
+      $expedition.set(UNCHECKED)
+      Object.assign((window as unknown as { athenaDesktop: object }).athenaDesktop, {
+        expedition: { test: vi.fn(async () => {
+          throw new Error('gone')
+        }) }
+      })
+      await show()
+      await press(setup.checkAction)
+
+      expect(within(card()!).getByRole('alert').textContent).toBe(EXPEDITION_SETTINGS.testFailed)
+    })
+
+    test('no workbench named: the first step is the administrator`s, and there is still one button', async () => {
+      await boot()
+      $expedition.set({ ...NO_KEY, baseUrl: null })
+      await show()
+
+      expect(steps()[0]!.textContent).toContain(EXPEDITION_SETTINGS.notConfiguredHint)
+      expect(buttons().map(button => button.textContent)).toEqual([EXPEDITION_PAGE.openSettings])
+    })
+
+    test.each<[string, ExpeditionState]>([
+      ['a refused key', { ...STATE, connection: undefined, key: { canSave: true, refused: true, saved: true } }],
+      ['a lost connection', { ...STATE, connection: { failure: 'unreachable', state: 'unreachable' } }],
+      ['the check at launch', { ...STATE, connection: { state: 'checking' } }]
+    ])('%s is not a setup step: the page keeps its own words', async (_name, next) => {
+      await boot()
+      $expedition.set(next)
+      await show()
+
+      expect(card()).toBeNull()
+      expect(screen.getByTestId('athena-expedition-page-state').textContent).toBe(expeditionStatusSentence(next))
+      expect(screen.queryByTestId('athena-expedition-page-notice')?.textContent.includes(EXPEDITION_PAGE.keyRefused)).toBe(
+        next.key.refused
+      )
+    })
   })
 })
 

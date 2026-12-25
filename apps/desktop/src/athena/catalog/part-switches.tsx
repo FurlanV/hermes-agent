@@ -40,18 +40,18 @@ function PartRow({
       data-slot="athena-catalog-part"
     >
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-medium">{row.part.label}</p>
-        <p className="text-[0.68rem] text-(--ui-text-secondary)">{row.part.summary}</p>
+        <p className="text-label font-medium">{row.part.label}</p>
+        <p className="text-small-print text-(--ui-text-secondary)">{row.part.summary}</p>
         {locked && (
           <p
-            className="inline-flex items-center gap-1 text-[0.68rem] text-(--ui-text-tertiary)"
+            className="inline-flex items-center gap-1 text-small-print text-(--ui-text-tertiary)"
             data-slot="athena-catalog-part-locked"
           >
             <Lock className="size-3" /> Set by your administrator
           </p>
         )}
       </div>
-      <label className="inline-flex shrink-0 items-center gap-2 text-xs text-(--ui-text-secondary)">
+      <label className="inline-flex shrink-0 items-center gap-2 text-label text-(--ui-text-secondary)">
         <span>{row.on ? 'On' : 'Off'}</span>
         <Switch
           aria-label={`${row.part.label} in ${title}`}
@@ -104,7 +104,7 @@ export function PartSwitches({ card, view }: { card: CatalogCard; view: 'browse'
       <Button
         aria-controls={listId}
         aria-expanded={open}
-        className="h-auto px-0 text-[0.68rem]"
+        className="h-auto px-0 text-small-print"
         onClick={() => setOpen(value => !value)}
         size="xs"
         variant="text"
@@ -114,7 +114,7 @@ export function PartSwitches({ card, view }: { card: CatalogCard; view: 'browse'
       {open && (
         <div id={listId}>
           {parts[0].packageOff && (
-            <p className="text-[0.68rem] text-(--ui-text-tertiary)" data-slot="athena-catalog-parts-off">
+            <p className="text-small-print text-(--ui-text-tertiary)" data-slot="athena-catalog-parts-off">
               {entry.title} is off, so its sources are off too. Turn it on to use them.
             </p>
           )}
@@ -125,7 +125,7 @@ export function PartSwitches({ card, view }: { card: CatalogCard; view: 'browse'
           </ul>
           {note && (
             <p
-              className="text-[0.68rem] text-(--ui-text-secondary)"
+              className="text-small-print text-(--ui-text-secondary)"
               data-slot="athena-catalog-parts-note"
               role="status"
             >

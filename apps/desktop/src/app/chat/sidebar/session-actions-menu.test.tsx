@@ -12,6 +12,7 @@ afterEach(cleanup)
 // a broken asChild composition on the kebab trigger fails here — the menu
 // must still open on click.
 
+vi.mock('@/athena/folders/chat-project-item', () => ({ ChatProjectItem: () => null }))
 vi.mock('@/components/pane-shell/tree/store', () => ({
   closeAllTreeTabs: vi.fn(),
   closeOtherTreeTabs: vi.fn(),
@@ -112,6 +113,7 @@ vi.mock('@/store/windows', () => ({
   canOpenSessionInTerminal: () => false,
   canOpenSessionWindow: () => false,
   isBrowserWindow: () => false,
+  isHudWindow: () => false,
   isSecondaryWindow: () => false,
   openSessionInNewWindow: vi.fn(),
   openSessionInTerminal: vi.fn()

@@ -1,0 +1,106 @@
+/* Corners, outlines and button sizes (F37 slice 02). Most corners follow --radius-scalar: 5px on rows, 6px on cards and
+   menus. Buttons and fields fix their own radius in button.tsx and control.ts. Only a corner or a size the primitive
+   drew itself is changed: a call site's `rounded-full` or `rounded-none` takes the class away, so pills stay round. */
+:root[data-athena-look] {
+  --radius-scalar: 0.5;
+}
+
+:root[data-athena-look]
+  :is([data-size][data-variant][class~='rounded-[2.5px]'], .desktop-input-chrome[class~='rounded-[2.5px]']) {
+  border-radius: 8px;
+}
+
+:root[data-athena-look] [data-size][data-variant][class~='rounded-[4px]'] {
+  border-radius: 7px;
+}
+
+/* The small ones, 23px high. */
+:root[data-athena-look]
+  :is([data-size='xs'][data-variant], .desktop-input-chrome[class~='py-0.5'])[class~='rounded-[2.5px]'] {
+  border-radius: 6px;
+}
+
+/* A page's and a dialog's own buttons: 32px high, 13px words, 17px icons. */
+:root[data-athena-look]
+  [data-variant]:is(
+    [data-size='default'][class~='px-3'],
+    [data-size='lg'][class~='px-5'],
+    :is([data-slot='dialog-footer'], [data-slot='athena-page-sections']) [data-size='sm'][class~='px-2.5']
+  ) {
+  padding: 0.375rem 0.8125rem;
+  font-size: 0.8125rem;
+  gap: 0.4375rem;
+  line-height: 1.25rem;
+}
+
+:root[data-athena-look] [data-slot='athena-page-sections'] [data-size='sm'][data-variant='ghost'][class~='px-2.5'] {
+  padding-inline: 0.5rem;
+}
+
+:root[data-athena-look]
+  [data-variant]:is([data-size='default'], [data-size='lg'])
+  svg:not([class*='size-']):not(.animate-spin) {
+  width: 1.0625rem;
+  height: 1.0625rem;
+}
+
+/* A field is a soft box with the look's line, which it changes for the ring's colour while it is used. */
+:root[data-athena-look] .desktop-input-chrome {
+  --dt-input-inset: none;
+  background: var(--ui-bg-quaternary);
+}
+
+:root[data-athena-look]
+  .desktop-input-chrome:not(:hover, :focus, :focus-within, [data-state='open'], [aria-invalid='true']) {
+  border-color: var(--ui-stroke-tertiary);
+}
+
+:root[data-athena-look] .tabler-icon {
+  stroke-width: 1.6;
+}
+
+/* Joined controls keep the ends that meet square. */
+:root[data-athena-look] [data-size][data-variant][class~='rounded-r-none'] {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+:root[data-athena-look] [data-size][data-variant][class~='rounded-l-none'] {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+/* The button inside a field's right end: the field's corner less its 1px line. */
+:root[data-athena-look] [data-size][data-variant][class~='rounded-r-[2px]'] {
+  border-start-end-radius: 7px;
+  border-end-end-radius: 7px;
+}
+
+/* The boxed search field, a full pill without the look. */
+:root[data-athena-look] [data-slot='search-field'][data-variant='box'] {
+  border-radius: 8px;
+}
+
+/* The pages that open over the app. */
+:root[data-athena-look] [data-overlay-surface] [data-glass-raised] {
+  border-radius: 12px;
+}
+
+/* The quiet button and the outline one are a soft fill, a shade stronger in dark mode. Its line goes through Tailwind's own variable, so the focus ring next to it in
+   `box-shadow` stays. */
+:root[data-athena-look] [data-size][data-variant='outline'] {
+  --tw-shadow: 0 0 #0000;
+}
+
+:root[data-athena-look]
+  [data-size]:is(
+    [data-variant='outline'][class~='bg-transparent'],
+    [data-variant='secondary'][class~='bg-(--ui-bg-quaternary)']
+  ):not(:hover) {
+  background-color: var(--athena-button);
+}
+
+/* At 50% the ring is under 3:1 on white. */
+:root[data-athena-look] [data-size][data-variant]:focus-visible {
+  --tw-ring-color: color-mix(in srgb, var(--dt-ring) 75%, transparent);
+}

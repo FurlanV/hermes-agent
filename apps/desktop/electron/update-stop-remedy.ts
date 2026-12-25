@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { brandText } from './athena/brand-text'
+import { brandText, chatText } from './athena/brand-text'
 
 /** The closed token set `hermes_cli.update_receipt.record_stop_reason` records. */
 const STOP_CLASS_TOKEN = /^[a-z][a-z0-9_]{0,39}$/
@@ -92,7 +92,8 @@ const STOP_EXPLANATIONS: Record<string, UpdateStopExplanation> = {
     message: brandText('Hermes kept your install: the offered release is older than it'),
     detail:
       'The updater refused to move this install back to the release it offered, because that release predates the ' +
-      'gateway runtime your session stores already use. Downgrading is unsupported, and nothing was changed: you are ' +
+      chatText('gateway runtime your session stores already use. ') +
+      'Downgrading is unsupported, and nothing was changed: you are ' +
       'still on the version you had.\n\n' +
       'To follow this checkout instead of the release channel, run `hermes update --set-channel main`, or pick a ' +
       `channel in About ▸ Updates.\n\n${UPDATES_GUIDE}`

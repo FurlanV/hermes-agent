@@ -997,6 +997,240 @@
       }
     },
     {
+      "name": "folders.check",
+      "summary": "Where folders.create would put a new project's folder, and what it would do there. Makes nothing.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersCheckParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersCheckResult"
+        }
+      }
+    },
+    {
+      "name": "folders.create",
+      "summary": "Make a project with its folder: a new directory under the folders location, or the folder at path. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersCreateParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersCreateResult"
+        }
+      }
+    },
+    {
+      "name": "folders.delete",
+      "summary": "Delete a managed folder. With delete_files, once its disk folder is checked (only the directory Athena made under the location it was made in; anything else is refused before any chat is touched): its chats (an open one is closed, then each is deleted as session.delete does), then the disk folder.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersDeleteParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersDeleteResult"
+        }
+      }
+    },
+    {
+      "name": "folders.files.add",
+      "summary": "Copy files and directories into a managed folder's files/, never replacing or merging into one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesAddParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesAddResult"
+        }
+      }
+    },
+    {
+      "name": "folders.files.list",
+      "summary": "A managed folder's files and whether its disk folder is there. Makes files/ again when only it is missing; never makes the disk folder.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesResult"
+        }
+      }
+    },
+    {
+      "name": "folders.files.remove",
+      "summary": "Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063), and so is every file of a folder with had_files.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesRemoveParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesResult"
+        }
+      }
+    },
+    {
+      "name": "folders.instructions.get",
+      "summary": "A managed folder's instructions, from the project store (never read back from the context file).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersInstructionsResult"
+        }
+      }
+    },
+    {
+      "name": "folders.instructions.set",
+      "summary": "Store a managed folder's instructions and write its context file again; open chats keep their prompt. Refused (5063) when too long (data.reason instructions_too_long) or when hermes would drop the whole context file for them (data.reason instructions_blocked, data.findings, data.line: the first line that matches on its own).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersInstructionsSetParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersInstructionsResult"
+        }
+      }
+    },
+    {
+      "name": "folders.list",
+      "summary": "The folder of every project of the profile that has one, oldest project first.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/ProfileParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersListResult"
+        }
+      }
+    },
+    {
+      "name": "folders.location",
+      "summary": "\"Where project folders are kept\": the location new folders are made in, and who set it.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/ProfileParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersLocationInfo"
+        }
+      }
+    },
+    {
+      "name": "folders.prepare",
+      "summary": "Before a chat moves into a managed folder (F18 slice 32): look at files/ (as folders.files.list does) and write the folder's context file again, so the prompt hermes builds at the chat's next turn reads it as it is now. Answers as folders.files.list; status missing when the disk folder is gone.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersFilesResult"
+        }
+      }
+    },
+    {
+      "name": "folders.set_location",
+      "summary": "Store the user's \"Where project folders are kept\"; refused (5063) when it is not a full path or an administrator locked it.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersSetLocationParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FoldersLocationInfo"
+        }
+      }
+    },
+    {
+      "name": "folders.update",
+      "summary": "projects.update (the name and look of any project), then, for a managed folder, its context file (.hermes.md) written again with the new name. The disk folder is never renamed or moved, so the folder's chats stay with it. An unknown project answers 5063.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/ProjectsUpdateParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ProjectResult"
+        }
+      }
+    },
+    {
       "name": "free_tier.ack_notice",
       "summary": "Mark the one-time availability notice as shown on the free-tier identity.",
       "params": [
@@ -2181,6 +2415,132 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/OnboardingRunStateResult"
+        }
+      }
+    },
+    {
+      "name": "overview.forget_chat",
+      "summary": "Before a chat is deleted: how many lines Athena wrote from that chat alone, in any project's overview, and with remove, remove them.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/OverviewForgetChatParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OverviewForgetChatResult"
+        }
+      }
+    },
+    {
+      "name": "overview.get",
+      "summary": "A project's overview (Athena, F37 slice 28), from the project store: what the user wrote, what Athena wrote from the project's chats, and whether it writes.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OverviewResult"
+        }
+      }
+    },
+    {
+      "name": "overview.pause",
+      "summary": "Whether Athena keeps this project's overview up to date. Paused, no model is asked for it; what is written stays, and chats are still told it.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/OverviewPauseParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OverviewResult"
+        }
+      }
+    },
+    {
+      "name": "overview.read_earlier",
+      "summary": "Read the project's earlier chats too, from their beginning, in the background (writer.working).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/FoldersFilesParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OverviewResult"
+        }
+      }
+    },
+    {
+      "name": "overview.set",
+      "summary": "Store a project's overview, all four sections at once; a chat of the project is told with its next message. A line whose text did not change stays as it is; any other is the user's from then on. Refused (5063) with data.section when a line is over 500 characters (data.reason overview_too_long) or a section has over 10 lines (overview_too_many).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/OverviewSetParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OverviewResult"
+        }
+      }
+    },
+    {
+      "name": "overview.suggestion",
+      "summary": "Accept or dismiss what Athena suggests for a line of the user's. An accepted text is the user's line. A dismissed one does not come back from what was said before. Refused (5063, data.reason overview_no_suggestion) when it is gone.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/OverviewSuggestionParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OverviewResult"
+        }
+      }
+    },
+    {
+      "name": "overview.undo",
+      "summary": "Take back Athena's last update of a project's overview. A line the user changed since stays as the user left it. Refused (5063, data.reason overview_not_last) when it is no longer the last one.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/OverviewUndoParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OverviewResult"
         }
       }
     },
@@ -19192,6 +19552,790 @@
         "title": "FileAttachResult",
         "type": "object"
       },
+      "FolderFailedCopy": {
+        "additionalProperties": false,
+        "description": "A source that was not added: its name, the path given, and why (``not found``, a disk error, ...).",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "reason"
+        ],
+        "title": "FolderFailedCopy",
+        "type": "object"
+      },
+      "FolderFileInfo": {
+        "additionalProperties": false,
+        "description": "``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``. ``text``\nonly for a document (PDF, Word, ...), and only in an Athena install with row F18 on.",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "number"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FolderTextInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "size",
+          "modified"
+        ],
+        "title": "FolderFileInfo",
+        "type": "object"
+      },
+      "FolderTextInfo": {
+        "additionalProperties": false,
+        "description": "A document's markdown copy (F18 slice 15, ``hermes_cli/athena_folder_texts.py::text_info``). ``status``:\n``converting`` (queued or running, in the background), ``ready`` (``markdown``: the copy's path from the disk\nfolder), ``failed`` (no copy; ``reason`` says why) or ``waiting`` (not converted yet).",
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Markdown"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "no_text_pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "No Text Pages"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "FolderTextInfo",
+        "type": "object"
+      },
+      "FoldersCheckParams": {
+        "additionalProperties": false,
+        "description": "``name``: the new project's. ``path``: the folder the user typed or picked; without it, the one the backend would\nmake for ``name``.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          }
+        },
+        "title": "FoldersCheckParams",
+        "type": "object"
+      },
+      "FoldersCheckResult": {
+        "additionalProperties": false,
+        "description": "``state``: ``new``, ``empty`` or ``files`` (``ok``), else why not: ``project``, ``too_high``, ``athena``,\n``not_full``, ``not_a_folder``, ``bad_name``, ``unwritable``, ``location_unwritable``, ``location_locked``, or\n``no_name`` (nothing to check yet). ``line`` says it to the user. ``path``: the folder as the user reads it.\n``location``, ``location_path``, ``locked``: as ``folders.location``.",
+        "properties": {
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "location_path": {
+            "title": "Location Path",
+            "type": "string"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "ok",
+          "path",
+          "line",
+          "location",
+          "location_path",
+          "locked"
+        ],
+        "title": "FoldersCheckResult",
+        "type": "object"
+      },
+      "FoldersCreateParams": {
+        "additionalProperties": false,
+        "description": "The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one\nfolder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` /\n``board_slug`` are refused (5063). ``path`` is the project's folder itself, new or there already, as\n``folders.check`` judges it (data.reason ``path_<state>`` when it is refused). Without it the backend names a new\nfolder under ``location`` or the setting. An administrator's lock refuses both.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Icon"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Color"
+          },
+          "use": {
+            "default": false,
+            "title": "Use",
+            "type": "boolean"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Location"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          },
+          "folders": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folders"
+          },
+          "primary_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Primary Path"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Slug"
+          },
+          "board_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Board Slug"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FoldersCreateParams",
+        "type": "object"
+      },
+      "FoldersCreateResult": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ProjectInfo"
+          },
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          }
+        },
+        "required": [
+          "project",
+          "folder"
+        ],
+        "title": "FoldersCreateResult",
+        "type": "object"
+      },
+      "FoldersDeleteParams": {
+        "additionalProperties": false,
+        "description": "``delete_files``: also delete the disk folder Athena made and the folder's chats. Without it only the\nproject goes; the disk folder and the chats stay (the chats then show under Home).",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "delete_files": {
+            "default": false,
+            "title": "Delete Files",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FoldersDeleteParams",
+        "type": "object"
+      },
+      "FoldersDeleteResult": {
+        "additionalProperties": false,
+        "description": "``projects.delete``'s payload, plus what was deleted.",
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectInfo"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "active_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Active Id"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "string"
+          },
+          "deleted_sessions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted Sessions",
+            "type": "array"
+          },
+          "removed_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Removed Path"
+          }
+        },
+        "required": [
+          "projects",
+          "deleted",
+          "deleted_sessions"
+        ],
+        "title": "FoldersDeleteResult",
+        "type": "object"
+      },
+      "FoldersFilesAddParams": {
+        "additionalProperties": false,
+        "description": "``paths``: full paths on the backend's machine (the Desktop's own: a local gateway). A directory is copied\nwith its sub-folders.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paths",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "paths"
+        ],
+        "title": "FoldersFilesAddParams",
+        "type": "object"
+      },
+      "FoldersFilesAddResult": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileInfo"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "more": {
+            "default": false,
+            "title": "More",
+            "type": "boolean"
+          },
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileInfo"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFailedCopy"
+            },
+            "title": "Failed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder",
+          "status",
+          "files",
+          "added",
+          "failed"
+        ],
+        "title": "FoldersFilesAddResult",
+        "type": "object"
+      },
+      "FoldersFilesParams": {
+        "additionalProperties": false,
+        "description": "``id``: the project's id. A project with no folder is refused.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FoldersFilesParams",
+        "type": "object"
+      },
+      "FoldersFilesRemoveParams": {
+        "additionalProperties": false,
+        "description": "``path``: the file's path from ``files/``, as listed.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ],
+        "title": "FoldersFilesRemoveParams",
+        "type": "object"
+      },
+      "FoldersFilesResult": {
+        "additionalProperties": false,
+        "description": "``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``:\nevery file under ``files/``, sub-folders included, each with its path from there; hidden files and links\nleading outside are left out. For a folder with ``had_files``: the folder's own files, and ``more`` when only the\nfirst of them are listed.",
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FolderFileInfo"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "more": {
+            "default": false,
+            "title": "More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder",
+          "status",
+          "files"
+        ],
+        "title": "FoldersFilesResult",
+        "type": "object"
+      },
+      "FoldersInstructionsResult": {
+        "additionalProperties": false,
+        "description": "``instructions``: the stored text (``\"\"`` when none). ``refused``: the pattern ids hermes's context scan matches\nin it now; empty unless the text was stored before hermes's patterns changed (the context file then leaves it out).",
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "refused": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder",
+          "instructions",
+          "refused"
+        ],
+        "title": "FoldersInstructionsResult",
+        "type": "object"
+      },
+      "FoldersInstructionsSetParams": {
+        "additionalProperties": false,
+        "description": "``instructions``: the new text; empty removes it. At most 4,000 characters.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instructions"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FoldersInstructionsSetParams",
+        "type": "object"
+      },
+      "FoldersListResult": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedFolderInfo"
+            },
+            "title": "Folders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "FoldersListResult",
+        "type": "object"
+      },
+      "FoldersLocationInfo": {
+        "additionalProperties": false,
+        "description": "``hermes_cli/athena_folders_location.py::FoldersLocation.to_dict``: where new folders are made.",
+        "properties": {
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "default": {
+            "type": "string",
+            "title": "Default"
+          },
+          "setting": {
+            "title": "Setting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "path",
+          "source",
+          "locked",
+          "default",
+          "setting"
+        ],
+        "title": "FoldersLocationInfo",
+        "type": "object"
+      },
+      "FoldersSetLocationParams": {
+        "additionalProperties": false,
+        "description": "``location`` ``null`` or empty: back to the default. Must be a full path once ``~`` is expanded.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Location"
+          }
+        },
+        "title": "FoldersSetLocationParams",
+        "type": "object"
+      },
       "ForeignSessionRow": {
         "additionalProperties": false,
         "description": "``hermes_cli/foreign_sessions_browser.py::list_foreign_sessions`` \u2014 ``id`` is an opaque\nhandle, never a path.",
@@ -23730,6 +24874,41 @@
         "title": "MachineInfo",
         "type": "object"
       },
+      "ManagedFolderInfo": {
+        "additionalProperties": false,
+        "description": "``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one project's folder. ``had_files``: Athena did not\nmake it, so it writes nothing there but the files the user adds, and removes nothing (F37 slice 32).",
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "had_files": {
+            "title": "Had Files",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "project_id",
+          "path",
+          "location",
+          "created_at",
+          "had_files"
+        ],
+        "title": "ManagedFolderInfo",
+        "type": "object"
+      },
       "McpCatalogEntry": {
         "additionalProperties": false,
         "properties": {
@@ -26603,6 +27782,631 @@
           }
         },
         "title": "OptionalProjectResult",
+        "type": "object"
+      },
+      "OverviewForgetChatParams": {
+        "additionalProperties": false,
+        "description": "``remove``: false only counts.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "remove": {
+            "default": false,
+            "title": "Remove",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "OverviewForgetChatParams",
+        "type": "object"
+      },
+      "OverviewForgetChatResult": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "OverviewForgetChatResult",
+        "type": "object"
+      },
+      "OverviewLine": {
+        "additionalProperties": false,
+        "description": "``owner``: ``user`` for a line the user wrote or changed, which Athena never touches. ``places``: the HPC or\nExpedition, when what the line says came from there. ``changed``: Athena's last update wrote or changed it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "owner": {
+            "enum": [
+              "user",
+              "athena"
+            ],
+            "title": "Owner",
+            "type": "string"
+          },
+          "places": {
+            "items": {
+              "enum": [
+                "hpc",
+                "expedition"
+              ],
+              "type": "string"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "owner",
+          "places",
+          "sources",
+          "changed",
+          "suggestion"
+        ],
+        "title": "OverviewLine",
+        "type": "object"
+      },
+      "OverviewPauseParams": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "paused"
+        ],
+        "title": "OverviewPauseParams",
+        "type": "object"
+      },
+      "OverviewResult": {
+        "additionalProperties": false,
+        "description": "A project's overview, each section's lines in their order. ``updated_at``: when it last changed, in seconds;\nnull for a project without one. ``update``: null when Athena wrote nothing, or its last update was undone.",
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "question": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLine"
+            },
+            "title": "Question",
+            "type": "array"
+          },
+          "now": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLine"
+            },
+            "title": "Now",
+            "type": "array"
+          },
+          "decided": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLine"
+            },
+            "title": "Decided",
+            "type": "array"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLine"
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "writer": {
+            "$ref": "#/components/schemas/OverviewWriter"
+          }
+        },
+        "required": [
+          "folder",
+          "question",
+          "now",
+          "decided",
+          "open",
+          "updated_at",
+          "update",
+          "writer"
+        ],
+        "title": "OverviewResult",
+        "type": "object"
+      },
+      "OverviewSections": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewText"
+            },
+            "title": "Question",
+            "type": "array"
+          },
+          "now": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewText"
+            },
+            "title": "Now",
+            "type": "array"
+          },
+          "decided": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewText"
+            },
+            "title": "Decided",
+            "type": "array"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewText"
+            },
+            "title": "Open",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question",
+          "now",
+          "decided",
+          "open"
+        ],
+        "title": "OverviewSections",
+        "type": "object"
+      },
+      "OverviewSeen": {
+        "additionalProperties": false,
+        "description": "A line as it was when the editor opened.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "OverviewSeen",
+        "type": "object"
+      },
+      "OverviewSetParams": {
+        "additionalProperties": false,
+        "description": "``sections``: every line of the overview, in order. Empty and repeated lines are left out. ``seen``: every line\nthe editor opened with. A line Athena wrote or changed since then stays as Athena left it, unless the user changed\nit too; one that was seen and is no longer in ``sections`` was deleted by the user.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/OverviewSections"
+          },
+          "seen": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewSeen"
+            },
+            "title": "Seen",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "sections",
+          "seen"
+        ],
+        "title": "OverviewSetParams",
+        "type": "object"
+      },
+      "OverviewSource": {
+        "additionalProperties": false,
+        "description": "Where a line comes from. ``chat``: a message of the chat ``session_id`` (``title``). ``file``: what that chat\nread at ``path`` (a file's path or a page's address). ``user``: the user wrote it here. ``quote``: the words it\nrests on; null once the chat is deleted (``gone``).",
+        "properties": {
+          "kind": {
+            "enum": [
+              "user",
+              "chat",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Quote"
+          },
+          "gone": {
+            "default": false,
+            "title": "Gone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "OverviewSource",
+        "type": "object"
+      },
+      "OverviewSuggestion": {
+        "additionalProperties": false,
+        "description": "What Athena would do with a line of the user's, which it never changes itself: ``replace`` it with ``text``, or\n``remove`` it (``text`` is ``\"\"``).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "replace",
+              "remove"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "places": {
+            "items": {
+              "enum": [
+                "hpc",
+                "expedition"
+              ],
+              "type": "string"
+            },
+            "title": "Places",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "sources",
+          "places"
+        ],
+        "title": "OverviewSuggestion",
+        "type": "object"
+      },
+      "OverviewSuggestionParams": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "suggestion": {
+            "title": "Suggestion",
+            "type": "integer"
+          },
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "suggestion",
+          "accept"
+        ],
+        "title": "OverviewSuggestionParams",
+        "type": "object"
+      },
+      "OverviewText": {
+        "additionalProperties": false,
+        "description": "One line as the editor has it. ``id``: the line it was, null for a new one.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "OverviewText",
+        "type": "object"
+      },
+      "OverviewUndoParams": {
+        "additionalProperties": false,
+        "description": "``update``: the update the page showed (``OverviewUpdate.id``).",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "update": {
+            "title": "Update",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "update"
+        ],
+        "title": "OverviewUndoParams",
+        "type": "object"
+      },
+      "OverviewUpdate": {
+        "additionalProperties": false,
+        "description": "The last thing Athena wrote by itself, which ``overview.undo`` takes back: ``at`` in seconds, how many lines it\nchanged, the chat it read, and the lines it took away.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "at": {
+            "title": "At",
+            "type": "integer"
+          },
+          "changes": {
+            "title": "Changes",
+            "type": "integer"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "changes",
+          "session_id",
+          "title",
+          "removed"
+        ],
+        "title": "OverviewUpdate",
+        "type": "object"
+      },
+      "OverviewWriter": {
+        "additionalProperties": false,
+        "description": "``state``: ``on``; ``paused`` by the user; ``off``: the administrator chose no model for it; ``waiting``: none\nof the chosen models can be reached now (a local model while the HPC is not connected). ``working``: Athena is\nreading a chat of this project now. ``earlier_chats``: chats with something Athena did not read, from before or from\na pause; only ``overview.read_earlier`` reads it. ``left_out``: chats no chosen model may read (they used the HPC or\nExpedition).",
+        "properties": {
+          "state": {
+            "enum": [
+              "on",
+              "paused",
+              "off",
+              "waiting"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "working": {
+            "title": "Working",
+            "type": "boolean"
+          },
+          "earlier_chats": {
+            "title": "Earlier Chats",
+            "type": "integer"
+          },
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "working",
+          "earlier_chats",
+          "left_out"
+        ],
+        "title": "OverviewWriter",
         "type": "object"
       },
       "PaneRevealPayload": {

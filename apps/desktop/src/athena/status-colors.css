@@ -1,0 +1,51 @@
+/* The status colours of Athena's pages (F37): a text colour for each status, and a soft fill to put it on.
+   Always defined. With the look off they stay close to the amber and emerald the pages had.
+   Each text colour is at least 4.5:1 on its own fill and on the page (status-colors.test.tsx). Use them with an icon
+   or a word, never alone: `text-(--status-danger) bg-(--status-danger-soft)`. */
+:root {
+  --status-success: #047857;
+  --status-success-soft: color-mix(in srgb, #10b981 10%, transparent);
+  --status-warning: #a84a08;
+  --status-warning-soft: color-mix(in srgb, #f59e0b 10%, transparent);
+  --status-danger: var(--dt-destructive);
+  --status-danger-soft: color-mix(in srgb, var(--dt-destructive) 8%, transparent);
+  /* Running. */
+  --status-info: #005ba8;
+  --status-info-soft: color-mix(in srgb, #0077d4 10%, transparent);
+  /* Over, and neither good nor bad: cancelled. */
+  --status-neutral: #4a5a6b;
+  --status-neutral-soft: color-mix(in srgb, #4a5a6b 10%, transparent);
+}
+
+:root.dark {
+  --status-success: #34d399;
+  --status-warning: #fbbf24;
+  --status-info: #5cc8f5;
+  --status-info-soft: color-mix(in srgb, #5cc8f5 15%, transparent);
+  --status-neutral: #b3c1cf;
+  --status-neutral-soft: color-mix(in srgb, #b3c1cf 13%, transparent);
+}
+
+:root[data-athena-look] {
+  --status-success: #157a52;
+  --status-success-soft: #e5f4ed;
+  --status-warning: #855800;
+  --status-warning-soft: #fdf3dc;
+  --status-danger: #b3261e;
+  --status-danger-soft: #fceceb;
+  --status-info-soft: #e8f1f9;
+  /* Hermes asks for these two with a fallback and never defines them. */
+  --ui-warning: var(--status-warning);
+  --ui-danger: var(--status-danger);
+}
+
+:root.dark[data-athena-look] {
+  --status-success: #5ed3a2;
+  --status-success-soft: #123b33;
+  --status-warning: #f0c264;
+  --status-warning-soft: #3a3020;
+  --status-danger: #ff9a93;
+  --status-danger-soft: #40232b;
+  --status-info: #2cc0ea;
+  --status-info-soft: #143653;
+}

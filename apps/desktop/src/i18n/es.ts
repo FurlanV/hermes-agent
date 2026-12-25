@@ -1030,6 +1030,7 @@ export const esOverrides = {
       tabStripTitle: 'Barra de pestañas',
       tabStripDesc:
         'Muestra pestañas encima de una zona. Auto las oculta si hay un solo panel, salvo que haya otra zona de chat o de mosaico abierta.',
+      tabStripNotChats: 'Un chat muestra siempre su nombre en su lugar.',
       tabStripAuto: 'Auto',
       tabStripAlways: 'Siempre',
       tabStripNever: 'Nunca',
@@ -4892,6 +4893,8 @@ export const esOverrides = {
     notExpressible: 'esta disposición se entrelaza (en molinete) y aún no puede expresarse como divisiones anidadas',
     zoneCount: count => `${count} zonas`,
     tabCount: count => `${count} pestañas`,
+    openCount: count => `${count} abiertos`,
+    closeItem: title => `Cerrar ${title}`,
     tabActions: title => `Acciones de ${title}`
   },
   contextMenu: {

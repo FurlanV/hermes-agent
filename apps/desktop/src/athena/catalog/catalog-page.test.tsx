@@ -209,7 +209,6 @@ describe('the Capabilities page', { timeout: 30_000 }, () => {
     expect(within(screen.getByRole('region', { name: 'Workspace' })).getByText('Files')).toBeTruthy()
 
     const literature = card('literature-search')!
-    expect(within(literature).getByText(`v${BUNDLED_CATALOG.entries['literature-search'].version}`)).toBeTruthy()
     expect(within(literature).getByText("Search the web and read web pages, through Athena's own search service.")).toBeTruthy()
     expect(within(literature).getByText('Sends: search terms to the hospital search service')).toBeTruthy()
     expect(within(literature).getByRole('switch', { name: 'Web search' }).getAttribute('aria-checked')).toBe('true')
@@ -261,7 +260,8 @@ describe('the Capabilities page', { timeout: 30_000 }, () => {
     await renderPage(config(RESEARCHER_TOOLS))
     const literature = card('literature-search')!
 
-    fireEvent.click(within(literature).getByRole('button', { name: 'Details' }))
+    fireEvent.click(within(literature).getByRole('button', { name: 'Web search' }))
+    expect(within(literature).getByText(BUNDLED_CATALOG.entries['literature-search'].version)).toBeTruthy()
     expect(within(literature).getByText('web_search, web_extract')).toBeTruthy()
     expect(within(literature).getByText(/Egress limited to SearXNG/)).toBeTruthy()
     expect(within(literature).getByText('searxng.athena.internal')).toBeTruthy()
@@ -389,7 +389,7 @@ describe('the Capabilities page', { timeout: 30_000 }, () => {
   test('nothing on the page can add, install or import a tool or a skill', async () => {
     fakeBridge()
     await renderPage(config(RESEARCHER_TOOLS))
-    fireEvent.click(await screen.findByRole('button', { name: /Learned skills/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Learned skills \(/ }))
     await screen.findByRole('button', { name: 'View tidy-redcap-export' })
 
     const controls = [...document.querySelectorAll<HTMLElement>('button, a, [role="button"], [role="menuitem"]')]

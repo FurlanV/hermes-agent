@@ -25,7 +25,8 @@ vi.mock('@/store/session-states', () => ({
   setSessionTileWorkspaceScope: (...args: unknown[]) => setSessionTileWorkspaceScope(...args)
 }))
 
-vi.mock('@/store/windows', () => ({
+vi.mock('@/store/windows', async original => ({
+  ...(await original<Record<string, unknown>>()),
   canOpenSessionWindow: () => canOpenSessionWindow(),
   openSessionInNewWindow: (...args: unknown[]) => openSessionInNewWindow(...args)
 }))
@@ -35,10 +36,15 @@ vi.mock('./routes', () => ({
   sessionRoute: (id: string) => `/c/${encodeURIComponent(id)}`
 }))
 
+import { $clientConfig } from '@/athena/managed/client-config'
+import { managedSnapshot } from '@/athena/managed/managed-models-fixture'
 import { $activeSessionId, $selectedStoredSessionId, $sessionResumeRequest } from '@/store/session'
 import { _resetUserSessionOpenForTests, currentUserSessionOpen } from '@/store/session-open-intent'
 
 import { openSession, openSessionFromPicker, openSessionIntentFromModifiers } from './open-session'
+
+// Hermes' own tabs: Athena has one chat in front (F37b).
+beforeEach(() => $clientConfig.set({ ...managedSnapshot([]), variant: 'stock' }))
 
 describe('openSessionIntentFromModifiers', () => {
   it('defaults to in-place', () => {

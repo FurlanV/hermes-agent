@@ -4,6 +4,8 @@ import { useState } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
 import { ModelMenuCloseContext } from '@/app/shell/model-menu-panel'
+import { effortWords } from '@/athena/look/effort-label'
+import { useAthenaLook } from '@/athena/look/look'
 import { useManagedReasoning } from '@/athena/managed/model-reasoning'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -42,6 +44,7 @@ export function ReasoningPill({ disabled, model }: { disabled: boolean; model: C
   const [open, setOpen] = useState(false)
   // Athena (F02 slice 23): `models.reasoning_control: off` turns the control off.
   const managed = useManagedReasoning(model.model)
+  const look = useAthenaLook()
 
   if (!model.reasoningMenuContent || model.supportsReasoning === false || managed?.state === 'off') {
     return null
@@ -52,6 +55,7 @@ export function ReasoningPill({ disabled, model }: { disabled: boolean; model: C
   // spells out the CLI's wording in the tooltip, so Ultra is never shown as a
   // distinct wire level the route does not have (#61634).
   const clamp = reasoningEffortClamp(effort, reasoningEffortWire)
+
   // A model that takes no reasoning (only `none` in the config) reads as Off, whatever the session level says.
   const label =
     managed?.state === 'unavailable' ? reasoningEffortLabel('none') : reasoningEffortLabel(effort, reasoningEffortWire)
@@ -63,6 +67,9 @@ export function ReasoningPill({ disabled, model }: { disabled: boolean; model: C
     : clamp
       ? `${copy.effort}: ${copy[clamp.effort]} (${copy.sendsOnRoute(copy[clamp.wire])})`
       : `${copy.effort}: ${label}`
+
+  // Athena (F37): the level in words. A clamped pick keeps both ends.
+  const words = look && !clamp && managed?.state !== 'unavailable' ? effortWords(effort, copy) : null
 
   // Closing the menu ends its claim on the keyboard: Radix restores focus to
   // this pill (a toolbar button), so without the release the Enter that
@@ -87,7 +94,7 @@ export function ReasoningPill({ disabled, model }: { disabled: boolean; model: C
             type="button"
             variant="ghost"
           >
-            {pending ? <GlyphSpinner className="opacity-50" spinner="braille" /> : <span>{label}</span>}
+            {pending ? <GlyphSpinner className="opacity-50" spinner="braille" /> : <span>{words ?? label}</span>}
             <ChevronDown className="size-2.5 shrink-0 opacity-50" />
           </Button>
         </DropdownMenuTrigger>

@@ -1,5 +1,6 @@
 import { type MutableRefObject, useCallback } from 'react'
 
+import { afterFolderMoveCheck } from '@/athena/folders/move-words'
 import { translateNow, useI18n } from '@/i18n'
 import { notify, notifyError } from '@/store/notifications'
 import {
@@ -106,10 +107,12 @@ export function useCwdActions({ activeSessionIdRef, onSessionRuntimeInfo, reques
       }
 
       try {
-        const info = await requestGateway<SessionRuntimeInfo>('session.cwd.set', {
-          session_id: sessionId,
-          cwd: trimmed
-        })
+        const info = await afterFolderMoveCheck(trimmed, () =>
+          requestGateway<SessionRuntimeInfo>('session.cwd.set', {
+            session_id: sessionId,
+            cwd: trimmed
+          })
+        )
 
         if (primary) {
           setCurrentCwd(info.cwd || trimmed)

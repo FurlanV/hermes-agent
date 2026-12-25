@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react'
 
 import { ListRow } from '@/app/settings/primitives'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 import { hpcClusterJobs } from './hpc-cluster'
 
@@ -36,6 +37,8 @@ export const HPC_ATHENA_JOBS = {
 
 export interface HpcAthenaJobsRowProps {
   className?: string
+  /** One line, and none while there is nothing to cancel or to say (the HPC page in the Athena look). */
+  compact?: boolean
   /** Told after main cancelled: the list of jobs on the screen is out of date. */
   onCancelled?: () => void
   /** Whether main is signed in to the cluster; while it is not the row says so and asks nothing. */
@@ -50,6 +53,7 @@ export interface HpcAthenaJobsRowProps {
 /** The row. With no sign-in it says so. */
 export function HpcAthenaJobsRow({
   className = 'border-t border-(--ui-stroke-tertiary)',
+  compact = false,
   onCancelled,
   signedIn,
   watch
@@ -100,49 +104,68 @@ export function HpcAthenaJobsRow({
           ? HPC_ATHENA_JOBS.jobsCancelled(cancelled.n, count)
           : HPC_ATHENA_JOBS.jobsCount(count)
 
+  const action =
+    confirming && typeof count === 'number' ? (
+      <span className="flex items-center gap-2">
+        <Button disabled={busy} onClick={() => setConfirming(false)} size="sm" type="button" variant="ghost">
+          {HPC_ATHENA_JOBS.cancelJobsKeep}
+        </Button>
+        <Button
+          data-testid="athena-hpc-jobs-confirm"
+          disabled={busy}
+          onClick={() => void ask('cancel')}
+          size="sm"
+          type="button"
+          variant="destructive"
+        >
+          {HPC_ATHENA_JOBS.cancelJobsConfirm(count)}
+        </Button>
+      </span>
+    ) : (
+      <Button
+        data-testid="athena-hpc-jobs-cancel"
+        disabled={busy || !signedIn || typeof count !== 'number' || count === 0}
+        onClick={() => setConfirming(true)}
+        size="sm"
+        type="button"
+        variant={compact ? 'ghost' : 'outline'}
+      >
+        {HPC_ATHENA_JOBS.cancelJobs}
+      </Button>
+    )
+
+  const said = text ? (
+    <p
+      className={cn(
+        'text-label',
+        !compact && 'mt-1',
+        count === 'failed' ? 'text-destructive' : 'text-muted-foreground'
+      )}
+      data-testid="athena-hpc-jobs-count"
+      role={count === 'failed' ? 'alert' : 'status'}
+    >
+      {text}
+    </p>
+  ) : null
+
+  if (compact) {
+    const asks = typeof count === 'number' && count > 0
+
+    return asks || count === 'failed' || cancelled !== null ? (
+      <div className="grid gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          {said}
+          {asks ? action : null}
+        </div>
+        {confirming ? <p className="max-w-prose text-label text-muted-foreground">{HPC_ATHENA_JOBS.jobsHint}</p> : null}
+      </div>
+    ) : null
+  }
+
   return (
     <ListRow
-      action={
-        confirming && typeof count === 'number' ? (
-          <span className="flex items-center gap-2">
-            <Button disabled={busy} onClick={() => setConfirming(false)} size="sm" type="button" variant="ghost">
-              {HPC_ATHENA_JOBS.cancelJobsKeep}
-            </Button>
-            <Button
-              data-testid="athena-hpc-jobs-confirm"
-              disabled={busy}
-              onClick={() => void ask('cancel')}
-              size="sm"
-              type="button"
-              variant="destructive"
-            >
-              {HPC_ATHENA_JOBS.cancelJobsConfirm(count)}
-            </Button>
-          </span>
-        ) : (
-          <Button
-            data-testid="athena-hpc-jobs-cancel"
-            disabled={busy || !signedIn || typeof count !== 'number' || count === 0}
-            onClick={() => setConfirming(true)}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {HPC_ATHENA_JOBS.cancelJobs}
-          </Button>
-        )
-      }
-      below={
-        text ? (
-          <p
-            className={count === 'failed' ? 'mt-1 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}
-            data-testid="athena-hpc-jobs-count"
-            role={count === 'failed' ? 'alert' : 'status'}
-          >
-            {text}
-          </p>
-        ) : null
-      }
+      action={action}
+      below={said}
       className={className}
       description={HPC_ATHENA_JOBS.jobsHint}
       title={HPC_ATHENA_JOBS.jobs}

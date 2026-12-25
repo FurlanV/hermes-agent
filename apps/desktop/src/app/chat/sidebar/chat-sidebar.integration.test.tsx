@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { lookConfig } from '@/athena/look/look-fixture'
+import { $clientConfig } from '@/athena/managed/client-config'
 import { group, split } from '@/components/pane-shell/tree/model'
 import { $layoutTree, noteActiveTreeGroup } from '@/components/pane-shell/tree/store'
 import { SidebarProvider } from '@/components/ui/sidebar'
@@ -40,6 +42,10 @@ import { type AppView, ROUTES_AREA, SIDEBAR_NAV_AREA } from '../../routes'
 import { $gatewayGroupCollapsed } from './gateway-group-preferences'
 
 import { ChatSidebar } from './index'
+
+// Athena (F37): the panel as Hermes draws it. With the look: src/athena/look/nav.test.tsx and panel-search.test.tsx.
+beforeEach(() => $clientConfig.set({ ...lookConfig('off'), variant: 'stock' }))
+afterEach(() => $clientConfig.set(null))
 
 const noop = () => {}
 

@@ -2695,6 +2695,392 @@ each handler also asks row F20's flag.
     work while every operation of the socket answers `paused`. Stop then
     answers `no_command`: the pause already hung up the command.
 
+## Project folders (F18)
+
+Plan: okf `backlog/2026-12-03-project-folders`. Two feature rows, both keep
+(on by default), just before `P10` in `electron/athena/feature-registry.ts`
+(so `P10`, `F28`, `F27`, `F23`, `F19` and `F20` stay the last rows) and in
+athena's copy of `features.json`. Their names and entries are in
+`electron/athena/project-folders-types.ts`. Renderer code is in
+`src/athena/folders/`. A user reads "project" everywhere (F24 slice 02): the
+code's "Athena folder" is a project whose disk folder Athena made, and in the
+interface "folder" is only the folder on disk.
+
+- **Row `F18p`, Projects (slice 01).** Upstream's Projects as the fork ships
+  it, so an admin can switch it off per role. Entries: `rpc:projects.*`
+  (every project JSON-RPC, refused at the renderer's seam at the top of
+  `HermesGateway.request`), `rest:/api/profiles/projects/tree` (the
+  all-profiles tree), `pane:project-tree` (the sidebar's "Project"
+  grouping), `dialog:project` (the project dialog), `palette:project-*`
+  (the palette's Projects group) and `keybind:workspace.openFolder` (⌘O).
+  With the row off: the left panel lists chats by date (`$sidebarGrouping`
+  never answers `project`, the grouping menu and its cycle leave it out, and
+  a stored Project grouping falls back to the flat one); "New project" in
+  the blank panel is gone and `openProjectCreate` does nothing; File › Open
+  Folder… opens the folder in a chat and makes no project; an entered
+  project is left (`installProjectsGate`, from `managed/boot.ts`). Not this
+  row: `S102` (Settings › Sessions, the folder a new chat starts in), `S39`
+  and `S40` (Workspace), "Move to project" (`session.workspace.move`), and
+  the agent's `desktop_project` tool (athena's catalog entry
+  `desktop-projects`). The Electron menu item stays; it no longer makes a
+  project.
+- **Row `F18`, Project folders.** Athena's folders, built on `F18p`. Each
+  later slice lists its new entries under it. With it off, or in a stock
+  build, the left panel and the new-chat actions are upstream's.
+- **Grouped by folder by default (slice 06).** `folders/default-view.ts`.
+  The one-profile scope's Project flag
+  (`hermes.desktop.agentsGroupedByWorkspace`) is stored as a choice: `true`
+  or `false` once the user picks a grouping, absent until then. With no
+  choice the left panel groups by folder while `$foldersFirst`
+  (`$athenaFoldersOn`) holds, by date otherwise, so a config change flips
+  it live. A stored choice wins (a user who once picked date keeps date),
+  switching to date and back is remembered, and "Reset view" removes the
+  choice, so it goes back to folders and is not offered on a fresh
+  Profile. The all-profiles view keeps upstream's date default. Chats
+  outside any folder stay in upstream's "Home" group (the backend's
+  `__no_project__` bucket). Tests: `folders/default-view.test.ts` (a
+  restart is a fresh load of the store over the same localStorage).
+- **The switches** (`folders/gate.ts`): `$projectTreeOn`,
+  `projectDialogAllowed()` / `useProjectDialogAllowed()` (row `F18p`, from
+  the live feature filter: always true in a stock build and under the
+  `report` and `off` master switches), and `$athenaFoldersOn`,
+  `athenaFoldersActive()` / `useAthenaFolders()` (the Athena build, row
+  `F18`'s own flag, and Projects on).
+- **Create a folder by typing a name (slice 05).** Row `F18` lists
+  `rpc:folders.*`. In the Athena build with the row on, "New project" opens
+  `folders/folder-create-dialog.tsx` ("New project": a name, Create, and "Use
+  an existing folder"). While row `F37` is on, `folders/folder-new-dialog.tsx`
+  takes its place (F37 slice 32). `ProjectDialog` (upstream) renders it while
+  `useAthenaFolderCreate()`; "Use an existing folder"
+  (`chooseExistingFolder`) hands that open dialog to upstream's project
+  dialog with the typed name, which picks folders on disk as today. Create
+  is `createFolder(name)` (`folders/store.ts`): upstream's `createProject`
+  with `rpcMethod: 'folders.create'`, then `enterProject`, so the folder
+  shows in the left panel and a new chat starts in its disk folder. The
+  backend (fork, `hermes_cli/athena_folders.py` behind
+  `tui_gateway/methods_folders.py`) makes `<location>/<safe name>/` with
+  `files/` inside, never reusing a directory, registers the project with
+  it as primary path and records it in its own table
+  `athena_managed_folders`; `folders.list` answers the managed ones
+  (`$managedFolders`, `refreshManagedFolders()`, `isManagedFolder(id)`).
+  Names: `hermes_cli/athena_folder_names.py`. Tests:
+  `folders/folder-create.test.tsx`, and the fork's
+  `tests/hermes_cli/test_athena_folders.py`,
+  `test_athena_folder_names.py` and `tests/tui_gateway/test_folders_rpc.py`.
+- **Where folders are kept (slice 07).** Row `F18` lists
+  `settings-control:folders-location`. Settings › Sessions (its main view
+  and the "Default directory" subpage) shows
+  `folders/location-setting.tsx`: the location new folders are made in,
+  Change (a folder picker) and "Use the default". The backend holds the
+  setting (`athena.folders.location` in the Profile's `config.yaml`, no
+  environment variable) and answers it: `folders.location` and
+  `folders.set_location` (fork, `hermes_cli/athena_folders_location.py`;
+  default `~/Documents/Athena`, `~` is the user's home on each system).
+  `folders/location.ts` caches the answer (`$foldersLocation`,
+  `loadFoldersLocation()`, `setFoldersLocation()`). Folders already made
+  keep their directory. An unwritable location fails the create with a
+  message that names the setting. Tests: `folders/location-setting.test.tsx`
+  and the fork's `tests/hermes_cli/test_athena_folders_location.py`,
+  `tests/tui_gateway/test_folders_location_rpc.py`.
+- **Where folders are kept, set by an administrator (slice 29).** The
+  role's client config has `folders.location` (unset) and
+  `folders.location_locked` (false). athena's applier writes them into
+  hermes managed scope: `athena.folders.default_location` (replaces
+  `~/Documents/Athena`; a user's own choice still wins) or, locked,
+  `athena.folders.location` (pins the key the user's setting writes). The
+  backend reads them from managed scope only and stays the authority:
+  locked, `folders.set_location` is refused and so is a `folders.create`
+  that names another place (`error.data.reason: location_locked`), and an
+  unwritable admin location says it is set by the administrator. Main
+  forwards the whole verified document, so nothing in main changes;
+  `electron/athena/folders-config.ts` (`foldersConfig`) reads the section
+  tolerantly and `$adminFoldersLocation` (`folders/location.ts`) shows the
+  lock ("Set by your administrator", no Change) before the applier's
+  write reaches the backend. A laptop with no signed config, or an older
+  Desktop, behaves as in slice 07. Tests: `folders/admin-location.test.tsx`,
+  `electron/athena/folders-config.test.ts`, the fork's
+  `tests/hermes_cli/test_athena_folders_admin_location.py` and
+  `tests/tui_gateway/test_folders_admin_location_rpc.py`, and athena's
+  `tests/platform/test_folders_config.py` and `test_console_folders.py`.
+- **Add files to a folder and list them (slice 08).** Row `F18` lists
+  `route:/folder`. The folder page (`folders/folder-page.tsx`, a `routes`
+  contribution at `/folder?id=<project id>`, there only while
+  `$athenaFoldersOn`; `installFolderPages()` from `managed/boot.ts`, which
+  also keeps `$managedFolders` in step with `$projects`) shows a managed
+  folder's name, its disk folder's path, "New chat" (upstream's
+  `requestStartWorkSession` on the folder's path), "Add files" (the system
+  picker) and the file list: every file under `files/` with its path from
+  there, size and date, and Remove (after a confirm). No chats: they stay in
+  the left panel. Opening a folder in the left panel enters it as upstream
+  does and calls `openFolderPage(id)` (one hook in the sidebar's
+  `onEnterProject`); a project made from an existing disk folder has no page
+  and no "Add files". The folder's menu gets "Add files…" (`useFolderMenu`,
+  `folders/folder-menu.tsx`). The sidebar's two hooks are one call
+  (`folders/sidebar.ts`: `useFolderSidebar`, `enterFolder`), so `index.tsx`
+  does not grow (its code-health caps are its size on main). `folders/files.ts` asks and caches
+  (`$folderFiles`, `loadFolderFiles`, `addFilesToFolder`,
+  `pickFilesForFolder`, `removeFolderFile`). The backend copies, lists and
+  removes (fork, `hermes_cli/athena_folder_files.py` behind
+  `folders.files.list|add|remove`): picked files are sent as absolute paths,
+  because the backend is the Desktop's local gateway on the same machine
+  (a remote gateway gets no "Add files"); each copy goes to a hidden temporary
+  name in `files/` and is then given the first free name ("name 2.ext"), so
+  nothing is replaced and a failed copy (missing source, full disk) leaves
+  nothing and is told by name; the destination is always a direct child of
+  `files/`; hidden files and links leading outside are not listed or
+  removed. Tests: `folders/folder-page.test.tsx`,
+  `folders/folder-menu.test.tsx` (shared: `folders/folder-tree-fixture.tsx`),
+  and the fork's `tests/hermes_cli/test_athena_folder_files.py`,
+  `tests/tui_gateway/test_folders_files_rpc.py`.
+- **Drop files on a folder (slice 09).** `useFolderFileDrop(project)`
+  (`folders/folder-drop.ts`) on upstream's project row: files and
+  directories dropped from the system (paths through the preload's
+  `getPathForFile`, as the composer reads a drop, plus the in-app
+  `application/x-hermes-paths` drag) go through `addFilesToFolder`; the row
+  shows `data-athena-file-drop` (the same outline as a chat drop) while files
+  are over it. A directory is copied with its sub-folders, never merged into
+  one with the same name ("Survey 2"); hidden entries and links inside it are
+  not copied. A project made from an existing disk folder takes the drop and
+  says why nothing was added. Dragging a chat onto a folder is upstream's
+  pointer drag and is untouched. Tests: `folders/folder-drop.test.tsx`, and
+  the fork's `tests/hermes_cli/test_athena_folder_files_dirs.py`,
+  `tests/tui_gateway/test_folders_files_drop_rpc.py`.
+- **A folder's disk folder that is gone (slice 30).** `folders.files.list`
+  answers `status: missing` when the disk folder was moved or deleted
+  outside Athena, and the backend never makes it again (only `files/` is made
+  again when only it is missing); `folders.files.add` is refused
+  (`error.data.reason: folder_missing`). The folder page says so with the
+  path, offers no "New chat" and no "Add files", and offers "Check again"
+  and "Remove folder" (upstream's `projects.delete`: the project only). It
+  asks again when it opens and when the window gets focus, so a folder put
+  back works without a restart. A new chat in such a folder from the left
+  panel ("+" or its drag) does not start and says why
+  (`folders/folder-gone.ts`: `useFolderNewChatGuard`, on the sidebar's
+  new-chat handlers). The
+  folder's chats stay listed (upstream's tree keeps an explicit project's
+  chats), and a message in one is refused by upstream
+  (`workspace_unavailable`). Tests: `folders/folder-gone.test.tsx`, and the
+  fork's `tests/hermes_cli/test_athena_folder_files_gone.py`,
+  `tests/tui_gateway/test_folders_files_gone_rpc.py`.
+- **Delete a folder with its files and chats (slice 13).** For a managed
+  folder the menu's Delete opens `FolderDeleteDialog`
+  (`folders/folder-delete-dialog.tsx`) with "Also delete its files and chats".
+  Unticked: upstream's `projects.delete` (the disk folder and the chats stay;
+  the chats are then listed under Home). Ticked: `deleteFolder`
+  (`folders/folder-delete.ts`) calls `folders.delete` with `delete_files`
+  first, through upstream's `deleteProject` (new `DeleteProjectOptions`).
+  The backend checks the disk folder before it touches any chat: only the
+  directory Athena made, a real directory (not a link) whose parent is the
+  location recorded when it was made, whatever the setting says now
+  (`hermes_cli/athena_folders.py::remove_disk_folder`); anything else is
+  refused and no chat is closed or deleted. Then it closes the folder's open
+  chats, deletes each with `session.delete` itself and removes the
+  directory. Only after that answer does the renderer drop those chats from
+  its caches (tombstones, the listed sessions, their tabs and cached
+  transcripts), as the sidebar's own delete does. A project made from
+  an existing disk folder keeps upstream's delete. Tests:
+  `folders/folder-delete.test.tsx`, and the fork's
+  `tests/hermes_cli/test_athena_folders_delete.py`,
+  `tests/tui_gateway/test_folders_delete_rpc.py`.
+- **Tell the agent what a folder holds (slice 10).** Backend only; nothing in
+  the Desktop changes. A managed folder's disk folder holds `.hermes.md`,
+  which hermes loads into a new chat's system prompt: the folder's name and
+  every file under `files/` with its path from there, size and type, never
+  text from inside a file (fork, `hermes_cli/athena_folder_context.py`:
+  `build_context`, `write_context_file`). The file is an output: written from
+  the store after `folders.create`, `folders.files.add|remove`, and by hooks
+  before a new chat's first turn (`on_session_open`) and before and after each
+  turn (`pre_llm_call`, `post_llm_call`) of a chat in the folder
+  (`hermes_cli/athena_folder_hooks.py`, added to each profile's hook table by
+  hermes's plugin discovery). A write that changes nothing leaves the file.
+  Names hermes's context scan would refuse ("check-in with", "Havoc") are
+  shown with a `·` inside a word, and the list is cut at 19,000 characters
+  with the count left out and "list `files/`". Only in an Athena install with
+  row `F18` on: managed scope `athena.brand: true` and no
+  `athena.folders.enabled: false` (athena's applier writes that while row
+  `F18` or `F18p` is off); a stock hermes writes nothing and registers no
+  hook. Tests: the fork's `tests/hermes_cli/test_athena_folder_context.py`,
+  `test_athena_folder_sync.py`, `test_athena_folder_hooks.py` (hermes's real
+  agent loop against a recording stand-in model) and
+  `tests/tui_gateway/test_folders_context_rpc.py`.
+- **Rename a folder without moving it (slice 28).** Upstream's rename
+  (`renameProject` → `updateProject`) sends `projectUpdateRpc()`
+  (`folders/gate.ts`): `folders.update` while Athena's folders are on, which
+  is `projects.update` (name and look, any project) and then, for a managed
+  folder, its context file written again with the new name. Upstream's
+  `projects.update` already leaves the disk alone, and so does this: the disk
+  folder keeps the name it was made with, so the folder's chats (which belong
+  to it by their working folder) stay listed under it, a new chat starts in
+  the same disk folder, and the files stay. The folder page already shows the
+  disk folder's path ("On disk"). Two folders may share a name and share no
+  file. Tests: `folders/folder-rename.test.tsx`, and the fork's
+  `tests/tui_gateway/test_folders_rename_rpc.py`.
+- **Give a folder instructions (slice 11).** The folder page has an
+  "Instructions" field under the file list (`folders/folder-instructions.tsx`,
+  `folders/instructions.ts`: `$folderInstructions`, `loadFolderInstructions`,
+  `saveFolderInstructions`). The text is kept in the project store (fork,
+  `hermes_cli/athena_folder_instructions.py`: table
+  `athena_folder_instructions`, removed with the project) behind
+  `folders.instructions.get|set`, and written into the folder's context file
+  under its own heading; empty text leaves no section. The file is never read
+  back: the field always shows the stored text, and an edit in the file is
+  replaced at the next write. New chats read it; an open chat keeps its system
+  prompt. Text hermes's context scan would refuse (it then drops the whole
+  file) is not saved: the backend answers `instructions_blocked` with the
+  first line that matches, and the page asks the user to change that line.
+  The create dialog still asks only for a name. Tests:
+  `folders/folder-instructions.test.tsx`, and the fork's
+  `tests/tui_gateway/test_folders_instructions_rpc.py`,
+  `tests/hermes_cli/test_athena_folder_instructions.py`.
+- **Convert uploaded documents to markdown (slice 15).** A document added to
+  a folder (PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB) gets a
+  markdown copy at `.athena/text/<its path under files/>.md` in the disk
+  folder, made on this computer in the background (fork,
+  `hermes_cli/athena_folder_convert.py`, `athena_folder_texts.py`,
+  `athena_folder_text_jobs.py`): `folders.files.add` answers at once and
+  one gateway thread converts in turn, then writes the context file again,
+  which lists each copy beside its file and says to search `.athena/text/`
+  (hermes's `search_files` skips hidden directories). PDFs go to
+  `firecrawl-anydoc` (never `ocr="hosted"`); when it refuses a PDF (a page
+  it takes for a scan, often wrongly), each page's text is taken with
+  `pypdf` (decision 12; `pypdf==6.21.4` is now a core dependency of the
+  fork, so every Payload has it). Other formats go through hermes's
+  `extract_document_bytes`. `.csv`, `.txt` and other text files get no
+  copy. Removing a file removes its copy. What is known about each copy
+  (the file's size and time, made or not and why) is in `projects.db`
+  (`athena_folder_texts`); a copy is listed only while it is of the file
+  as it is. Links on the way under `.athena/` are never followed. The
+  folder page marks a file while it converts ("Making a text copy…",
+  asking again every 2 s) and one that has no copy ("No text copy";
+  `folders/file-text.tsx`). `folders.files.*` sends `file.text` only in
+  an Athena install with row `F18` on. Tests: `folders/file-text.test.tsx`,
+  and the fork's `tests/hermes_cli/test_athena_folder_convert.py`
+  (including the network blocked), `test_athena_folder_texts.py`,
+  `test_athena_folder_text_jobs.py`, `tests/tui_gateway/test_folders_text_rpc.py`.
+- **Report scanned pages of a PDF (slice 16).** Every PDF is also read page
+  by page with `pypdf`; the pages where it finds no text (scans, pictures)
+  are listed at the top of the file's markdown ("Pages with no text: 2-3 of
+  4", and to tell the user rather than guess), in the context file's line
+  for the file ("pages with no text (scanned, not readable): 2-3") and on
+  the folder page ("Scanned: no text on pages 2-3", `FileTextMark`). These
+  are pypdf's empty pages, not the pages anydoc flags (it flags some text
+  pages). Reading them is left out (decision 8). Tests:
+  `folders/scanned-mark.test.tsx`, and the fork's
+  `tests/hermes_cli/test_athena_folder_scanned_pages.py`,
+  `tests/tui_gateway/test_folders_scanned_rpc.py`.
+- **Use files the user arranged on disk (slice 31).** Backend only; the
+  folder page already lists what is on disk and asks again when it opens
+  and on focus. `folders.files.list` and the `on_session_open` hook (before
+  a new chat in the folder) look at `files/` (fork,
+  `athena_folder_sync.scan`, `athena_folder_texts.reconcile`; the
+  directory is not watched): a document put there by hand is queued for
+  conversion (never waited for: until its copy is made the context file
+  lists it with no markdown path), one moved or renamed by hand (same
+  size, time and extension) keeps its copy, moved to the matching path,
+  one deleted by hand loses its copy, and one changed by hand is converted
+  again. Links that lead outside `files/` are not listed or read, and a
+  link under `.athena/` stops any write, move or delete there. Tests: the
+  fork's `tests/tui_gateway/test_folders_by_hand_rpc.py`,
+  `tests/hermes_cli/test_athena_folder_by_hand_session.py`.
+- **Tell an open chat about a file added to its folder (slice 12).**
+  Backend only. `folders.files.add` records each upload (fork,
+  `hermes_cli/athena_folder_notes.py`, table `athena_folder_uploads`), and
+  each chat in a managed folder has a row (`athena_folder_chats`: its
+  folder, the last upload it was told about). Before each turn the
+  `pre_llm_call` hook (`around_turn`) puts the uploads to the chat's folder
+  since its last message that are still on disk in one note ("[System note:
+  File added to this folder: `files/…` (size, type; its text: …)]") on
+  hermes's own one-shot per-turn note of the agent running the turn
+  (`agent._gateway_turn_context_notes`, found with
+  `get_active_subagent_parent()`), which hermes appends to the user message
+  and stores in its `api_content`, so later turns replay it byte for byte.
+  The system prompt is not rebuilt. Each file is announced once per chat;
+  chats in another folder or in none get nothing (nothing is kept about a
+  chat outside every folder), and files the agent writes or a person puts in
+  `files/` by hand are not uploads. No hermes core file changes. Tests: the
+  fork's `tests/hermes_cli/test_athena_folder_notes.py` (hermes's real agent
+  loop: the Desktop's path with a fresh agent per turn, and a kept agent).
+- **Move a chat into a folder (slice 32).** Upstream's moves stay: "Move
+  to project" in the chat's menu and a drag onto a project
+  (`moveSessionToProject`, `session.workspace.move`), the composer's folder
+  picker on an open chat (`session.cwd.set`), and the agent's
+  `desktop_project` tool; the chat is listed under the folder that holds its
+  working folder. While Athena's folders are on (`folders/move-words.ts`),
+  before the menu, a drag or the picker moves a chat into a managed folder, `checkFolderMove`
+  calls `folders.prepare` (`folders/folder-move.ts`; it scans `files/` as
+  `folders.files.list` does and always writes the folder's context file
+  again) before the move, and a folder
+  whose disk folder is gone is refused with slice 30's message, the chat
+  staying where it was (the backend also refuses a working folder that does
+  not exist). What the moved chat knows: on the Desktop's path (the gateway
+  daemon) a move drops the cached agent and the next turn rebuilds the
+  system prompt from the new working folder, so it has the new folder's
+  context file and not the old one (upstream's one cache break). A route
+  that keeps the prompt (the TUI gateway's `session.workspace.move` /
+  `session.cwd.set`, and `desktop_project` there) gets one note at the next
+  turn instead (fork, `hermes_cli/athena_folder_notes.py`, through slice
+  12's mechanism): that the chat left its old folder, and the new folder's
+  name, instructions and files as its context file has them. On the
+  gateway daemon `desktop_project` moves the chat as the user's move does,
+  when the turn ends (upstream, since v0.23.5). Tests: `folders/folder-move.test.tsx`, and
+  the fork's `tests/hermes_cli/test_athena_folder_move_notes.py`.
+- **Let the agent make a managed folder (slice 33).** Backend only. In an
+  Athena install with row `F18` on, the agent's `desktop_project` `create`
+  with no path makes a managed folder (fork,
+  `hermes_cli/athena_folder_agent.py`, `make_agent_folder`): the same
+  `make_managed_folder(conn, name)` as the create dialog's `folders.create`,
+  with no location, so the folders location (the user's setting, an
+  administrator's location and lock), the rules for names ("Lab 2") and the
+  managed record are the same; its context file is written, and the tool
+  then moves the chat into it as `switch` does (one hook in upstream
+  `tools/project_tools.py`). Since v0.23.5 upstream's `create` never moves
+  the chat; this one does, because the owner decided that the chat that
+  asked for a folder is listed in it (decision 11). A location that cannot be written is the tool's
+  error, with nothing left behind. With no live chat (the CLI) the folder
+  is made; nothing moves and the active project stays. `create` with a
+  path (which moves nothing), `switch` and `list` are upstream's, and so is the whole tool with
+  row `F18` off or in a stock hermes. Athena's description of the tool
+  ("Leave path out to make a new folder") comes from
+  `dynamic_schema_overrides`, only while the folders are on; hermes pins a
+  chat's tool definitions, so a chat keeps the ones it started with. On the
+  gateway daemon (the Desktop's local backend) the move lands when the turn
+  ends: the tool answers `moved: "pending"`. Tests: the fork's
+  `tests/hermes_cli/test_athena_folder_agent.py`.
+- **Tests (slice 01).** `electron/athena/feature-registry-f18.test.ts` (the rows and
+  their entries), `folders/projects-gate.test.tsx` (row `F18p` on, off and
+  in a stock build), and `folders/upstream-when-off.test.tsx`, which runs
+  every check in `folders/upstream-when-off.tsx` with row `F18` off, in a
+  stock build and with no snapshot. A later slice that changes the left
+  panel or a new-chat action adds a check there. `folders/folders-fixture.ts`
+  (`applyFoldersConfig`, `foldersSnapshot`) puts the renderer in a build and
+  a config.
+
+`folders.*` is also in upstream's generated list of what `hermes serve` exposes
+(`tests/hermes_cli/serve_handler_ledger.json` and the methods list in
+`website/docs/developer-guide/programmatic-integration.md`): after a change to
+these RPCs run `scripts/gen_serve_handler_ledger.py` and
+`scripts/gen_gateway_contracts.py`. Row `F18p` names upstream's project
+entries, so `electron/athena/open-entries.json` no longer lists them.
+
+### Upstream files touched (F18)
+
+Keep the F18 diff to these, plus `src/athena/**` and `electron/athena/**`.
+`managed/diff-scope.test.ts` reads this table as well as the F02 and F14
+ones.
+
+| File                                     | Change                                                                                                                                                                      |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/store/layout.ts`                    | `$sidebarGrouping` answers `project` only while `$projectTreeOn`; `cycleSidebarGrouping` skips Project while it is off (F18 slice 01). The one-profile Project flag is a stored choice (`STORED_CHOICE`, null until picked); with none `$sidebarAgentsGrouped` reads `$foldersFirst`; `$sidebarViewCustomized` compares with the scope's shipped grouping; "Reset view" clears the choice (F18 slice 06) |
+| `src/store/projects.ts`                  | `openProjectCreate` does nothing while `projectDialogAllowed()` is false; `openFolderAsProject` then opens the folder in a chat without making a project (F18 slice 01). `CreateProjectInput.rpcMethod` picks the create RPC (`folders.create`), and a missing one of those does not mark the projects RPCs stale (F18 slice 05). `deleteProject(id, { rpcMethod, params })` picks the delete RPC (`folders.delete` with `delete_files`) (F18 slice 13). `updateProject` sends `projectUpdateRpc()`: `folders.update` while Athena's folders are on, else `projects.update` (F18 slice 28). `moveSessionToProject`, while `athenaFoldersActive()`, awaits `checkFolderMove(cwd)` before `session.workspace.move` (F18 slice 32) |
+| `src/app/settings/sessions-settings.tsx` | Renders Athena's `FoldersLocationSetting` ("Where folders are kept", null unless row F18 is on in the Athena build) after the default project directory, in the main view and the "Default directory" subpage (F18 slice 07) |
+| `src/app/chat/sidebar/project-dialog.tsx` | `ProjectDialog` renders Athena's `FolderCreateDialog` while `useAthenaFolderCreate()`, else upstream's dialog, now `UpstreamProjectDialog` (F18 slice 05) |
+| `src/app/chat/sidebar/filter-menu.tsx`   | The Grouping submenu leaves out Project while `$projectTreeOn` is false (F18 slice 01)                                                                                      |
+| `src/app/chat/sidebar/index.tsx`         | `onEnterProject` calls `enterFolder(id)` (upstream's `enterProject`, then `openFolderPage`) in place of `enterProject`, whose import goes (F18 slice 08). The project tree's new-chat handlers are that hook's `newChat` (`useFolderNewChatGuard`) (F18 slice 30). Net zero lines |
+| `src/app/chat/sidebar/projects/project-menu.tsx` | `useProjectActions` puts `useFolderMenu`'s items ("Add files…") first and uses its delete and dialog for a managed folder (F18 slices 08, 13) |
+| `src/app/chat/sidebar/projects/overview-row.tsx` | The row's wrapper spreads `useFolderFileDrop(project)` and adds `FOLDER_DROP_CLASS` (F18 slice 09) |
+| `src/app/session/hooks/use-cwd-actions.ts` | `changeSessionCwd` on an open chat sends `session.cwd.set` through Athena's `afterFolderMoveCheck(cwd, …)` (after `checkFolderMove` while `athenaFoldersActive()`, at once otherwise) (F18 slice 32) |
+| `src/app/chat/sidebar/section-states.tsx` | `SidebarBlankState` shows "New project" only while `useProjectDialogAllowed()` (F18 slice 01)                                                                              |
+
 ## Cluster facts (F23)
 
 Plan: okf `backlog/2026-12-09-hpc-faq-cluster-facts`. Feature row `F23`,
@@ -3551,3 +3937,182 @@ Keep the F36 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/i18n/types_approval.ts`, `src/i18n/en_approval.ts`, `src/i18n/de_approval.ts`, `src/i18n/es_approval.ts`, `src/i18n/fr_approval.ts`, `src/i18n/ja_approval.ts`, `src/i18n/ru_approval.ts`, `src/i18n/zh_approval.ts`, `src/i18n/ar_assistant.ts`, `src/i18n/zh-hant_assistant.ts` | `runAgain` (slice 01) |
 | `src/i18n/types_memory_layers.ts`, `src/i18n/en_memory_layers.ts`, `src/i18n/ar_memory_layers.ts`, `src/i18n/de_memory_layers.ts`, `src/i18n/es_memory_layers.ts`, `src/i18n/fr_memory_layers.ts`, `src/i18n/ja_memory_layers.ts`, `src/i18n/ru_memory_layers.ts`, `src/i18n/zh_memory_layers.ts`, `src/i18n/zh-hant_memory_layers.ts` | `noProviderFixedDesc`, `builtinFixedDesc` (slice 12) |
 | `src/i18n/types.ts`, `src/i18n/en.ts`, `src/i18n/de.ts`, `src/i18n/es.ts`, `src/i18n/fr.ts`, `src/i18n/ja.ts`, `src/i18n/ru.ts`, `src/i18n/zh.ts`, `src/i18n/ar_settings.ts`, `src/i18n/zh-hant_settings.ts` | Chat width text (slice 15) |
+
+## The left panel in three sections (F24)
+
+Pinned, Projects and Chats in place of one list with a grouping (okf plan `2026-12-10-sidebar-projects`; slices 01, 02, 04, 06, 07, 11 and 19 are built). Row F24 (on) has no entries. Code is in `src/athena/panel/`.
+
+**When it shows (01).** `$panelSectionsOn` in `panel/layout.ts`: the row is on, Athena's project folders are (F18 and F18p), and the view is one profile's chats that are not archived. Search results, the all-profiles view and Archived are always Hermes' own. Hermes' chat list hands its two sections to `panel/panel-section.tsx`, which draws them as before while the switch is off.
+
+**The sections (04).** The project tree files each chat as before; a chat is under Chats when no project that is drawn has it (`panel/chats.ts`), so none is left out. With nothing pinned there is only a place to drop a chat while one is dragged. No stored pin, order or grouping is changed. `panel/reorder.ts` keeps a section's order when one of its chats is dropped somewhere else.
+
+**A project's row (06).** Hermes draws it (`projects/overview-row.tsx`) and `panel/project-row.tsx` says what it holds: the number of chats it lists, "No chats yet", and "Failed" on a closed row when a job in it failed and was not seen.
+
+**Opening a project (07).** A click on the name opens the project's page and leaves the panel as it is; its row is then the filled one, with `aria-current="page"`. A project with no page opens in place. Hermes keeps one value for the project shown alone and the project a new chat starts in, and `panel/scope.ts` reads it only for the second.
+
+**Out of a project (11).** "Remove from project" in a chat's menu, or a drop on Chats, moves the chat to the default folder of Settings, else to the home folder (`panel/chat-place.ts`). It is never the gateway's own folder: Hermes makes a project of any other folder a chat works in, and an installed app runs in its engine's packages. Hermes refuses a move while the chat works.
+
+**Words (02).** Athena does not replace Hermes' project words, so they come in the user's language. In Athena's own text a project is a "project" and "folder" is only the folder on disk; `folders/project-words.test.ts` and `tests/hermes_cli/test_athena_folder_words.py` fail on any other use. Text the agent reads is not changed.
+
+**A conversation is a chat (19).** Hermes says "session"; in the Athena build its English text says "chat". `electron/athena/chat-word.ts` has the rule, `sayChat`, and what keeps its word: a sign-in, a voice call, a browser, a command, code and a path. `brandCatalog` applies it to the English catalogs. A string written in the code needs `chatText` around it, in the page and in main. `brandText` does not change the word, because Athena's own HPC and Expedition messages pass through it, and their sessions are not chats. The command palette finds a row by both words (`foundByBothWords`). Other languages, code names, stored keys, slash commands and what the agent reads keep "session".
+
+`chat-word.test.ts` fails when a merge from Hermes brings a new text: a string in the code that says "session" with no `chatText`, a message the rule does not reach, or one that changes and speaks of signing in. For the last, read it: add its key to `SIGN_IN` in the test when it is about a chat, else to `OTHER_SESSION_KEYS`. Not covered are text the engine writes (the answer of a slash command), errors thrown for programmers, and Bot Mode's code, which is off.
+
+### Upstream files touched (F24)
+
+| File | Change |
+|---|---|
+| `src/app/chat/sidebar/index.tsx` | Asks `usePanelSections` and hands the pinned chats, the project tree and the chats to `PanelSection` (slices 01, 04) |
+| `src/app/chat/sidebar/sessions-section.tsx` | Its props are exported (slice 01); no date labels under a project in the panel (slice 06) |
+| `src/app/chat/sidebar/session-row.tsx` | A pin where a pinned row's idle dot would be (slice 04) |
+| `src/app/chat/sidebar/filter-menu.tsx` | No Grouping while the panel has the sections; it folds projects and date groups (slice 04) |
+| `src/app/chat/sidebar/chrome.tsx` | `count` and `mark` on a group row, `overflowTip` on a row's link (slice 06) |
+| `src/app/chat/sidebar/projects/overview-row.tsx` | The count, an arrow from the start and an empty line (slice 06); the open project's row is filled (slice 07) |
+| `src/app/chat/sidebar/session-actions-menu.tsx` | The shortcut beside Pin (slice 04); "Remove from project" (slice 11) |
+| `src/app/chat/session-drag.ts` | The Chats section takes a chat dragged out of a project (slice 11) |
+| `src/store/projects.ts` | `moveSessionToCwd`, the move itself, also to a folder in no project (slice 11) |
+| `src/app/command-palette/index.tsx` | `foundByBothWords` on the rows (slice 19) |
+| `electron/main.ts`, `electron/update-stop-remedy.ts` | Lines that call a conversation a session are wrapped in the main `chatText` (slice 19) |
+| `src/api/sessions.ts`, `src/app/artifacts/artifact-utils.ts`, `src/app/artifacts/index.tsx`, `src/app/chat/composer/hooks/use-slash-completions.ts`, `src/app/chat/session-tile.tsx`, `src/app/contrib/hooks/use-quick-entry-bridge.ts`, `src/app/quick-entry/quick-entry-app.tsx`, `src/app/session/hooks/use-prompt-actions/index.ts`, `src/app/session/hooks/use-prompt-actions/slash.ts`, `src/app/session/hooks/use-prompt-actions/submission-destination.ts`, `src/app/settings/constants.ts`, `src/components/assistant-ui/reference-kinds.ts`, `src/lib/chat-runtime.ts`, `src/lib/desktop-slash-commands.ts`, `src/store/activity.ts`, `src/store/reactions.ts`, `src/store/session-control.ts` | Lines that call a conversation a session are wrapped in `chatText` (slice 19) |
+
+## The Athena look (F37)
+
+A calmer look and projects as the way work is organised (okf plan `2026-12-23-desktop-visual-refresh`).
+
+**The switch (slice 01).** Row F37 (on) has no entries: `look/look.ts` asks its flag. While it is on, `<html>` has `data-athena-look`, set from the preload's snapshot before the first render, and the stylesheets in `look/`, which `managed/boot.ts` imports, apply. With it off, and in the stock variant, the app looks as Hermes draws it. The HUD, the pet and the other see-through windows never get it. A change goes in this order of preference: colours in `theme.ts`, shapes and spacing in `look/*.css`, and an upstream component only when CSS cannot reach it, usually with a `data-slot`. `look/look-css.test.ts` fails when a rule is not behind the attribute, or asks for a `data-slot` the app no longer has.
+
+**Status colours (05).** `status-colors.css` defines `--status-success`, `-warning`, `-danger`, `-info` and `-neutral`, each with a `-soft` fill, for light and dark, with the look on or off. Athena's pages use these names and never Tailwind's amber or emerald. `status-colors.test.tsx` checks the names and 4.5:1 contrast.
+
+**Text sizes (06).** `text-sizes.css` has `text-small-print` (11), `text-label` (12.5), `text-body` (13), `text-section` (15) and `text-page-title` (22), in rem. Files in `src/athena` use only these; `text-sizes.test.ts` fails on any other. With F37 off, `text-label` is 12px and titles keep their old sizes, and `was-14px` beside `text-body` keeps old 14px text. The classes take no Tailwind variant. `cn()` in `src/lib/utils.ts` knows the names. The file names the order of the cascade layers first: the build may load it before the page's styles, and its sizes would then lose to Tailwind's resets.
+
+**Corners and controls (02).** `look/shape.css` sets the corners of buttons, fields, cards and menus, softens their outlines, and gives fields a soft fill with a line, ordinary buttons 32px and Tabler's icons a thinner line. It matches each shared component, so a new button or field gets the shape by itself. Joined controls stay square where they meet, and pills stay round.
+
+**Frame and sheet (03).** `look/sheet.ts` finds the split where the left panel and the chat part, and marks each column `frame` or `sheet`. The sheet lies 8px inside the window with a 1px line around it. `data-sheet-start` and `data-sheet-end` are on its first and last pane, where the corners are round, and say what it stands beside there: "panel" or "window". `look/sheet.css` paints it from `--athena-frame` and `--athena-sheet`, which come from `lookSurfaces` in `theme.ts`. With glass on, `<body>` paints the frame across the whole window and the sheet lies on it.
+
+**Dialogs (02).** `look/dialog.css` draws every dialog as the wireframes' "New project" box. The veil covers the sheet only and does not blur, and the box is in the middle of the sheet. The layer that takes the clicks still covers the window, so the left panel is clear and cannot be used. The first and last box of the sheet are CSS anchors (`--sheet-first`, `--sheet-last` in `sheet.css`), which the panel's button in the title bar uses too; a window without a sheet has the veil and the box over all of it, from the fallbacks.
+
+**Settings.** With the look on, Settings is a page in the sheet, with the left panel and its button beside it. It is still the overlay route it was, over the chat that stays mounted, so Escape, the close button and links behave as before: `OverlayView` takes `page`, and `look/settings.css` lays it on the sheet with the anchors of `sheet.css`. The entries are plain rows without icons, the search is in the bar, and a page is 560px wide at most, with its name (`look/settings-page.tsx`) in place of the breadcrumb. When the sheet is narrow the entries are a menu: this asks the sheet's width and not the window's. The other overlays keep their card.
+
+**The window's top edge (03, 13).** The bar is 46px (`LOOK_TITLEBAR_HEIGHT` in `electron/athena/window-chrome-types.ts`), through `useTitlebarHeight` in the page and `--athena-bar` in `sheet.css`. `look/window-frame.ts` puts where the left panel is on `<html>` as `data-athena-panel`, and tells main what is under the macOS buttons. `electron/athena/window-chrome.ts` then moves them to the middle of the bar there, and keeps the place for the next start, when the window is up before the page. Where the system draws its buttons over the sheet's corner (Windows, WSLg), `data-athena-caption` keeps the sheet at the window's edge on that side. `look/titlebar-icons.ts` has the icons of the bar.
+
+**Headings (04).** `look/panel.css` restyles `SidebarPanelLabel`, `SidebarDateDivider` and the layout picker's labels as small grey words, for every pane that uses them. The arrow of a heading that opens and closes comes with the pointer and with the keyboard's focus, and stays while the list is closed. A component inside a tooltip loses its own `data-slot` to the tooltip's, so the menu rows are found by `data-sidebar`.
+
+**The left panel's rows (04).** `look/nav.tsx` has the icons, the order and the shortcuts of the rows at the top, and `look/nav.css` their sizes; a row that is not in its tables (Messaging, a plugin's) keeps Hermes' icon and comes after them. The panel opens 248px wide (`--athena-panel-width`); a width the user dragged wins. `look/panel-rows.css` draws a chat and a project as 32px rows. At rest the right side is empty: a dot only when the chat works, waits or is unread, and a job's mark in its place. The buttons come with the pointer and with the keyboard's focus. `panel/project-row.tsx` gives a project a folder, open when its chats show, in the project's own colour if it has one. These rules hang on Hermes' own class names where it has no `data-slot`, and `look-css.test.ts` fails when one of them is gone.
+
+**Search in the left panel (04).** The second row (`look/panel-search.tsx`) opens the command palette, as ⌘K does. Hermes' own search of the panel, which filters the chats while you type and also reads what was said in them, is the same row turned into a field: with ⌘⇧F, or from the palette's last row, "Search inside chats for …", which brings the words along. Escape, or leaving the field empty, gives the row back.
+
+**Start screen (07) and message box in the middle (16).** On an empty chat `AthenaSplash` draws `start/start-screen.tsx`: Athena's name (a logo of its own is to come), a question, and the tasks of `start/starters.ts`. Each starter has `available` and either `text`, which goes in the message box and is not sent, or `run`; the first four available are shown. `look/start-composer.tsx` measures the pane and shifts the docked message box between the question and the tasks. It is the same box, not a second one. Nothing is shifted when the box is popped out or the pane is too short. The start screen must keep the slots `athena-start-question` and `athena-start-tasks`. While it is there the chat has `data-athena-start`, and `start.css` gives all three one column of 47.5rem, in the middle or at the bottom. The chat width from Settings begins with the first message.
+
+**Setup card (08).** Until HPC or Expedition is set up, its page shows its title and one card (`managed/setup-card.tsx`) with ticked steps and one button to the first step not done. It does not depend on F37. `$hpcSetUp` (`managed/hpc-connection.ts`) remembers a first connection on this computer (`athena.hpc.connected-before`) and forgets it when the settings are deleted. A lost connection or a refused key keeps its own message.
+
+**HPC and Expedition headers (09).** With the look on, both pages draw `managed/page-header.tsx`: the name, a coloured dot with who is connected, and Pause agent and Settings. The address is the line's tooltip, and is there for screen readers.
+
+**Jobs table (09).** With the look on, both pages draw jobs with `JobTable` and `JobTableRow` (`managed/job-table.tsx`); with it off they keep their own tables. `managed/job-time.ts` turns Slurm's times, and the start and end of a run, into words. `JobStateTag` in `managed/job-state-mark.tsx` is the coloured state; an unknown state shows the cluster's word. `look/pages.css` puts Agent sessions and Trash side by side when neither lists more than three rows.
+
+**Capabilities rows (10).** With the look on, `CatalogCardView` in `catalog/catalog-page.tsx` draws `CatalogRow`; with it off, the card of before. Both share the same badges, notices and control, so a new notice shows in both. "Sends:" is on the row only when `sentData(entry)` is not null, cut at two lines, and all of it is in the details.
+
+**Message box (11).** `look/composer.css` styles the docked box; `use-composer-metrics.ts` keeps it on two rows while the look is on. `--composer-fallback-height` is the height of an empty box, so the start-up placeholder does not jump. The popped-out box and the HUD keep their own layout. The empty box says "Reply to Athena" once the chat has messages: `LOOK_TEXT` in `brand-text.ts` has the few texts the look words its own way, in English only.
+
+**Conversation (12).** `look/conversation.css` gives `--ui-chat-bubble-background` the theme's bubble colour in both modes, and the Message Bubble setting still thins it. The message row keeps the full column width, which the pinned message needs; only the bubble inside it shrinks. `--athena-bubble-text` keeps 4.5:1 in every built-in theme. The line for a run of steps has a mark from `look/step-mark.tsx` (at work, done, or a step failed) and words from `look/step-words.ts` ("Read 2 files and ran 1 script", in English only). `look/number-columns.ts` marks a table's columns of numbers, which the stylesheet puts at the right; it leaves alone the first column and any the answer aligned itself. The card that asks before a command runs has a question for a title (`look/approval-parts.tsx`), "Don't run" for "Reject" and its buttons from the left, Run first; `look/chat-cards.css` changes their order, and `reading-flow` makes the Tab key follow it.
+
+**Title bar (13).** `look/titlebar-tools.tsx` says which buttons stand where (`$titlebarArrangement`). The title bar draws from it and the space beside the tabs is counted from it, so the two cannot differ. Layout, swap sides, HUD and Reset layout are in the "Layout" menu, in Advanced only. Its icon is not three dots: those are the menu of the chat or project beside it.
+
+**The chat's name instead of tabs (14).** Row F37b (on), independent of F37. `managed/chat-name.ts` answers `$chatNameInsteadOfTabs`, in Simple and in Advanced; with the row off both have tabs. A zone with a chat or a preview then draws `managed/chat-header.tsx` in place of its strip. With the look on, a button at the row's end opens the chat's menu and the name is plain text, or opens the list of what is open when that is more than one thing; a new chat has no name until something is sent. With F37 off the name opens the menu. `look/chat-header.css` has the row's edges, also beside the window's own buttons (`data-beside-controls`). Side panes keep their strips, but the left panel has none while its chats are in front, also with a terminal stacked behind them (`quietPanelStrip`, asked by `strip-visibility.ts`; "Always show" in Settings brings it back). A closed terminal leaves no tab or rail (`$closedToolRail`) and hands a zone it shares with the left panel back to the chats (`panelHandoff`); ⌃` and ⌘K open it. A new chat, and one opened from a search or a notification, takes the place of the chat in front, which keeps running. `managed/new-chat.ts` keeps text typed in a new chat and not sent. `chat-name.ts` reads the interface mode, so `entry-points.ts` must not import it: the notifications load that file first. The layout store reads it too, so it imports nothing of the layout.
+
+**The left panel's foot (15).** `$panelFootShown` (`look/panel-foot-shown.ts`) is the one answer to whether the left panel is open with its foot. The foot (`look/panel-foot.tsx`), the title bar's gear, the update item and Simple mode's short status bar all ask it, so each thing shows in one place. In a narrow window and in the first run the panel counts as closed. Until Athena stops recording chats, the foot also draws the recording badge while Simple mode has no bar. Hermes' strip of profiles under it is hidden while there is one profile on one gateway (`$oneProfile` in `look/profile-rail.ts`), as there is nothing to choose; it stays mounted, for the dialog that "New profile" opens.
+
+**Job card (20).** With row F37c on, a job the agent started is a card where its call is, with F37 on or off. `managed/job-calls.ts` reads the job from the call's result, `job-records.ts` keeps what was last read of it and when, `job-card-words.ts` has the words and `job-card.tsx` draws it. The card asks the cluster for nothing by itself: it follows the HPC list and the Expedition overview, and Output, Cancel, Stop and "Read again" are the user's acts. The time in the card's second line reads "12 min so far, limit 2 h" with the look on (`soFar` in `job-time.ts`); the pages' tables, where a column says it, keep "12 min, limit 2 h". Main has no error text of an HPC job, so a failed card gives the state and exit code, and the last line of an output once the user has opened it. That line is kept in memory only (`job-output-seen.ts`) and reaches a model only in a message the user sends.
+
+**Line above the message box (21).** `managed/chat-line.tsx` draws one line: a proposal, the HPC not connected, a running command, a paused agent, a failed environment setup, or else jobs whose cards are out of sight (`chat-jobs.ts`). With the look on these read "Running from this chat: fit-model on Expedition, 3 h", with "Also" first while the card of another job of the chat is in view. It is a `composer.top` contribution, so it never moves the text being typed. The HPC chip and the Expedition label are not drawn while F37c is on. Their content is in the chat's menu (`chat-session-items.tsx`) and its dialogs (`chat-session-dialog.tsx`), which reuse the chip's popover.
+
+**Jobs in the left panel (22).** `managed/job-attention.ts` holds the rules: which jobs count, seen and unseen failures, and the one mark of a chat row. `job-attention-store.ts` feeds it from `$hpcJobsView` and `$expeditionOverview`, and keeps failures in `athena.desktop.jobs.failures`. It reads Expedition's overview every two minutes while the look is on and the window is visible. A failure is seen when its page or its chat is in front of the user. The pages' rows get their text through `trailing` on the navigation contribution; the chat mark is a `sessionRow.trailing` contribution, and `look/nav.css` hides the row's dot while it shows.
+
+**The project page (23).** With the look on, `folders/folder-page.tsx` draws `folders/project-layout.tsx`: a message box with the overview under it, and beside them (under them in a narrow pane) what runs now, the files and the instructions. A part with nothing in it says so and what comes there, so the page has one shape from the first day. The chats are in the left panel, which opens the project's row when its page opens (`panel/scope.ts`). The box is the app's own `ChatBar` (`folders/project-chat-box.tsx`) with `inPage` in its scope: it never pops out, and it keeps its draft under `project:<id>`. It names the model new chats start with; with none stored (a new install, after its first chat) it reads the profile's default. `folders/project-chat-start.ts` opens a chat in the project's folder and then sends; if that fails, the words go to that chat's box. "Running now" reads the lists of the HPC and Expedition pages and shows nothing that is out of date: it says "No jobs running" only when it can see every place that is set up. A role with neither place has no such part. A file is "new" when it is newer than the last use of the project's chats. With the look off, the page of F18 stays.
+
+**The overview the user writes (28, first part).** Row F37d (on). Under the message box of a project's page, `folders/project-overview.tsx` has four parts: Question, Now, Decided and Open. An empty part says what goes there, and a click writes in it; Edit opens all four, a point on each line. `folders/overview.ts` asks `overview.get` and `overview.set` (fork, `hermes_cli/athena_overview.py`), which keep the lines in the project store with an owner. A chat gets the overview as a note on its first message in the project, and again with the next message after it changed: never in the system prompt, so the prompt cache holds. The backend tells chats only in a managed install (`athena.brand`), as for the project's files.
+
+**Athena keeps it up to date (28, second part).** Off until an administrator chooses models for it (client config `overview.models`; athena's applier writes them to managed scope, `athena.overview.models`). In the backend, four modules:
+
+- `hermes_cli/athena_overview_reader.py`: which chats, when, which model. A chat is read once it was quiet for 3 minutes, or after 12 turns without a pause. The model is the first one the administrator chose that may read that chat; a chat that used the HPC or Expedition needs one that is allowed there too, else it is left out. Hidden and archived chats, subagents and scheduled runs are never read; chats from before, only when the user asks.
+- `hermes_cli/athena_overview_writer.py`: one request, answered with a few changes and never with a text. Code drops a change unless its quote is in the message it names, the user's own words support a question, decision or open point, and every number was in what the model was given. Hermes's auxiliary client falls back to the chat's model on an error; the `pre_auxiliary_call` hook of `athena_folder_hooks.py` refuses any model but the chosen one.
+- `hermes_cli/athena_overview_lines.py`: the rules. A line of the user is never changed: Athena suggests, the user answers. What the user deleted, dismissed or undid comes back only when they say it again. The last update can be undone exactly. A line from an HPC or Expedition chat keeps that mark, and only chats of the same place are told it.
+- `hermes_cli/athena_overview.py`: the store and the note. A chat gets the whole overview once, with the source of each line, then only what changed, and nothing of what it said itself.
+
+A deleted chat's words leave the overview with it (`on_session_delete`); its lines stay and say so.
+
+On the page, in `src/athena/folders/`: `project-overview.tsx` shows each line with its source, what the last update changed, Undo, and a suggestion under a line of the user. `overview-sources.tsx` opens the chat, shows the file in its folder (never runs it) or opens the address. `overview-menu.tsx` puts Pause and "Build the overview from earlier chats…" in the page's menu, only when an administrator chose a model. `overview-fresh.ts` says when the page asks again, as Athena tells nobody that it wrote. `overview-forget.tsx` is the checkbox in the question before a chat is deleted.
+
+**A project for a new chat (24).** `folders/new-chat-scope.ts` says when the message box has the project button and which project a new chat starts in: the one whose page is open, else none. `folders/new-chat-project.ts` holds the choice, and both the button (`new-chat-project-button.tsx`) and the send read it, so they cannot differ. `folders/chat-project.tsx` puts the project before the chat's name in the header and in the tab's tip, and `chat-project-item.tsx` in the chat's menu.
+
+**The folder of a new project (32).** `folders/folder-new-dialog.tsx` asks for a name and shows the folder, which follows the name until the user picks another. `folders.check` and `folders.create` take the same `path` and run the same checks (fork, `hermes_cli/athena_folder_place.py`); a refused create leaves nothing on disk. A folder that already had files stays the user's: Athena copies files in, never removes or deletes any, and writes no `.hermes.md` there. The instructions of such a project reach the agent through the system prompt instead (`project_prompt` in `hermes_cli/athena_folder_sync.py`). The slow `folders.*` calls run on the gateway's pool, so a large copy does not hold up other calls; `folders.instructions.set` stays in order.
+
+**What a move changed (25).** With the look on, `panel/moved.ts` follows every move into, out of or between projects with one message and Undo, which moves the chat back to the folder it worked in. ⌘Z does the same while the message is up, outside a text box. The message goes when the user sends something in that chat.
+
+### Upstream files touched (F37)
+
+Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `managed/diff-scope.test.ts` reads this table.
+
+| File | Change |
+|---|---|
+| `DESIGN.md` | The tokens, sizes and shapes of the look, and the rules of its parts |
+| `src/lib/utils.ts` | `cn()` knows Athena's five text sizes, so it keeps them beside a text colour (slice 06) |
+| `src/components/ui/search-field.tsx` | `data-slot` and `data-variant` on the container (slice 02) |
+| `src/components/pane-shell/tree/renderer/tree-split.tsx` | `sheetAttributes` marks each column as frame or sheet (slice 03) |
+| `electron/main.ts` | Installs `athenaWindowChrome`: the height of the title bar's overlay and the place of the macOS buttons (slice 03) |
+| `src/app/shell/use-touch-titlebar.ts`, `src/components/pane-shell/tree/renderer/zone-header-layout.ts` | The bar is `LOOK_TITLEBAR_HEIGHT` with the look on (slice 03) |
+| `src/components/pane-shell/tree/renderer/narrow-overlays.test.tsx`, `src/app/chat/composer/reasoning-pill.test.tsx`, `src/components/pane-shell/tree/renderer/panel-titlebar-lifecycle.test.tsx` | Run in the stock variant (slices 03, 11, and Settings as a page) |
+| `src/app/shell/titlebar-icon.tsx` | The icons of `look/titlebar-icons.ts` with the look on (slice 13) |
+| `src/app/chat/composer/reasoning-pill.tsx` | The effort in words with the look on (slice 11) |
+| `src/themes/context.tsx` | Paints `--look-frame` and `--look-sheet`; the window's background is the sheet with the row on, and repaints with it (slice 03) |
+| `src/app/shell/sidebar-label.tsx` | `data-slot="sidebar-panel-label"` (slice 04) |
+| `src/app/chat/sidebar/chrome.tsx` | `data-slot` on the date heading and the group row (slice 04); `icon` on the add button of a heading (slice 04) |
+| `src/app/chat/sidebar/projects/overview-row.tsx` | `PanelProjectIcon` in place of the project's icon (slice 04) |
+| `src/app/command-palette/index.tsx` | `withChatTextSearch` adds the last row (slice 04) |
+| `src/app/contrib/controller.tsx` | The left panel's width is `--athena-panel-width`, else Hermes' 237px (slice 04); the terminal's rail is `$closedToolRail` (slice 14) |
+| `src/app/chat/sidebar/chat-sidebar.integration.test.tsx` | Runs in the stock variant (slice 04) |
+| `src/components/pane-shell/tree/renderer/layout-picker.tsx` | `data-slot="layout-picker-label"` (slice 04) |
+| `src/app/chat/composer/hooks/use-composer-metrics.ts` | With the look on, the docked box is always on two rows and its pills keep their words until it is tight (slice 11) |
+| `src/app/chat/composer/index.tsx` | `data-slot` on the menu, the controls and the placeholder surface (slice 11) |
+| `src/app/chat/composer/controls.tsx` | A `display: contents` wrapper around the pills, and `data-slot="composer-send"` (slice 11); the project button before the pills (slice 24) |
+| `src/app/chat/composer/start-voice-button.tsx` | `data-slot="composer-send"` (slice 11) |
+| `src/components/assistant-ui/thread/user-message.tsx` | `data-slot` on the bubble, its actions and its attachments (slice 12) |
+| `src/app/shell/titlebar-controls.tsx` | Places the fixed tools from `$titlebarArrangement`; `TitlebarTool.render` for the "Layout" menu (slice 13); `data-titlebar-cluster="pane"` on a page's own tools (slice 23); beside Settings, the left panel's button |
+| `src/app/shell/titlebar-controls.test.tsx` | The app-action tests run in the stock variant (slice 13); the overlay test opens Command Center |
+| `src/app/overlays/overlay-view.tsx` | `page`: the overlay is drawn as a page in the sheet; `data-slot="overlay-bar"` |
+| `src/app/overlays/overlay-split-layout.tsx` | `OverlayNav` takes a `title`; `data-slot` on the grid and on the narrow bar |
+| `src/app/settings/index.tsx`, `src/app/settings/subpage-navigation.tsx` | With the look on, Settings is a page: its title, the search in the bar, and `SettingsPageHeading` in place of the breadcrumb |
+| `src/app/settings/primitives.tsx` | `data-slot` on `ListRow` and on the scroller of `SettingsContent` |
+| `src/app/chat/sidebar/projects/project-menu.tsx` | `trigger`: the project's menu from the title bar (slice 23) |
+| `src/store/titlebar-app-actions.ts` | The `more` tool, and the arrangement as a parameter of the width count (slice 13) |
+| `src/app/contrib/wiring.tsx` | Passes `$titlebarArrangement` to the width count (slice 13); a new chat opens in the same place (slice 14); mounts `AthenaChatSessionDialog` (slice 21); calls `useProjectChatStart` (slice 23) |
+| `src/components/pane-shell/tree/renderer/tree-group.tsx` | Draws `ChatHeader` in place of the strip while `$chatNameInsteadOfTabs`; the zone menu then has no Hide tabs row (slice 14); the project in the tab's tip (slice 24) |
+| `src/components/pane-shell/tree/renderer/compact-tab-picker.tsx` | `compact`: pointer size, its own count text, a close on each row (slice 14) |
+| `src/components/pane-shell/tree/store.ts` | The tab strip toggle skips zones that show a name; a tool panel that closes in the left panel's zone gives it back to the chats (slice 14) |
+| `src/components/pane-shell/tree/renderer/strip-visibility.ts` | No strip over the left panel's chats for a terminal behind them (slice 14) |
+| `src/components/pane-shell/tree/renderer/collapse-restore-affordance.test.tsx`, `src/components/pane-shell/tree/renderer/compact-tab-picker.test.tsx`, `src/components/pane-shell/tree/renderer/tab-close-affordance.test.tsx`, `src/components/pane-shell/tree/renderer/tab-strip-hide.test.tsx`, `src/components/pane-shell/tree/renderer/tree-group.test.tsx` | Run in the stock variant, which has tabs (slice 14) |
+| `src/app/chat/sidebar/filter-menu.tsx`, `src/app/chat/sidebar/filter-menu.test.tsx` | No "Profile rail" switch while there is one profile (slice 15); the test runs in the stock variant |
+| `src/app/chat/new-session-tab.ts`, `src/app/session/hooks/use-session-actions/index.ts` | ⌘T, ⌘N, New chat and a project's "+" open in the same place, and keep unsent text (slice 14); a new chat is made in the button's folder (slice 24) |
+| `src/app/open-session.ts`, `src/app/open-session.test.ts` | A `stack` open takes the main chat's place; the test's window mock keeps the real exports, and it runs in the stock variant (slice 14) |
+| `src/store/session-states.test.ts` | One test runs in the stock variant, which has tabs (slice 14) |
+| `src/app/chat/session-tile.tsx`, `src/app/context-menu/shell-menu-items.tsx`, `src/app/command-palette/contrib.ts` | No Hide or Toggle tabs where there are none (slice 14) |
+| `src/app/chat/sidebar/session-actions-menu.test.tsx` | `isHudWindow` in the window mock (slice 14); mocks the project item (slice 24) |
+| `src/app/chat/sidebar/session-actions-menu.tsx` | "HPC session…" and "Expedition session…" after Move to project (slice 21); the chat's project (slice 24); Move to project goes through `sayMove` (slice 25); `useForgetChat` in the question before a delete (slice 28) |
+| `src/app/settings/appearance-settings.tsx` | Tab Strip says that a chat shows its name instead (slice 14) |
+| `src/i18n/types.ts`, `src/i18n/en.ts`, `src/i18n/de.ts`, `src/i18n/es.ts`, `src/i18n/fr.ts`, `src/i18n/ja.ts`, `src/i18n/ru.ts`, `src/i18n/zh.ts`, `src/i18n/ar_chrome.ts`, `src/i18n/ar_settings.ts`, `src/i18n/zh-hant_chrome.ts`, `src/i18n/zh-hant_settings.ts` | `tabStripNotChats`, `openCount`, `closeItem` (slice 14) |
+| `src/components/assistant-ui/thread/message-parts.tsx` | A call that started a job is drawn as `JobCard` while row F37c is on (slice 20) |
+| `src/components/assistant-ui/tool/fallback.tsx` | Such a call is a card of its own, not folded into the tool run (slice 20); `StepMark` before the line for a run of steps, and `data-slot` on a step's icon (slice 12) |
+| `src/components/assistant-ui/markdown-table.tsx` | Calls `useNumberColumns`, which marks the columns of numbers (slice 12) |
+| `src/components/assistant-ui/tool/approval.tsx` | The title and the icon of `look/approval-parts.tsx`, and `data-slot` on the title row (slice 12) |
+| `src/components/assistant-ui/tool/run-summary.ts` | The words for a run of steps go through `joinSteps` (slice 12) |
+| `src/app/routes.ts`, `src/app/types.ts` | `trailing`: a page can put something at the right of its row (slice 22) |
+| `src/app/chat/sidebar/index.tsx` | Draws `item.trailing` inside the row's button (slice 22); mounts `<PanelFoot />` above the profile rail, which is hidden while there is one profile (slice 15); the rows' icons and shortcuts from `look/nav.tsx`, `PanelSearch` as the second row, and `aria-current` on the open row, which is New chat while an empty one is in front (slice 04) |
+| `src/app/chat/session-status-dot.tsx` | `data-slot="session-status-dot"` (slice 22) |
+| `src/app/chat/session-drag.ts` | A drop on a project goes through `sayMove` (slice 25) |
+| `src/components/ui/pane-tab.tsx` | `PaneTabLabel` takes a `tip` (slice 24) |
+| `src/store/projects.ts` | A new chat's project is `newChatScope`; which profile's projects are loaded (slice 24); `CreateProjectInput.params` for Athena's create call (slice 32) |
+| `src/app/chat/composer/scope.tsx`, `src/app/chat/composer/hooks/use-composer-popout.ts`, `src/app/chat/composer/hooks/use-composer-placeholder.ts` | `inPage`: a box in a page never pops out and has its own placeholder (slice 23); one hint in a new chat and one in a chat with messages, from `look/chat-hint.ts` (slice 11) |
+| `src/app/command-center/index.tsx`, `src/app/settings/sessions-settings.tsx` | `useForgetChat` and `forgetChat` in the question before a chat is deleted (slice 28) |
+| `src/components/confirm-host.tsx`, `src/store/confirm.ts` | `children`: a choice inside a question that a function asks (slice 28) |
+| `src/app/session/hooks/use-background-queue-drain.ts`, `src/store/dead-session-prune.ts` | A project page's draft key is not a chat (slice 23) |
+| `agent/system_prompt.py` (repo root) | `_context_files_part` adds `project_prompt(cwd)` (slice 32) |
+| `apps/shared/src/gateway-contract.generated.ts`, `apps/shared/src/gateway-contract.openrpc.json`, `tests/hermes_cli/serve_handler_ledger.json`, `website/docs/developer-guide/programmatic-integration.md` (repo root) | Generated again for `folders.check` and the new parameters (slice 32), and for `overview.*` (slice 28) |

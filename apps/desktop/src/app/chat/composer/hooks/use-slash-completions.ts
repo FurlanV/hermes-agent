@@ -2,6 +2,7 @@ import type { Unstable_TriggerAdapter, Unstable_TriggerItem } from '@assistant-u
 import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useMemo } from 'react'
 
+import { chatText } from '@/athena/brand-text'
 import type { HermesGateway } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { sessionTitle } from '@/lib/chat-runtime'
@@ -167,7 +168,7 @@ export function useSlashCompletions(options: {
           text: `/resume ${session.id}`,
           display: sessionTitle(session),
           meta: (session.preview ?? '').trim(),
-          group: 'Sessions'
+          group: chatText('Sessions')
         }))
 
         // Trailing "more" affordance (Cursor-style): picking it opens the full
@@ -175,9 +176,9 @@ export function useSlashCompletions(options: {
         // submitting it (Enter) still opens the overlay if the action is skipped.
         items.push({
           text: '/resume',
-          display: 'Browse all sessions…',
+          display: chatText('Browse all sessions…'),
           meta: '',
-          group: 'Sessions',
+          group: chatText('Sessions'),
           action: 'session-picker'
         })
 

@@ -60,6 +60,20 @@ export async function answerHpcSession(answer: HpcSessionAnswer): Promise<HpcSes
   }
 }
 
+/**
+ * Ask main again for the requests that wait, which shows the dialog for the first (the line above the message box,
+ * F37 slice 21). False when none waits, or main did not answer.
+ */
+export async function reviewHpcSession(): Promise<boolean> {
+  try {
+    setRequests(await sessionApi()?.pending())
+  } catch {
+    return false
+  }
+
+  return $hpcSessionRequests.get().length > 0
+}
+
 /** Follow main's open requests. Returns the unsubscribe; a no-op without the bridge (outside Electron). */
 export function connectHpcSessions(): () => void {
   const api = sessionApi()

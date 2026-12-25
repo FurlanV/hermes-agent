@@ -13,7 +13,7 @@
  * - Reading works while the agent's access is paused: the list is the user's own.
  * - One job (slice 07): `readHpcJobOutput` asks main for the end of its output file, and `cancelHpcViewJob` has main
  *   cancel it, then reads the list again. Each sends the job's id and nothing else. The output is kept in no store:
- *   it is for the dialog that asked.
+ *   it is for the dialog that asked. Its last line alone is remembered for the job's card (job-output-seen.ts).
  * - `$hpcJobsPageSize` is how many jobs a page of the table holds (F25): 10, 15 or 25, the user's choice, kept on
  *   this computer.
  */
@@ -27,6 +27,7 @@ import {
   type AthenaHpcViewApi,
   type HpcViewJob,
   type HpcViewJobCancelResult,
+  type HpcViewJobEnd,
   type HpcViewJobOutputResult,
   type HpcViewJobsFailure,
   type HpcViewJobsResult,
@@ -35,6 +36,7 @@ import {
 
 import { $hpcClusterOn } from './hpc-cluster'
 import { $hpcConnection, $hpcViewOn } from './hpc-connection'
+import { hpcJobKey, rememberJobOutput } from './job-output-seen'
 
 export type { HpcViewJob, HpcViewJobCancelResult, HpcViewJobOutputResult, HpcViewJobsFailure }
 
@@ -68,6 +70,8 @@ export interface HpcJobsView {
   accountingRead: boolean
   /** When main read the list from the cluster (ms); null before the first list. */
   at: null | number
+  /** How the jobs Athena submitted that are too old for the list ended (F37 slice 20). */
+  ended?: readonly HpcViewJobEnd[]
   /** Why the last read gave no list; null when it gave one, and before the first. */
   failure: HpcViewJobsFailure | null
   /** Running and waiting jobs first, then the ended ones, newest first. */
@@ -148,6 +152,7 @@ function take(result: HpcViewJobsResult | null | undefined): void {
     $hpcJobsView.set({
       accountingRead: result.accountingRead !== false,
       at: typeof result.at === 'number' ? result.at : Date.now(),
+      ...(Array.isArray(result.ended) ? { ended: result.ended } : {}),
       failure: null,
       jobs: sortHpcViewJobs(result.jobs.filter(isJob)),
       loading: false,
@@ -223,6 +228,10 @@ export function resetHpcJobsView(): void {
 export async function readHpcJobOutput(id: string): Promise<HpcViewJobOutputResult> {
   try {
     const result = await viewApi()?.jobOutput(id)
+
+    if (result?.ok === true && typeof result.text === 'string') {
+      rememberJobOutput(hpcJobKey(id), result.text)
+    }
 
     return result && typeof result === 'object' && typeof result.ok === 'boolean'
       ? result

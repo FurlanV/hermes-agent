@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import { type ComponentType, useCallback, useEffect, useMemo, useRef } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 
+import { useAthenaLook } from '@/athena/look/look'
 import {
   AthenaExpeditionSettingsPage,
   expeditionSettingsNavGroup,
@@ -130,6 +131,8 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
   const scopeProfile = useStore($settingsScopeProfile)
   const activeConnectionId = useStore($activeConnectionId)
   const { t } = useI18n()
+  // Athena (F37): under the look Settings is a page in the sheet.
+  const look = useAthenaLook()
   const navigate = useNavigate()
   const { hash, pathname, search } = useLocation()
 
@@ -585,6 +588,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
         paletteOpen && 'pointer-events-none scale-110 opacity-0'
       )}
       data-glass-opaque=""
+      data-slot="settings-search"
       onClick={() => {
         triggerHaptic('open')
         openCommandPalettePage('settings')
@@ -679,9 +683,15 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
   )
 
   return (
-    <OverlayView closeLabel={t.settings.closeSettings} edgeBadge={searchPill} onClose={onClose}>
+    <OverlayView
+      closeLabel={t.settings.closeSettings}
+      edgeBadge={look ? undefined : searchPill}
+      onClose={onClose}
+      page={look}
+      titlebarActions={look ? searchPill : undefined}
+    >
       <OverlaySplitLayout>
-        <OverlayNav footer={navFooter} groups={navGroups} />
+        <OverlayNav footer={navFooter} groups={navGroups} title={look ? t.commandCenter.settings : undefined} />
 
         <OverlayMain className="px-0 pb-0">
           <SettingsBreadcrumbContext.Provider value>

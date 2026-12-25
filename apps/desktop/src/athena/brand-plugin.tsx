@@ -1,6 +1,7 @@
 import { CHAT_EMPTY_AREA, type ChatEmptyProps, type HermesPlugin } from '@hermes/plugin-sdk'
 
 import branding from './branding.json'
+import { StartComposer } from './look/start-composer'
 import { AthenaSplash } from './splash'
 
 /**
@@ -20,6 +21,15 @@ const athenaBrand: HermesPlugin = {
       order: -1000,
       data: {
         render: (_props: ChatEmptyProps) => <AthenaSplash />
+      }
+    })
+    // With the Athena look (row F37), the message box stands in the middle of the splash.
+    ctx.register({
+      id: 'start-composer',
+      area: CHAT_EMPTY_AREA,
+      order: -999,
+      data: {
+        render: (_props: ChatEmptyProps) => <StartComposer />
       }
     })
   }

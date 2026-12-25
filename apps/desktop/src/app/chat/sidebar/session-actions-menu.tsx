@@ -3,6 +3,12 @@ import type * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 
 import { openSession } from '@/app/open-session'
+import { ChatProjectItem } from '@/athena/folders/chat-project-item'
+import { useForgetChat } from '@/athena/folders/overview-forget'
+import { ChatSessionItems } from '@/athena/managed/chat-session-items'
+import { sayMove } from '@/athena/panel/moved'
+import { PinMenuLabel } from '@/athena/panel/pin-label'
+import { REMOVE_ITEM_ROOM, RemoveFromProjectItem } from '@/athena/panel/remove-item'
 import {
   closeAllTreeTabs,
   closeOtherTreeTabs,
@@ -251,8 +257,9 @@ function MoveToProjectItems({ kit, sessionId, profile }: { kit: MenuKit; session
           key={node.id}
           onSelect={() => {
             triggerHaptic('selection')
-            moveSessionToProject(sessionId, node.id, profile)
-              .then(() => notify({ durationMs: 2_000, kind: 'success', message: p.movedTo(node.label) }))
+            // Athena (F37 slice 25): `sayMove` says more, and offers Undo. It is false when it said nothing.
+            sayMove(sessionId, profile, node.id, () => moveSessionToProject(sessionId, node.id, profile))
+              .then(said => said || notify({ durationMs: 2_000, kind: 'success', message: p.movedTo(node.label) }))
               .catch(err => notifyError(err, p.moveFailed))
           }}
         >
@@ -387,7 +394,9 @@ function useSessionActions({
     spec({
       disabled: !onPin,
       icon: 'pin',
-      label: pinned ? r.unpin : r.pin,
+      key: 'pin',
+      // Athena (F24): with the shift-click shortcut beside it, on a row of the three-section panel.
+      label: surface === 'row' ? <PinMenuLabel label={pinned ? r.unpin : r.pin} /> : pinned ? r.unpin : r.pin,
       onSelect: () => {
         triggerHaptic('selection')
         onPin?.()
@@ -581,6 +590,7 @@ function useSessionActions({
       />
       <kit.Separator />
       {workItems.map(item => renderActionItem(kit, item))}
+      <ChatProjectItem kit={kit} sessionId={sessionId} />
       <kit.Sub>
         <kit.SubTrigger disabled={!sessionId}>
           <Codicon name="folder" size="0.875rem" />
@@ -590,6 +600,15 @@ function useSessionActions({
           <MoveToProjectItems kit={kit} profile={profile} sessionId={sessionId} />
         </kit.SubContent>
       </kit.Sub>
+      <RemoveFromProjectItem kit={kit} profile={profile} sessionId={sessionId} />
+      {/* Athena (F37 slice 21): the chat's HPC and Expedition sessions. Each opens a dialog, which keeps the focus. */}
+      <ChatSessionItems
+        kit={kit}
+        onOpen={() => {
+          suppressCloseFocusRef.current = true
+        }}
+        sessionId={sessionId}
+      />
       {tabItems.length > 0 && (
         <>
           <kit.Separator />
@@ -636,6 +655,7 @@ function useSessionActions({
 
   const deleteDialog = (
     <DeleteSessionDialog
+      chat={{ id: sessionId, profile }}
       onConfirm={() => {
         onDelete?.()
       }}
@@ -649,6 +669,8 @@ function useSessionActions({
 }
 
 interface DeleteSessionDialogProps {
+  // Athena (F37 slice 28): what it wrote from this chat can go with it.
+  chat: { id: string; profile?: string }
   open: boolean
   onOpenChange: (open: boolean) => void
   onConfirm: () => void
@@ -660,19 +682,20 @@ interface DeleteSessionDialogProps {
 // session is irreversible and the desktop used to fire it instantly on click
 // (#61470); this mirrors the CLI's y/N guard. onConfirm is the fire-and-forget
 // delete call; ConfirmDialog owns the busy/done beat and Enter-to-confirm.
-function DeleteSessionDialog({ open, onOpenChange, onConfirm, sessionTitle }: DeleteSessionDialogProps) {
+function DeleteSessionDialog({ chat, open, onOpenChange, onConfirm, sessionTitle }: DeleteSessionDialogProps) {
   const { t } = useI18n()
   const r = t.sidebar.row
+  const forget = useForgetChat(chat, onConfirm)
 
   return (
     <ConfirmDialog
+      {...forget}
       busyLabel={r.deleting}
       confirmLabel={t.common.delete}
       description={r.deleteDesc(sessionTitle)}
       destructive
       doneLabel={r.deleted}
       onClose={() => onOpenChange(false)}
-      onConfirm={onConfirm}
       open={open}
       title={r.deleteTitle}
     />
@@ -702,7 +725,7 @@ export function SessionActionsMenu({
       <ActionsMenu
         align={align}
         ariaLabel={t.sidebar.row.sessionActions}
-        contentClassName="w-40"
+        contentClassName={`w-40 ${REMOVE_ITEM_ROOM}`}
         items={renderItems}
         onCloseAutoFocus={onCloseAutoFocus}
         onOpenChange={onOpenChange}
@@ -729,7 +752,7 @@ export function SessionContextMenu({ children, ...actions }: SessionContextMenuP
     <>
       <ActionsContextMenu
         ariaLabel={t.sidebar.row.sessionActions}
-        contentClassName="w-40"
+        contentClassName={`w-40 ${REMOVE_ITEM_ROOM}`}
         items={renderItems}
         onCloseAutoFocus={onCloseAutoFocus}
       >

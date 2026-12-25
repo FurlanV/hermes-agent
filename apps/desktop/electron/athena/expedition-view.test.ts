@@ -168,6 +168,22 @@ describe.skipIf(!posix)('the Expedition page`s channels', () => {
     expect(await app.invoke(EXPEDITION_VIEW_CHANNELS.jobs, { project_id: '../x' })).toEqual({ status: 'bad_request' })
   })
 
+  test('the window is told the chat each job was submitted from, when it is known', async () => {
+    const standin = await standinWith()
+    const { job, projectId } = seed(standin)
+
+    seed(standin, { name: 'Pipeline' })
+    keepExpeditionJob(athenaDir, { chat: 'chat-1', id: job.id, keptAt: new Date().toISOString(), projectId })
+
+    const app = start(standin)
+    const { jobs } = (await app.invoke(EXPEDITION_VIEW_CHANNELS.overview, {})) as { jobs: { chat: unknown; id: string }[] }
+
+    expect(jobs.map(entry => [entry.id === job.id, entry.chat]).sort()).toEqual([
+      [false, null],
+      [true, 'chat-1']
+    ])
+  })
+
   test('Output shows the end of the log of a run Athena started, with the key removed; another run its state only', async () => {
     const standin = await standinWith()
     const athenas = seed(standin, { athena: true })

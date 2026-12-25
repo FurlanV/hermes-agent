@@ -16,6 +16,8 @@
  *     item (a row already in Pinned isn't a pin target — it reorders there);
  *   - a sidebar SESSION LIST, from a pinned row → unpin: same call as the
  *     row's "Unpin" menu item;
+ *   - Athena (F24 slice 11): the CHATS section, from a chat in a project →
+ *     remove it from the project;
  *   - anything else (terminal, gutters) → deny.
  *
  * Zones that don't host a chat surface are NOT targets — the overlay never
@@ -33,6 +35,8 @@
 
 import type { PointerEvent as ReactPointerEvent } from 'react'
 
+import { sayMove } from '@/athena/panel/moved'
+import { chatsDropTargets, removeFromProject } from '@/athena/panel/remove'
 import { queryAllVisible } from '@/components/pane-shell/pane-visibility'
 import {
   rectContains,
@@ -147,6 +151,7 @@ export function startSessionDrag(
   let moveToProject: null | string = null
   let pin = false
   let unpin = false
+  let fromPinned = false
   let hoveredUnpin: HTMLElement | null = null
   // The project row currently painted as the drop target, so a move to a
   // different row (or off any row) clears the one it left — imperative like
@@ -204,7 +209,7 @@ export function startSessionDrag(
       // A row dragged out of Pinned has nothing to pin (it reorders there) —
       // instead the session lists become unpin targets. Any other row gets
       // Pinned as its pin target.
-      const fromPinned = Boolean(source?.closest(PIN_DROP_SELECTOR))
+      fromPinned = Boolean(source?.closest(PIN_DROP_SELECTOR))
 
       // A session that's already pinned (e.g. dragged from its tile tab) has
       // nothing to pin either: pinSession would re-append it to the bottom.
@@ -214,9 +219,9 @@ export function startSessionDrag(
 
       const pinEl = fromPinned || alreadyPinned ? null : queryAllVisible<HTMLElement>(PIN_DROP_SELECTOR)[0]
       pinTarget = pinEl ? { el: pinEl, rect: snapRect(pinEl) } : null
-      unpinTargets = fromPinned
-        ? queryAllVisible<HTMLElement>(UNPIN_DROP_SELECTOR).map(el => ({ el, rect: snapRect(el) }))
-        : []
+      unpinTargets = (
+        fromPinned ? queryAllVisible<HTMLElement>(UNPIN_DROP_SELECTOR) : chatsDropTargets(payload.id)
+      ).map(el => ({ el, rect: snapRect(el) }))
       source?.style.setProperty('opacity', '0.45')
       // The same sentinel the zone overlay + chat surfaces key off — the
       // whole drop language (sheets, pills, caret, link overlay) lights up.
@@ -351,6 +356,8 @@ export function startSessionDrag(
       } else if (link) {
         // The "link to chat" drop: an @session chip in that surface's composer.
         requestComposerInsertRefs([sessionInlineRef(payload)], { target: link })
+      } else if (unpin && !fromPinned) {
+        void removeFromProject(payload.id, payload.profile)
       } else if (pin || unpin) {
         // Same store calls as the row's own "Pin" / "Unpin" menu items.
         const session = $sessions.get().find(s => sessionMatchesStoredId(s, payload.id))
@@ -364,9 +371,12 @@ export function startSessionDrag(
       } else if (moveToProject) {
         // Same RPC the row's own "Move to project" menu item calls — the drop
         // is a shortcut onto that existing path, not a parallel one.
-        void moveSessionToProject(payload.id, moveToProject, payload.profile).catch(err =>
-          notifyError(err, translateNow('sidebar.projects.moveFailed'))
-        )
+        const projectId = moveToProject
+
+        // Athena (F37 slice 25): says what the move changed, with Undo.
+        void sayMove(payload.id, payload.profile, projectId, () =>
+          moveSessionToProject(payload.id, projectId, payload.profile)
+        ).catch(err => notifyError(err, translateNow('sidebar.projects.moveFailed')))
       }
     }
   })

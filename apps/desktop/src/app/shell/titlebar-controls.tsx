@@ -4,6 +4,8 @@ import { type ComponentProps, type MouseEvent, type ReactNode, useEffect, useSta
 import { useLocation, useNavigate } from 'react-router'
 
 import { hudTargetSessionId } from '@/app/hud/handoff'
+import { useAthenaLook } from '@/athena/look/look'
+import { $titlebarArrangement, TitlebarMoreMenu } from '@/athena/look/titlebar-tools'
 import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
 import { toggleLayoutEditMode } from '@/components/pane-shell/edit-mode'
 import { $narrowOverlayPaneIds } from '@/components/pane-shell/narrow-overlay-state'
@@ -34,7 +36,7 @@ import {
 } from '@/store/layout'
 import { REVIEW_PANE_ID } from '@/store/review'
 import { $unreadSessionCount } from '@/store/session-dot-state'
-import { $titlebarAppActionsSide, TITLEBAR_FIXED_TOOLS } from '@/store/titlebar-app-actions'
+import { $titlebarAppActionsSide, TITLEBAR_FIXED_TOOLS, type TitlebarFixedToolId } from '@/store/titlebar-app-actions'
 
 import { appViewForPath, hidesFixedTitlebarClusters, isOverlayView } from '../routes'
 
@@ -67,6 +69,8 @@ export interface TitlebarTool extends Tiered {
   /** Durable `data-tour` handle. Tools are addressed by icon and translated
    *  label otherwise, and neither survives a theme or a locale change. */
   tour?: string
+  /** Draws the tool itself in place of the button (Athena's "More" menu). */
+  render?: () => ReactNode
 }
 
 export type TitlebarToolSide = 'left' | 'right'
@@ -191,6 +195,8 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
   const panesFlipped = useStore($panesFlipped)
   const unreadCount = useStore($unreadSessionCount)
   const appActionsSide = useStore($titlebarAppActionsSide)
+  const arrangement = useStore($titlebarArrangement)
+  const look = useAthenaLook()
   const interfaceMode = useStore($interfaceMode)
   const unreadBadge = unreadCount > 0 ? unreadCount : undefined
   const unreadHint = unreadBadge ? ` · ${t.titlebar.unreadSessions(unreadBadge)}` : ''
@@ -309,6 +315,21 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
     }
   ]
 
+  const fixedTools = [...systemTools, flipTool, rightSidebarTool]
+
+  const moreTool: TitlebarTool = {
+    ...TITLEBAR_FIXED_TOOLS.more,
+    icon: null,
+    id: 'more',
+    label: 'More',
+    render: () => <TitlebarMoreMenu tools={fixedTools.filter(visibleTool)} />
+  }
+
+  const placed = (ids: readonly TitlebarFixedToolId[]) =>
+    ids.flatMap(id => [...fixedTools, moreTool].find(tool => tool.id === id) ?? [])
+
+  const appActionTools = placed(arrangement.appActions)
+
   const view = appViewForPath(location.pathname)
 
   // Route changes can replace measured clusters without resizing the panels.
@@ -319,7 +340,10 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
   // Overlays own the window. These clusters are `fixed` at a higher z-index
   // than the overlay card, so they'd otherwise bleed over it — hide them (and
   // the nested titleBar slots) and let the overlay's own chrome take over.
-  if (isOverlayView(view)) {
+  // Athena (F37): Settings is a page beside the panel, so the panel keeps its button.
+  const settingsPage = look && view === 'settings'
+
+  if (isOverlayView(view) && !settingsPage) {
     return null
   }
 
@@ -327,6 +351,22 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
     titlebarToolClusterClass,
     'left-(--titlebar-controls-left) top-(--titlebar-controls-top) translate-y-(--titlebar-controls-y-nudge)'
   )
+
+  if (settingsPage) {
+    return (
+      <div
+        aria-label={t.shell.windowControls}
+        className={
+          panesFlipped
+            ? cn(titlebarToolClusterClass, 'right-(--titlebar-tools-right) top-(--titlebar-controls-top)')
+            : leftClusterClass
+        }
+        data-titlebar-cluster={panesFlipped ? 'right' : 'left'}
+      >
+        <TitlebarToolButton navigate={navigate} tool={panesFlipped ? rightSidebarTool : sidebarTool} />
+      </div>
+    )
+  }
 
   // A contributed full page (`extension`) yields the fixed clusters only while
   // it actually projects chrome into the band — page-mounted `titleBar.*` slots
@@ -357,12 +397,12 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
   }
 
   const visibleLeftTools = (
-    appActionsSide === 'left' ? [sidebarTool, ...systemTools, ...leftTools] : [sidebarTool, ...leftTools]
+    appActionsSide === 'left' ? [sidebarTool, ...appActionTools, ...leftTools] : [sidebarTool, ...leftTools]
   ).filter(visibleTool)
 
-  const visibleSystemTools = appActionsSide === 'right' ? systemTools.filter(visibleTool) : []
+  const visibleSystemTools = appActionsSide === 'right' ? appActionTools.filter(visibleTool) : []
   const visiblePaneTools = tools.filter(visibleTool)
-  const visibleRightFixedTools = [flipTool, rightSidebarTool].filter(visibleTool)
+  const visibleRightFixedTools = placed(arrangement.rightFixed).filter(visibleTool)
 
   return (
     <>
@@ -381,6 +421,7 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
             titlebarToolClusterClass,
             'top-[calc(var(--titlebar-controls-top)+var(--right-rail-top-inset,0px))] right-[calc(var(--titlebar-tools-right)+var(--shell-preview-toolbar-gap,0))]'
           )}
+          data-titlebar-cluster="pane"
         >
           {visiblePaneTools.map(tool => (
             <TitlebarToolButton key={tool.id} navigate={navigate} tool={tool} />
@@ -406,6 +447,10 @@ export function TitlebarControls({ leftTools = [], tools = [], onOpenSettings }:
 }
 
 function TitlebarToolButton({ navigate, tool }: { navigate: ReturnType<typeof useNavigate>; tool: TitlebarTool }) {
+  if (tool.render) {
+    return tool.render()
+  }
+
   // Titlebar actions never show an active background — state reads from the
   // icon itself (e.g. the mute/unmute glyph). aria-pressed still carries it
   // for a11y.

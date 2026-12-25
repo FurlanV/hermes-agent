@@ -1,0 +1,135 @@
+/* Dialogs (F37): the wireframes' "New project" box, for every dialog of the app. The veil covers the sheet and leaves
+   the panel clear; the layer that takes the clicks still covers the window, so nothing outside a dialog can be used.
+
+   It is placed by the sheet's anchors (sheet.css). A window without a sheet has the veil and the dialog over all of it,
+   from the fallbacks. */
+
+/* A scrim of its own (a picture opened large) stays. */
+:root[data-athena-look] [data-slot='dialog-overlay'][class~='bg-black/22'] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: none;
+}
+
+:root[data-athena-look] [data-slot='dialog-overlay'][class~='bg-black/22']::before {
+  content: '';
+  position: fixed;
+  top: calc(anchor(--sheet-first top, -1px) + 1px);
+  right: calc(anchor(--sheet-last right, -1px) + 1px);
+  bottom: calc(anchor(--sheet-last bottom, -1px) + 1px);
+  left: calc(anchor(--sheet-first left, -1px) + 1px);
+  border-radius: calc(var(--sheet-radius, 1px) - 1px);
+  background: rgb(10 25 47 / 28%);
+}
+
+:root.dark[data-athena-look] [data-slot='dialog-overlay'][class~='bg-black/22']::before {
+  background: rgb(3 16 29 / 60%);
+}
+
+/* The app's own fade moves the layer too, by nothing, and a layer that moves would lose sight of the anchors. */
+:root[data-athena-look] [data-slot='dialog-overlay'][class~='bg-black/22'][data-state='open'] {
+  animation-name: athena-veil-in;
+}
+
+:root[data-athena-look] [data-slot='dialog-overlay'][class~='bg-black/22'][data-state='closed'] {
+  animation-name: athena-veil-out;
+}
+
+@keyframes athena-veil-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes athena-veil-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* The box, in the middle of the sheet. */
+:root[data-athena-look] [data-slot='dialog-content'][class~='left-1/2'][class~='top-1/2'] {
+  --athena-dialog: var(--athena-sheet, var(--dt-background));
+  top: calc((anchor(--sheet-first top, 0px) + anchor(--sheet-last bottom, 100vh)) / 2);
+  left: calc((anchor(--sheet-first left, 0px) + anchor(--sheet-last right, 100vw)) / 2);
+}
+
+:root.dark[data-athena-look] [data-slot='dialog-content'][class~='left-1/2'][class~='top-1/2'] {
+  /* The quiet fill on the sheet, but solid. */
+  --athena-dialog: color-mix(
+    in srgb,
+    var(--ui-accent) 3.5%,
+    color-mix(in srgb, var(--ui-base) 2%, var(--athena-sheet, var(--dt-background)))
+  );
+}
+
+:root[data-athena-look] [data-slot='dialog-content'][class~='bg-(--ui-chat-bubble-background)'] {
+  background-color: var(--athena-dialog);
+}
+
+:root[data-athena-look] [data-slot='dialog-content'][class~='shadow-nous'] {
+  box-shadow: 0 24px 64px rgb(10 25 47 / 30%);
+}
+
+:root.dark[data-athena-look] [data-slot='dialog-content'][class~='shadow-nous'] {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ui-accent) 9%, color-mix(in srgb, var(--ui-base) 14%, transparent)),
+    0 24px 64px rgb(0 0 0 / 67%);
+}
+
+:root[data-athena-look] [data-slot='dialog-content']:not(:has(> [data-slot='dialog-banner'])) {
+  border-color: transparent;
+  border-radius: 14px;
+}
+
+/* As wide as its text wants, and not only as the half of the window right of its middle. */
+:root[data-athena-look] [data-slot='dialog-content'][class~='w-auto'] {
+  width: max-content;
+}
+
+:root[data-athena-look] [data-slot='dialog-content'][class~='w-full'] {
+  width: calc(100vw - var(--workspace-left, 0px) - 2 * var(--sheet-inset, 0px) - 2rem);
+}
+
+:root[data-athena-look] [data-slot='dialog-content'][class~='max-w-md'] {
+  max-width: 30rem;
+}
+
+/* Dialogs that lay out their own parts edge to edge have no padding of the shared one, and keep theirs. */
+:root[data-athena-look] [data-slot='dialog-content'] > :is([class~='p-4'], [class~='rounded-xl'] > [class~='p-4']) {
+  padding: 1.375rem 1.5rem 1.25rem;
+}
+
+:root[data-athena-look] [data-slot='dialog-content']:has(> [class~='p-4']) > [data-slot='dialog-close-button'] {
+  top: 1.375rem;
+  right: 1.125rem;
+}
+
+:root[data-athena-look] [data-slot='dialog-content'] > [class~='p-4'][class~='gap-3'] > [data-slot='dialog-footer'] {
+  margin-top: 0.5rem;
+}
+
+:root[data-athena-look] [data-slot='dialog-title'][class~='text-[0.9375rem]'] {
+  font-size: 1.0625rem;
+  letter-spacing: normal;
+  line-height: 1.5;
+}
+
+:root[data-athena-look] [data-slot='dialog-description'] {
+  color: var(--ui-text-secondary);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+/* Fields 34px high with 14px words. */
+:root[data-athena-look]
+  [data-slot='dialog-content']
+  .desktop-input-chrome:is([class~='py-1.5'][class~='px-2.5'], [class~='py-2'][class~='px-3']) {
+  padding: 0.3125rem 0.6875rem;
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+}
+
+:root.dark[data-athena-look] [data-slot='dialog-content'] .desktop-input-chrome {
+  background: var(--athena-sheet, var(--dt-background));
+}

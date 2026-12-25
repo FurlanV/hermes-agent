@@ -1,6 +1,8 @@
 import { atom, computed, type ReadableAtom, type WritableAtom } from 'nanostores'
 
 import { SIDEBAR_COLLAPSE_MEDIA_QUERY } from '@/app/layout-constants'
+import { $foldersFirst, STORED_CHOICE } from '@/athena/folders/default-view'
+import { $projectTreeOn } from '@/athena/folders/gate'
 import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
 import { allPaneIds, type GroupNode } from '@/components/pane-shell/tree/model'
 import {
@@ -254,7 +256,8 @@ export const $sidebarMessagingOpenIds = persistentAtom(
 // workspace's choice) — the "sidebar forgets my grouping every time I switch
 // workspaces" bug. The flat key keeps its historical name so an existing
 // choice survives the update.
-const $sidebarFlatAgentsGrouped = persistentAtom(SIDEBAR_AGENTS_GROUPED_STORAGE_KEY, false, Codecs.bool)
+// Athena (F18 slice 06): stored as a choice; null until the user picks a grouping (see $sidebarAgentsGrouped).
+const $sidebarFlatAgentsGrouped = persistentAtom<boolean | null>(SIDEBAR_AGENTS_GROUPED_STORAGE_KEY, null, STORED_CHOICE)
 
 const $sidebarAllProfilesAgentsGrouped = persistentAtom(
   SIDEBAR_ALL_PROFILES_AGENTS_GROUPED_STORAGE_KEY,
@@ -264,9 +267,10 @@ const $sidebarAllProfilesAgentsGrouped = persistentAtom(
 
 /** Whether the CURRENT scope shows the project tree (reads the scope's own
  *  flag, so each workspace and the all-profiles view remember it separately). */
+// Athena (F18 slice 06): with no stored choice the one-profile scope groups by folder while $foldersFirst.
 export const $sidebarAgentsGrouped: ReadableAtom<boolean> = computed(
-  [$showAllProfiles, $sidebarFlatAgentsGrouped, $sidebarAllProfilesAgentsGrouped],
-  (showAll, flat, allProfiles) => (showAll ? allProfiles : flat)
+  [$showAllProfiles, $sidebarFlatAgentsGrouped, $sidebarAllProfilesAgentsGrouped, $foldersFirst],
+  (showAll, flat, allProfiles, foldersFirst) => (showAll ? allProfiles : (flat ?? foldersFirst))
 )
 
 /** How the recents list is divided. `date` is the sidebar's long-standing
@@ -404,9 +408,18 @@ export const $sidebarPrFilter = persistentAtom<PullRequestBucket[]>(
   listOf(PR_FILTERS)
 )
 
+// Athena (F18 slice 01): the project tree only while Projects (row F18p) is on; otherwise the flat grouping.
 export const $sidebarGrouping: ReadableAtom<SidebarGrouping> = computed(
-  [$sidebarAgentsGrouped, $sidebarFlatGrouping, $sidebarAllProfilesGrouping, $showAllProfiles],
-  (grouped, flat, allProfiles, showAll) => (grouped ? 'project' : showAll ? allProfiles : flat)
+  [$sidebarAgentsGrouped, $sidebarFlatGrouping, $sidebarAllProfilesGrouping, $showAllProfiles, $projectTreeOn],
+  (grouped, flat, allProfiles, showAll, projectsOn) =>
+    grouped && projectsOn ? 'project' : showAll ? allProfiles : flat
+)
+
+// Athena (F18 slice 06): the grouping the current scope ships with — Project in the one-profile scope while
+// $foldersFirst, else SIDEBAR_DEFAULT_GROUPING.
+const $sidebarShippedGrouping: ReadableAtom<SidebarGrouping> = computed(
+  [$showAllProfiles, $foldersFirst],
+  (showAll, foldersFirst) => (foldersFirst && !showAll ? 'project' : SIDEBAR_DEFAULT_GROUPING)
 )
 
 // A hand-dragged order outranks any sort key — dragging IS how you pick manual,
@@ -432,10 +445,11 @@ export const $sidebarViewCustomized: ReadableAtom<boolean> = computed(
     $sidebarRowMeta,
     $sidebarCardRows,
     $sidebarShowAllSessions,
-    $sidebarFiltersActive
+    $sidebarFiltersActive,
+    $sidebarShippedGrouping
   ],
-  (grouping, ordering, rowMeta, cardRows, showAllSessions, filtersActive) =>
-    grouping !== SIDEBAR_DEFAULT_GROUPING ||
+  (grouping, ordering, rowMeta, cardRows, showAllSessions, filtersActive, shippedGrouping) =>
+    grouping !== shippedGrouping ||
     ordering !== SIDEBAR_DEFAULT_ORDERING ||
     !sameRowMeta(rowMeta, SIDEBAR_DEFAULT_ROW_META) ||
     cardRows ||
@@ -882,9 +896,11 @@ export function setSidebarGrouping(grouping: SidebarGrouping) {
 }
 
 export function cycleSidebarGrouping() {
-  const currentIndex = SIDEBAR_GROUPING_ORDER.indexOf($sidebarGrouping.get())
+  // Athena (F18 slice 01): skip Project while Projects (row F18p) is off.
+  const order = SIDEBAR_GROUPING_ORDER.filter(grouping => grouping !== 'project' || $projectTreeOn.get())
+  const currentIndex = order.indexOf($sidebarGrouping.get())
 
-  setSidebarGrouping(SIDEBAR_GROUPING_ORDER[(currentIndex + 1) % SIDEBAR_GROUPING_ORDER.length])
+  setSidebarGrouping(order[(currentIndex + 1) % order.length])
 }
 
 export function setSidebarOrdering(ordering: SidebarOrdering) {
@@ -948,7 +964,8 @@ export function resetSidebarView() {
   // hand it back on the next flip.
   $sidebarFlatGrouping.set(SIDEBAR_DEFAULT_GROUPING)
   $sidebarAllProfilesGrouping.set(SIDEBAR_DEFAULT_GROUPING)
-  $sidebarFlatAgentsGrouped.set(false)
+  // Athena (F18 slice 06): no stored choice, so the one-profile scope is back to what it ships with.
+  $sidebarFlatAgentsGrouped.set(null)
   $sidebarAllProfilesAgentsGrouped.set(false)
   setSidebarOrdering(SIDEBAR_DEFAULT_ORDERING)
   $sidebarRowMeta.set(SIDEBAR_DEFAULT_ROW_META)

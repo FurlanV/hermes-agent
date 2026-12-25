@@ -14,6 +14,8 @@ import {
   HUD_TEXT
 } from '@/app/floating-hud'
 import { SESSION_IMPORT_ROUTE } from '@/app/routes'
+import { foundByBothWords } from '@/athena/brand-text'
+import { withChatTextSearch } from '@/athena/look/panel-search'
 import { allowedPaletteGroups } from '@/athena/managed/entry-points'
 import { EXPEDITION_SETTINGS_HREF, expeditionPaletteEntries } from '@/athena/managed/expedition-settings-page'
 import { useFeatureFilter } from '@/athena/managed/features'
@@ -1520,8 +1522,15 @@ function CommandPaletteBody({ onExited }: { onExited: () => void }) {
   )
 
   const activePage = page ? subPages[page] : null
-  const unrankedGroups = activePage ? activePage.groups : groups
-  const visibleGroups = useMemo(() => rankGroups(unrankedGroups, search), [unrankedGroups, search])
+  // Athena (F24): a row that says "chat" is found by "session" too.
+  const unrankedGroups = useMemo(() => foundByBothWords(activePage ? activePage.groups : groups), [activePage, groups])
+
+  // Athena (F37): below what matches at the top level, a search of what was said in the chats.
+  const visibleGroups = useMemo(
+    () => withChatTextSearch(rankGroups(unrankedGroups, search), activePage ? '' : search),
+    [activePage, unrankedGroups, search]
+  )
+
   const placeholder = activePage ? activePage.placeholder : t.commandCenter.searchPlaceholder
 
   // The HighlightWatcher inside <Command> reports the highlighted row (arrows

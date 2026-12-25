@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 
+import { $chatNameInsteadOfTabs } from '@/athena/managed/chat-name'
 import { toggleTargetZoneTabStrip } from '@/components/pane-shell/tree/store'
 import { type MenuKit, renderActionItem } from '@/components/ui/actions-menu'
 import { type Translations, useI18n } from '@/i18n'
@@ -85,12 +86,15 @@ function shellSections(
       // The pointer-only way back to a hidden tab strip: right-clicking the
       // shell reaches this menu from anywhere, including a zone that has no
       // chrome left to right-click.
-      renderActionItem(kit, {
-        icon: 'layout-menubar',
-        key: 'shell-tabstrip',
-        label: t.keybinds.actions['view.toggleTabStrip'],
-        onSelect: () => void toggleTargetZoneTabStrip()
-      }),
+      // Athena (F37b): not where a chat shows its name instead of tabs.
+      $chatNameInsteadOfTabs.get()
+        ? null
+        : renderActionItem(kit, {
+            icon: 'layout-menubar',
+            key: 'shell-tabstrip',
+            label: t.keybinds.actions['view.toggleTabStrip'],
+            onSelect: () => void toggleTargetZoneTabStrip()
+          }),
       settings
     ],
     ...(update ? [[update]] : [])

@@ -3,12 +3,22 @@ import type * as React from 'react'
 import { useRef, useState } from 'react'
 
 import { type NewSessionSplitHandler, startNewSessionDrag } from '@/app/chat/new-session-drag'
+import { FOLDER_DROP_CLASS, useFolderFileDrop } from '@/athena/folders/folder-drop'
+import {
+  PanelProjectCount,
+  PanelProjectEmpty,
+  PanelProjectFailed,
+  PanelProjectIcon,
+  panelProjectIcon,
+  usePanelProject
+} from '@/athena/panel/project-row'
 import { Codicon } from '@/components/ui/codicon'
 import { Tip } from '@/components/ui/tooltip'
 import type { SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { $sidebarShowAllSessions } from '@/store/layout'
+import { notifyError } from '@/store/notifications'
 import type { AgentProfileRoute } from '@/store/profile'
 import { fetchProjectSessions, projectProfile } from '@/store/projects'
 
@@ -126,11 +136,15 @@ export function ProjectOverviewRow({
   const s = t.sidebar
   const isActive = project.id === activeProjectId
   const { onNewSession, onNewSessionSplit } = ownedNewSessionHandlers(project, onNewSessionIn, onNewSessionSplitIn)
-  const [open, toggleOpen] = useWorkspaceNodeOpen(project.id)
+  // Athena (F24): the row of the three-section panel, with a count and a caret from the start. Null anywhere else.
+  const panel = usePanelProject(project.id)
+  const [open, toggleOpen] = useWorkspaceNodeOpen(project.id, panel ? panel.count > 0 : true)
   // The appearance popover anchors here (the full row) so it opens flush with
   // the sidebar's content edge regardless of which side the sidebar is on.
   const rowRef = useRef<HTMLDivElement>(null)
   const showAllSessions = useStore($sidebarShowAllSessions)
+  // Athena (F18 slice 09): files dropped from the system on a managed folder's row are added to it.
+  const fileDrop = useFolderFileDrop(project)
   // The tree payload previews only the most-recent few sessions per project
   // (kept light on purpose); "Show all" hydrates THIS project's lanes on demand
   // rather than widening every project's preview window.
@@ -147,9 +161,11 @@ export function ProjectOverviewRow({
   // (a project can hold thousands of chats; the collapsed preview stays 3).
   const page = useRevealedRows(preview, PROJECT_SESSION_PAGE)
   const rows = expanded ? page.shown : preview
-  const total = project.sessionCount - hiddenSessionCount
+  const total = panel ? panel.count : project.sessionCount - hiddenSessionCount
   const hiddenCount = total - preview.length
-  const offerShowAll = !showAllSessions && !expanded && preview.length > 0 && hiddenCount > 0
+
+  const offerShowAll =
+    !expanded && hiddenCount > 0 && (panel ? Boolean(renderRows) : !showAllSessions && preview.length > 0)
 
   // #124808: a path-less explicit project (multi-folder, never assigned a
   // primary_path) still carries repo roots. Its trunk "+" must anchor at
@@ -173,9 +189,17 @@ export function ProjectOverviewRow({
     setExpanding(true)
     fetchProjectSessions(project.id, { supersedable: false })
       .then(tree => void (tree && setExpanded(tree)))
-      .catch(() => onEnter?.(project.id))
+      .catch(err => (panel ? notifyError(err, s.projectLoadFailed) : onEnter?.(project.id)))
       .finally(() => setExpanding(false))
   }
+
+  const icon = panel ? (
+    <PanelProjectIcon open={open} project={project}>
+      {projectIcon(panelProjectIcon(project, open))}
+    </PanelProjectIcon>
+  ) : (
+    projectIcon(project)
+  )
 
   const lead = reorderable ? (
     <SidebarRowGrab
@@ -184,14 +208,15 @@ export function ProjectOverviewRow({
       dragHandleProps={dragHandleProps}
       leadClassName="overflow-visible"
     >
-      {projectIcon(project)}
+      {icon}
     </SidebarRowGrab>
   ) : (
-    <SidebarRowLead>{projectIcon(project)}</SidebarRowLead>
+    <SidebarRowLead>{icon}</SidebarRowLead>
   )
 
   const labelLink = (
     <SidebarRowLink
+      aria-current={panel?.onPage ? 'page' : undefined}
       // The glyph is aria-hidden and the tooltip only speaks on hover, so the
       // link's own name carries the auto cue — screen readers get it too.
       aria-label={
@@ -199,8 +224,9 @@ export function ProjectOverviewRow({
           ? `${s.projects.enter(project.label)} (${s.projects.autoDiscovered})`
           : s.projects.enter(project.label)
       }
-      labelClassName={cn('hover:text-foreground hover:underline', isActive && 'text-foreground')}
+      labelClassName={cn('hover:text-foreground hover:underline', (isActive || panel?.onPage) && 'text-foreground')}
       onClick={() => onEnter?.(project.id)}
+      overflowTip={panel && !project.isAuto ? project.label : undefined}
     >
       {project.label}
     </SidebarRowLink>
@@ -244,10 +270,16 @@ export function ProjectOverviewRow({
           )}
         </>
       }
-      className={cn(dragging && 'cursor-grabbing bg-(--ui-sidebar-surface-background)')}
+      className={cn(
+        panel?.onPage && 'bg-(--ui-row-active-background)',
+        dragging && 'cursor-grabbing bg-(--ui-sidebar-surface-background)',
+        panel && '[&_button[aria-expanded]>.codicon]:opacity-100'
+      )}
+      count={panel ? <PanelProjectCount count={panel.count} /> : undefined}
       data-glass-opaque={dragging ? '' : undefined}
       label={project.isAuto ? <Tip label={s.projects.autoDiscovered}>{labelLink}</Tip> : labelLink}
       lead={lead}
+      mark={panel?.failed && !open ? <PanelProjectFailed /> : undefined}
       // The label is grab surface too, not just the lead's grabber — the
       // pointer activator only (the full handle stays on the grabber, see
       // useSortableBindings), minus the controls that keep their own gestures.
@@ -269,7 +301,7 @@ export function ProjectOverviewRow({
       }}
       ref={rowRef}
       toggle={
-        preview.length > 0
+        panel || preview.length > 0
           ? { ariaLabel: s.projects.toggle(project.label, !open), onToggle: toggleOpen, open }
           : undefined
       }
@@ -288,9 +320,11 @@ export function ProjectOverviewRow({
         // Painted imperatively by session-drag.ts while a dragged session
         // hovers this row — a live "drop here to move" cue, not React state
         // (it must not repaint the sidebar on every pixel of pointer travel).
-        'rounded-[6px] data-[session-drop-hover=true]:outline-2 data-[session-drop-hover=true]:-outline-offset-2 data-[session-drop-hover=true]:outline-sidebar-ring'
+        'rounded-[6px] data-[session-drop-hover=true]:outline-2 data-[session-drop-hover=true]:-outline-offset-2 data-[session-drop-hover=true]:outline-sidebar-ring',
+        FOLDER_DROP_CLASS
       )}
       data-sessions-project={project.id}
+      {...fileDrop}
       ref={ref}
       style={style}
     >
@@ -302,7 +336,8 @@ export function ProjectOverviewRow({
           {shell}
         </ProjectContextMenu>
       )}
-      {open && preview.length > 0 && (
+      {panel && open && preview.length === 0 && !offerShowAll && <PanelProjectEmpty />}
+      {open && (preview.length > 0 || offerShowAll) && (
         <SidebarRowNest>
           {renderRows?.(rows)}
           {offerShowAll && (

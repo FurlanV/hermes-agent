@@ -132,7 +132,7 @@ export function MaxTurnsField({ dataTour, description, label, onChange, value }:
             aria-describedby={rangeId}
             aria-invalid={refusal ? true : undefined}
             aria-label={label}
-            className={cn('text-xs', refusal && 'border-destructive')}
+            className={cn('text-label', refusal && 'border-destructive')}
             data-athena-max-turns=""
             inputMode="numeric"
             max={range.max}
@@ -154,7 +154,7 @@ export function MaxTurnsField({ dataTour, description, label, onChange, value }:
             value={draft}
           />
           {refusal ? (
-            <span className="text-xs text-destructive" role="alert">
+            <span className="text-label text-destructive" role="alert">
               {refusal}
             </span>
           ) : null}

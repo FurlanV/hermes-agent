@@ -9,6 +9,8 @@
  * Google Fonts stylesheet would otherwise be fetched on every launch.
  */
 
+import { mix as blend, parseColor } from '@hermes/shared/color'
+
 import type { DesktopTheme, DesktopThemeColors } from '@/themes/types'
 
 import branding from './branding.json'
@@ -103,5 +105,27 @@ export const athenaTheme: DesktopTheme = {
   typography: {
     fontSans: `${branding.fontStack}, ${EMOJI_FALLBACK}`,
     fontUrl: ''
+  }
+}
+
+/**
+ * F37: the window's two colours under the Athena look, for any theme. The sheet (the chat and the pages) is the theme's
+ * background as it is. The frame (the left panel and the status bar) is a step behind it: a little of the text colour
+ * and the accent in light, darker in dark. A dark theme with no room below its background gets a lighter sheet instead.
+ */
+export function lookSurfaces(colors: DesktopThemeColors, isDark: boolean): { frame: string; sheet: string } {
+  const { background, foreground } = colors
+
+  if (!isDark) {
+    const accent = colors.midground ?? colors.ring
+
+    return { frame: blend(blend(background, foreground, 0.035), accent, 0.025), sheet: background }
+  }
+
+  const nearBlack = Math.max(...(parseColor(background) ?? [255])) < 32
+
+  return {
+    frame: blend(background, '#000000', 0.24),
+    sheet: nearBlack ? blend(background, foreground, 0.05) : background
   }
 }

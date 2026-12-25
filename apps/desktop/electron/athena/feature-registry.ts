@@ -696,6 +696,51 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // laptop: no server route takes them. Off by default, and only hidden: the tags already saved are kept, and are back
   // with the row on. F36 is the row of the same plan's slice 14 (Simple mode).
   row('F36b', 'disable', 'Message box', 'Project tag', ['slot:composer.actions/athena:project-tag']),
+  // F37: the Athena look (src/athena/look). While it is on, <html> has `data-athena-look` and look.css applies; off, the
+  // Desktop looks as it did before. No entries: the window asks the row's own flag, as for F36.
+  row('F37', 'keep', 'Appearance', 'The Athena look'),
+  // F37b: a chat shows its name in place of tabs, in Simple and in Advanced (src/athena/managed/chat-name.ts). Off, both
+  // have Hermes' tabs. It does not depend on F37. No entries: the window asks the row's own flag.
+  row('F37b', 'keep', 'Appearance', "The chat's name instead of tabs"),
+  // F37c: a job started from a chat is a card in it (src/athena/managed/job-card.tsx). Independent of F37. No entries:
+  // the window asks the row's own flag.
+  row('F37c', 'keep', 'Chat', 'Job cards in the chat'),
+  // F37d: a project's overview, written by the user and by Athena (the fork's `hermes_cli/athena_overview*.py`).
+  // Off, the page has no overview and chats are told none (`athena.overview.enabled` in managed scope); what was written
+  // is kept. It needs Athena's folders (F18). Athena itself reads chats for it only once an administrator chose a model
+  // for that (`overview.models` in the client config), so the row can be on.
+  row('F37d', 'keep', 'Projects', 'Projects: overview', [...rpc('overview.*')]),
+  // F18: project folders. Two rows, both on by default; an admin can turn either off per role. The names are in
+  // `project-folders-types.ts`. They sit before P10 so that P10, F28, F27, F23, F19 and F20 stay the last rows.
+  // F18p is upstream's Projects as the fork ships it: every project JSON-RPC (`rpc:projects.*`, refused at the
+  // renderer's seam) and the all-profiles project tree over REST, the project tree in the left panel (the sidebar's
+  // "Project" grouping), the project dialog, the palette's Projects group and "Open folder as project". With it off
+  // the left panel lists chats by date and nothing makes a project. Not this row: S102 (Settings › Sessions, the
+  // folder a new chat starts in), S39 and S40 (Workspace: default working directory, repository scan) and the
+  // agent's `desktop_project` tool (the catalog entry `desktop-projects`).
+  row('F18p', 'keep', 'Projects', 'Projects: project tree, project dialog and project RPCs', [
+    ...rpc('projects.*'),
+    ...rest('/api/profiles/projects/tree'),
+    'pane:project-tree',
+    'dialog:project',
+    'palette:project-*',
+    'keybind:workspace.openFolder'
+  ]),
+  // F18 is Athena's folders, built on F18p. Each later slice of the plan lists its new entries here. With it off the
+  // left panel and the new-chat actions are upstream's.
+  // - `rpc:folders.*` (slice 05): the backend's managed-folder RPCs (`folders.create`, `folders.list`), beside
+  //   `projects.*`; the create dialog that asks only for a name calls them.
+  // - `settings-control:folders-location` (slice 07): "Where project folders are kept" in Settings › Sessions.
+  // - `route:/folder` (slice 08): the folder page, a managed folder's files and "New chat" in the main area. Its
+  //   file RPCs (`folders.files.*`, slices 08, 09) and `folders.delete` (slice 13) are under `rpc:folders.*`.
+  row('F18', 'keep', 'Projects', 'Projects: page, files and instructions', [
+    ...rpc('folders.*'),
+    'settings-control:folders-location',
+    'route:/folder'
+  ]),
+  // F24: the left panel as three sections, Pinned, Projects and Chats (src/athena/panel). It needs Athena's folders
+  // (F18); off, the panel is the one F18 has. No entries: the window asks the row's own flag, as for F37.
+  row('F24', 'keep', 'Projects', 'Left panel: Pinned, Projects and Chats'),
   // P10 (v0.23.4 upgrade, 80e7764720): Settings › Backup & Transfer. "Back up this agent" downloads a zip of the whole
   // profile: every conversation (state.db) and its credentials (.env, auth.json). Off by default; an admin turns it
   // on per role. Its transfer half is S84's. Command Center › Maintenance has its own backup (POST /api/ops/backup),

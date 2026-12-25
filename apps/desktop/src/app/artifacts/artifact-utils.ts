@@ -1,3 +1,4 @@
+import { chatText } from '@/athena/brand-text'
 import { mediaTagValues } from '@/lib/chat-messages/parts'
 import { isArtifactFilePath, mediaExternalUrl, mediaPathFromMarkdownHref, resolveMediaDisplaySrc } from '@/lib/media'
 import type { SessionInfo, SessionMessage, SessionMessagesResponse } from '@/types/hermes'
@@ -113,7 +114,7 @@ function looksLikeArtifact(value: string, explicit = false): boolean {
 }
 
 function artifactSessionTitle(session: SessionInfo): string {
-  return session.title?.trim() || session.preview?.trim() || 'Untitled session'
+  return session.title?.trim() || session.preview?.trim() || chatText('Untitled session')
 }
 
 function normalizeValue(value: string): string {
@@ -559,7 +560,9 @@ export async function loadArtifactsForSessions(
 
         if (pageJsonChars > maxPageJsonChars) {
           throw new Error(
-            'Session transcript page exceeds the Desktop safe-load limit; use the Web Dashboard export for this session.'
+            chatText(
+              'Session transcript page exceeds the Desktop safe-load limit; use the Web Dashboard export for this session.'
+            )
           )
         }
 

@@ -1,0 +1,27 @@
+/* The message box in the middle of an empty chat (F37 slice 16). start-composer.tsx measures, and sets the attribute
+   and the three lengths on the chat's surface: the gap in the start screen, how far the dock is up, and the room above. */
+:root[data-athena-look] [data-athena-start-box] {
+  --thread-viewport-height: 100%;
+}
+
+:root[data-athena-look] [data-athena-start-box] [data-slot='composer-dock']:not([data-popped-out]) {
+  translate: -50% calc(-1 * var(--athena-start-lift));
+}
+
+:root[data-athena-look] [data-athena-start-box] [data-slot='athena_splash'] {
+  padding-bottom: var(--athena-start-below);
+}
+
+:root[data-athena-look] [data-athena-start-box] [data-slot='athena-start-question'] {
+  margin-bottom: var(--athena-start-gap);
+}
+
+/* The lists for @ and / open upwards, with less room than from the bottom. */
+:root[data-athena-look] [data-athena-start-box] [data-slot='composer-completion-drawer'] {
+  max-height: min(22rem, calc(var(--athena-start-room) - 0.5rem));
+}
+
+:root[data-athena-look] [data-athena-start-box='crowded'] [data-slot='athena-start-question'] ~ *,
+:root[data-athena-look] [data-athena-start-box='crowded'] [data-slot='athena_splash'] ~ * {
+  visibility: hidden;
+}

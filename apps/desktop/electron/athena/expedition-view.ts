@@ -10,7 +10,7 @@
 // - **The overview** (`athena:expedition:view:overview`, level `read`): what ran, failed and is scheduled across the
 //   user's projects, from the one `ExpeditionOverview` main holds (expedition-overview.ts), so the page and the
 //   agent's `expedition_jobs` with no project share a read, kept a minute. `{ refresh: true }` forgets it and reads
-//   anew.
+//   anew. The window is also told the chat a job was submitted from (F37 slice 22, expedition-kept-jobs.ts).
 // - **One project's jobs and runs** (`athena:expedition:view:jobs`, `{ project_id }`, level `read`), and **one run**
 //   (`athena:expedition:view:output`, `{ project_id, job_id, run_id }`, level `read`): the socket's own `jobs` operation
 //   (expedition-jobs.ts), so the fields, the caps, the failure reasons and the scrubbing are the agent's. A run of a job
@@ -32,6 +32,7 @@ import { type Expedition, type ExpeditionChannelLevels, expeditionWindowChannel 
 import type { ExpeditionAgentSessions } from './expedition-agent-session'
 import { expeditionCancelOps } from './expedition-cancel'
 import { expeditionJobsOp, type ExpeditionJobsOptions } from './expedition-jobs'
+import { readExpeditionKeptJobs } from './expedition-kept-jobs'
 import { expeditionRefusalRecorder, type ExpeditionRefusedId } from './expedition-level'
 import type { ExpeditionOverview } from './expedition-overview'
 import { expeditionRunOutputReader } from './expedition-runs'
@@ -131,7 +132,21 @@ export function installAthenaExpeditionView(options: InstallExpeditionViewOption
       options.overview.forget()
     }
 
-    return options.overview.read()
+    const result = await options.overview.read()
+
+    if (result.status !== 'overview') {
+      return result
+    }
+
+    const kept = readExpeditionKeptJobs(options.athenaDir)
+
+    return {
+      ...result,
+      jobs: result.jobs.map(job => ({
+        ...job,
+        chat: kept.find(known => known.id === job.id && known.projectId === job.project_id)?.chat ?? null
+      }))
+    }
   }
 
   const jobs = async (payload: unknown): Promise<ExpeditionViewJobsResult> => {

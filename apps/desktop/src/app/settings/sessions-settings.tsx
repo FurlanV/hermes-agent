@@ -2,6 +2,8 @@ import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useState } from 'react'
 
 import { restoreListedSession } from '@/app/session/hooks/use-session-actions/utils'
+import { FoldersLocationSetting } from '@/athena/folders/location-setting'
+import { forgetChat } from '@/athena/folders/overview-forget'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tip } from '@/components/ui/tooltip'
@@ -57,6 +59,7 @@ export function SessionsSettings({ subpage }: SessionsSettingsProps = {}) {
     return (
       <SettingsContent>
         <DefaultProjectDirSetting />
+        <FoldersLocationSetting />
       </SettingsContent>
     )
   }
@@ -111,7 +114,11 @@ function ArchivedSessionsSettings({ includeDefaultDirectory }: { includeDefaultD
 
   const remove = useCallback(
     async (session: SessionInfo) => {
+      // Athena (F37 slice 28): what it wrote from this chat can go with it.
+      const { children, forget } = forgetChat(session)
+
       const ok = await confirm({
+        children,
         confirmLabel: s.deletePermanently,
         destructive: true,
         title: s.deleteConfirm(sessionTitle(session))
@@ -124,6 +131,7 @@ function ArchivedSessionsSettings({ includeDefaultDirectory }: { includeDefaultD
       setBusyId(session.id)
 
       try {
+        await forget()
         await deleteSession(session.id, session.profile)
         // Permanent delete bypasses removeSession, so retire the persisted
         // unread state here too rather than leaving it to rot.
@@ -158,6 +166,7 @@ function ArchivedSessionsSettings({ includeDefaultDirectory }: { includeDefaultD
   return (
     <SettingsContent>
       {includeDefaultDirectory && <DefaultProjectDirSetting />}
+      {includeDefaultDirectory && <FoldersLocationSetting />}
 
       <AutoArchiveSetting />
 

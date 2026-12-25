@@ -817,6 +817,7 @@ export interface Translations extends NoticeTranslations {
       sessionDensityDetailed: string
       tabStripTitle: string
       tabStripDesc: string
+      tabStripNotChats: string
       tabStripAuto: string
       tabStripAlways: string
       tabStripNever: string
@@ -3935,6 +3936,8 @@ export interface Translations extends NoticeTranslations {
     notExpressible: string
     zoneCount: (count: number) => string
     tabCount: (count: number) => string
+    openCount: (count: number) => string
+    closeItem: (title: string) => string
     /** A phone tab picker row's actions button (names the tab). */
     tabActions: (title: string) => string
   }

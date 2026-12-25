@@ -1,3 +1,4 @@
+import { chatText } from '@/athena/brand-text'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $connection } from '@/store/session'
 import {
@@ -58,7 +59,7 @@ export function captureSubmissionDestination(
 
   const guardedRequest: GatewayRequest = (method, params, timeoutMs) => {
     if (connectionAuthority !== authority() || profile !== $activeGatewayProfile.get()) {
-      return Promise.reject(new Error('Submission destination changed; retry from the original session'))
+      return Promise.reject(new Error(chatText('Submission destination changed; retry from the original session')))
     }
 
     return timeoutMs === undefined ? request(method, params) : request(method, params, timeoutMs)

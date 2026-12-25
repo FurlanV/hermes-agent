@@ -126,15 +126,15 @@ export function expeditionStatusSentence(state: Pick<ExpeditionState, 'baseUrl' 
 /** The colour of the dot for each state. */
 export const EXPEDITION_STATUS_DOT: Readonly<Record<ExpeditionItemState, string>> = {
   checking: 'bg-(--ui-text-quaternary) animate-pulse',
-  connected: 'bg-emerald-500',
+  connected: 'bg-(--status-success)',
   not_checked: 'bg-(--ui-text-quaternary)',
   not_set_up: 'bg-(--ui-text-quaternary)',
   refused: 'bg-destructive',
-  unreachable: 'bg-amber-500'
+  unreachable: 'bg-(--status-warning)'
 }
 
 const ITEM_CLASS =
-  'inline-flex h-full items-center gap-1 rounded-none px-1.5 text-[0.6875rem] text-(--ui-text-tertiary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground'
+  'inline-flex h-full items-center gap-1 rounded-none px-1.5 text-small-print text-(--ui-text-tertiary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground'
 
 /** The item itself. Renders nothing while row F28 is off, in a stock build, and before main answered. */
 export function ExpeditionStatusItem() {
@@ -157,7 +157,7 @@ export function ExpeditionStatusItem() {
         {EXPEDITION_STATUS.name} · {expeditionStatusLabel(state)}
       </span>
       {expiry ? (
-        <span className="truncate text-amber-600 dark:text-amber-400" data-testid="athena-expedition-status-expiry">
+        <span className="truncate text-(--status-warning)" data-testid="athena-expedition-status-expiry">
           · {expiry}
         </span>
       ) : null}
@@ -192,14 +192,14 @@ export function ExpeditionStatusItem() {
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-3" side="top">
-        <div className="grid gap-2 text-xs" data-testid="athena-expedition-status-popover">
+        <div className="grid gap-2 text-label" data-testid="athena-expedition-status-popover">
           <p className="text-foreground" data-testid="athena-expedition-status-sentence">
             {expeditionStatusSentence(state)}
           </p>
           {expiring.length > 0 ? (
             <div className="grid gap-1" data-testid="athena-expedition-status-expiring">
               {expiring.map(key => (
-                <p className="text-amber-600 dark:text-amber-400" key={`${key.expiresAt} ${key.comment}`}>
+                <p className="text-(--status-warning)" key={`${key.expiresAt} ${key.comment}`}>
                   {expeditionExpirySentence(key)}
                 </p>
               ))}

@@ -53,7 +53,9 @@ one-off at the call site.
 - **Route overlays are short tasks.** Settings, Command Center, Cron, Profiles,
   Agents, and Starmap render as `OverlayView` cards and return to the previous
   route on close. Model/session pickers and dialogs layer above the current
-  surface; they are not navigation stacks.
+  surface; they are not navigation stacks. Under the Athena look Settings is
+  drawn as a page in the sheet beside the left panel (`OverlayView page`,
+  `src/athena/look/settings.css`); how it opens and closes is the same.
 - **Panes are working context.** Preview, files, review, and terminal remain
   attached to the current task. Their state survives temporary hiding and chat
   switches where the underlying tool is meant to persist.
@@ -147,6 +149,11 @@ changing defaults must not overwrite a user's existing choices. The shared
 `apps/shared/src/translucency.ts` resolver owns these defaults for both the
 renderer and Electron's first window paint.
 
+With the Athena look on, `<body>` paints the frame's glass across the whole window
+and the sheet lies on it: opaque with glass on the sidebar only, one more coat with
+glass on the whole window. The sheet is 8px inside the window, with 10px corners and
+a hairline, and the bar at its top is 46px. `src/athena/look/sheet.css` has these rules.
+
 ## Stroke & color tokens
 
 | Token | Use |
@@ -161,6 +168,8 @@ renderer and Electron's first window paint.
 | `--ui-widget-surface-background` | fill for inline chat widgets (`WIDGET_SHELL_CLASS`) |
 | `--chrome-action-hover` | hover fill for quiet controls |
 | `--theme-primary`, `--ui-accent` | brand/accent |
+| `--status-success / -warning / -danger / -info / -neutral` | status text on Athena's pages (`src/athena/status-colors.css`), each with a soft fill, `--status-…-soft`. `info` is running, `neutral` is cancelled. Always beside a word or an icon |
+| `--athena-frame`, `--athena-sheet` | the window's two surfaces, only with the Athena look on: the frame is the left panel and the status bar, the sheet is the chat, the pages and the panes docked there. `lookSurfaces` in `src/athena/theme.ts` works them out for any theme |
 
 Words need 4.5:1. The tertiary step is the faintest that has it in Athena, so do not
 put `opacity-*` or `/80` on top of it for text, a placeholder or a shortcut hint.
@@ -240,6 +249,14 @@ context-dependent (e.g. "Show" / "Hide"). Never hardcode combos; always use
 Notes:
 - Text buttons are square (no radius) and sized by padding + line-height (no
   fixed heights). Only icon buttons carry the shared 4px radius.
+- Under the Athena look (row F37, `src/athena/look/shape.css`) `--radius-scalar`
+  is 0.5: 5px rows, 6px cards and menus. Text buttons and fields are 8px, icon
+  buttons 7px, `xs` ones and the boxed `SearchField` 6px, overlay cards 12px and
+  dialogs 14px, pills stay round, and `outline` is a soft fill with no line.
+  `default` and `lg` buttons, and those at the foot of a dialog, are 32px high.
+  A field is a soft fill with a line. Keep a control's own radius
+  in the primitive: the look matches the primitive's class, so a call site that
+  sets another one keeps it.
 - SVGs inherit `size-3.5` (`size-3` at `xs`). Don't re-set icon size.
 - Polymorph with `asChild` when the button must render as a link/Slot.
 
@@ -250,6 +267,9 @@ Notes:
 Sizes: `default`, `xs`, `overlay` (titlebar glyph counts).
 
 ## Profile rail
+
+With the Athena look the rail shows only when there is something to choose: a second
+profile or a second gateway.
 
 The profile rail keeps its create/import actions outside the scrolling squares.
 Clipped horizontal edges reuse `edgeMask(edges, 'x')` from `fade-scroll.tsx`;
@@ -263,6 +283,11 @@ Sudo password dialogs keep the backdrop unblurred (`DialogContent`'s
 password field. Long commands wrap and scroll; missing backend context is
 explicit, never inferred from another tool row. Other dialogs retain the shared
 blurred backdrop.
+
+Under the Athena look (`src/athena/look/dialog.css`) no backdrop blurs. A veil covers
+the sheet, the left panel stays clear, and the dialog is in the middle of the sheet:
+480px wide unless it sets its own width, 22px 24px 20px of padding, a 17px title and
+fields of 34px. The whole window still ignores clicks outside the dialog.
 
 ## Form controls
 
@@ -315,10 +340,25 @@ focusing its composer.
   counts under breadcrumb-owned chrome; embedded callers keep their headings.
   Narrow windows keep every destination available in the shared navigation dropdown.
   Search and saved field links resolve to the owning child before highlighting.
+  Under the Athena look the entries are 32px rows without icons, a page's name is a
+  17px heading after the entry it is under, and a page is 560px wide at most, with a
+  hairline above and below each `ListRow`.
 - **Rows:** `ListRow` (settings `primitives.tsx`) for label/description/action
   rows. Flat, flush-left; no per-row indentation that fights flush headers.
 - **No dividers between rows** unless the list genuinely needs them; prefer
   spacing. When you do need one, it's a single `--ui-stroke-tertiary` hairline.
+- **Panel headings:** `SidebarPanelLabel` and `SidebarDateDivider`. With the Athena
+  look on they are 12px, weight 500, tertiary text in sentence case, with no square and
+  no line. The arrow of one that opens and closes comes with the pointer and the
+  keyboard's focus, and always shows while the list is closed
+  (`src/athena/look/panel.css`). Write the words in sentence case.
+- **Rows of the left panel (Athena look):** 32px high with no gap, 13px text, 7px
+  corners, a 16px Tabler icon at 19px and the words at 45px. A chat has no icon; it
+  begins at 19px, or at 43px under its project. The right side is empty until there is
+  something to say (a working, waiting or unread chat, a job's mark, "1 running"). The
+  age, the count, the arrow and the menus come with the pointer and with the keyboard's
+  focus, so nothing is for the pointer only. A name is cut at its end and never moves.
+  The panel opens 248px wide (`src/athena/look/nav.css`, `panel-rows.css`).
 
 ## Panel titlebars
 
@@ -342,9 +382,27 @@ and the right-sidebar toggle sit on the right; haptics remain in settings.
 In Simple interface mode only sidebar, settings and the layout editor render,
 and the reserved cluster width shrinks with them (`TITLEBAR_FIXED_TOOLS` is the
 one table both the buttons and the width reservation read).
+Under the Athena look (`src/athena/look/titlebar-tools.tsx`) the app actions are
+Settings and, in Advanced, a "Layout" menu with layout editor, swap sides, HUD and
+Reset layout, each named and with its shortcut; only the right-sidebar toggle
+stays fixed on the right. A new title bar action goes in that menu.
+While the left panel is open, Settings is a row at its foot
+(`src/athena/look/panel-foot.tsx`) and not in the title bar; the foot also holds
+an offered update, and nothing else that is always there. `$panelFootShown` is
+the one answer to which of the two places draws them. In Simple mode the short
+status bar shows only while the panel is closed.
 Holding Cmd (Ctrl off macOS) reveals small slot numbers over the target strip's
 status dots after 400ms, without changing tab widths. Hints follow the same
 binding and hovered/focused-zone resolver as the number shortcuts.
+
+A chat zone has no tabs, in Simple and in Advanced (row F37b): its header shows the chat's
+name, `text-body` at 500, on the zone's own surface, 20px from its edge. The button
+with three dots, 16px from the other edge, opens the chat's menu. With more than one
+thing open the name opens the list of them. A chat with nothing sent has no name and no
+menu. `ChatHeader` owns it; the rest of the row moves the window. A chat in a project
+has the project before its name, `text-body` at 400 in the tertiary colour, then a 13px
+chevron. The project is cut before the name is. With row F37 off the name is at 600,
+always there, and opens the menu itself.
 
 Tab names keep their own case and spacing. A name that does not fit ends in an
 ellipsis and shows in full in the tooltip (`PaneTabLabel`, `OverflowTip`).
@@ -358,6 +416,25 @@ Sticky user messages clip covered scrolling content, including the gap above
 them. Their wrappers stay unpainted; only the rounded user bubble owns a fill.
 Clipping follows the pinned prompt and its live height without changing layout,
 so glass and message-bubble transparency do not reveal scrolling text.
+
+With the Athena look the text, the bubbles, the cards and the message box have the same
+left and right edges at every pane width and in every chat width of Settings. The scroller
+carries them as padding, so nothing in the transcript adds an indent of its own. The first
+message starts 14px under the bar, where a pinned one also stays.
+
+With the Athena look (row F37) the user's message is a bubble at the right, as wide
+as its text up to 75% of the column, in the theme's `userBubble` colour in both modes,
+with text a little stronger than `foreground` (`--athena-bubble-text`, 4.5:1 in every
+built-in theme), 14px corners and one of 4px at the bottom right, and 22px under it. Its
+row keeps the column's width, so it still covers what scrolls behind it. The time, Stop and Restore
+stand at its left. A bubble with code may use the full width, and editing always does.
+Tables in answers have hairlines and no box (`src/athena/look/conversation.css`): 13.5px
+cells with 10px above and below, 12.5px headings at 500 in the tertiary colour, and
+columns of numbers at the right.
+
+With the look a run of steps is one line in the tertiary colour: a mark in a 17px cell (a
+check, a warning when a step failed, the spinner while it runs), the words, and a chevron
+that is always in view. The steps inside it have the same cell for their icons.
 
 ## Feedback & empty/error/loading states
 
@@ -373,6 +450,19 @@ so glass and message-bubble transparency do not reveal scrolling text.
 - **Empty:** `EmptyState` for plain page bodies; `PanelEmpty` for overlay
   master/detail empties with an icon and action. Don't hand-roll a third
   centered empty.
+- **An empty section of a page (Athena look):** the section stays, with its heading. Under a
+  hairline it says that there is nothing, `text-body` in the secondary colour, and in one
+  tertiary `text-label` line what comes there (`EmptyPart` in
+  `src/athena/folders/project-parts.tsx`). No icon, no box, not centered; the action that
+  fills it is at the right of the heading.
+- **What Athena wrote (project overview):** a line looks the same whoever wrote it. Its source
+  follows it on the same line, `text-label` in the tertiary colour, and is a link without
+  an underline until hover. A change is a small "changed" in the info colour, only while
+  the user asks to see it. A suggestion is a filled block under the line, with Accept and
+  Dismiss. No dot, badge or notification says that Athena wrote.
+- **An empty chat (Athena look):** Athena's name, one question and up to four starter
+  tasks (`src/athena/start/`). A task fills the message box and never sends, or opens
+  a dialog ("Start a project"). The question is the one text at 28px, as it stands alone.
 - **Confirmation:** `ConfirmDialog` is the only way we ask "are you sure". It
   opens focused on Confirm, so `Enter` confirms and `Esc` cancels, and it owns
   the pending → done → close beat and the inline error — a call site passes an
@@ -392,6 +482,31 @@ inline-edit composers.
 It does not resize the sidebar, settings, toolbars, media, or pane geometry.
 Conversation size and line-height tokens are derived inside the transcript/editor
 from their root base tokens; do not multiply the global tokens or nest CSS zoom.
+With the Athena look the base tokens give 14.5px text at a line height of 1.65, 13px
+steps and 12.5px small text at 110%, with 14px between blocks and between paragraphs.
+
+## Text sizes on Athena's pages
+
+Files in `src/athena/` use five sizes and no others (`src/athena/text-sizes.css`): `text-small-print` (11px),
+`text-label` (12.5), `text-body` (13), `text-section` (15, section titles) and `text-page-title` (22). They are in rem.
+Weights: 400 for text, 500 for labels and buttons, 600 for titles, which the two title classes set themselves. With
+row F37 off `text-label` is 12px, the titles are 14px and 16px, and `was-14px` beside `text-body` keeps text that was 14px. They take no
+Tailwind variant (`sm:text-label` does nothing). Hermes's own pages keep their sizes.
+
+## Jobs on Athena's pages
+
+The HPC and Expedition pages list jobs with one table, `JobTable` / `JobTableRow` (`src/athena/managed/job-table.tsx`):
+the name first with its number under it in grey, the state on a `JobStateTag` (a soft status fill, an icon and a word),
+the time in words from `job-time.ts` ("12 min, limit 2 h", never a bar), then the buttons, always in view. Hairlines
+between rows, no box; under 30rem a row stacks. Refresh is an icon button with its name as tooltip
+(`JobsRefreshButton`), at the right of the section's title. The cluster's own words go in tooltips and details.
+
+## Tools on the Capabilities page
+
+Installed and Browse draw a tool as one row (`CatalogRow` in `src/athena/catalog/catalog-page.tsx`): icon, name,
+summary, switch, with hairlines and no box. The name is the button that opens the details in place. "Sends:" is on the
+row, at most two lines, whenever data leaves the laptop; all of it is in the details. Whatever needs the user (an
+update to review, a key, withdrawn, suspended) is under the row and never waits in the details.
 
 ## Chat, tools & boot surfaces
 
@@ -410,6 +525,25 @@ from their root base tokens; do not multiply the global tokens or nest CSS zoom.
   (`src/components/chat/widget-shell.ts`): shared radius, the
   `--ui-widget-surface-background` fill, no border. Its actions sit *outside*
   the panel, below it. Don't give one widget its own radius or fill.
+- **Job card** (Athena, row F37c, `src/athena/managed/job-card.tsx`) — a job the
+  agent started is a bordered surface where the call is: `rounded-2xl`, a
+  `--ui-stroke-tertiary` line, the widget fill. With the look: 12px corners, 12px and
+  15px inside, no fill, and buttons 32px high (`src/athena/look/chat-cards.css`). Its
+  state is `JobStateTag`; its buttons sit inside, at the right, because they act on that
+  state. With the look the second line has the time as "12 min so far, limit 2 h". No
+  progress bar: the cluster knows a time limit, not how much is done. A state that is not
+  current says when it was read.
+- **Approval card with the look** (`src/athena/look/chat-cards.css`) — as wide as the
+  text, 12px corners, the message box's surface. A question at 14px and 600, why Athena
+  asks, the command on a quiet fill, then Run, Don't run and the menu of the other
+  answers, from the left. The reason is always on the card, so no button asks for it.
+- **Chat line** (Athena, row F37c, `src/athena/managed/chat-line.tsx`) — at most
+  one line above the message box, for a job out of sight or for what needs the
+  user, with one act. With the look it has the sheet's colour and starts 18px inside the
+  box, and for jobs it says "Running from this chat: …", with "Also" while the card of
+  another job is in view. It is a child of the composer dock and not of the box, so
+  it never moves the text being typed. What a chat's session holds is in the
+  chat's menu, not beside the box.
 - Bordered surfaces in the transcript (tables, fences, callouts, attachments)
   use `--ui-stroke-tertiary`. Not `border-border` — that's the app-wide
   default and reads too hot against the thread.
@@ -589,6 +723,21 @@ long transcript or a busy terminal.
   (60%) and Full, the whole pane, and lets the user resize all three, in % of
   the pane or in fixed pixels (`src/athena/chat-width.ts`). Tables and code scroll inside it. Lay new chat
   surfaces out on that variable, not on a width of their own.
+- With the Athena look (row F37) the docked message box always has two rows: the text,
+  then attach, a new chat's project, model and reasoning at the left and send at the
+  right, so nothing moves while typing. The project's name is cut before the model's.
+  28px controls, 15px text and 13px words, a 32px square send button, 14px corners, a
+  hairline, `--shadow-composer` and a solid fill; approval cards share them. The hairline
+  is the same with focus, which the cursor in the box shows; the OS setting for more
+  contrast adds a dark line. The popped-out box and the HUD keep their own layout
+  (`src/athena/look/composer.css`).
+- With the Athena look, an empty chat shows the box in the middle, between the question
+  and the starters. All three are one column of 47.5rem at most: one middle, one left and
+  one right edge at every width, and what the box and the starters hold begins on one
+  line. The width from Settings begins with the first message. It is the docked box,
+  shifted up; it slides down in 180ms with the first message, or at once with reduced
+  motion. In a pane too short for all of it, it stays at the bottom, in the same column
+  (`src/athena/look/start-composer.tsx`, `start.css`).
 - Focused and hovered chat panes both retain full color and opacity. Only panes
   that are neither focused nor hovered recede, with 20% desaturation.
 - Register global shortcuts through the shared layer, not ad-hoc listeners.

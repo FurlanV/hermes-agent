@@ -21,6 +21,7 @@ from . import (
     tools_commands,
     tools_mcp_plugins,
 )
+from . import folders  # Athena (F18): after projects_pets, whose models it reuses
 from . import canonical
 from .base import JsonValue, Params, Payload, Result, WireEnum
 from .registry import CANONICAL_METHODS, CANONICAL_NAMESPACES, EVENTS, METHODS, SERVER_REQUESTS

@@ -1,0 +1,59 @@
+/* A project's page (F37 slice 23): the message box stands in the page instead of over the end of a chat. */
+
+:root[data-athena-look] [data-slot='athena-project-chat'] {
+  /* The page has room at the sides already. */
+  --composer-width: 100%;
+  min-width: 0;
+  position: relative;
+  /* Over what is beside and under it, for its lists. */
+  z-index: 1;
+}
+
+:root[data-athena-look] [data-slot='athena-project-chat'] [data-slot='composer-dock'] {
+  left: auto;
+  /* The 5px around the box are for dragging it away, which it does not do here. */
+  margin-inline: -5px;
+  max-width: none;
+  padding-bottom: 0;
+  position: relative;
+  translate: none;
+  width: calc(100% + 10px);
+}
+
+/* A smaller box than a chat's: 80px with one line of text. */
+:root[data-athena-look] [data-slot='athena-project-chat'] [data-slot='composer-dock']:not([data-popped-out]) {
+  --composer-input-min-height: 1.5rem;
+  --composer-row-gap: 0.5rem;
+  --composer-surface-pad-y: 0.4375rem;
+}
+
+:root[data-athena-look]
+  [data-slot='athena-project-chat']
+  [data-slot='composer-dock']:not([data-popped-out])
+  [data-slot='composer-rich-input'] {
+  font-size: 0.875rem;
+  padding-block: 0.1875rem 0;
+  padding-inline-start: 0.375rem;
+}
+
+/* The fade is for the text of a chat under the box. */
+:root[data-athena-look] [data-slot='athena-project-chat'] [data-slot='composer-root'] > .pointer-events-none {
+  display: none;
+}
+
+/* The lists for @ and / open downwards: the box is at the top of the page. */
+:root[data-athena-look] [data-slot='athena-project-chat'] [data-slot='composer-completion-drawer'] {
+  bottom: auto;
+  margin-block: 0.25rem 0;
+  top: 100%;
+}
+
+/* The jobs that run now. */
+:root[data-athena-look] [data-slot='athena-project-jobs'] [data-slot='athena-job-name'] {
+  font-size: 0.84375rem;
+}
+
+/* The menu of the page: its items for the overview are longer than the menu of a row in the left panel is wide. */
+:root[data-athena-look] [data-slot='dropdown-menu-content']:has([data-slot='athena-overview-menu-item']) {
+  width: max-content;
+}

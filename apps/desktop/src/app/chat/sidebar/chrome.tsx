@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { DisclosureCaret } from '@/components/ui/disclosure-caret'
 import { RowButton } from '@/components/ui/row-button'
-import { Tip } from '@/components/ui/tooltip'
+import { OverflowTip, Tip } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { $sidebarRowMeta } from '@/store/layout'
 import type { TileDock } from '@/store/session-states'
@@ -56,11 +56,14 @@ const HEADER_ACTION_BTN =
 // composer instead).
 export function SidebarSectionAddButton({
   ariaLabel,
+  icon,
   onNewProjectDrag,
   onNewSessionSplit,
   onPlainClick
 }: {
   ariaLabel: string
+  /** Athena (F37): in place of the plus. */
+  icon?: React.ReactNode
   /** Present when this header "+" creates a PROJECT (the project-overview
    *  mode's "New project" button): dragging it arms where that project should
    *  start and a valid drop opens the same "New project" dialog. `onArm` also
@@ -100,7 +103,7 @@ export function SidebarSectionAddButton({
         size="icon-xs"
         variant="ghost"
       >
-        <Codicon name="add" size="0.75rem" />
+        {icon ?? <Codicon name="add" size="0.75rem" />}
       </Button>
     </Tip>
   )
@@ -145,7 +148,11 @@ export function SidebarDateDivider({
   return (
     // group/workspace: a divider heads a group the same way a repo header does,
     // so it borrows the header's hover-revealed "+" verbatim.
-    <div className={cn('group/workspace flex select-none items-center gap-2 px-2 pb-0.5 pt-2', className)} {...props}>
+    <div
+      className={cn('group/workspace flex select-none items-center gap-2 px-2 pb-0.5 pt-2', className)}
+      data-slot="sidebar-date-divider"
+      {...props}
+    >
       {toggle ? (
         <button
           aria-expanded={toggle.open}
@@ -218,12 +225,19 @@ export function SidebarRowBody({ className, ...props }: React.ComponentProps<'bu
 export function SidebarRowLink({
   className,
   labelClassName,
+  overflowTip,
   children,
   ...props
-}: React.ComponentProps<'button'> & { labelClassName?: string }) {
+}: React.ComponentProps<'button'> & {
+  labelClassName?: string
+  /** The whole label: it is then cut to the room there is, and shown over the row while it is cut. */
+  overflowTip?: string
+}) {
   return (
     <RowButton className={cn('min-w-0 shrink rounded-sm bg-transparent p-0 text-left', SIDEBAR_FOCUS_VISIBLE, className)} {...props}>
-      <span className={cn(SIDEBAR_ROW_LABEL, labelClassName)}>{children}</span>
+      <OverflowTip label={overflowTip} placement="row">
+        <span className={cn(SIDEBAR_ROW_LABEL, overflowTip && 'block', labelClassName)}>{children}</span>
+      </OverflowTip>
     </RowButton>
   )
 }
@@ -254,15 +268,21 @@ export interface SidebarGroupTotals {
 export function SidebarGroupRow({
   actions,
   className,
+  count,
   label,
   lead,
+  mark,
   toggle,
   totals,
   ...props
 }: React.ComponentProps<'div'> & {
   actions?: React.ReactNode
+  /** How many sessions the group has, after the totals. */
+  count?: React.ReactNode
   label: React.ReactNode
   lead: React.ReactNode
+  /** Beside the figures, and there under the pointer too. */
+  mark?: React.ReactNode
   toggle?: { ariaLabel: string; onToggle: () => void; open: boolean }
   totals?: SidebarGroupTotals
 }) {
@@ -283,10 +303,12 @@ export function SidebarGroupRow({
         // torn between the total and the row's edge. Same trade the session row
         // makes with its kebab and age — you read the number or you act on the
         // group, never both at once.
-        facts.length ? (
+        facts.length || count ? (
           <div className="group/group-actions relative flex items-center">
             <span className="min-w-9 whitespace-nowrap text-right text-[0.625rem] leading-none text-(--ui-text-tertiary) transition-opacity group-hover/workspace:opacity-0 group-has-[:focus-visible]/group-actions:opacity-0 group-has-[[data-state=open]]/group-actions:opacity-0">
               {facts.join(' · ')}
+              {facts.length > 0 && count ? ' · ' : null}
+              {count}
             </span>
             {actions ? <div className="absolute right-0 flex items-center">{actions}</div> : null}
           </div>
@@ -295,6 +317,7 @@ export function SidebarGroupRow({
         )
       }
       className={cn('group/workspace', className)}
+      data-slot="sidebar-group-row"
       {...props}
     >
       <SidebarRowCluster className="min-w-0 flex-1">
@@ -319,6 +342,7 @@ export function SidebarGroupRow({
         ) : (
           <span className="flex-1" />
         )}
+        {mark}
       </SidebarRowCluster>
     </SidebarRowShell>
   )

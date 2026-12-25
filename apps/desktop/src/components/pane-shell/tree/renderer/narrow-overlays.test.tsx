@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { $clientConfig } from '@/athena/managed/client-config'
+import { managedSnapshot } from '@/athena/managed/managed-models-fixture'
 import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
 import { $narrowOverlayPaneIds } from '@/components/pane-shell/narrow-overlay-state'
 import { registry } from '@/contrib/registry'
@@ -39,6 +41,8 @@ const registerPane = (id: string, title: string, data: Record<string, unknown>, 
 
 beforeEach(() => {
   window.localStorage.clear()
+  // Hermes' own title bar; the higher one of the Athena look is one height for touch and pointer.
+  $clientConfig.set({ ...managedSnapshot([]), variant: 'stock' })
   $hiddenTreePanes.set(new Set())
 
   registerPane(
@@ -56,6 +60,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  $clientConfig.set(null)
   $narrowViewport.set(false)
   $layoutTree.set(null)
   $connection.set(null)

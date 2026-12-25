@@ -4787,6 +4787,248 @@ export interface PluginCatalogLookupEntry {
   subdir: string
   tier?: string
 }
+/** The Desktop sends ``projects.create``'s shape (its ``createProject``). A managed folder has one folder, which the backend makes, so ``folders`` and ``primary_path`` must be empty, and ``slug`` / ``board_slug`` are refused (5063). ``path`` is the project's folder itself, new or there already, as ``folders.check`` judges it (data.reason ``path_<state>`` when it is refused). Without it the backend names a new folder under ``location`` or the setting. An administrator's lock refuses both. */
+export interface FoldersCreateParams {
+  profile?: string | null
+  name: string
+  description?: string | null
+  icon?: string | null
+  color?: string | null
+  use?: boolean
+  location?: string | null
+  path?: string | null
+  folders?: string[] | null
+  primary_path?: string | null
+  slug?: string | null
+  board_slug?: string | null
+}
+export interface FoldersCreateResult {
+  project: ProjectInfo
+  folder: ManagedFolderInfo
+}
+/** ``hermes_cli/athena_folders.py::ManagedFolder.to_dict``: one project's folder. ``had_files``: Athena did not make it, so it writes nothing there but the files the user adds, and removes nothing (F37 slice 32). */
+export interface ManagedFolderInfo {
+  project_id: string
+  path: string
+  location: string
+  created_at: number
+  had_files: boolean
+}
+/** ``name``: the new project's. ``path``: the folder the user typed or picked; without it, the one the backend would make for ``name``. */
+export interface FoldersCheckParams {
+  profile?: string | null
+  name?: string | null
+  path?: string | null
+}
+/** ``state``: ``new``, ``empty`` or ``files`` (``ok``), else why not: ``project``, ``too_high``, ``athena``, ``not_full``, ``not_a_folder``, ``bad_name``, ``unwritable``, ``location_unwritable``, ``location_locked``, or ``no_name`` (nothing to check yet). ``line`` says it to the user. ``path``: the folder as the user reads it. ``location``, ``location_path``, ``locked``: as ``folders.location``. */
+export interface FoldersCheckResult {
+  state: string
+  ok: boolean
+  path: string
+  line: string
+  location: string
+  location_path: string
+  locked: boolean
+}
+export interface FoldersListResult {
+  folders: ManagedFolderInfo[]
+}
+/** ``hermes_cli/athena_folders_location.py::FoldersLocation.to_dict``: where new folders are made. */
+export interface FoldersLocationInfo {
+  location: string
+  path: string
+  source: string
+  locked: boolean
+  default: string
+  setting: string
+}
+/** ``location`` ``null`` or empty: back to the default. Must be a full path once ``~`` is expanded. */
+export interface FoldersSetLocationParams {
+  profile?: string | null
+  location?: string | null
+}
+/** ``id``: the project's id. A project with no folder is refused. */
+export interface FoldersFilesParams {
+  profile?: string | null
+  id: string
+}
+/** ``status`` ``missing``: the disk folder is gone (``files`` empty; nothing is made at its path). ``ok``: every file under ``files/``, sub-folders included, each with its path from there; hidden files and links leading outside are left out. For a folder with ``had_files``: the folder's own files, and ``more`` when only the first of them are listed. */
+export interface FoldersFilesResult {
+  folder: ManagedFolderInfo
+  status: string
+  files: FolderFileInfo[]
+  more?: boolean
+}
+/** ``hermes_cli/athena_folder_files.py::FolderFile.to_dict``: one file under the folder's ``files/``. ``text`` only for a document (PDF, Word, ...), and only in an Athena install with row F18 on. */
+export interface FolderFileInfo {
+  path: string
+  name: string
+  size: number
+  modified: number
+  text?: FolderTextInfo | null
+}
+/** A document's markdown copy (F18 slice 15, ``hermes_cli/athena_folder_texts.py::text_info``). ``status``: ``converting`` (queued or running, in the background), ``ready`` (``markdown``: the copy's path from the disk folder), ``failed`` (no copy; ``reason`` says why) or ``waiting`` (not converted yet). */
+export interface FolderTextInfo {
+  status: string
+  markdown?: string | null
+  reason?: string | null
+  no_text_pages?: number[] | null
+}
+/** ``paths``: full paths on the backend's machine (the Desktop's own: a local gateway). A directory is copied with its sub-folders. */
+export interface FoldersFilesAddParams {
+  profile?: string | null
+  id: string
+  paths: string[]
+}
+export interface FoldersFilesAddResult {
+  folder: ManagedFolderInfo
+  status: string
+  files: FolderFileInfo[]
+  more?: boolean
+  added: FolderFileInfo[]
+  failed: FolderFailedCopy[]
+}
+/** A source that was not added: its name, the path given, and why (``not found``, a disk error, ...). */
+export interface FolderFailedCopy {
+  name: string
+  source: string
+  reason: string
+}
+/** ``path``: the file's path from ``files/``, as listed. */
+export interface FoldersFilesRemoveParams {
+  profile?: string | null
+  id: string
+  path: string
+}
+/** ``delete_files``: also delete the disk folder Athena made and the folder's chats. Without it only the project goes; the disk folder and the chats stay (the chats then show under Home). */
+export interface FoldersDeleteParams {
+  profile?: string | null
+  id: string
+  delete_files?: boolean
+}
+/** ``projects.delete``'s payload, plus what was deleted. */
+export interface FoldersDeleteResult {
+  projects: ProjectInfo[]
+  active_id?: string | null
+  deleted: string
+  deleted_sessions: string[]
+  removed_path?: string | null
+}
+/** ``instructions``: the stored text (``""`` when none). ``refused``: the pattern ids hermes's context scan matches in it now; empty unless the text was stored before hermes's patterns changed (the context file then leaves it out). */
+export interface FoldersInstructionsResult {
+  folder: ManagedFolderInfo
+  instructions: string
+  refused: string[]
+}
+/** ``instructions``: the new text; empty removes it. At most 4,000 characters. */
+export interface FoldersInstructionsSetParams {
+  profile?: string | null
+  id: string
+  instructions?: string | null
+}
+/** A project's overview, each section's lines in their order. ``updated_at``: when it last changed, in seconds; null for a project without one. ``update``: null when Athena wrote nothing, or its last update was undone. */
+export interface OverviewResult {
+  folder: ManagedFolderInfo
+  question: OverviewLine[]
+  now: OverviewLine[]
+  decided: OverviewLine[]
+  open: OverviewLine[]
+  updated_at: number | null
+  update: OverviewUpdate | null
+  writer: OverviewWriter
+}
+/** ``owner``: ``user`` for a line the user wrote or changed, which Athena never touches. ``places``: the HPC or Expedition, when what the line says came from there. ``changed``: Athena's last update wrote or changed it. */
+export interface OverviewLine {
+  id: number
+  text: string
+  owner: 'user' | 'athena'
+  places: ('hpc' | 'expedition')[]
+  sources: OverviewSource[]
+  changed: boolean
+  suggestion: OverviewSuggestion | null
+}
+/** Where a line comes from. ``chat``: a message of the chat ``session_id`` (``title``). ``file``: what that chat read at ``path`` (a file's path or a page's address). ``user``: the user wrote it here. ``quote``: the words it rests on; null once the chat is deleted (``gone``). */
+export interface OverviewSource {
+  kind: 'user' | 'chat' | 'file'
+  session_id?: string | null
+  title?: string | null
+  path?: string | null
+  quote?: string | null
+  gone?: boolean
+}
+/** What Athena would do with a line of the user's, which it never changes itself: ``replace`` it with ``text``, or ``remove`` it (``text`` is ``""``). */
+export interface OverviewSuggestion {
+  id: number
+  kind: 'replace' | 'remove'
+  text: string
+  sources: OverviewSource[]
+  places: ('hpc' | 'expedition')[]
+}
+/** The last thing Athena wrote by itself, which ``overview.undo`` takes back: ``at`` in seconds, how many lines it changed, the chat it read, and the lines it took away. */
+export interface OverviewUpdate {
+  id: number
+  at: number
+  changes: number
+  session_id: string | null
+  title: string | null
+  removed: string[]
+}
+/** ``state``: ``on``; ``paused`` by the user; ``off``: the administrator chose no model for it; ``waiting``: none of the chosen models can be reached now (a local model while the HPC is not connected). ``working``: Athena is reading a chat of this project now. ``earlier_chats``: chats with something Athena did not read, from before or from a pause; only ``overview.read_earlier`` reads it. ``left_out``: chats no chosen model may read (they used the HPC or Expedition). */
+export interface OverviewWriter {
+  state: 'on' | 'paused' | 'off' | 'waiting'
+  working: boolean
+  earlier_chats: number
+  left_out: number
+}
+/** ``sections``: every line of the overview, in order. Empty and repeated lines are left out. ``seen``: every line the editor opened with. A line Athena wrote or changed since then stays as Athena left it, unless the user changed it too; one that was seen and is no longer in ``sections`` was deleted by the user. */
+export interface OverviewSetParams {
+  profile?: string | null
+  id: string
+  sections: OverviewSections
+  seen: OverviewSeen[]
+}
+export interface OverviewSections {
+  question: OverviewText[]
+  now: OverviewText[]
+  decided: OverviewText[]
+  open: OverviewText[]
+}
+/** One line as the editor has it. ``id``: the line it was, null for a new one. */
+export interface OverviewText {
+  id?: number | null
+  text: string
+}
+/** A line as it was when the editor opened. */
+export interface OverviewSeen {
+  id: number
+  text: string
+}
+/** ``update``: the update the page showed (``OverviewUpdate.id``). */
+export interface OverviewUndoParams {
+  profile?: string | null
+  id: string
+  update: number
+}
+export interface OverviewSuggestionParams {
+  profile?: string | null
+  id: string
+  suggestion: number
+  accept: boolean
+}
+export interface OverviewPauseParams {
+  profile?: string | null
+  id: string
+  paused: boolean
+}
+/** ``remove``: false only counts. */
+export interface OverviewForgetChatParams {
+  profile?: string | null
+  session_id: string
+  remove?: boolean
+}
+export interface OverviewForgetChatResult {
+  lines: number
+}
 export interface GroupsAttachmentUploadParams {
   profile?: string | null
   room_id: string
@@ -6529,6 +6771,32 @@ export interface RpcMethods {
   'display.thumbnail': { params: ProfileParams; result: DisplayThumbnailResult }
   /** Stage a non-image file into the session workspace and hand back its @file: ref. */
   'file.attach': { params: FileAttachParams; result: FileAttachResult }
+  /** Where folders.create would put a new project's folder, and what it would do there. Makes nothing. */
+  'folders.check': { params: FoldersCheckParams; result: FoldersCheckResult }
+  /** Make a project with its folder: a new directory under the folders location, or the folder at path. An unwritable location answers 5063 with data.reason location_unwritable and the setting's name. */
+  'folders.create': { params: FoldersCreateParams; result: FoldersCreateResult }
+  /** Delete a managed folder. With delete_files, once its disk folder is checked (only the directory Athena made under the location it was made in; anything else is refused before any chat is touched): its chats (an open one is closed, then each is deleted as session.delete does), then the disk folder. */
+  'folders.delete': { params: FoldersDeleteParams; result: FoldersDeleteResult }
+  /** Copy files and directories into a managed folder's files/, never replacing or merging into one that is there (a free name is picked). A failed copy is listed in failed by name and leaves nothing. Refused (5063, data.reason folder_missing) when the disk folder is gone. */
+  'folders.files.add': { params: FoldersFilesAddParams; result: FoldersFilesAddResult }
+  /** A managed folder's files and whether its disk folder is there. Makes files/ again when only it is missing; never makes the disk folder. */
+  'folders.files.list': { params: FoldersFilesParams; result: FoldersFilesResult }
+  /** Delete one listed file of a managed folder. A path outside files/, a hidden one, a directory or a link leading outside is refused (5063), and so is every file of a folder with had_files. */
+  'folders.files.remove': { params: FoldersFilesRemoveParams; result: FoldersFilesResult }
+  /** A managed folder's instructions, from the project store (never read back from the context file). */
+  'folders.instructions.get': { params: FoldersFilesParams; result: FoldersInstructionsResult }
+  /** Store a managed folder's instructions and write its context file again; open chats keep their prompt. Refused (5063) when too long (data.reason instructions_too_long) or when hermes would drop the whole context file for them (data.reason instructions_blocked, data.findings, data.line: the first line that matches on its own). */
+  'folders.instructions.set': { params: FoldersInstructionsSetParams; result: FoldersInstructionsResult }
+  /** The folder of every project of the profile that has one, oldest project first. */
+  'folders.list': { params: ProfileParams; result: FoldersListResult }
+  /** "Where project folders are kept": the location new folders are made in, and who set it. */
+  'folders.location': { params: ProfileParams; result: FoldersLocationInfo }
+  /** Before a chat moves into a managed folder (F18 slice 32): look at files/ (as folders.files.list does) and write the folder's context file again, so the prompt hermes builds at the chat's next turn reads it as it is now. Answers as folders.files.list; status missing when the disk folder is gone. */
+  'folders.prepare': { params: FoldersFilesParams; result: FoldersFilesResult }
+  /** Store the user's "Where project folders are kept"; refused (5063) when it is not a full path or an administrator locked it. */
+  'folders.set_location': { params: FoldersSetLocationParams; result: FoldersLocationInfo }
+  /** projects.update (the name and look of any project), then, for a managed folder, its context file (.hermes.md) written again with the new name. The disk folder is never renamed or moved, so the folder's chats stay with it. An unknown project answers 5063. */
+  'folders.update': { params: ProjectsUpdateParams; result: ProjectResult }
   /** Mark the one-time availability notice as shown on the free-tier identity. */
   'free_tier.ack_notice': { params: ProfileParams; result: FreeTierAckNoticeResult }
   /** Report a browser window outcome for the matching pending attempt; mint remains authoritative. */
@@ -6661,6 +6929,20 @@ export interface RpcMethods {
   'onboarding.start': { params: OnboardingStartParams; result: OnboardingStartResult }
   /** Whether desktop first-run onboarding is due, and the chat in progress; reads the root profile's config. */
   'onboarding.state': { params: OnboardingStateParams; result: OnboardingRunStateResult }
+  /** Before a chat is deleted: how many lines Athena wrote from that chat alone, in any project's overview, and with remove, remove them. */
+  'overview.forget_chat': { params: OverviewForgetChatParams; result: OverviewForgetChatResult }
+  /** A project's overview (Athena, F37 slice 28), from the project store: what the user wrote, what Athena wrote from the project's chats, and whether it writes. */
+  'overview.get': { params: FoldersFilesParams; result: OverviewResult }
+  /** Whether Athena keeps this project's overview up to date. Paused, no model is asked for it; what is written stays, and chats are still told it. */
+  'overview.pause': { params: OverviewPauseParams; result: OverviewResult }
+  /** Read the project's earlier chats too, from their beginning, in the background (writer.working). */
+  'overview.read_earlier': { params: FoldersFilesParams; result: OverviewResult }
+  /** Store a project's overview, all four sections at once; a chat of the project is told with its next message. A line whose text did not change stays as it is; any other is the user's from then on. Refused (5063) with data.section when a line is over 500 characters (data.reason overview_too_long) or a section has over 10 lines (overview_too_many). */
+  'overview.set': { params: OverviewSetParams; result: OverviewResult }
+  /** Accept or dismiss what Athena suggests for a line of the user's. An accepted text is the user's line. A dismissed one does not come back from what was said before. Refused (5063, data.reason overview_no_suggestion) when it is gone. */
+  'overview.suggestion': { params: OverviewSuggestionParams; result: OverviewResult }
+  /** Take back Athena's last update of a project's overview. A line the user changed since stays as the user left it. Refused (5063, data.reason overview_not_last) when it is no longer the last one. */
+  'overview.undo': { params: OverviewUndoParams; result: OverviewResult }
   /** Spill a large paste to a file and hand back the inline placeholder. */
   'paste.collapse': { params: PasteCollapseParams; result: PasteCollapseResult }
   /** Render a PDF's pages to PNG and queue them as images for the next turn. */
@@ -7007,6 +7289,19 @@ export const RPC_METHODS = [
   'display.switchSandboxImage',
   'display.thumbnail',
   'file.attach',
+  'folders.check',
+  'folders.create',
+  'folders.delete',
+  'folders.files.add',
+  'folders.files.list',
+  'folders.files.remove',
+  'folders.instructions.get',
+  'folders.instructions.set',
+  'folders.list',
+  'folders.location',
+  'folders.prepare',
+  'folders.set_location',
+  'folders.update',
   'free_tier.ack_notice',
   'free_tier.challenge_result',
   'free_tier.claim_nudge',
@@ -7073,6 +7368,13 @@ export const RPC_METHODS = [
   'onboarding.skip',
   'onboarding.start',
   'onboarding.state',
+  'overview.forget_chat',
+  'overview.get',
+  'overview.pause',
+  'overview.read_earlier',
+  'overview.set',
+  'overview.suggestion',
+  'overview.undo',
   'paste.collapse',
   'pdf.attach',
   'pet.cancel',

@@ -39,7 +39,7 @@ export function AthenaAboutCredit() {
   return (
     <section
       aria-label="Credits"
-      className="mx-auto mt-3 grid w-full max-w-2xl justify-items-center gap-1 text-center text-xs text-(--ui-text-tertiary)"
+      className="mx-auto mt-3 grid w-full max-w-2xl justify-items-center gap-1 text-center text-label text-(--ui-text-tertiary)"
       data-athena-about-credit=""
     >
       <p>{aboutSentence()}</p>
@@ -59,7 +59,7 @@ export function AthenaAboutCredit() {
             {UPSTREAM_URL}
           </ExternalLink>
           <pre
-            className="mt-1 w-full overflow-x-auto whitespace-pre-wrap rounded-lg border border-border/70 bg-muted/20 px-3 py-3 text-left font-mono text-xs text-foreground"
+            className="mt-1 w-full overflow-x-auto whitespace-pre-wrap rounded-lg border border-border/70 bg-muted/20 px-3 py-3 text-left font-mono text-label text-foreground"
             data-athena-license=""
           >
             {FORK_LICENSE_TEXT}

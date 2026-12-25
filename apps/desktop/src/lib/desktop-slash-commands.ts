@@ -1,4 +1,4 @@
-import { brandText } from '@/athena/brand-text'
+import { brandText, chatText } from '@/athena/brand-text'
 import { isSlashCommandOffered } from '@/athena/managed/entry-points'
 import { translateNow } from '@/i18n/runtime'
 import { peekCachedSlashCompletion } from '@/lib/slash-completion-cache'
@@ -582,7 +582,7 @@ const UNAVAILABLE_MESSAGE: Record<DesktopUnavailableReason, (command: string) =>
 
 const PICKER_UNAVAILABLE_MESSAGE: Record<DesktopPickerId, (command: string) => string> = {
   model: command => `${command} uses the desktop model picker instead of a slash command.`,
-  session: command => `${command} uses the desktop session picker instead of a slash command.`
+  session: command => chatText(`${command} uses the desktop session picker instead of a slash command.`)
 }
 
 function normalizeCommand(command: string): string {
@@ -868,10 +868,10 @@ export function desktopSlashDescription(command: string, fallback = ''): string 
   const canonical = canonicalDesktopSlashCommand(command)
   const key = `composer.commandDescs.${canonical}`
   const translated = translateNow(key)
-  const description = translated !== key ? translated : SPEC_BY_NAME.get(canonical)?.description
+  const description = translated !== key ? translated : chatText(SPEC_BY_NAME.get(canonical)?.description ?? '')
 
   if (!description) {
-    return fallback
+    return chatText(fallback)
   }
 
   // Keep backend-owned flags and placeholders verbatim when replacing prose.

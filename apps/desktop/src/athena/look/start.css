@@ -1,0 +1,93 @@
+/* The start screen of an empty chat (../start/start-screen.tsx, slice 07).
+
+   The name and the question, the message box and the tasks are one column: the same middle, the same left and right
+   edges at every width, and 1rem of room inside the box and the tasks, so what they hold starts on one line too. The
+   tasks have a fill, so that their edges are seen to be the box's. The chat's own width (Settings › Appearance) begins
+   with the first message. start-composer.tsx sets the attribute. */
+:root[data-athena-look] [data-athena-start] {
+  --athena-start-width: 47.5rem;
+  --athena-start-pad: 1rem;
+  --composer-width: var(--athena-start-width);
+  /* In the middle of the page the box brings its own distance to the tasks. */
+  --composer-shell-pad-block-end: 0.625rem;
+}
+
+/* The width of the message box: never closer than 1rem to the pane's edges. */
+:root[data-athena-look] [data-athena-start] [data-slot='aui_thread-content'] {
+  max-width: calc(var(--athena-start-width) + 2rem);
+  padding: 1rem;
+}
+
+/* The screen keeps its own room for the box, above or below it. */
+:root[data-athena-look] [data-athena-start] :has(> [data-slot='athena_splash']) {
+  padding-top: 0;
+}
+
+/* A pane too short for all of it has the box at its bottom, as in a chat: the rest scrolls clear of it. The scrollbar
+   would push the question and the tasks out of line with the box. */
+:root[data-athena-look] [data-athena-start]:not([data-athena-start-box]) [data-slot='aui_thread-content'] {
+  padding-bottom: calc(var(--composer-measured-height) + 0.5rem);
+}
+
+:root[data-athena-look] [data-athena-start] [data-slot='aui_thread-viewport'] {
+  scrollbar-width: none;
+}
+
+:root[data-athena-look] [data-athena-start] [data-slot='aui_thread-viewport']::-webkit-scrollbar {
+  display: none;
+}
+
+/* The one text over 22px: the question stands alone on the page. */
+:root[data-athena-look] [data-slot='athena-start-question'] h1 {
+  margin-top: 1.125rem;
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+:root[data-athena-look] [data-slot='athena-start-name'] {
+  font-size: 2.25rem;
+  letter-spacing: -0.025em;
+  line-height: 1;
+}
+
+:root[data-athena-look] [data-slot='athena-start-tasks'] {
+  display: grid;
+  gap: 0.625rem;
+  margin-top: 0.625rem;
+  width: 100%;
+}
+
+:root[data-athena-look] [data-slot='athena-starter'] {
+  padding: 0.8125rem var(--athena-start-pad, 1rem);
+  border-radius: 14px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* A drawing starts 2 to 3px inside its box, a letter does not: this puts both on the line of the message box's text. */
+:root[data-athena-look] [data-slot='athena-starter'] svg {
+  margin-inline-start: -2px;
+}
+
+:root[data-athena-look] [data-slot='athena-starter'] > svg {
+  width: 1.0625rem;
+  height: 1.0625rem;
+  margin-top: 0.125rem;
+}
+
+:root[data-athena-look] [data-slot='athena-starter'] [id$='-line'] {
+  font-size: 0.8125rem;
+  line-height: 1.3125rem;
+}
+
+/* The pane's own width, not the window's: a chat can be one of several side by side. */
+:root[data-athena-look] [data-start-screen] {
+  container-type: inline-size;
+}
+
+@container (min-width: 34rem) {
+  :root[data-athena-look] [data-slot='athena-start-tasks'] {
+    grid-template-columns: 1fr 1fr;
+  }
+}

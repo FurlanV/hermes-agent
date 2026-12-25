@@ -153,7 +153,7 @@ const STRIP: Readonly<Record<StripStatus, readonly ['muted' | 'success' | 'warn'
 }
 
 const CAPTION =
-  'text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)'
+  'text-label leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)'
 
 /** What the page says of how the last test ended. */
 function testText(test: ExpeditionTest): null | string {
@@ -200,7 +200,7 @@ function ExpeditionStatusStrip({
       <div className="grid gap-3 @lg:grid-cols-[minmax(0,1fr)_auto] @lg:items-start">
         <div className="grid min-w-0 gap-1">
           <p
-            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--conversation-text-font-size)] text-foreground"
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body text-foreground"
             data-athena-expedition-status={status}
             data-testid="athena-expedition-status-line"
             role="status"
@@ -233,7 +233,7 @@ function ExpeditionStatusStrip({
       </div>
       {said ? (
         <p
-          className={test.outcome === 'passed' ? 'text-xs text-foreground' : 'text-xs text-destructive'}
+          className={test.outcome === 'passed' ? 'text-label text-foreground' : 'text-label text-destructive'}
           data-athena-expedition-test={test.outcome}
           data-testid="athena-expedition-test-result"
           role={test.outcome === 'passed' ? 'status' : 'alert'}
@@ -325,7 +325,7 @@ function ExpeditionKeyForm({
     >
       <div className="grid min-w-0 content-start justify-items-start gap-1.5">
         <label
-          className="text-[length:var(--conversation-text-font-size)] font-medium leading-4 text-foreground"
+          className="text-body font-medium leading-4 text-foreground"
           htmlFor={id}
         >
           {EXPEDITION_SETTINGS.key}
@@ -351,7 +351,7 @@ function ExpeditionKeyForm({
         />
         {problem ? (
           <p
-            className="text-xs leading-4 text-destructive"
+            className="text-label leading-4 text-destructive"
             data-testid="athena-expedition-key-problem"
             id={problemId}
             role="alert"
@@ -381,7 +381,7 @@ function ExpeditionKeyForm({
         ) : null}
         {note ? (
           <span
-            className={note.failed ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+            className={note.failed ? 'text-label text-destructive' : 'text-label text-muted-foreground'}
             data-testid="athena-expedition-key-note"
             role={note.failed ? 'alert' : 'status'}
           >
@@ -404,7 +404,7 @@ function ExpeditionExpiryWarning({ state }: { state: ExpeditionState }) {
 
   return (
     <div
-      className="grid gap-1 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 text-xs"
+      className="grid gap-1 rounded-lg border border-(--status-warning)/40 bg-(--status-warning-soft) p-4 text-label"
       data-testid="athena-expedition-expiry"
       role="status"
     >
@@ -441,7 +441,7 @@ function ExpeditionPauseRow({ paused }: { paused: boolean }) {
       }
       below={
         failed ? (
-          <p className="mt-1 text-xs text-destructive" data-testid="athena-expedition-pause-failed" role="alert">
+          <p className="mt-1 text-label text-destructive" data-testid="athena-expedition-pause-failed" role="alert">
             {EXPEDITION_SETTINGS.pauseFailed}
           </p>
         ) : null
@@ -460,7 +460,7 @@ function ExpeditionPauseRow({ paused }: { paused: boolean }) {
 function ExpeditionKeySteps({ baseUrl }: { baseUrl: null | string }) {
   return (
     <div className="grid gap-3" data-testid="athena-expedition-steps">
-      <ol className="grid max-w-prose list-decimal gap-1 pl-5 text-xs text-foreground">
+      <ol className="grid max-w-prose list-decimal gap-1 pl-5 text-label text-foreground">
         {EXPEDITION_SETTINGS.steps.map(step => (
           <li key={step}>{step}</li>
         ))}
@@ -528,7 +528,7 @@ export function AthenaExpeditionSettings() {
     <section className="grid max-w-[56rem] gap-5" data-testid="athena-expedition-settings">
       <div>
         <SectionHeading icon={Cloud} page title={EXPEDITION_SETTINGS.title} />
-        <p className="max-w-prose text-xs text-muted-foreground">{EXPEDITION_SETTINGS.intro}</p>
+        <p className="max-w-prose text-label text-muted-foreground">{EXPEDITION_SETTINGS.intro}</p>
       </div>
       <ExpeditionStatusStrip
         onTest={() => void runTest()}

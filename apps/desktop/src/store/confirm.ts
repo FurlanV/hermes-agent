@@ -1,4 +1,5 @@
 import { atom } from 'nanostores'
+import type { ReactNode } from 'react'
 
 export interface ConfirmRequest {
   title: string
@@ -7,6 +8,8 @@ export interface ConfirmRequest {
   busyLabel?: string
   doneLabel?: string
   details?: { label: string; value: string }[]
+  /** Athena (F37 slice 28): a choice inside the question. */
+  children?: ReactNode
   onConfirm?: () => Promise<void>
   cancelLabel?: string
   destructive?: boolean

@@ -1510,8 +1510,12 @@ describe('reopenLastClosedTile focuses the restored tab', () => {
 
   it('fronts a palette-opened tab from sidebar focus without replacing main', async () => {
     const { $focusedStoredSessionId, tree } = await setup()
+    const { $clientConfig } = await import('@/athena/managed/client-config')
+    const { managedSnapshot } = await import('@/athena/managed/managed-models-fixture')
     const { openSession } = await import('@/app/open-session')
     const navigate = vi.fn()
+    // Hermes' own tabs: Athena has one chat in front (F37b).
+    $clientConfig.set({ ...managedSnapshot([]), variant: 'stock' })
     tree.noteActiveTreeGroup('sidebar')
     openSession('palette-result', navigate, 'stack')
     expect($focusedStoredSessionId.get()).toBe('palette-result')

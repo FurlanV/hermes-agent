@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ROUTES_AREA } from '@/app/routes'
 import { TITLEBAR_CHROME_CHANGED_EVENT } from '@/app/shell/titlebar'
 import { TitlebarControls } from '@/app/shell/titlebar-controls'
+import { $clientConfig } from '@/athena/managed/client-config'
+import { managedSnapshot } from '@/athena/managed/managed-models-fixture'
 import { Contribute } from '@/contrib/react/contribute'
 import { registry } from '@/contrib/registry'
 import { I18nProvider } from '@/i18n'
@@ -87,6 +89,8 @@ function RouteChrome() {
 }
 
 beforeEach(() => {
+  // Hermes' own overlay covers the title bar; with the Athena look Settings is a page beside it.
+  $clientConfig.set({ ...managedSnapshot([]), variant: 'stock' })
   panelWidth = 800
   chipWidth = 90
   rightEdge = 1200
@@ -117,6 +121,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  $clientConfig.set(null)
   disposeRoutes()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()

@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 
+import { $clientConfig } from '@/athena/managed/client-config'
+import { managedSnapshot } from '@/athena/managed/managed-models-fixture'
 import { I18nProvider, TRANSLATIONS, useI18n } from '@/i18n'
 import type { I18nContextValue } from '@/i18n'
 import { $interfaceMode } from '@/store/interface-mode'
@@ -22,6 +24,9 @@ function Menu() {
 
   return <SidebarFilterMenu />
 }
+
+// Hermes' own menu: Athena hides the profile rail's row while there is one profile (F37).
+beforeEach(() => $clientConfig.set({ ...managedSnapshot([]), variant: 'stock' }))
 
 afterEach(() => {
   cleanup()

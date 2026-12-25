@@ -1,7 +1,10 @@
 import { useStore } from '@nanostores/react'
 
 import { sessionDotClassName } from '@/app/chat/session-status-dot'
+import { $projectTreeOn } from '@/athena/folders/gate'
+import { $oneProfile } from '@/athena/look/profile-rail'
 import { useFeatureEntry } from '@/athena/managed/features'
+import { usePanelSections } from '@/athena/panel/layout'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import {
@@ -166,6 +169,7 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
   const rowMeta = useStore($sidebarRowMeta)
   const cardRows = useStore($sidebarCardRows)
   const profileRailVisible = useStore($profileRailVisible)
+  const oneProfile = useStore($oneProfile) // Athena (F37)
   const showAllSessions = useStore($sidebarShowAllSessions)
   const statusFilter = useStore($sidebarStatusFilter)
   const projectFilter = useStore($sidebarProjectFilter)
@@ -195,8 +199,12 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
   // Fold the level in view: project rows, or the date/status buckets. Project
   // rows default open, so "all collapsed" means every one of them has been
   // explicitly shut. Never sweeps Pinned or Cron.
-  const foldIds =
-    grouping === 'project'
+  // Athena (F24): the three-section panel has both, whatever the stored grouping.
+  const sections = usePanelSections()
+
+  const foldIds = sections
+    ? [...projects.filter(project => !project.isNoProject).map(project => project.id), ...listGroupIds]
+    : grouping === 'project'
       ? projects.map(project => project.id)
       : grouping === 'date' || grouping === 'status'
         ? listGroupIds
@@ -204,7 +212,10 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
 
   const foldCollapsed = foldIds.length > 0 && foldIds.every(id => nodeOpen[id] === false)
 
-  const groupings = GROUPINGS.map(option =>
+  // Athena (F18 slice 01): no Project grouping while Projects (row F18p) is off.
+  const projectTreeOn = useStore($projectTreeOn)
+
+  const groupings = GROUPINGS.filter(option => option.id !== 'project' || projectTreeOn).map(option =>
     option.id === 'profile' ? { ...option, label: t.sidebar.gatewayGroups.grouping } : option
   )
 
@@ -257,25 +268,27 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
 
       <DropdownMenuContent align="start" className="min-w-52">
         <DropdownMenuGroup>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger hideChevron>
-              {f.grouping}
-              <span className="ml-auto flex items-center gap-1 pl-4 text-(--ui-text-tertiary)">
-                {groupingLabel}
-                <Codicon name="chevron-right" size="1rem" />
-              </span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuRadioGroup
-                onValueChange={value => setSidebarGrouping(value as SidebarGrouping)}
-                value={grouping}
-              >
-                {groupings.map(option => (
-                  <OptionRadio key={option.id} option={option} />
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+          {!sections && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger hideChevron>
+                {f.grouping}
+                <span className="ml-auto flex items-center gap-1 pl-4 text-(--ui-text-tertiary)">
+                  {groupingLabel}
+                  <Codicon name="chevron-right" size="1rem" />
+                </span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup
+                  onValueChange={value => setSidebarGrouping(value as SidebarGrouping)}
+                  value={grouping}
+                >
+                  {groupings.map(option => (
+                    <OptionRadio key={option.id} option={option} />
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
 
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>{f.ordering}</DropdownMenuSubTrigger>
@@ -307,7 +320,7 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
             </DropdownMenuSub>
           )}
 
-          {grouping === 'project' && (
+          {(sections || grouping === 'project') && (
             <OptionCheckbox
               checked={showAllSessions}
               onCheck={() => setSidebarShowAllSessions(!showAllSessions)}
@@ -326,7 +339,7 @@ export function SidebarFilterMenu({ className }: { className?: string }) {
           {/* The colored strip at the sidebar foot. Off, the statusbar grows a
               profile dropdown beside the gateway switcher, so nobody loses the
               door — this is for people whose profiles are bots, not workspaces. */}
-          {showsAdvancedChrome && (
+          {showsAdvancedChrome && !oneProfile && (
             <OptionCheckbox
               checked={profileRailVisible}
               onCheck={toggleProfileRailVisible}

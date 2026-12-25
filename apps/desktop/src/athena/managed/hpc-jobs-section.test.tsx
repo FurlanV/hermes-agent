@@ -229,6 +229,8 @@ interface Setup {
   cluster?: Parameters<typeof fakeCluster>[0]
   f19?: 'off'
   f20?: 'off'
+  /** The new look (F37) off; it is on by default. */
+  f37?: 'off'
   jobs?: HpcViewJob[]
   variant?: 'stock'
 }
@@ -243,7 +245,8 @@ function snapshot(setup: Setup): ClientConfigSnapshot {
       features: {
         ...(base.config.features as object),
         ...(setup.f19 ? { F19: setup.f19 } : {}),
-        ...(setup.f20 ? { F20: setup.f20 } : {})
+        ...(setup.f20 ? { F20: setup.f20 } : {}),
+        ...(setup.f37 ? { F37: setup.f37 } : {})
       }
     },
     ...(setup.variant ? { variant: setup.variant } : {})
@@ -346,9 +349,91 @@ afterEach(async () => {
 })
 
 describe('the Jobs section of the HPC page', () => {
+  // F37 slice 09: the name first, the state on a tag, the time in words.
   test('a table of the user`s jobs: running and waiting first, then the ended ones; an array is one row', async () => {
     // Main's order is kept; a list out of order is put in order.
     await boot({ jobs: [DONE, WAITING, FAILED, ARRAY, RUNNING] })
+    await show()
+
+    const rowText = (id: string) => [...row(id).children].map(cell => cell.textContent)
+
+    expect(screen.getByRole('heading', { level: 2, name: HPC_JOBS.title })).not.toBeNull()
+    expect(
+      [...screen.getByTestId('athena-hpc-jobs-table').querySelectorAll('thead th')].map(head => head.textContent)
+    ).toEqual(['Job', 'State', 'Time', 'Partition', 'Actions'])
+    expect(rowIds()).toEqual(['1005', '1001', '1002', '991', '990'])
+    expect(rowText('1001')).toEqual([
+      'align1001 · Athena',
+      'Running',
+      '5 min, limit 2 h',
+      'short',
+      'Open chatSee outputCancel'
+    ])
+    // A waiting job says why it waits where a running one says how long it has run.
+    expect(rowText('1002')).toEqual(['job 10021002 · Athena', 'Waiting', 'Reason: Priority', 'short', 'Cancel'])
+    expect(rowText('991')).toEqual(['call variants991', 'Failed', 'Stopped after 10 min', 'short', 'See output'])
+    expect(rowText('990')).toEqual(['job 990990', 'Finished', 'Took 20 min', 'short', 'See output'])
+    expect(rowText('1005')).toEqual([
+      'per sample1005 (array)',
+      '1 waiting, 1 running',
+      'One task: 5 min, limit 2 h',
+      'short',
+      'See outputCancel'
+    ])
+
+    // Slurm's own word, its own numbers, the account and the nodes are in the tooltips.
+    const [, state, time, partition] = row('1001').children
+
+    expect(state!.querySelector('[data-job-look]')!.getAttribute('title')).toBe('Slurm: RUNNING')
+    expect(time!.getAttribute('title')).toBe('5:00 of 2:00:00')
+    expect(partition!.getAttribute('title')).toBe('Account lab_acct · Nodes 1')
+
+    // The request names no user: nothing but whether main reads again.
+    expect(view.api.jobs.mock.calls.every(([options]) => options === undefined)).toBe(true)
+  })
+
+  test('the state is told by an icon and a word; a narrow table keeps its buttons and leaves out the partition', async () => {
+    await boot({ jobs: [RUNNING, FAILED, DONE, job('989', { phase: 'ended', state: 'WARP' })] })
+    await show()
+
+    const tag = (id: string) => row(id).querySelector('[data-slot=athena-job-tag]')!
+
+    expect(['1001', '991', '990', '989'].map(id => tag(id).getAttribute('data-job-look'))).toEqual([
+      'running',
+      'failed',
+      'completed',
+      null
+    ])
+    expect(['1001', '991', '990', '989'].map(id => tag(id).querySelector('svg') !== null)).toEqual([
+      true,
+      true,
+      true,
+      false
+    ])
+    // An unknown word as it comes.
+    expect(tag('989').textContent).toBe('WARP')
+
+    const [name, , , partition, actions] = row('1001').children
+
+    expect(actions!.className).toContain('sticky right-0')
+    expect(partition!.className).toContain('@max-[43.75rem]:hidden')
+    expect(name!.querySelector('[title]')!.getAttribute('title')).toBe('align\nPartition: short')
+    expect(within(actions as HTMLElement).getByRole('button', { name: HPC_JOBS.openChat })).not.toBeNull()
+  })
+
+  test('Refresh is an icon with a name, and a word with the look off', async () => {
+    await boot()
+    await show()
+    expect(screen.getByTestId('athena-hpc-jobs-refresh').textContent).toBe('')
+    expect(screen.getByTestId('athena-hpc-jobs-refresh').getAttribute('aria-label')).toBe(HPC_JOBS.refresh)
+
+    await act(async () => setClientConfigSnapshot(snapshot({ f37: 'off' })))
+    expect(screen.getByTestId('athena-hpc-jobs-refresh').textContent).toBe(HPC_JOBS.refresh)
+  })
+
+  test('with the look (F37) off, a table of the user`s jobs: running and waiting first, then the ended ones; an array is one row', async () => {
+    // Main's order is kept; a list out of order is put in order.
+    await boot({ f37: 'off', jobs: [DONE, WAITING, FAILED, ARRAY, RUNNING] })
     await show()
 
     expect(screen.getByRole('heading', { level: 2, name: HPC_JOBS.title })).not.toBeNull()
@@ -384,8 +469,8 @@ describe('the Jobs section of the HPC page', () => {
   })
 
   // F36 slice 17. jsdom draws nothing: the classes are what keeps the buttons in view.
-  test('a failed job is marked, and a narrow table keeps its buttons and leaves out two columns', async () => {
-    await boot({ jobs: [RUNNING, FAILED, DONE, job('989', { phase: 'ended', state: 'WARP' })] })
+  test('with the look (F37) off, a failed job is marked, and a narrow table keeps its buttons and leaves out two columns', async () => {
+    await boot({ f37: 'off', jobs: [RUNNING, FAILED, DONE, job('989', { phase: 'ended', state: 'WARP' })] })
     await show()
 
     const look = (id: string) => row(id).querySelector('[data-job-look]')?.getAttribute('data-job-look')
@@ -478,7 +563,10 @@ describe('the Jobs section of the HPC page', () => {
   })
 
   test('not connected: the section says so in one line, with no Connect of its own, and no list is read', async () => {
-    await boot({ cluster: { signedIn: false } })
+    await boot()
+    // Connected before, so the page is past its setup card.
+    await act(async () => cluster.set({ signedIn: false }))
+    view.api.jobs.mockClear()
     await show()
 
     const section = screen.getByTestId('athena-hpc-jobs-not-connected')
@@ -518,7 +606,7 @@ describe('the Jobs section of the HPC page', () => {
 
 describe('one job`s output (slice 07)', () => {
   const inRow = (id: string, name: string) => within(row(id)).getByRole('button', { name })
-  const openOutput = (id: string) => act(async () => void fireEvent.click(inRow(id, HPC_JOBS.output)))
+  const openOutput = (id: string) => act(async () => void fireEvent.click(inRow(id, HPC_JOBS.outputLook)))
   const dialog = () => screen.getByTestId('athena-hpc-job-output')
   const shownText = () => screen.getByTestId('athena-hpc-job-output-text')
   const refresh = () => act(async () => void fireEvent.click(screen.getByTestId('athena-hpc-job-output-refresh')))
@@ -535,9 +623,9 @@ describe('one job`s output (slice 07)', () => {
     await boot()
     await show()
 
-    expect(within(row('1001')).queryByRole('button', { name: HPC_JOBS.output })).not.toBeNull()
-    expect(within(row('991')).queryByRole('button', { name: HPC_JOBS.output })).not.toBeNull()
-    expect(within(row('1002')).queryByRole('button', { name: HPC_JOBS.output })).toBeNull()
+    expect(within(row('1001')).queryByRole('button', { name: HPC_JOBS.outputLook })).not.toBeNull()
+    expect(within(row('991')).queryByRole('button', { name: HPC_JOBS.outputLook })).not.toBeNull()
+    expect(within(row('1002')).queryByRole('button', { name: HPC_JOBS.outputLook })).toBeNull()
   })
 
   test('the dialog shows the job`s id and name and the end of the file, at its end; Refresh reads again', async () => {
@@ -746,7 +834,7 @@ describe('a dialog whose job leaves the table (F25 slice 01)', () => {
     await show()
     view.main.output = { at: Date.now(), ok: true, size: 5, text: 'done\n', truncated: false }
 
-    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.output)))
+    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.outputLook)))
     expect(screen.getByTestId('athena-hpc-job-output').textContent).toContain(HPC_JOBS.outputTitle('1001'))
 
     // The section's Refresh, behind the dialog.
@@ -785,7 +873,7 @@ describe('a dialog whose job leaves the table (F25 slice 01)', () => {
     await boot()
     await show()
 
-    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.output)))
+    await act(async () => void fireEvent.click(inRow('1001', HPC_JOBS.outputLook)))
     expect(screen.getAllByTestId('athena-hpc-job-output')).toHaveLength(1)
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Close' })))
 
@@ -816,6 +904,7 @@ describe('the table a page at a time (F25 slice 02)', () => {
 
   test('25 jobs: 10 rows and the pager under the table; Next shows the next 10, and the last page 5', async () => {
     await boot({ jobs: running(25) })
+    cluster.main.athenaJobs = 1
     await show()
 
     expect(HPC_JOBS_PAGE_SIZE).toBe(10)
@@ -959,7 +1048,7 @@ describe('the table a page at a time (F25 slice 02)', () => {
     await show()
     view.main.output = { at: Date.now(), ok: true, size: 5, text: 'done\n', truncated: false }
 
-    await act(async () => void fireEvent.click(within(row('3011')).getByRole('button', { name: HPC_JOBS.output })))
+    await act(async () => void fireEvent.click(within(row('3011')).getByRole('button', { name: HPC_JOBS.outputLook })))
 
     // The job ended since: the next read lists it last.
     view.main.jobs = view.main.jobs.map(queued =>
@@ -993,7 +1082,8 @@ describe('the table a page at a time (F25 slice 02)', () => {
     await flush()
 
     expect(cluster.api.jobs.mock.calls.slice(counts)).toEqual([['count']])
-    expect(screen.getByTestId('athena-hpc-jobs-count').textContent).toBe('No job Athena submitted is in your queue.')
+    // Nothing is left to cancel, so nothing is said of it.
+    expect(screen.queryByTestId('athena-hpc-jobs-count')).toBeNull()
   })
 })
 
@@ -1122,16 +1212,18 @@ describe('"Cancel all Athena jobs" on the page (F19 slice 30, moved by slice 07)
 
     const section = screen.getByTestId('athena-hpc-jobs')
 
+    const notCovered = 'Snakemake or Nextflow run submitted itself are not covered'
+
     expect(section.contains(cancelAll())).toBe(true)
-    expect(section.textContent).toContain(HPC_ATHENA_JOBS.jobs)
-    // What it does not cover is said, as in Settings.
-    expect(section.textContent).toContain('Snakemake or Nextflow run submitted itself are not covered')
+    expect(section.textContent).not.toContain(notCovered)
     expect(said().textContent).toBe('2 jobs Athena submitted are in your queue.')
     expect(cluster.api.jobs.mock.calls).toEqual([['count']])
 
     // The first press only asks; "Keep them" changes nothing.
     fireEvent.click(cancelAll())
     expect(screen.getByTestId('athena-hpc-jobs-confirm').textContent).toBe('Cancel 2 jobs')
+    // What it does not cover is said with the question.
+    expect(section.textContent).toContain(notCovered)
     fireEvent.click(screen.getByText(HPC_ATHENA_JOBS.cancelJobsKeep))
     expect(screen.queryByTestId('athena-hpc-jobs-confirm')).toBeNull()
     expect(cluster.api.jobs.mock.calls).toEqual([['count']])
@@ -1148,7 +1240,7 @@ describe('"Cancel all Athena jobs" on the page (F19 slice 30, moved by slice 07)
     expect(rowIds()).toEqual(['991', '990'])
     // The list changed, so the count was asked again; nothing changed, so the result is still said.
     expect(said().textContent).toBe('Cancelled 2 jobs.')
-    expect(cancelAll().disabled).toBe(true)
+    expect(screen.queryByTestId('athena-hpc-jobs-cancel')).toBeNull()
   })
 
   test('the count follows the list: a job of Athena`s that left the queue is counted out', async () => {

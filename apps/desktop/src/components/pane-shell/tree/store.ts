@@ -7,6 +7,7 @@
 import { atom, computed, type ReadableAtom } from 'nanostores'
 
 import { SIDEBAR_COLLAPSE_MEDIA_QUERY } from '@/app/layout-constants'
+import { $chatNameInsteadOfTabs, panelHandoff } from '@/athena/managed/chat-name'
 import { setPluginEnabled } from '@/contrib/plugins-store'
 import { registry } from '@/contrib/registry'
 import { translateNow } from '@/i18n'
@@ -1900,7 +1901,8 @@ function chatZoneHandoff(group: { panes: string[] }, paneId: string): null | str
   const anchor = group.panes.find(isUncloseablePane)
 
   if (!anchor) {
-    return null
+    // Athena: a tool panel stacked in the left panel closes to the chats, with no rail (managed/chat-name.ts).
+    return panelHandoff(group.panes, paneId)
   }
 
   if (anchor !== paneId) {
@@ -2152,7 +2154,13 @@ export function setTreeGroupTabStrip(groupId: string, tabStrip: TabStripMode | u
  * eligibility of any tab verb — the whole point of the command is to reach a
  * zone showing no chrome, so it must not require the chrome it restores.
  */
-const tabStripTargetGroup = () => tabTargetGroup(candidate => shownPanesInGroup(candidate).length > 0)
+const tabStripTargetGroup = () =>
+  tabTargetGroup(
+    candidate =>
+      shownPanesInGroup(candidate).length > 0 &&
+      // Athena (F37b): a chat zone shows a name and has no strip to toggle.
+      !($chatNameInsteadOfTabs.get() && hostsSessionDropTarget(candidate.panes))
+  )
 
 /** Is the toggle's target zone currently showing a strip? Null when no zone
  *  qualifies — the ⌘K row reads this to describe what pressing it will do. */

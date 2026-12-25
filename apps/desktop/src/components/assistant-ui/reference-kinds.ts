@@ -1,3 +1,5 @@
+import { chatText } from '@/athena/brand-text'
+
 /**
  * The composer's reference vocabulary: one place that decides what a `@file:`,
  * a `@folder:`, a picked `/skill`, or any other reference LOOKS like — its
@@ -98,7 +100,7 @@ export const REFERENCE_STYLES: Record<ReferenceKind, ReferenceStyle> = {
   session: {
     codicon: 'comment-discussion',
     paths: ['M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227'],
-    label: 'Sessions'
+    label: chatText('Sessions')
   },
   git: { codicon: 'git-branch', paths: ['M7 18l0 -12', 'M7 8a2 2 0 1 0 0 -4a2 2 0 0 0 0 4'], label: 'Git' },
   diff: { codicon: 'diff', paths: ['M12 5l0 14', 'M5 12l14 0'], label: 'Changes' },

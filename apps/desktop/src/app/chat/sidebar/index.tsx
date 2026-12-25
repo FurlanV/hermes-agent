@@ -7,11 +7,20 @@ import { useLocation } from 'react-router'
 
 import { PlatformAvatar } from '@/app/messaging/platform-icon'
 import { useSidebarDisplayScope } from '@/app/session/hooks/bot-mode-fetch-scope'
+import { enterFolder, useFolderSidebar } from '@/athena/folders/sidebar'
+import { useAthenaLook } from '@/athena/look/look'
+import { NavIcon, NavShortcut } from '@/athena/look/nav'
+import { PanelFoot } from '@/athena/look/panel-foot'
+import { isSearchRow, PanelSearch, withSearchRow } from '@/athena/look/panel-search'
+import { $oneProfile } from '@/athena/look/profile-rail'
+import { usePanelChats } from '@/athena/panel/chats'
+import { usePanelSections } from '@/athena/panel/layout'
+import { PanelSection } from '@/athena/panel/panel-section'
+import { usePanelScope, withoutProject } from '@/athena/panel/scope'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { GlyphSpinner } from '@/components/ui/glyph-spinner'
-import { KbdGroup } from '@/components/ui/kbd'
 import { SearchField } from '@/components/ui/search-field'
 import {
   Sidebar,
@@ -26,7 +35,6 @@ import { Tip, TipKeybindLabel } from '@/components/ui/tooltip'
 import { useContributions } from '@/contrib/react/use-contributions'
 import { type SessionInfo, type SessionSearchResult } from '@/hermes'
 import { useI18n } from '@/i18n'
-import { comboTokens } from '@/lib/keybinds/combo'
 import { sessionMatchesSearch } from '@/lib/session-search'
 import { normalizeSessionSource, sessionSourceLabel } from '@/lib/session-source'
 import { cn } from '@/lib/utils'
@@ -88,7 +96,7 @@ import {
   normalizeProfileKey,
 } from '@/store/profile'
 import { $profileRailVisible } from '@/store/profile-rail-prefs'
-import { $projectScope, ALL_PROJECTS, exitProjectScope } from '@/store/project-scope'
+import { ALL_PROJECTS, exitProjectScope } from '@/store/project-scope'
 import {
   $activeProjectId,
   $newProjectDropPlacement,
@@ -97,7 +105,6 @@ import {
   $projectTree,
   $projectTreeLoading,
   $reposScanning,
-  enterProject,
   followEnteredProjectCwd,
   openProjectCreate,
   refreshProjects,
@@ -413,8 +420,9 @@ export function ChatSidebar({
   onTriggerCronJob
 }: ChatSidebarProps) {
   const { t } = useI18n()
-  const s = t.sidebar
+  const { newChat, s } = useFolderSidebar(t.sidebar, onNewSessionInWorkspace, onNewSessionSplit)
   const { pathname } = useLocation()
+  const look = useAthenaLook()
   // Contributed nav rows (plugins pairing a page with a sidebar entry) render
   // below the built-ins with the same chrome; active = at their route.
   const navContributions = useContributions(SIDEBAR_NAV_AREA)
@@ -436,7 +444,8 @@ export function ChatSidebar({
             label: data.label,
             icon: (props: { className?: string }) => <Codicon name={codicon} {...props} />,
             route: data.path,
-            tier: data.tier
+            tier: data.tier,
+            trailing: data.trailing
           }
         ]
       }),
@@ -453,8 +462,12 @@ export function ChatSidebar({
   const navPrefs = useContributions(SIDEBAR_NAV_PREFS_AREA)
 
   const navItems = useMemo(
-    () => applySidebarNavPrefs([...SIDEBAR_NAV, ...contributedNav].filter(shownInMode(interfaceMode)), navPrefs),
-    [contributedNav, interfaceMode, navPrefs]
+    () =>
+      withSearchRow(
+        applySidebarNavPrefs([...SIDEBAR_NAV, ...contributedNav].filter(shownInMode(interfaceMode)), navPrefs),
+        look
+      ),
+    [contributedNav, interfaceMode, look, navPrefs]
   )
 
   const panesFlipped = useStore($panesFlipped)
@@ -475,7 +488,9 @@ export function ChatSidebar({
   // The active sort key as an id order. The flat list applies it within its
   // dividers; groups apply it to their own lanes.
   const sortOrderIds = useStore($sidebarSessionRankIds)
-  const agentsGrouped = grouping === 'project'
+  // Athena (F24): Pinned, Projects and Chats. The project tree is on, and what follows the main list is the Chats'.
+  const sections = usePanelSections()
+  const agentsGrouped = !sections && grouping === 'project'
   const showAllSessions = useStore($sidebarShowAllSessions)
   const pinnedSessionIds = useStore($pinnedSessionIds)
   const unconfirmedPinWrites = useStore($unconfirmedPinWrites)
@@ -540,11 +555,10 @@ export function ChatSidebar({
   const removedSessionIds = useStore($removedSessionIds)
   const reposScanning = useStore($reposScanning)
   const activeProjectId = useStore($activeProjectId)
-  const projectScope = useStore($projectScope)
+  const projectScope = usePanelScope(sections)
   const gatewayState = useStore($gatewayState)
   const dismissedAutoProjects = useStore($dismissedAutoProjectIds)
   const newSessionCombo = useStore($bindings)['session.new']?.[0]
-  const newSessionKbd = newSessionCombo ? comboTokens(newSessionCombo) : []
   const [searchQuery, setSearchQuery] = useState('')
   const [newSessionKbdFlash, setNewSessionKbdFlash] = useState(false)
   const [messagingLoadMorePending, setMessagingLoadMorePending] = useState<Record<string, boolean>>({})
@@ -585,6 +599,8 @@ export function ChatSidebar({
 
   const activeSidebarSessionId = currentView === 'chat' ? selectedSessionId : null
   const profileRailVisible = useStore($profileRailVisible)
+  // Athena (F37): one profile leaves nothing to choose.
+  const oneProfile = useStore($oneProfile)
 
   const dndSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -788,7 +804,7 @@ export function ChatSidebar({
   // Workspace grouping is a `project -> repo -> lane -> sessions` tree computed
   // authoritatively on the backend (projects.tree). Parents reorder via
   // workspaceParentOrderIds; worktrees within a parent via workspaceOrderIds.
-  const worktreeGroupingActive = agentsGrouped && !showArchived
+  const worktreeGroupingActive = (sections || agentsGrouped) && !showArchived
   const gatewayReady = gatewayState === 'open'
 
   // The backend project tree is a structural snapshot, NOT a per-message feed.
@@ -1204,7 +1220,8 @@ export function ChatSidebar({
         projectOverview ?? [],
         agentSessions,
         projects,
-        showAllSessions ? Infinity : PROJECT_PREVIEW_COUNT,
+        // Athena (F24): all of them; its rows cut the list themselves.
+        showAllSessions || sections ? Infinity : PROJECT_PREVIEW_COUNT,
         {
           ownerKey,
           removed: removedSessionIds,
@@ -1213,7 +1230,7 @@ export function ChatSidebar({
           rankIds: sortOrderIds
         }
       ),
-    [projectOverview, agentSessions, projects, removedSessionIds, sortOrderIds, showAllSessions, ownerKey]
+    [projectOverview, agentSessions, projects, removedSessionIds, sortOrderIds, showAllSessions, sections, ownerKey]
   )
 
   // A row's "Show all" hydrates raw backend lanes, which — like the drill-in —
@@ -1245,7 +1262,7 @@ export function ChatSidebar({
         syncProjectCwd(project)
       }
 
-      enterProject(id)
+      enterFolder(id)
     },
     [projectModel, syncProjectCwd]
   )
@@ -1373,7 +1390,7 @@ export function ChatSidebar({
 
   // The flat Sessions list always shows ALL recent sessions; Projects is a
   // parallel grouped view, not a filter on this one — nothing is hidden here.
-  const displayAgentSessions = agentSessions
+  const displayAgentSessions = usePanelChats(sections, agentSessions, projectOverview, overviewPreviews)
 
   // Pagination is scope-aware. In "All profiles" mode it tracks the global
   // unified set; scoped to one profile it tracks that profile's own truncation
@@ -1508,7 +1525,7 @@ export function ChatSidebar({
 
   const showSessionSections = hasSessionArea({
     cronJobs: showsAdvancedChrome ? cronJobs.length : 0,
-    loading: showSessionSkeletons || Boolean(sessionsLoadError) || filtersActive,
+    loading: showSessionSkeletons || Boolean(sessionsLoadError) || filtersActive || sections,
     messaging: messagingGroups.length,
     profileGroups: profileGroups?.length ?? 0,
     projects: projectModel.length,
@@ -1572,9 +1589,23 @@ export function ChatSidebar({
           <SidebarGroupContent>
             <SidebarMenu className="gap-px">
               {navItems.map(item => {
+                // Athena (F37): the search field below, as a row.
+                if (isSearchRow(item)) {
+                  return (
+                    <PanelSearch
+                      inputRef={searchInputRef}
+                      key={item.id}
+                      onChange={setSearchQuery}
+                      value={searchQuery}
+                    />
+                  )
+                }
+
                 const isInteractive = Boolean(item.action) || Boolean(item.route)
 
                 const active =
+                  // Athena (F37): an empty new chat is a place too.
+                  (look && item.id === 'new-session' && currentView === 'chat' && !selectedSessionId) ||
                   (item.id === 'capabilities' && currentView === 'capabilities') ||
                   (item.id === 'messaging' && currentView === 'messaging') ||
                   (item.id === 'artifacts' && currentView === 'artifacts') ||
@@ -1586,6 +1617,7 @@ export function ChatSidebar({
 
                 const button = (
                   <SidebarMenuButton
+                    aria-current={look && active ? 'page' : undefined}
                     aria-disabled={!isInteractive}
                     className={cn(
                       // no-drag: these rows sit directly under the titlebar's
@@ -1649,7 +1681,10 @@ export function ChatSidebar({
                     }
                     type="button"
                   >
-                    <item.icon className="size-4 shrink-0 text-[color-mix(in_srgb,currentColor_72%,transparent)]" />
+                    <NavIcon
+                      className="size-4 shrink-0 text-[color-mix(in_srgb,currentColor_72%,transparent)]"
+                      item={item}
+                    />
                     {/* Shrink-to-fit, not flex-1: the label carries the row's
                         `data-tour` handle, and anything anchored to it should
                         land at the end of the WORD, not out at the sidebar's
@@ -1663,12 +1698,9 @@ export function ChatSidebar({
                       {s.nav[item.id] ?? item.label}
                     </span>
                     {isNewSession && (
-                      <KbdGroup
-                        className={cn('ml-auto', newSessionKbdFlash && 'opacity-55')}
-                        keys={newSessionKbd}
-                        size="sm"
-                      />
+                      <NavShortcut className={newSessionKbdFlash ? 'opacity-55' : undefined} combo={newSessionCombo} />
                     )}
+                    {item.trailing && <item.trailing />}
                   </SidebarMenuButton>
                 )
 
@@ -1705,7 +1737,7 @@ export function ChatSidebar({
 
         <SidebarStorageCorruptNotice />
 
-        {showSessionSections && (
+        {showSessionSections && !look && (
           <div className="shrink-0 px-2 pb-1 pt-1">
             <SearchField
               aria-label={s.searchAria}
@@ -1754,7 +1786,7 @@ export function ChatSidebar({
             )}
 
             {!trimmedQuery && (
-              <SidebarSessionsSection
+              <PanelSection
                 activeSessionId={activeSidebarSessionId}
                 // Inbox style rides whichever view is active — pinned rows
                 // included, so one column never mixes card and inline
@@ -1783,7 +1815,7 @@ export function ChatSidebar({
 
             {!trimmedQuery && inProject && projectLoadFailed && <SidebarLoadErrorState onRetry={retryProject} />}
             {!trimmedQuery && (
-              <SidebarSessionsSection
+              <PanelSection
                 activeProjectId={activeProjectId}
                 activeSessionId={activeSidebarSessionId}
                 // Inbox style is a render variant, not a grouping — it rides
@@ -1920,12 +1952,12 @@ export function ChatSidebar({
                                 }
                               : undefined
                           }
-                          onNewSessionSplit={agentsGrouped ? undefined : onNewSessionSplit}
+                          onNewSessionSplit={agentsGrouped ? undefined : withoutProject(sections, onNewSessionSplit)}
                           onPlainClick={() => {
                             if (agentsGrouped) {
                               openProjectCreate()
                             } else {
-                              onNewSessionInWorkspace(null)
+                              withoutProject(sections, onNewSessionInWorkspace)(null)
                             }
                           }}
                         />
@@ -1950,8 +1982,8 @@ export function ChatSidebar({
                 onBranchSession={onBranchSession}
                 onDeleteSession={onDeleteSession}
                 onEnterProject={onEnterProject}
-                onNewSessionInWorkspace={onNewSessionInWorkspace}
-                onNewSessionSplit={onNewSessionSplit}
+                onNewSessionInWorkspace={newChat.onNewSessionInWorkspace}
+                onNewSessionSplit={newChat.onNewSessionSplit}
                 onReorderProjects={showAllProfiles ? undefined : reorderProjects}
                 onReorderSessions={showAllProfiles ? undefined : reorderSessions}
                 onResumeSession={onResumeSession}
@@ -1980,7 +2012,7 @@ export function ChatSidebar({
             )}
 
             {!trimmedQuery &&
-              !worktreeGroupingActive &&
+              (sections || !worktreeGroupingActive) &&
               messagingGroups.map(group => {
                 const visible = messagingVisible[group.sourceId] ?? NON_SESSION_INITIAL_ROWS
                 const shownSessions = group.sessions.slice(0, visible)
@@ -2037,7 +2069,7 @@ export function ChatSidebar({
                 )
               })}
 
-            {!trimmedQuery && !worktreeGroupingActive && showsAdvancedChrome && cronJobs.length > 0 && (
+            {!trimmedQuery && (sections || !worktreeGroupingActive) && showsAdvancedChrome && cronJobs.length > 0 && (
               <SidebarCronJobsSection
                 jobs={cronJobs}
                 label={s.cronJobs}
@@ -2053,10 +2085,12 @@ export function ChatSidebar({
 
         {!showSessionSections && <SidebarBlankState onNewProject={openProjectCreate} />}
 
+        <PanelFoot />
+
         {/* Off, the statusbar's profile dropdown (beside the gateway switcher)
             takes over — the rail is a duplicate door for bot-only setups. */}
         {profileRailVisible && (
-          <div className="shrink-0 px-0.5 pb-1 pt-0.5">
+          <div className="shrink-0 px-0.5 pb-1 pt-0.5" hidden={oneProfile}>
             <ProfileRail />
           </div>
         )}

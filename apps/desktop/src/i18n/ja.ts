@@ -539,6 +539,7 @@ export const jaOverrides = {
       tabStripTitle: 'タブバー',
       tabStripDesc:
         'ゾーンの上にタブを表示します。自動では、他にチャットやタイルのゾーンがない限り、ペインが1つのときに隠します。',
+      tabStripNotChats: 'チャットには代わりに常にその名前が表示されます。',
       tabStripAuto: '自動',
       tabStripAlways: '常に表示',
       tabStripNever: '表示しない',
@@ -3310,6 +3311,8 @@ export const jaOverrides = {
     notExpressible: 'この配置は互いに噛み合っています（風車型）— 入れ子の分割では表現できません',
     zoneCount: count => `${count} ゾーン`,
     tabCount: count => `${count} 個のタブ`,
+    openCount: count => `${count} 件を表示中`,
+    closeItem: title => `${title}を閉じる`,
     tabActions: title => `${title} の操作`
   },
 

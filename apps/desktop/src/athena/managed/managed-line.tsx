@@ -11,7 +11,7 @@ export function AthenaManagedLine() {
 
   return (
     <p
-      className="mx-auto mt-3 w-full max-w-2xl text-center text-xs text-(--ui-text-tertiary)"
+      className="mx-auto mt-3 w-full max-w-2xl text-center text-label text-(--ui-text-tertiary)"
       data-athena-managed-line=""
       title={snapshot?.error && snapshot.error !== 'missing' ? `Ignored config file: ${snapshot.error}` : undefined}
     >

@@ -144,9 +144,23 @@ async function home(setup: Setup = {}) {
 const homeLine = () => screen.queryByTestId('athena-hpc-home-connect')
 const press = (root: HTMLElement) => act(async () => void fireEvent.click(root.querySelector('button')!))
 
+/** The client config with the Athena look off: the splash with the tagline. */
+const lookOff = (rows: HpcFixtureRows = {}): ClientConfigSnapshot => {
+  const base = hpcFixtureSnapshot(rows)
+
+  return { ...base, config: { ...base.config, features: { ...(base.config.features as object), F37: 'off' } } }
+}
+
 describe('the home page: one line under the tagline', () => {
-  test('the HPC cluster set up and not connected: the line, right under the tagline, and Connect signs in', async () => {
+  test('with the Athena look on, the line is right under the start screen', async () => {
     const { container } = await home()
+
+    expect(container.querySelector('[data-slot="athena_splash"]')!.nextElementSibling).toBe(homeLine())
+    expect(homeLine()!.textContent).toBe('Not connected to the HPC · Connect')
+  })
+
+  test('the HPC cluster set up and not connected: the line, right under the tagline, and Connect signs in', async () => {
+    const { container } = await home({ config: lookOff() })
 
     expect(homeLine()!.textContent).toBe('Not connected to the HPC · Connect')
     expect([...homeLine()!.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Connect'])
@@ -231,12 +245,13 @@ describe('the home page: one line under the tagline', () => {
     ]
 
     for (const setup of cases) {
-      const plain = (await home({ ...setup, installed: false })).container.innerHTML
+      const config = lookOff(setup)
+      const plain = (await home({ ...setup, config, installed: false })).container.innerHTML
 
       expect(plain).toContain(branding.tagline)
       unmount()
 
-      const { container } = await home(setup)
+      const { container } = await home({ ...setup, config })
 
       expect(homeLine(), JSON.stringify(setup)).toBeNull()
       expect(container.innerHTML, JSON.stringify(setup)).toBe(plain)

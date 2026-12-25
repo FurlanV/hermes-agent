@@ -18,6 +18,7 @@ import {
 
 import { useSessionView } from '@/app/chat/session-view'
 import { useApprovalRun } from '@/athena/approval-enter'
+import { ApprovalTitle, RunIcon } from '@/athena/look/approval-parts'
 import { SCAFFOLD_LABEL_CLASS, ScaffoldRow } from '@/components/chat/scaffold-row'
 import { Button } from '@/components/ui/button'
 import { CardStack, type CardStackAction } from '@/components/ui/card-stack'
@@ -417,7 +418,10 @@ const AccessApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, s
       onPointerDownCapture={rememberFocusOrigin}
       ref={cardRef}
     >
-      <div className="flex items-center gap-2 px-2.5 pt-2 text-xs text-(--ui-text-secondary)">
+      <div
+        className="flex items-center gap-2 px-2.5 pt-2 text-xs text-(--ui-text-secondary)"
+        data-slot="tool-approval-title"
+      >
         <Codicon name={request.kind === 'network' ? 'globe' : 'folder'} size="0.875rem" />
         <span>{kindCopy.title}</span>
         {total > 1 && (
@@ -607,9 +611,16 @@ const CommandApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, 
       onPointerDownCapture={rememberFocusOrigin}
       ref={cardRef}
     >
-      <div className="flex items-center gap-2 px-2.5 pt-2 text-xs text-(--ui-text-secondary)">
+      <div
+        className="flex items-center gap-2 px-2.5 pt-2 text-xs text-(--ui-text-secondary)"
+        data-slot="tool-approval-title"
+      >
         <Codicon name="terminal" size="0.875rem" />
-        <span>{showsDescription ? copy.commandDetails : copy.command}</span>
+        <span>
+          <ApprovalTitle described={showsDescription}>
+            {showsDescription ? copy.commandDetails : copy.command}
+          </ApprovalTitle>
+        </span>
         {total > 1 && (
           <span className="ml-auto text-[0.6875rem] tabular-nums text-(--ui-text-tertiary)">
             {position} / {total}
@@ -661,6 +672,7 @@ const CommandApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, 
           </DropdownMenu>
         )}
         <Button data-approval-run="" disabled={busy} onClick={() => void respond('once')} size="sm" {...run.runProps}>
+          {submitting !== 'once' && <RunIcon />}
           {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : run.armed ? copy.runAgain : copy.run}
           {!run.armed && <span className="opacity-60">↵</span>}
         </Button>

@@ -11,7 +11,9 @@
  *   in the sign-in dialog (local-models-dialog.tsx) and goes to main once; nothing here sees it.
  */
 
-import { computed } from 'nanostores'
+import { atom, computed } from 'nanostores'
+
+import { persistBoolean, storedBoolean } from '@/lib/storage'
 
 import { featureStates } from '../../../electron/athena/feature-registry'
 import type { AthenaHpcBridgeApi, HpcBridgeStatus } from '../../../electron/athena/hpc-bridge-types'
@@ -137,6 +139,40 @@ export const $hpcConnection = computed(
   }
 )
 
+const CONNECTED_BEFORE_KEY = 'athena.hpc.connected-before'
+
+/**
+ * Whether the HPC was connected, or was lost, since the cluster was set up. Main does not keep this, and without it a
+ * user who has not signed in today looks like one who never did. Forgotten when the settings are deleted.
+ */
+const $connectedBefore = atom(storedBoolean(CONNECTED_BEFORE_KEY, false))
+
+const pastSetup = (state: HpcConnectionState): boolean => state !== 'connecting' && state !== 'not_connected'
+
+/** Whether both setup steps are done (F37 slice 08): the project folder is saved, and Athena has connected once. */
+export const $hpcSetUp = computed(
+  [$hpcConnection, $connectedBefore],
+  (connection, before) => connection.cluster && (before || pastSetup(connection.state))
+)
+
+function followConnectedBefore(): () => void {
+  const remember = () => {
+    const { cluster, state } = $hpcConnection.get()
+    // Null until main answers, and while row F19 is off: neither says that the settings are gone.
+    const deleted = $hpcCluster.get()?.saved === false
+    const next = !deleted && ($connectedBefore.get() || (cluster && pastSetup(state)))
+
+    if (next !== $connectedBefore.get()) {
+      $connectedBefore.set(next)
+      persistBoolean(CONNECTED_BEFORE_KEY, next)
+    }
+  }
+
+  const offs = [$hpcConnection.subscribe(remember), $hpcCluster.listen(remember)]
+
+  return () => offs.forEach(off => off())
+}
+
 /**
  * Connect to the HPC, from wherever the need shows. With local models: the sign-in dialog when main holds nothing
  * to sign in with, else main connects with what it holds (`offerConnect`). With the HPC cluster alone: main signs
@@ -202,6 +238,7 @@ export const pauseHpcAgent = (paused: boolean): Promise<boolean> => pauseHpcClus
  */
 export function followHpcConnection(): () => void {
   let offCluster: (() => void) | null = null
+  const offBefore = followConnectedBefore()
 
   const offOn = $hpcViewOn.subscribe(on => {
     if (on && !offCluster) {
@@ -214,6 +251,7 @@ export function followHpcConnection(): () => void {
 
   return () => {
     offOn()
+    offBefore()
     offCluster?.()
     offCluster = null
   }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 
+import { chatText } from '@/athena/brand-text'
 import {
   initQuickEntryBridge,
   QUICK_TARGET_CURRENT,
@@ -147,7 +148,7 @@ export function useQuickEntryBridge({ submitText, submitTextToNewSession }: Quic
               // did not prove it used.
               ack({
                 code: 'submit-identity-mismatch',
-                message: 'The prompt was accepted by a different session than the one requested.',
+                message: chatText('The prompt was accepted by a different session than the one requested.'),
                 ok: false,
                 retryable: false
               })
@@ -160,7 +161,7 @@ export function useQuickEntryBridge({ submitText, submitTextToNewSession }: Quic
             if (promptDispatched) {
               ack({
                 code: 'submit-failed',
-                message: 'The selected session prompt was dispatched, but backend acceptance is unknown.',
+                message: chatText('The selected session prompt was dispatched, but backend acceptance is unknown.'),
                 ok: false,
                 retryable: false
               })
@@ -181,7 +182,7 @@ export function useQuickEntryBridge({ submitText, submitTextToNewSession }: Quic
 
         ack({
           code: 'submit-unavailable',
-          message: 'The selected session submit path is unavailable.',
+          message: chatText('The selected session submit path is unavailable.'),
           ok: false,
           retryable: true
         })

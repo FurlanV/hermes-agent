@@ -29,7 +29,7 @@ import { $hpcCluster, $hpcClusterTest } from './hpc-cluster'
 import { HPC_JOBS, installHpcJobsView } from './hpc-jobs-section'
 import { HpcPage, installHpcPage } from './hpc-page'
 import { installHpcStatusItem } from './hpc-status-item'
-import { fakeHpcCluster, hpcFixtureJob, hpcFixtureSnapshot } from './hpc-view-fixture'
+import { fakeHpcCluster, hpcFixtureJob, type HpcFixtureRows, hpcFixtureSnapshot } from './hpc-view-fixture'
 import { resetLocalModels } from './local-models'
 import { installModelPolicy } from './model-policy'
 
@@ -83,7 +83,7 @@ const view = {
 const flush = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 0))))
 
 /** The window as boot.ts wires it, connected to the HPC, with the HPC page open and main sending these jobs. */
-async function boot(jobs: HpcViewJob[]) {
+async function boot(jobs: HpcViewJob[], rows: HpcFixtureRows = {}) {
   view.list = jobs
   view.cancelled = []
   view.jobCancel.mockClear()
@@ -93,7 +93,7 @@ async function boot(jobs: HpcViewJob[]) {
     policy: { record: vi.fn() }
   }
   offs = [installFeaturePolicy(), installModelPolicy(), installHpcStatusItem(), installHpcPage(), installHpcJobsView()]
-  setClientConfigSnapshot(hpcFixtureSnapshot())
+  setClientConfigSnapshot(hpcFixtureSnapshot(rows))
   await flush()
 
   const shown = render(
@@ -142,9 +142,9 @@ describe('the sentence under a waiting job', () => {
     )
     expect(sentence('2003')).toBe('The cluster is busy. The job starts when its turn comes.')
     expect(sentence('2004')).toBe('The cluster is busy. The job starts when its turn comes.')
-    expect(row('2001').textContent).toContain('Waiting: QOSMaxJobsPerUserLimit')
-    expect(row('2002').textContent).toContain('Waiting: DependencyNeverSatisfied')
-    expect(row('2003').textContent).toContain('Waiting: Resources')
+    expect(row('2001').textContent).toContain('Reason: QOSMaxJobsPerUserLimit')
+    expect(row('2002').textContent).toContain('Reason: DependencyNeverSatisfied')
+    expect(row('2003').textContent).toContain('Reason: Resources')
     // The line follows its job's row.
     expect(row('2001').nextElementSibling).toBe(wait('2001'))
   })
@@ -152,7 +152,7 @@ describe('the sentence under a waiting job', () => {
   test('a reason not on the list, a running job and an ended one have no sentence', async () => {
     await boot(WITH_SENTENCES)
 
-    expect(row('2005').textContent).toContain('Waiting: BeginTime')
+    expect(row('2005').textContent).toContain('Reason: BeginTime')
 
     for (const id of ['2005', '2006', '1990']) {
       expect(wait(id), id).toBeNull()
@@ -184,12 +184,20 @@ describe('the sentence under a waiting job', () => {
     expect(view.cancelled).toEqual(['2002'])
   })
 
+  test('with the look (F37) off the row says "Waiting:" and Slurm`s word, and the sentence is under it too', async () => {
+    await boot(WITH_SENTENCES, { f37: 'off' })
+
+    expect(row('2001').textContent).toContain('Waiting: QOSMaxJobsPerUserLimit')
+    expect(row('2005').textContent).toContain('Waiting: BeginTime')
+    expect(row('2001').nextElementSibling).toBe(wait('2001'))
+  })
+
   test('with row F23 off main sends no sentence, and the section is as before', async () => {
     const before = await boot(WITHOUT)
     const html = before.container.innerHTML
 
     expect(screen.queryAllByTestId(/^athena-hpc-job-wait-/)).toEqual([])
-    expect(row('2002').textContent).toContain('Waiting: DependencyNeverSatisfied')
+    expect(row('2002').textContent).toContain('Reason: DependencyNeverSatisfied')
     expect(html).not.toContain('will never run')
   })
 })

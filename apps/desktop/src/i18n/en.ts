@@ -997,6 +997,7 @@ export const en: Translations = {
       tabStripTitle: 'Tab Strip',
       tabStripDesc:
         'Show tabs above a zone. Auto hides them for a single pane unless another chat or tile zone is open.',
+      tabStripNotChats: 'A chat always shows its name instead.',
       tabStripAuto: 'Auto',
       tabStripAlways: 'Always',
       tabStripNever: 'Never',
@@ -4484,6 +4485,8 @@ export const en: Translations = {
     notExpressible: 'this arrangement interlocks (pinwheel) — not expressible as nested splits yet',
     zoneCount: count => `${count} zones`,
     tabCount: count => `${count} tab${count === 1 ? '' : 's'}`,
+    openCount: count => `${count} open`,
+    closeItem: title => `Close ${title}`,
     tabActions: title => `Actions for ${title}`
   },
 

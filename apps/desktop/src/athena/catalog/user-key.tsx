@@ -106,7 +106,7 @@ export function UserKeySection({ blocked, id, title, userKey }: UserKeySectionPr
   return (
     <section
       aria-label={`${title}: ${userKey.label}`}
-      className="mt-1.5 grid gap-1 rounded border border-(--ui-stroke-secondary) px-2 py-1.5 text-[0.68rem]"
+      className="mt-1.5 grid gap-1 rounded border border-(--ui-stroke-secondary) px-2 py-1.5 text-small-print"
       data-slot="athena-user-key"
     >
       {view?.set && (
@@ -114,7 +114,7 @@ export function UserKeySection({ blocked, id, title, userKey }: UserKeySectionPr
           <span className={view.state === 'refused' ? 'text-destructive' : undefined} data-slot="athena-user-key-state">{keyLine(view, title, userKey.label)}</span>
           {!blocked && !form && (
             <Button
-              className="h-auto px-0 text-[0.68rem]"
+              className="h-auto px-0 text-small-print"
               disabled={busy}
               onClick={() => setEntering(true)}
               size="xs"
@@ -126,7 +126,7 @@ export function UserKeySection({ blocked, id, title, userKey }: UserKeySectionPr
           {!blocked && view.state !== 'reenter' && (
             <Button
               aria-label={`Check your ${userKey.label}`}
-              className="h-auto px-0 text-[0.68rem]"
+              className="h-auto px-0 text-small-print"
               disabled={busy}
               onClick={() => void ask(bridge => bridge.check(id))}
               size="xs"
@@ -137,7 +137,7 @@ export function UserKeySection({ blocked, id, title, userKey }: UserKeySectionPr
           )}
           <Button
             aria-label={`Remove your ${userKey.label}`}
-            className="h-auto px-0 text-[0.68rem]"
+            className="h-auto px-0 text-small-print"
             disabled={busy}
             onClick={() => {
               setEntering(false)
@@ -200,7 +200,7 @@ export function UserKeySection({ blocked, id, title, userKey }: UserKeySectionPr
             Stored encrypted on the Athena server and used only for your own requests, which count against your own
             budget there. Keep only a small prepaid balance: it limits what a leaked key could spend.{' '}
             <Button
-              className="h-auto px-0 text-[0.68rem]"
+              className="h-auto px-0 text-small-print"
               onClick={() => openExternalLink(userKey.help_url)}
               size="xs"
               type="button"

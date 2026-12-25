@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { $clientConfig } from '@/athena/managed/client-config'
+import { managedSnapshot } from '@/athena/managed/managed-models-fixture'
 import { registry } from '@/contrib/registry'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
@@ -20,6 +22,9 @@ function Host({ topEdge = false }: { topEdge?: boolean }) {
 
   return <MemoryRouter>{node?.type === 'group' && <TreeGroup node={node} topEdge={topEdge} />}</MemoryRouter>
 }
+
+// Hermes' own tabs: Athena shows the chat's name instead (F37b).
+beforeEach(() => $clientConfig.set({ ...managedSnapshot([]), variant: 'stock' }))
 
 beforeEach(() => {
   stubResizeObserver()

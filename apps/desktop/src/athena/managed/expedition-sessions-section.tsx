@@ -73,10 +73,10 @@ function SessionRow({ session, title }: { session: ExpeditionChatSession; title:
       data-testid={`athena-expedition-session-${rowKey(session)}`}
     >
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <p className="truncate text-sm text-foreground" data-testid="athena-expedition-session-title">
+        <p className="truncate text-body was-14px text-foreground" data-testid="athena-expedition-session-title">
           {heading}
         </p>
-        <p className="truncate text-xs text-(--ui-text-secondary)" data-testid="athena-expedition-session-project">
+        <p className="truncate text-label text-(--ui-text-secondary)" data-testid="athena-expedition-session-project">
           {EXPEDITION_SESSIONS.project} {session.projectName}
         </p>
       </div>
@@ -113,14 +113,18 @@ export function ExpeditionSessionsSection(_props: ExpeditionPageSectionProps) {
 
   if (sessions.length === 0) {
     return (
-      <p className="text-sm text-(--ui-text-secondary)" data-testid="athena-expedition-sessions-empty">
+      <p className="text-body was-14px text-(--ui-text-secondary)" data-testid="athena-expedition-sessions-empty">
         {EXPEDITION_SESSIONS.empty}
       </p>
     )
   }
 
   return (
-    <ul className="rounded-lg border border-(--ui-stroke-tertiary)" data-testid="athena-expedition-sessions">
+    <ul
+        className="rounded-lg border border-(--ui-stroke-tertiary)"
+        data-slot="athena-job-list"
+        data-testid="athena-expedition-sessions"
+      >
       {sessions.map(session => (
         <SessionRow key={rowKey(session)} session={session} title={hpcChatTitle(chats, session.chat)} />
       ))}
@@ -134,7 +138,7 @@ export function ExpeditionTrashSection({ ready }: ExpeditionPageSectionProps) {
 
   return (
     <div className="grid gap-2">
-      <p className="text-xs text-(--ui-text-tertiary)">{EXPEDITION_TRASH.hint}</p>
+      <p className="text-label text-(--ui-text-tertiary)">{EXPEDITION_TRASH.hint}</p>
       <ExpeditionTrashList
         notReady={state?.key.refused ? EXPEDITION_TRASH.failedKeyRefused : EXPEDITION_TRASH.needsKey}
         ready={ready}

@@ -114,6 +114,8 @@ const EXPEDITION_VIEW_END = 'athena:expedition:view:end'
 // Mirrors SETTINGS_MENU_CHANNELS in settings-menu-types.ts (F36 slice 18: Athena › Settings… in the macOS app menu).
 const SETTINGS_MENU_OPEN = 'athena:settings-menu:open'
 const SETTINGS_MENU_TAKE = 'athena:settings-menu:take'
+// Mirrors WINDOW_CHROME_CHANNEL in window-chrome-types.ts (F37: where the window buttons go under the Athena look).
+const WINDOW_CHROME_PLACE = 'athena:window-chrome:place'
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -423,6 +425,9 @@ export function exposeAthenaBridge(): void {
         }
       },
       take: () => ipcRenderer.invoke(SETTINGS_MENU_TAKE)
+    },
+    windowChrome: {
+      place: (place: null | string) => ipcRenderer.send(WINDOW_CHROME_PLACE, place)
     },
     // A policy decision the renderer made (slices 17 and 19); main stamps and appends it.
     policy: {

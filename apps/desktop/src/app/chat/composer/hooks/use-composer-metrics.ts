@@ -8,6 +8,7 @@ import {
   COMPOSER_SURFACE_HEIGHT_VAR,
   setSurfaceVar
 } from '@/app/chat/surface-vars'
+import { useAthenaLook } from '@/athena/look/look'
 import { useResizeObserver } from '@/hooks/use-resize-observer'
 import { hostHas } from '@/lib/host-capabilities'
 
@@ -99,6 +100,8 @@ export function useComposerMetrics({
 }: UseComposerMetricsArgs): UseComposerMetricsResult {
   const [expanded, setExpanded] = useState(false)
   const [fit, setFit] = useState<ComposerFit>(ROOMY)
+  // Athena (F37 slice 11): the docked box always has two rows, so the pills keep their words until it is tight.
+  const twoRows = useAthenaLook() && !poppedOut
 
   // Edge signals, not the live text: these only re-render when emptiness / the
   // presence of a non-trailing newline actually flips, so typing within a line
@@ -260,10 +263,10 @@ export function useComposerMetrics({
   // is always compact by the time the row stacks, and the voice controls are
   // always folded before minimal drops them.
   return {
-    compactPill: fit.compactPill || fit.tight,
+    compactPill: (fit.compactPill && !twoRows) || fit.tight,
     foldVoice: fit.foldVoice || fit.minimal,
     minimal: fit.minimal,
-    stacked: expanded || fit.tight,
+    stacked: twoRows || expanded || fit.tight,
     tight: fit.tight,
     singleColumn: fit.singleColumn
   }

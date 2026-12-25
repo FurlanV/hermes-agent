@@ -1027,6 +1027,7 @@ export const deOverrides = {
       tabStripTitle: 'Tab-Leiste',
       tabStripDesc:
         'Zeigt Tabs über einer Zone. Blendet sie automatisch aus, wenn eine Zone nur einen einzelnen Bereich enthält.',
+      tabStripNotChats: 'Ein Chat zeigt stattdessen immer seinen Namen.',
       tabStripAuto: 'Automatisch',
       tabStripAlways: 'Immer',
       tabStripNever: 'Nie',
@@ -4905,6 +4906,8 @@ export const deOverrides = {
     notExpressible: 'diese Anordnung greift ineinander (Windrad) — noch nicht als verschachtelte Splits ausdrückbar',
     zoneCount: count => `${count} Zonen`,
     tabCount: count => `${count} Tabs`,
+    openCount: count => `${count} geöffnet`,
+    closeItem: title => `${title} schließen`,
     tabActions: title => `Aktionen für ${title}`
   },
   contextMenu: {
