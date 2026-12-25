@@ -201,7 +201,7 @@ describe('the Capabilities page', { timeout: 30_000 }, () => {
     fakeBridge()
     await renderPage(config(RESEARCHER_TOOLS))
 
-    expect(screen.getByText(/Tools approved by SickKids Research IT\. Changes apply to new chats\./)).toBeTruthy()
+    expect(screen.getByText('Changes apply to new chats.')).toBeTruthy()
     expect(cardIds().sort()).toEqual([...RESEARCHER_TOOLS.available].sort())
     const research = screen.getByRole('region', { name: 'Research' })
     expect(within(research).getByText('Web search')).toBeTruthy()
@@ -209,7 +209,7 @@ describe('the Capabilities page', { timeout: 30_000 }, () => {
     expect(within(screen.getByRole('region', { name: 'Workspace' })).getByText('Files')).toBeTruthy()
 
     const literature = card('literature-search')!
-    expect(within(literature).getByText("Search the web and read web pages, through Athena's own search service.")).toBeTruthy()
+    expect(within(literature).getByText("Searches the web and reads web pages through Athena's own search service.")).toBeTruthy()
     expect(within(literature).getByText('Sends: search terms to the hospital search service')).toBeTruthy()
     expect(within(literature).getByRole('switch', { name: 'Web search' }).getAttribute('aria-checked')).toBe('true')
     expect(within(card('browser')!).getByRole('switch', { name: 'Browser' }).getAttribute('aria-checked')).toBe('false')
@@ -263,7 +263,7 @@ describe('the Capabilities page', { timeout: 30_000 }, () => {
     fireEvent.click(within(literature).getByRole('button', { name: 'Web search' }))
     expect(within(literature).getByText(BUNDLED_CATALOG.entries['literature-search'].version)).toBeTruthy()
     expect(within(literature).getByText('web_search, web_extract')).toBeTruthy()
-    expect(within(literature).getByText(/Egress limited to SearXNG/)).toBeTruthy()
+    expect(within(literature).getByText(/Connects only to Athena's own search service/)).toBeTruthy()
     expect(within(literature).getByText('searxng.athena.internal')).toBeTruthy()
   })
 

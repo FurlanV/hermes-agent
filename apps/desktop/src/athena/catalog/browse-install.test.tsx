@@ -146,6 +146,7 @@ describe('Browse and Installed', { timeout: 30_000 }, () => {
     expect(within(remote).getByText('echo, reverse')).toBeTruthy()
     expect(within(remote).getByText(/Echo "hello" back to me\./)).toBeTruthy()
     expect(remote.querySelector('[data-slot="athena-catalog-scopes"]')?.textContent).toContain('Reverse (public)')
+    expect(remote.textContent).not.toContain('genomics@example.org') // the publisher's name only, no team or contact
 
     await act(async () => fireEvent.click(within(remote).getByRole('button', { name: 'Install Remote echo' })))
     expect(tools.package).toHaveBeenCalledWith('remote-echo', 'install')

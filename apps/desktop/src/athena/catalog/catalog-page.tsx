@@ -63,7 +63,6 @@ import {
 } from '@/lib/icons'
 import { notifyError } from '@/store/notifications'
 
-import branding from '../branding.json'
 import { useAthenaLook } from '../look/look'
 import { useClientConfig } from '../managed/client-config'
 
@@ -347,14 +346,6 @@ function CardDetails({ card, id, row }: { card: CatalogCard; id?: string; row?: 
                 </li>
               ))}
             </ul>
-          </dd>
-        </>
-      )}
-      {entry.publisher && (
-        <>
-          <dt className="text-(--ui-text-tertiary)">Publisher</dt>
-          <dd>
-            {entry.publisher.name} · {entry.publisher.team} · {entry.publisher.contact}
           </dd>
         </>
       )}
@@ -1044,9 +1035,7 @@ export function AthenaCatalogPage() {
     >
       <header className="shrink-0 px-6 pb-3 pt-[calc(var(--titlebar-height)+1.5rem)]">
         <h1 className="text-page-title">Capabilities</h1>
-        <p className="mb-3 text-label text-(--ui-text-secondary)">
-          Tools approved by {branding.organization} Research IT. Changes apply to new chats.
-        </p>
+        <p className="mb-3 text-label text-(--ui-text-secondary)">Changes apply to new chats.</p>
         <div className={look ? 'flex flex-wrap items-center gap-x-3 gap-y-2' : undefined} data-slot="athena-catalog-bar">
           <ViewTabs onChange={setView} view={view} />
           <SearchField
