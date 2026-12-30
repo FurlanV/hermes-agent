@@ -392,6 +392,16 @@ describe('every Settings row of the audit', () => {
       }
     }
   })
+
+  // S113 is a row outside Settings, so the table above does not drive it.
+  test('the Inbox notification leaves its page and search with scheduled jobs off', () => {
+    const inbox = items.filter(item => item.entry === 'setting:notifications.kind-inbox')
+    const seen = (features: Record<string, string>) => inbox.filter(item => item.visible(featureEntryFilter({ features })))
+
+    expect(inbox.map(item => item.key.split(' ')[0]).sort()).toEqual(['in-page', 'search'])
+    expect(seen({})).toEqual([])
+    expect(seen({ S113: 'on' })).toHaveLength(2)
+  })
 })
 
 const snapshot = (features: Record<string, string>, role = 'researcher', version = 118): ClientConfigSnapshot => ({
