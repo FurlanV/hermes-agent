@@ -583,6 +583,7 @@ exports[`Settings lists with every feature allowed > the settings search catalog
     "setting:notifications.kind-turn-done",
     "setting:notifications.kind-turn-error",
     "setting:notifications.kind-background-done",
+    "setting:notifications.kind-inbox",
     "setting:notifications.kind-credits",
     "setting:notifications.kind-plugin",
     "setting:notifications.phone-presence",

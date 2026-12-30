@@ -1,4 +1,4 @@
-"""``auth_command`` on HTTP MCP servers (tools/mcp_tool_auth_command.py): a bearer token minted by a fixed
+"""``auth_command`` on HTTP MCP servers (tools/mcp/auth_command.py): a bearer token minted by a fixed
 command (argv, no shell), cached until shortly before expiry, re-minted once after a 401, registered for
 redaction, and kept out of the connection's identity digest. Servers without the key behave as before.
 
@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from tools import mcp_tool_auth_command as ac
+from tools.mcp import auth_command as ac
 
 # --------------------------------------------------------------------------------------------- helpers
 TOKEN_COMMAND = textwrap.dedent("""
@@ -234,7 +234,7 @@ def test_refresh_after_401_mints_once_and_reuses_a_newer_token(command):
 
 # --------------------------------------------------------------------------------------------- the httpx flow
 def _client(source, handler):
-    from tools.mcp_tool import sdk_httpx
+    from tools.mcp.client import sdk_httpx
 
     httpx_mod = sdk_httpx()
     return httpx_mod.AsyncClient(auth=ac.httpx_auth(httpx_mod, source), transport=httpx_mod.MockTransport(handler))
@@ -245,7 +245,7 @@ def test_flow_attaches_the_bearer_and_retries_a_401_once(command):
     seen: list[str] = []
 
     def handler(request):
-        from tools.mcp_tool import sdk_httpx
+        from tools.mcp.client import sdk_httpx
 
         seen.append(request.headers.get("authorization", ""))
         ok = request.headers.get("authorization") == "Bearer tok-2-s3cr3tvalue"
@@ -265,7 +265,7 @@ def test_flow_gives_up_after_one_refresh(command):
     seen: list[str] = []
 
     def handler(request):
-        from tools.mcp_tool import sdk_httpx
+        from tools.mcp.client import sdk_httpx
 
         seen.append(request.headers.get("authorization", ""))
         return sdk_httpx().Response(401)
@@ -282,7 +282,7 @@ def test_flow_gives_up_after_one_refresh(command):
 def _drive_http(server, config):
     """``_run_http`` with the SDK boundary mocked (``test_mcp_identity_header.py``'s pattern); the
     ``AsyncClient`` kwargs and the identity the transport published."""
-    from tools.mcp_tool import MCPServerTask, sdk_httpx
+    from tools.mcp.client import MCPServerTask, sdk_httpx
 
     captured: dict = {}
 
@@ -320,11 +320,11 @@ def _drive_http(server, config):
         self._shutdown_event.set()
 
     async def _drive():
-        with patch("tools.mcp_tool._MCP_HTTP_AVAILABLE", True), \
-             patch("tools.mcp_tool._MCP_NEW_HTTP", True), \
+        with patch("tools.mcp.client._MCP_HTTP_AVAILABLE", True), \
+             patch("tools.mcp.client._MCP_NEW_HTTP", True), \
              patch.object(sdk_httpx(), "AsyncClient", DummyAsyncClient), \
-             patch("tools.mcp_tool.streamable_http_client", return_value=DummyTransportCtx()), \
-             patch("tools.mcp_tool.ClientSession", DummySession), \
+             patch("tools.mcp.client.streamable_http_client", return_value=DummyTransportCtx()), \
+             patch("tools.mcp.client.ClientSession", DummySession), \
              patch.object(MCPServerTask, "_discover_tools", _discover_tools):
             await server._run_http(config)
 
@@ -333,8 +333,8 @@ def _drive_http(server, config):
 
 
 def test_without_auth_command_no_auth_and_the_same_identity(command):
-    from tools.mcp_tool import MCPServerTask
-    from tools.mcp_tool_registration import _identity_digest
+    from tools.mcp.client import MCPServerTask
+    from tools.mcp.registration import _identity_digest
 
     argv, state = command
     plain = MCPServerTask("remote")
@@ -355,7 +355,7 @@ def test_without_auth_command_no_auth_and_the_same_identity(command):
 
 
 def test_auth_command_and_oauth_are_exclusive(command):
-    from tools.mcp_tool import MCPServerTask
+    from tools.mcp.client import MCPServerTask
 
     argv, _state = command
     server = MCPServerTask("remote")
@@ -365,7 +365,7 @@ def test_auth_command_and_oauth_are_exclusive(command):
 
 
 def test_a_command_is_part_of_the_route_and_never_borrowed_across_profiles(command):
-    from tools.mcp_tool_registration import _same_server_route
+    from tools.mcp.registration import _same_server_route
 
     argv, _state = command
     base = {"url": "https://example.com/mcp"}
@@ -382,7 +382,7 @@ def test_a_command_is_part_of_the_route_and_never_borrowed_across_profiles(comma
 
 
 def test_preflight_is_none_for_servers_without_a_command():
-    from tools.mcp_tool_common import _core
+    from tools.mcp.common import _core
 
     with patch.dict(_core._servers, {"plain": MagicMock(), "real": MagicMock(_auth_command_source=None)}):
         assert ac.preflight_error("plain") is None
@@ -417,8 +417,8 @@ def gateway(tmp_path, monkeypatch, command):
             "url": f"http://127.0.0.1:{port}/mcp", "auth_command": argv, "connect_timeout": 20}}}), encoding="utf-8")
         yield state, cmd_state
     finally:
-        from tools import mcp_tool_loop as _loop
-        from tools.mcp_tool_lifecycle import shutdown_mcp_servers
+        from tools.mcp import loop as _loop
+        from tools.mcp.lifecycle import shutdown_mcp_servers
 
         shutdown_mcp_servers()
         _loop._stop_mcp_loop()
@@ -437,8 +437,8 @@ def _call() -> dict:
 
 
 def test_end_to_end_connect_refresh_401_and_failure(gateway, caplog, monkeypatch):
-    from tools import mcp_tool_discovery as disc
-    from tools.mcp_tool_common import _core
+    from tools.mcp import discovery as disc
+    from tools.mcp.common import _core
 
     srv_state, cmd_state = gateway
     caplog.set_level(logging.DEBUG)

@@ -19,7 +19,7 @@ at the next write. This module is the pure part:
 
 Rules the text keeps (found by slice 02 of the plan):
 
-- **Hermes's scan.** Hermes scans the file with ``tools.threat_patterns.scan_for_threats(..., scope="context")``
+- **Hermes's scan.** Hermes scans the file with ``approval.threat_patterns.scan_for_threats(..., scope="context")``
   and replaces the *whole* file with a ``[BLOCKED: ...]`` line on one hit. Ordinary file names hit
   ("Patient check-in with nurse.pdf", "Havoc in the ED.docx"). Each name is checked with that same function; a
   name that hits is shown with a ``·`` put inside a word until it no longer does (the list then says that some
@@ -48,7 +48,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable, Optional, Sequence
 
-from tools.threat_patterns import INVISIBLE_CHARS, scan_for_threats
+from approval.threat_patterns import INVISIBLE_CHARS, scan_for_threats
 
 logger = logging.getLogger(__name__)
 

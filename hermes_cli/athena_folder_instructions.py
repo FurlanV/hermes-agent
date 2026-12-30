@@ -10,7 +10,7 @@ Rules when the user saves (:func:`set_instructions`):
 - line breaks become ``\\n``, invisible and control characters are left out, and each line loses its trailing spaces;
 - at most :data:`~hermes_cli.athena_folder_context.MAX_INSTRUCTIONS_CHARS` characters
   (:class:`InstructionsRefused`, ``reason: instructions_too_long``);
-- hermes's own context scan (``tools.threat_patterns.scan_for_threats``) must pass them: one match makes hermes drop
+- hermes's own context scan (``approval.threat_patterns.scan_for_threats``) must pass them: one match makes hermes drop
   the *whole* context file, file list included, so such text is refused when saved (``reason: instructions_blocked``,
   with the pattern ids and the first line that matches on its own), and the page tells the user which line to change.
   "Do not tell the user ..." and "You must report ..." are examples slice 02 found.

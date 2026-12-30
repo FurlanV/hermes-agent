@@ -115,7 +115,7 @@ describe('execution authority fence over real owner frames', () => {
     expect(verdicts.filter(([type]) => type === 'message.complete')).toEqual([['message.complete', true]])
   })
 
-  // The owner's repaint after an idle model pick (`publish_idle_info` in gateway/session_local.py):
+  // The owner's repaint after an idle model pick:
   // no execution stamps it, so only the generation in its payload lets a viewer that watched a turn
   // accept it. Its shape is pinned on the owner's side by
   // tests/gateway/test_session_mutation_model_busy.py. Without the generation the frame is dropped,
@@ -164,5 +164,23 @@ describe('execution authority fence over real owner frames', () => {
     expect(executionAdmission(start)).toBe(start.admission_id)
     expect(cancellation.admission_id).toEqual(expect.any(String))
     expect(executionAdmission(cancellation)).toBeNull()
+  })
+
+  it('admits an unstamped idle session.info that names its generation, and strips one that does not', () => {
+    const authorities = new Map()
+    // A completed turn installs the fence baseline (stamped owner 2, generation 5).
+    expect(acceptExecutionEvent(authorities, 's', 'message.start', { authority_epoch: 2, execution_generation: 5 })).toBe(true)
+    expect(acceptExecutionEvent(authorities, 's', 'message.complete', { authority_epoch: 2, execution_generation: 5 })).toBe(true)
+
+    // A committed model pick publishes its idle snapshot (gateway/_project_committed) with the
+    // generation in the payload, not on the params: it must repaint the viewer, not be dropped
+    // as a late straggler from a previous execution.
+    expect(acceptExecutionEvent(authorities, 's', 'session.info', {
+      payload: { execution_generation: 6, revision: 6, model: 'dogress-GLM-5.3-Flash' }
+    })).toBe(true)
+
+    // The pre-fix wire shape (unstamped, no generation) is exactly the late frame the fence
+    // rejects, which is why a model pick never repainted after the first turn.
+    expect(acceptExecutionEvent(authorities, 's', 'session.info', { payload: { model: 'dogress-GLM-5.3-Flash' } })).toBe(false)
   })
 })
