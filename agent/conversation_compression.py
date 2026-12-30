@@ -3271,12 +3271,15 @@ def _warn_summary_or_aux_fallback(agent: Any) -> None:
             )
 
 
-def _reset_read_dedup_caches(task_id: str, *, session_id: str = "") -> None:
+def _reset_read_dedup_caches(task_id: str, *, session_id: str = "", agent: Any = None, messages: Any = None) -> None:
     """Advance the file-read and skill_view repeat-read dedup to a fresh generation after a boundary.
     The mtime map is kept: the first read of each unchanged key returns full content compaction may have
     omitted; later reads return stubs, and stub-hit counters restart at the same boundary (#84857).
     The computer_use screenshot dedup is session-keyed and forgets its last frame for the same reason.
     """
+    if agent is not None:
+        with contextlib.suppress(Exception):
+            agent._tool_guardrails.release_dropped_result(messages)
     with contextlib.suppress(Exception):
         from tools.file_tools_read_tracking import reset_file_dedup
         reset_file_dedup(task_id)
@@ -3381,7 +3384,6 @@ def _finish_compaction_boundary(
             )
         else:
             compressor._verify_compaction_cleared_threshold = True
-    _reset_read_dedup_caches(task_id, session_id=agent.session_id or "")
     return _compressed_est
 
 
@@ -4023,6 +4025,8 @@ def compress_context(
     # A rotated parent adopts its live child; a contender queued behind a committed compaction holds pre-commit history (#134239).
     _adopted = current and _adopt_if_parent_rotated(agent, lease, messages, system_message, attempt=attempt, approx_tokens=approx_tokens)
     if _adopted:
+        if _adopted[0] is not messages:
+            _reset_read_dedup_caches(task_id, session_id=agent.session_id or "", agent=agent, messages=_adopted[0])
         return _adopted
     if not current or (in_place and held_history_predates_commit(
             lease.sid, messages, verbatim_tail, persistence=lease.store)):
@@ -4160,6 +4164,7 @@ def compress_context(
         # A rewrite that survived a later bookkeeping failure is still what the model sees: count it as saved.
         rewritten = commit.compacted_in_place or compressed is not messages
         if rewritten or lifecycle.commit_status == "committed":
+            _reset_read_dedup_caches(task_id, session_id=agent.session_id or "", agent=agent, messages=compressed)
             _record_committed_attempt_effect(agent, effect_messages_before, compressed, verbatim_tail, split_status)
         _emit_compression_attempt_telemetry(
             agent, started_at=attempt.started_at, commit_status=lifecycle.commit_status, split_status=split_status,
