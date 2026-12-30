@@ -475,6 +475,12 @@ def test_end_to_end_connect_refresh_401_and_failure(gateway, caplog, monkeypatch
     assert _core._servers["gw"] is server
     assert disc.restart_mcp_servers_with_new_inputs({"gw"}) == []
 
+    # The server refuses the fresh token as well: the answer is to sign in to Athena, with no command to run.
+    (srv_state / "accept").write_text("nobody")
+    refused = _call()
+    assert "sign in to Athena again" in refused["error"] and "hermes" not in refused["error"].lower()
+    assert refused["needs_reauth"] is True and refused["server"] == "gw"
+
     # The command now fails and the token is spent: a clear tool error, nothing sent.
     (cmd_state / "fail").write_text("1")
     server._auth_command_source._expires_at = 0.0

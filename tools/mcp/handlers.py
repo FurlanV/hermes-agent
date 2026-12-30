@@ -48,7 +48,12 @@ _BAD_TOKEN_MSG = (
 _APP_TOKEN_MSG = (
     "MCP server '{s}' rejected this call with 401: the access token its app published was refused. Do NOT retry "
     "this tool — ask the user to restart the app (or reconnect it in Hermes), then try again.")
-_AUTH_FAILURE_MSG_BY_SHAPE = {"anonymous": _NEEDS_SIGNIN_MSG, "headers": _BAD_TOKEN_MSG, "app": _APP_TOKEN_MSG}
+# Athena: the bearer comes from ``auth_command`` (tools/mcp/auth_command.py), so no ``hermes`` command renews it.
+_COMMAND_TOKEN_MSG = (
+    "MCP server '{s}' rejected this call with 401: the Athena sign-in was refused or has expired. Do NOT retry "
+    "this tool — ask the user to sign in to Athena again, then try again.")
+_AUTH_FAILURE_MSG_BY_SHAPE = {"anonymous": _NEEDS_SIGNIN_MSG, "headers": _BAD_TOKEN_MSG, "app": _APP_TOKEN_MSG,
+                              "command": _COMMAND_TOKEN_MSG}
 _STDIO_NO_RESPAWN_MSG = (
     "MCP server '{s}' stdio subprocess had exited (this is not a timeout — the call never reached the server). A "
     "respawn was requested but no fresh session came back within {t:.0f}s. Wait a few seconds before retrying; if it "
@@ -480,8 +485,9 @@ def _claim_tool_call_401(statuses: dict) -> bool:
 
 def _http_auth_shape(server_name: str) -> Optional[str]:
     """How a registered HTTP server authenticates: ``"oauth"``, ``"app"`` (bearer read from its app's runtime
-    file at connect), ``"headers"`` (static bearer/API key) or ``"anonymous"`` (url only — a 401 is a first
-    sign-in request, not an expired credential); None when the server is unknown or not HTTP."""
+    file at connect), ``"command"`` (bearer minted by ``auth_command``), ``"headers"`` (static bearer/API key) or
+    ``"anonymous"`` (url only — a 401 is a first sign-in request, not an expired credential); None when the
+    server is unknown or not HTTP."""
     with _core._lock:
         srv = _core._servers.get(_resolve_server_key(server_name))
     config = getattr(srv, "_config", None)
@@ -489,6 +495,8 @@ def _http_auth_shape(server_name: str) -> Optional[str]:
         return None
     if getattr(srv, "_auth_type", "") == "oauth":
         return "oauth"
+    if _auth_command.uses_command(config):
+        return "command"
     if liveness_for(server_name).kind == "server_json":
         return "app"
     return "headers" if config.get("headers") else "anonymous"
