@@ -3,6 +3,8 @@ import path from 'node:path'
 
 import type { AppUpdater, UpdateInfo } from 'electron-updater'
 
+import { brandText } from '../athena/brand-text'
+
 import { applyPackagedHandoff } from './packaged-handoff'
 
 import type { UpdaterApplyResultWire, UpdaterStatusWire, UpdaterStrategy } from './index'
@@ -89,7 +91,7 @@ export class AppImageStrategy implements UpdaterStrategy {
     this.applying = true
 
     const progress = ({ percent }: { percent: number }): void => {
-      this.deps.emitProgress({ stage: 'fetch', message: 'Downloading the Hermes update.', percent })
+      this.deps.emitProgress({ stage: 'fetch', message: brandText('Downloading the Hermes update.'), percent })
     }
 
     this.deps.updater.on('download-progress', progress)
@@ -117,7 +119,7 @@ export class AppImageStrategy implements UpdaterStrategy {
           await stop()
           this.deps.emitProgress({
             stage: 'restart',
-            message: 'Restarting Hermes to install the update.',
+            message: brandText('Restarting Hermes to install the update.'),
             percent: 100
           })
           this.install()
@@ -162,7 +164,8 @@ export class AppImageStrategy implements UpdaterStrategy {
       mechanism: this.mechanism,
       error: 'appimage-not-writable',
       message:
-        `Hermes ${info.version} can't be installed here because ${folder} is not writable. ` +
+        brandText(`Hermes ${info.version} can't be installed here because `) +
+        `${folder} is not writable. ` +
         `${download} and replace ${this.deps.appImage} with it, or move the AppImage to a folder you own ` +
         'and update again.',
       downloadUrl

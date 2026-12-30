@@ -1,7 +1,8 @@
+import { athenaBootMark } from '@/athena/boot-mark'
+import { athenaBrandActive, brandText } from '@/athena/brand-text'
+
 // Inlined: the notice shows when renderer assets may not load, so the wing cannot be a second request.
 import wingUrl from '../assets/catalog-wing-retro.svg?inline'
-
-import { brandText } from '@/athena/brand-text'
 
 import { isTransparentWindow } from './transparent-windows'
 
@@ -134,6 +135,6 @@ export function showBootFailure(error: unknown, reload: () => void = () => locat
   const alert = document.createElement('div')
   alert.setAttribute('role', 'alert')
   alert.append(heading, message)
-  notice.append(brandWing(), alert, button)
+  notice.append(athenaBrandActive() ? athenaBootMark(palette?.accent) : brandWing(), alert, button)
   root.append(notice)
 }

@@ -22,10 +22,10 @@ where the app shows errors; **plugin** is branded by the plugin translation pass
 
 | Surface | replace | keep | flag |
 |---|---|---|---|
-| Translations, English (keys) | 358 | 4 | 0 |
-| Translations, other languages (keys × languages) | 2750 | 31 | 0 |
-| Renderer source (lines) | 107 | 20 | 0 |
-| Main-process source (lines) | 177 | 35 | 0 |
+| Translations, English (keys) | 360 | 4 | 0 |
+| Translations, other languages (keys × languages) | 2764 | 31 | 0 |
+| Renderer source (lines) | 109 | 20 | 0 |
+| Main-process source (lines) | 184 | 35 | 0 |
 | Plugin translations (lines) | 248 | 0 | 0 |
 
 ## Translations (English)
@@ -223,6 +223,7 @@ also says Hermes; they follow the English action.
 | settings.billing.keepGoingOnCredits.description | Use your credits when included usage runs out. Off: Hermes waits for the reset. | replace |  | 8 |
 | settings.billing.errors.cliBillingDisabled.message | Remote spending is off for this account — a billing admin can turn it on from the portal's Hermes Agent page. | keep | "Hermes Agent page" is the real name of a page in the Nous portal | 8 |
 | settings.providers.intro | Sign in with a subscription — no API key to copy. Hermes runs the browser sign-in for you, right here in the … | replace |  | 8 |
+| settings.providers.disconnectConfirm | This revokes Hermes' access with the provider and removes credentials on this device. | replace |  | 8 |
 | settings.providers.localEndpoint.description | Point Hermes at any OpenAI-compatible endpoint (Zyphra, vLLM, llama.cpp, Ollama, etc). | replace |  | 6 |
 | settings.toolsets.terminalBackend.unavailableMessage | (function) Hermes can't run shell commands right now: ‹1› isn't ready. Switch to Local, or finish setting up ‹1› and try… | replace |  | 8 |
 | settings.toolsets.browserRealProfile.prompt.body | Let Hermes browse with a snapshot of your default browser profile, so sites open already signed in, both for … | replace |  | 8 |
@@ -385,6 +386,7 @@ also says Hermes; they follow the English action.
 | assistant.catalogInstall.requiresHermes | (function) Hermes ‹1› | replace |  | 8 |
 | assistant.mcpSetup.gatewayDisconnected | Hermes is offline right now. Reconnect, then send it again. | replace |  | 8 |
 | prompts.gatewayDisconnected | Hermes is offline right now. Reconnect, then send it again. | replace |  | 7 |
+| prompts.sudoDesc | Review the command before entering your sudo password. Hermes keeps it in memory and passes it to sudo, not t… | replace |  | 8 |
 | prompts.sudoInstallDesc | Hermes needs your sudo password to install the Bot Screen packages (TigerVNC + Xfce) on the gateway host. It … | replace |  | 7 |
 | prompts.secretDesc | Hermes needs a credential to continue. | replace |  | 7 |
 | prompts.vaultSaveDesc | (function) Hermes reached a sign-in page at ‹1› and has no login for it. Enter it once here; it is encrypted on this mac… | replace |  | 8 |
@@ -414,7 +416,6 @@ also says Hermes; they follow the English action.
 - messaging.platformIntro.weixin
 - messaging.platformIntro.whatsapp
 - profiles.connectGateway
-- prompts.sudoDesc
 - settings.appearance.backdropDesc
 - settings.appearance.intro
 - settings.fieldDescriptions.timezone
@@ -489,6 +490,7 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | src/components/chat/intro.tsx | headline: brandText('What should Hermes look at?'), | UI text | replace | direct | done |
 | src/components/chat/intro.tsx | headline: brandText(`What does ${label} Hermes need to see?`), | UI text | replace | direct | done |
 | src/components/chat/intro.tsx | headline: brandText(`What should ${label} Hermes tackle?`), | UI text | replace | direct | done |
+| src/components/chat/wing.tsx | <div aria-label={brandText('Hermes Agent')} className={cn('brand-wing', className)} ref={ref} role="img"> | UI text | replace | direct | done |
 | src/contrib/plugin-files.ts | const unavailable = { ok: false as const, error: 'unavailable', message: 'This Hermes Desktop build has no pl… | error message | replace | error | pass |
 | src/contrib/runtime-loader.ts | brandText("plugin.js exceeds this shell's 512 KiB read limit — update Hermes Desktop to load larger plugins") | UI text | replace | direct | done |
 | src/contrib/runtime-loader.ts | return { ok: false, error: 'this Hermes Desktop build cannot remove desktop plugins — delete the folder by ha… | error message | replace | error | pass |
@@ -515,6 +517,7 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | src/lib/hermes-cloud-agents.ts | throw new Error('Sign-in to this agent did not finish. Sign in to Hermes Cloud again.') | error message | replace | error | pass |
 | src/lib/keybinds/plugin-actions.ts | : refuse(pluginId, 'unknown', `${label} is not a Hermes app action. See ctx.listActions() for the allowed ids… | error message | replace | error | pass |
 | src/lib/mcp-dashboard-oauth.ts | const UPDATE_BACKEND = 'Update the Hermes backend to support Desktop MCP OAuth callbacks.' | error message | replace | error | pass |
+| src/lib/mcp-dashboard-oauth.ts | return brandText(`${serverName} signs in through its fixed callback ${redirectUri}, which only the machine ru… | UI text | replace | direct | done |
 | src/lib/mcp-dashboard-oauth.ts | throw new Error('Update Hermes Desktop to support MCP OAuth callbacks.') | error message | replace | error | pass |
 | src/lib/plugin-catalog.ts | return withTimeout(opened, timeoutMs, 'Hermes backend did not connect', () => stop()).then(send) | error message | replace | error | pass |
 | src/lib/provider-setup-errors.ts | /No (?:inference\|Hermes\|LLM) provider(?: is)? configured\|no_provider_configured\|set an API key\|is set in conf… | pattern | keep | - | n/a |
@@ -582,6 +585,10 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | electron/backend-ready.ts | `Timed out waiting for Hermes backend port announcement (${timeoutMs}ms)${deadline ? ' while an update comple… | error message | replace | error | pass |
 | electron/backend-ready.ts | reject(new Error(`Hermes backend: exited before port announcement (${signal \|\| code})${describeOutputTail()}`… (×2) | error message | replace | error | pass |
 | electron/backend-ready.ts | reject(new Error(`Timed out waiting for Hermes backend port announcement (${timeoutMs}ms)`)) | error message | replace | error | pass |
+| electron/backend-resolution.ts | log(`[bootstrap] no usable Hermes install at ${activeRoot} and no published user-bin launcher`) | developer log | keep | - | n/a |
+| electron/backend-resolution.ts | ? `[boot] Using Hermes install at ${userInstall.root} (published launcher ${userInstall.launcher})` | developer log | keep | - | n/a |
+| electron/backend-resolution.ts | : `[bootstrap] Hermes install at ${userInstall.root} (from ${userInstall.launcher}) is not usable` | developer log | keep | - | n/a |
+| electron/backend-resolution.ts | throw new Error(`Hermes at ${launcher} did not answer in time. Retry the gateway connection.`) | error message | replace | error | pass |
 | electron/bootstrap-failure-copy.ts | ['repository', brandText('Hermes source code')], | UI text | replace | direct | done |
 | electron/bootstrap-failure-copy.ts | ['path', brandText('Hermes command')], | UI text | replace | direct | done |
 | electron/bootstrap-failure-copy.ts | ['gateway', brandText('Hermes service')], | UI text | replace | direct | done |
@@ -603,11 +610,12 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | electron/desktop-uninstall.ts | const bundle = appPath ? path.posix.basename(String(appPath)) : brandText('the Hermes app') | UI text | replace | direct | done |
 | electron/desktop-uninstall.ts | return brandText('Delete the Hermes AppImage (or app directory) from wherever you saved it.') | UI text | replace | direct | done |
 | electron/desktop-uninstall.ts | if (/[\\/]Hermes$/i.test(dir) \|\| /[\\/]hermes-desktop$/i.test(dir)) { | pattern | keep | - | n/a |
+| electron/first-run-setup-gate.ts | throw new Error('Could not verify the existing local Hermes installation. Retry the gateway connection.') | error message | replace | error | pass |
 | electron/gateway-download-transport.ts | throw new Error(`Unsupported Hermes backend URL protocol: ${parsed.protocol}`) | error message | replace | error | pass |
 | electron/gateway-download-transport.ts | : options.bearer ? { Authorization: `Bearer ${options.bearer}` } : { 'X-Hermes-Session-Token': token } | identifier | keep | - | n/a |
 | electron/gateway-download-transport.ts | req.setTimeout(timeoutMs, () => req.destroy(new Error(`Timed out connecting to Hermes backend after ${timeout… | error message | replace | error | pass |
 | electron/gateway-file-download-transport.ts | throw new Error(`Unsupported Hermes backend URL protocol: ${parsed.protocol}`) | error message | replace | error | pass |
-| electron/gateway-file-download-transport.ts | : { 'X-Hermes-Session-Token': token ?? '' } | identifier | keep | - | n/a |
+| electron/gateway-file-download-transport.ts | : { 'X-Hermes-Session-Token': token ?? '' }) | identifier | keep | - | n/a |
 | electron/gateway-file-download-transport.ts | request.destroy(new Error(`Timed out connecting to Hermes backend after ${timeoutMs}ms`)) | error message | replace | error | pass |
 | electron/gateway-file-download-transport.ts | reject(new Error(`Timed out connecting to Hermes backend after ${timeoutMs}ms`)) | error message | replace | error | pass |
 | electron/gateway-file-download.ts | timer = setTimeout(() => res.destroy(new Error(`Hermes backend download stalled: no data for ${idleMs}ms`)), … | error message | replace | error | pass |
@@ -640,9 +648,6 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | electron/main.ts | label: brandText(`existing Hermes CLI at ${hermesCommand}`), | UI text | replace | direct | done |
 | electron/main.ts | brandText(`Ignoring existing Hermes CLI at ${hermesCommand}: --version probe failed; falling through to boots… | UI text | replace | direct | done |
 | electron/main.ts | `[bootstrap] Active Hermes runtime at ${ACTIVE_HERMES_ROOT} is usable but the bootstrap marker is missing or … | developer log | keep | - | n/a |
-| electron/main.ts | rememberLog(`[boot] Using Hermes install at ${userInstall.root} (published launcher ${userInstall.launcher})`) | developer log | keep | - | n/a |
-| electron/main.ts | rememberLog(`[bootstrap] Hermes install at ${userInstall.root} (from ${userInstall.launcher}) is not usable`) | developer log | keep | - | n/a |
-| electron/main.ts | rememberLog(`[bootstrap] no usable Hermes install at ${ACTIVE_HERMES_ROOT} and no published user-bin launcher… | developer log | keep | - | n/a |
 | electron/main.ts | label: brandText('Hermes Agent not installed yet; bootstrap required'), | UI text | replace | direct | done |
 | electron/main.ts | brandText('This app bundles its own Hermes runtime, but the runtime files are missing or damaged. Reinstall H… | UI text | replace | direct | done |
 | electron/main.ts | rememberLog('[bootstrap] no Hermes install found; starting first-launch bootstrap') | developer log | keep | - | n/a |
@@ -717,6 +722,7 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | electron/remote-liveness.ts | `Cached remote Hermes backend failed liveness probe (${failure.failures}/${REMOTE_LIVENESS_FAILURE_LIMIT}); k… | UI text | replace | direct | done |
 | electron/remote-liveness.ts | log('Cached remote Hermes backend failed liveness probe; dropping stale connection.') | developer log | keep | - | n/a |
 | electron/renderer-load-error-page.ts | const title = escapeHtml(details.title \|\| brandText('Hermes couldn\u2019t start the desktop UI')) | UI text | replace | direct | done |
+| electron/source-backend.ts | throw new Error(`Hermes at ${identity.timedOut} did not answer in time. Retry the gateway connection.`) | error message | replace | error | pass |
 | electron/source-backend.ts | label: brandText(`Hermes at ${root}`), | UI text | replace | direct | done |
 | electron/source-backend.ts | label: brandText(`Hermes source at ${root}`), | UI text | replace | direct | done |
 | electron/ssh-connection.ts | [/(X-Hermes-Session-Token["']?\s*[:=]\s*["']?)([^\s"'&]+)/gi, '$1<redacted>'], | identifier | keep | - | n/a |
@@ -738,6 +744,10 @@ elisions (de, que, le, la) are fixed; these forms are not, and read with a mascu
 | electron/updater-process.ts | brandText("The updater couldn't start, so nothing was changed and Hermes keeps running as before. ") + | UI text | replace | direct | done |
 | electron/updater/app-installer.ts | message: brandText('Applying the Hermes update — the window will close and the App Installer will finish.'), | UI text | replace | direct | done |
 | electron/updater/app-installer.ts | 'Automatic relaunch could not be registered. Reopen Hermes after App Installer finishes.' | UI text | replace | direct | done |
+| electron/updater/appimage-client.ts | throw new Error(`Hermes was updated, but ${target} cannot be started. Start it yourself.`) | error message | replace | error | pass |
+| electron/updater/appimage.ts | this.deps.emitProgress({ stage: 'fetch', message: brandText('Downloading the Hermes update.'), percent }) | UI text | replace | direct | done |
+| electron/updater/appimage.ts | message: brandText('Restarting Hermes to install the update.'), | UI text | replace | direct | done |
+| electron/updater/appimage.ts | brandText(`Hermes ${info.version} can't be installed here because `) + | UI text | replace | direct | done |
 | electron/updater/checkout.ts | 'The updater could not take the update lock, so nothing was changed. Hermes keeps running on the previous ver… | UI text | replace | direct | done |
 | electron/updater/checkout.ts | 'The updater did not start, so nothing was changed. Hermes keeps running on the previous version — try the up… | UI text | replace | direct | done |
 | electron/updater/checkout.ts | 'Updating Hermes — this window will close and the updater will open. Don’t reopen Hermes yourself; it restart… | UI text | replace | direct | done |
