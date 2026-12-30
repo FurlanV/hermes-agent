@@ -74,6 +74,17 @@ describe('markdown surface survives stack-overflow content', () => {
     expect(await screen.findByRole('heading', { name: 'Disk report' })).toBeTruthy()
     expect(screen.getByText('full')).toBeTruthy()
   })
+
+  // GHSA-wp8c-jm64-5g84: parse5 before 8.1.1 threw a RangeError on two low
+  // surrogates in raw HTML, and the whole message fell back to its source.
+  it('keeps a message with broken surrogate pairs in raw HTML on the rich path', async () => {
+    const text = '# Disk report\n\n<div>\uDC00\uDC00 kept <b>bold</b></div>'
+    const { container } = renderQuietly(<MarkdownTextContent isRunning={false} text={text} />)
+
+    expect(await screen.findByRole('heading', { name: 'Disk report' })).toBeTruthy()
+    expect(screen.getByText('bold')).toBeTruthy()
+    expect(container.textContent).toContain('kept bold')
+  })
 })
 
 describe('MarkdownTextContent overflow containment', () => {
