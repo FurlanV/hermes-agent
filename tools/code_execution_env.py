@@ -51,6 +51,8 @@ _WINDOWS_ESSENTIAL_ENV_VARS = frozenset({
     "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
     "APPDATA", "LOCALAPPDATA", "USERPROFILE", "USERDOMAIN", "USERNAME",
     "HOMEDRIVE", "HOMEPATH", "COMPUTERNAME",
+    # Not a path: keeps the script's own children off a git.exe in its folder (hermes_bootstrap).
+    "NODEFAULTCURRENTDIRECTORYINEXEPATH",
 })
 
 
