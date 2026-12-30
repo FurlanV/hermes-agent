@@ -87,8 +87,8 @@ def create_subagent_worktree(parent_cwd: Optional[str], subagent_id: Optional[st
         base = _run_git(["rev-parse", "HEAD"], cwd=repo_root)
         base_commit = base.stdout.strip() if base.returncode == 0 else ""
         # The checkout runs the repo-named smudge filter; skip isolation when it cannot be neutralized.
-        from hermes_cli._subprocess_compat import noninteractive_repo_git_env
-        add_env = noninteractive_repo_git_env(repo_root)
+        from hermes_cli._subprocess_compat import worktree_add_git_env
+        add_env = worktree_add_git_env(repo_root)
         if add_env is None:
             logger.warning("subagent worktree: filter discovery failed; not creating a worktree")
             return None
@@ -200,7 +200,9 @@ def finalize_subagent_worktree(info: dict[str, str], *, prune: bool = True) -> d
             release_lsp_clients(path)  # the child ran in-process: its language servers are ours
             removed = _run_git(["worktree", "remove", "--force", path], cwd=cwd)
             if removed.returncode == 0:
-                _run_git(["branch", "-D", branch], cwd=cwd)
+                from hermes_cli._subprocess_compat import noninteractive_repo_git_env
+                if (env := noninteractive_repo_git_env(cwd)) is not None:  # `branch -D` runs configured hooks
+                    _run_git(["branch", "-D", branch], cwd=cwd, env=env)
                 payload["pruned"] = True
                 logger.info("subagent worktree pruned (no work): %s", path)
             else:

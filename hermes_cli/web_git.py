@@ -19,6 +19,7 @@ from pathlib import Path
 
 from hermes_cli._subprocess_compat import (
     FILTER_DISCOVERY_FAILED,
+    UPLOAD_PACK_ARGS,
     _git_argv0_unusable,
     harden_git_argv,
     noninteractive_git_env,
@@ -386,6 +387,13 @@ def review_revert(cwd: str, file_path: str | None) -> dict:
     return {"ok": True}
 
 
+def repo_root(cwd: str) -> str | None:
+    """Top of the work tree holding ``cwd`` (a linked worktree's own root), or None off a repo."""
+    if not _is_dir(cwd):
+        return None
+    return _git_line(cwd, ["rev-parse", "--show-toplevel"]) or None
+
+
 def review_rev_parse(cwd: str, ref: str | None) -> str | None:
     return _git_line(cwd, ["rev-parse", ref or "HEAD"]) or None
 
@@ -662,7 +670,7 @@ def _fetch_tracking_ref(root: str, remote: str, branch: str) -> bool:
     """
     from hermes_cli.update_cmd_check import tracking_refspec
 
-    return _git_write(root, ["fetch", remote, tracking_refspec(remote, branch)])[0] == 0
+    return _git_write(root, ["fetch", *UPLOAD_PACK_ARGS, remote, tracking_refspec(remote, branch)])[0] == 0
 
 
 def _slugify(name: str) -> str:
