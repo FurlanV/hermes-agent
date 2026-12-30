@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterator, Optional
 
 from agent.vault_store import normalize_origin
+from hermes_cli import athena_brand
 from tools.browser_vault_context import plugin_errors_as_refusal, saved_origins, snapshot_refusal, write_backend_code
 
 logger = logging.getLogger(__name__)
@@ -517,6 +518,7 @@ def browser_vault_list() -> str:
     return json.dumps(out, ensure_ascii=False)
 
 
+@athena_brand.branded
 def _prompt_unavailable(kind: str, fallback: str) -> str:
     """No surface answered a vault prompt (no client attached, a client without the card, a timeout).
     That is not a user decline, so the agent must not be told the user declined or not to ask again."""

@@ -63,9 +63,9 @@ def test_a_lost_hook_and_an_unlisted_hook_fail_the_check(inventory, monkeypatch)
     monkeypatch.setattr(athena_brand, "HOOKS", (*kept, ("agent/i18n.py", "athena_brand.gone(", "a hook a merge dropped")))
     assert inventory.hook_problems() == [
         "hook lost: agent/i18n.py no longer has `athena_brand.gone(` (a hook a merge dropped)"]
-    monkeypatch.setattr(athena_brand, "HOOKS", tuple(h for h in kept if h[0] != "model_tools.py"))
+    monkeypatch.setattr(athena_brand, "HOOKS", tuple(h for h in kept if h[0] != "tools/schemas.py"))
     assert inventory.hook_problems() == [
-        "unlisted hook: model_tools.py calls athena_brand but is not in athena_brand.HOOKS"]
+        "unlisted hook: tools/schemas.py calls athena_brand but is not in athena_brand.HOOKS"]
 
 
 def test_strings_are_told_apart_by_what_holds_them(inventory):

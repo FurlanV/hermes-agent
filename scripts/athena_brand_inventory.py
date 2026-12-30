@@ -56,12 +56,13 @@ class Route:
 R_LOG = Route("log", QUIET, "written to a log file, not shown as the product's voice")
 R_INTERNAL = Route("internal", QUIET, "a marker, a pattern or a comparison the engine matches, not prose")
 R_PROMPT = Route("system prompt", COVERED, "agent/system_prompt.py and agent/prompt_builder.py hooks")
-R_TOOL = Route("tool description", COVERED, "model_tools.get_tool_definitions (@branded_tools)")
+R_TOOL = Route("tool description", COVERED, "tools/schemas.py get_tool_definitions (@branded_tools); a restored "
+               "chat: tools/registry.py definition_for and agent/tool_snapshot.py (brand_descriptions)")
 R_COMMAND = Route("slash command", COVERED, "hermes_cli/commands.py _localized")
 R_CATALOG = Route("catalog message", COVERED, "agent/i18n.py t()")
 R_ARGPARSE = Route("command-line help", COVERED, "hermes_cli/main.py install_cli (argparse output)")
 R_SKILL = Route("skill body", COVERED, "tools/skills_tool.py skill_view (brand_skill_view)")
-R_VOICE = Route("voice prompt", COVERED, "tools/voice_live.py live_instructions")
+R_VOICE = Route("voice prompt", COVERED, "speech/voice/live.py live_instructions")
 R_SOUL = Route("default identity file", COVERED, "athena_brand.default_soul / upgrade_default_soul")
 R_RPC = Route("gateway RPC error or status", COVERED, "tui_gateway/server.py _err and _emit")
 R_SKILL_FILE = Route("skill supporting file", COVERED, "tools/skills_tool_plugin.py _serve_skill_file (brand_skill_file): "
@@ -75,8 +76,8 @@ R_TOOL_TEXT = Route("tool result text", COVERED, "tools/registry.py dispatch (br
 R_TOOL_RELAY = Route("tool result that may carry outside words", OPEN, "a tool whose error or status text can quote "
                      "a page, a script's output, a file, the screen or another model (browser, computer use, MCP, "
                      "execute_code; athena_brand.RELAYING_TOOLS): left as the tool wrote it")
-R_TOOL_ELSEWHERE = Route("tool text outside a result", OPEN, "text in tools/ that the model does not get in a result "
-                         "field: an approval card's description, a page the browser shows after sign-in, a toolset's "
+R_TOOL_ELSEWHERE = Route("tool text outside a result", OPEN, "text of the tools' code that the model does not get in a "
+                         "result field: an approval card's description, a page the browser shows after sign-in, a toolset's "
                          "description, a nested record, a value the model must type back, a voice-backend hint")
 R_GENERATED = Route("generated code", QUIET, "a script or stub the engine writes and runs; nobody reads it as prose")
 R_GATEWAY = Route("messaging gateway text", OPEN, "hard-coded messages of gateway/ and platform adapters")
@@ -138,7 +139,9 @@ _ARGPARSE_CALL = re.compile(
     r"(^|\.)(add_argument|add_parser|ArgumentParser|add_subparsers|add_argument_group|"
     r"add_mutually_exclusive_group|set_defaults|build_\w+_parser|_light_chat_parser)$")
 _PROMPT_FILES = re.compile(
-    r"^(agent/(prompt_builder|system_prompt|coding_context|skill_commands)\.py|tools/(bot_mode_probe|env_probe)\.py)$")
+    r"^(agent/(prompt_builder|system_prompt|coding_context|skill_commands|environment_probe)|bots/roster_probe)\.py$")
+#: The packages that hold the tools' code (v0.23.6 split tools/ into them).
+_TOOL_CODE = ("tools/", "approval/", "speech/", "browser/", "bots/", "terminal_backends/", "agent/subagents/")
 _INTERNAL_NAMES = re.compile(r"(RUNTIME_ENVIRONMENT_(HEADING|END)|_RE$|_PATTERN$|_MARKER$|_SENTINEL$|_PREFIX$)")
 
 
@@ -215,7 +218,7 @@ def _route(file: str, text: str, stack: list[ast.AST]) -> Route:
         return R_INTERNAL
     if file == "hermes_cli/default_soul.py":
         return R_SOUL
-    if file == "tools/voice_live.py":
+    if file == "speech/voice/live.py":
         return R_VOICE
     if any(_ARGPARSE_CALL.search(c) for c in calls):
         return R_ARGPARSE
@@ -223,14 +226,14 @@ def _route(file: str, text: str, stack: list[ast.AST]) -> Route:
         return R_PROMPT
     if file == "hermes_cli/commands.py" and "CommandDef" in calls:
         return R_COMMAND
-    if file.startswith("tools/") or file in ("model_tools.py", "toolsets.py") or file.startswith("plugins/"):
+    if file.startswith((*_TOOL_CODE, "plugins/")) or file == "toolsets.py":
         if "description" in keys or assigned.endswith(("_SCHEMA", "_DESCRIPTION", "_schema", "description")):
             return R_TOOL
     if file.startswith("tui_gateway/") and any(c.split(".")[-1] in ("_err", "_emit") for c in calls):
         return R_RPC
     if raised or nearest.endswith(("Error", "Exception", "Exit")):
         return _error_route(file)
-    if file.startswith("tools/") or file in ("model_tools.py", "toolsets.py"):
+    if file.startswith(_TOOL_CODE) or file == "toolsets.py":
         return _tool_route(file, text, calls)
     if file.startswith(("gateway/", "plugins/platforms/", "cron/")):
         return R_GATEWAY
@@ -238,6 +241,8 @@ def _route(file: str, text: str, stack: list[ast.AST]) -> Route:
         return R_NAME
     if file.startswith("hermes_cli/") or file in ("cli.py", "hermes_bootstrap.py", "setup.py"):
         return R_CLI
+    if file == "plugins/memory/__init__.py":  # why a memory provider is off: the agent's startup warning
+        return R_AGENT
     if file.startswith("plugins/"):
         return R_PLUGIN
     if file.startswith("acp_adapter/"):
@@ -257,7 +262,8 @@ _PRINTS = frozenset({"print", "_print", "_cprint", "_vprint", "_safe_print", "_v
 #: Modules whose copy leaves through a hooked function (see athena_brand.HOOKS), or whose every exit to
 #: the Desktop is hooked (TUI gateway: events, _err, failed _ok results, tool results).
 _AGENT_COPY = re.compile(
-    r"^(agent/(turn_failure_copy|onboarding_text|turn_facade_lease|primary_auth_fallback)\.py|storage_user_copy\.py|session_rules/onboarding_first_tasks\.py|"
+    r"^(agent/(turn_failure_copy|onboarding_text|turn_facade_lease|primary_auth_fallback|agent_init_plugin_deps)\.py|"
+    r"storage_user_copy\.py|session_rules/onboarding_first_tasks\.py|"
     r"tui_gateway/(user_messages|contracts/registry|methods_config|methods_groups|session_lifecycle)\.py)$")
 #: Agent and gateway modules whose text is a built-in tool's result (a read refusal, a delegation
 #: refusal, a GUI request no Desktop window answered).
@@ -274,10 +280,10 @@ _AGENT_LABELS = re.compile(
 
 #: Tools whose results relaying words from outside the engine are left alone (athena_brand.RELAYING_TOOLS,
 #: MCP servers' tools), and the GUI read tools' and preview's own modules where they share that fate.
-_TOOL_RELAY = re.compile(r"^tools/(browser_\w+|computer_use/\w+|mcp_\w+)\.py$")
+_TOOL_RELAY = re.compile(r"^(tools/(browser_\w+|computer_use/\w+|mcp/\w+)|browser/\w+|bots/desktop/\w+)\.py$")
 _TOOL_ELSEWHERE = re.compile(
-    r"^(toolsets|tools/(approval_detection|skill_linter|delegation_live_log|wake_word|voice_mode|file_operations_lint|"
-    r"bot_mode_dm|tool_search))\.py$")
+    r"^(toolsets|tools/(toolsets|skill_linter|file_operations_lint|tool_search|deferral)|approval/detection/patterns|"
+    r"agent/subagents/live_log|speech/(voice|wake_word)/\w+|bots/dm_\w+)\.py$")
 
 
 _ERROR_HTTP = re.compile(r"^(hermes_cli/(web_server|web_routers/\w+)\.py|plugins/dashboard_auth/)")
@@ -309,6 +315,8 @@ def _tool_route(file: str, text: str, calls: list[str]) -> Route:
         return R_CLI
     if text.strip() == "Hermes":
         return R_NAME
+    if "_prompt_unavailable" in names:  # tools/browser_vault_tool.py, renamed where it is made
+        return R_TOOL_TEXT
     if file == "tools/code_execution_tool.py" and stripped.startswith("Scripts run"):
         return R_TOOL  # execute_code's description, built per session
     if stripped.startswith("<") or _TOOL_ELSEWHERE.search(file):

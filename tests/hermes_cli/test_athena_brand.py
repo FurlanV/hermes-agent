@@ -276,7 +276,7 @@ def test_an_unedited_older_default_is_upgraded_in_place(on, tmp_path):
 
 
 def test_the_voice_prompt(on):
-    from tools.voice_live import LIVE_PERSONA, live_instructions
+    from speech.voice.live import LIVE_PERSONA, live_instructions
 
     text = live_instructions({"instructions": "Keep it short."})
     assert text.startswith("You are Athena, a calm and friendly voice assistant.")
@@ -287,7 +287,7 @@ def test_the_voice_prompt(on):
 
 
 def test_the_voice_prompt_in_a_stock_run(off):
-    from tools.voice_live import LIVE_PERSONA, live_instructions
+    from speech.voice.live import LIVE_PERSONA, live_instructions
 
     assert live_instructions({}) == LIVE_PERSONA
 

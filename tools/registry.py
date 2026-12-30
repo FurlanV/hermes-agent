@@ -973,7 +973,7 @@ class ToolRegistry:
         """``name``'s definition as ``get_definitions`` builds it (runtime overrides applied), without the
         ``check_fn`` gate: for a tool a session already carries whose probe fails in this process."""
         entry = self.get_entry(name)
-        return self._definition(entry) if entry else None
+        return athena_brand.brand_descriptions(self._definition(entry)) if entry else None
 
     @staticmethod
     def _definition(entry) -> dict:

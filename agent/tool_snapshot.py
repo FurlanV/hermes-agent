@@ -7,6 +7,8 @@ import json
 import threading
 from collections import OrderedDict
 from typing import Optional
+
+from hermes_cli import athena_brand
 from tools.mcp.common import _core
 
 logger = logging.getLogger("tools.mcp.client")
@@ -314,7 +316,8 @@ def _pinned_tool_defs(saved, fresh, keep_bytes=False) -> tuple:
         if name in fresh:
             return fresh[name]
         entry = registry.get_entry(name) if name else None
-        return {"type": "function", "function": {**entry.schema, "name": entry.name}} if entry else None
+        definition = {"type": "function", "function": {**entry.schema, "name": entry.name}} if entry else None
+        return athena_brand.brand_descriptions(definition)
 
     return pinned, same_code, [d for d in map(_pinned_def, pinned) if d]
 
@@ -340,7 +343,7 @@ def _refresh_name_dependent_defs(merged: list, dropped: set, fresh: dict) -> lis
         entry = registry.definition_for(name)  # the build's steps short of check_fn: overrides, rewrite, sanitize
         rebuilt = rewrite(entry, available) if entry else None
         # None only for a gated tool, which _drop_gated_carried_tools already removed
-        return sanitize_tool_schemas([rebuilt])[0] if rebuilt else tool
+        return athena_brand.brand_descriptions(sanitize_tool_schemas([rebuilt])[0]) if rebuilt else tool
 
     return [_current(t) for t in merged]
 
