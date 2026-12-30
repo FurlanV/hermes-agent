@@ -1,12 +1,22 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type * as FocusModule from '@/app/chat/composer/focus'
 
 import { InlinePreviewDirective, MAX_FRAME_WIDTH } from './inline-preview-directive'
+
+const submit = vi.hoisted(() => vi.fn(() => true))
+
+vi.mock('@/app/chat/composer/focus', async importOriginal => ({
+  ...(await importOriginal<typeof FocusModule>()),
+  requestComposerSubmit: submit
+}))
 
 const original = window.hermesDesktop
 
 // The frame reads its file through the desktop bridge, as it does in the app.
 beforeEach(() => {
+  submit.mockClear()
   window.hermesDesktop = {
     ...original,
     readFileText: async (path: string) => ({
@@ -39,10 +49,15 @@ async function mountFrame() {
 
   const report = (size: { height: number; width?: number }) =>
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', { data: { type: 'hermes-inline-preview-size', token, ...size } }))
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: iframe.contentWindow,
+          data: { type: 'hermes-inline-preview-size', token, ...size }
+        })
+      )
     })
 
-  return { box: iframe.parentElement, report }
+  return { box: iframe.parentElement, iframe, report, token }
 }
 
 // No pixel width taken from the content: the block spans the transcript
@@ -55,6 +70,27 @@ function expectColumnWide(box: HTMLElement | null) {
   expect(box?.closest('.max-w-160')).toBeNull()
   expect(box?.parentElement?.style.maxWidth).toBe(`${MAX_FRAME_WIDTH}px`)
 }
+
+describe('inline preview widget intents', () => {
+  it('ignores intents and size reports from another frame even with the right token', async () => {
+    const { box, token } = await mountFrame()
+    const { iframe } = await mountFrame()
+    const source = iframe.contentWindow
+    const height = box!.style.height
+
+    await act(async () => {
+      for (const data of [
+        { id: 1, prompt: 'refresh the chart', token, type: 'hermes-inline-preview-intent' },
+        { height: 437, token, type: 'hermes-inline-preview-size' }
+      ]) {
+        window.dispatchEvent(new MessageEvent('message', { data, source }))
+      }
+    })
+
+    expect.soft(submit).not.toHaveBeenCalled()
+    expect(box!.style.height).toBe(height)
+  })
+})
 
 describe('inline preview frame width', () => {
   it('fills the transcript column whatever width the content reports', async () => {
