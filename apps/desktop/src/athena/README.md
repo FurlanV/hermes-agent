@@ -2943,7 +2943,7 @@ interface "folder" is only the folder on disk.
   (hermes's `search_files` skips hidden directories). PDFs go to
   `firecrawl-anydoc` (never `ocr="hosted"`); when it refuses a PDF (a page
   it takes for a scan, often wrongly), each page's text is taken with
-  `pypdf` (decision 12; `pypdf==6.21.4` is now a core dependency of the
+  `pypdf` (decision 12; `pypdf==7.2.0` is now a core dependency of the
   fork, so every Payload has it). Other formats go through hermes's
   `extract_document_bytes`. `.csv`, `.txt` and other text files get no
   copy. Removing a file removes its copy. What is known about each copy

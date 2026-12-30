@@ -73,7 +73,7 @@ dependencies = [
   # pages for scans; the folder's converter then reads each page with pypdf
   # and lists only the pages that have no text. Pure Python, no network.
   # Pinned as in the documents extra below.
-  "pypdf==6.21.4; python_version >= '3.14'",
+  "pypdf==7.2.0; python_version >= '3.14'",
   # Bumped from 2.12.5 to 2.13.4 to pull in pydantic-core 2.46.4.
   # pydantic-core 2.41.5 (pulled by 2.12.5) segfaults when the OpenAI SDK's
   # Responses API resource is exercised from a non-main thread, which is the
@@ -413,7 +413,7 @@ documents = [
   "openpyxl==3.1.5",
   "python-pptx==1.0.2",
   "reportlab==5.1.0",
-  "pypdf==6.21.4",
+  "pypdf==7.2.0",
 ]
 # PDF text extraction and rasterization for skills/productivity/pdf. Only in
 # the skills' side environment (`hermes pm environment documents --extra
