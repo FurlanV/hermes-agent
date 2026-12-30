@@ -157,3 +157,12 @@ def test_omitted_target_picks_the_preview_only_without_a_managed_page(home, monk
     to_preview = surface in ("preview", "preview_deferred")
     assert (window.ops()[:1] == ["open"]) is to_preview
     assert managed == ([] if to_preview else ["t"])
+
+
+def test_a_password_in_a_page_address_never_reaches_the_model():
+    from tools.browser_vault_preview import redact_preview_result
+    raw = json.dumps({"url": "file:///r/login.html?user=ana&user%5Bpassword%5D=Made-Up%21&next=home",
+                      "tabs": [{"url": "https://a.test/?pass=Made-Up#top"}, {"url": "https://a.test/?keyword=shoes"}]})
+    assert json.loads(redact_preview_result(raw)) == {
+        "url": "file:///r/login.html?user=ana&user%5Bpassword%5D=***&next=home",
+        "tabs": [{"url": "https://a.test/?pass=***#top"}, {"url": "https://a.test/?keyword=shoes"}]}

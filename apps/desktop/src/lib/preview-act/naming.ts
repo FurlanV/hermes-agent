@@ -27,6 +27,8 @@ export interface NamingKit {
   anchorOf(el: Element): string
   clamp(text: string, max: number): string
   cssEscape(value: string): string
+  /** `text` with every copy of a password the page holds blanked. */
+  hide(text: string): string
   /** The accessible name, by the usual ladder, truncated. */
   labelOf(el: Element): string
   /** An `#id` or `[data-testid]`, or empty when the page offers neither. */
@@ -44,6 +46,7 @@ export interface NamingKit {
 /** Build the naming helpers against one document. */
 export function namingKit(doc: Document, secrets: SecretKit): NamingKit {
   const tied = secrets.ties(doc)
+  const hide = secrets.hide(doc)
 
   const cssEscape = (value: string) =>
     typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
@@ -64,7 +67,7 @@ export function namingKit(doc: Document, secrets: SecretKit): NamingKit {
     const aria = el.getAttribute('aria-label') || ''
 
     if (usable(aria)) {
-      return clamp(aria, 80)
+      return clamp(hide(aria), 80)
     }
 
     const labelledBy = el.getAttribute('aria-labelledby')
@@ -80,14 +83,14 @@ export function namingKit(doc: Document, secrets: SecretKit): NamingKit {
     // A cut-short text can hold the start of a mirrored value that `echoes`,
     // which looks for the whole value, would not recognise.
     if ((read.whole || !secret) && usable(text) && !secrets.repeats(inside.concat(held), text, !read.whole)) {
-      return clamp(text, 80)
+      return clamp(hide(text), 80)
     }
 
     for (const attr of secret ? ['placeholder', 'title', 'alt', 'name'] : ['placeholder', 'title', 'alt', 'name', 'value']) {
       const value = el.getAttribute(attr) || ''
 
       if (usable(value)) {
-        return clamp(value, 80)
+        return clamp(hide(value), 80)
       }
     }
 
@@ -237,11 +240,11 @@ export function namingKit(doc: Document, secrets: SecretKit): NamingKit {
     const inner = el.tagName.toLowerCase() === 'output'
 
     if (typeof control.value === 'string' && control.value && !secrets.repeats(tied(el, inner), control.value)) {
-      return clamp(control.value, 60)
+      return clamp(hide(control.value), 60)
     }
 
     return ''
   }
 
-  return { anchorOf, clamp, cssEscape, labelOf, selectorFor, slug, stableOf, stemOf, valueOf }
+  return { anchorOf, clamp, cssEscape, hide, labelOf, selectorFor, slug, stableOf, stemOf, valueOf }
 }

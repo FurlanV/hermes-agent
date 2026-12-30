@@ -80,7 +80,7 @@ export function actInPageCore(
   action: PreviewActAction,
   kit: ActKit
 ): PreviewActResult {
-  const { anchorOf, labelOf, selectorFor, stableOf, valueOf } = kit.naming
+  const { anchorOf, hide, labelOf, selectorFor, stableOf, valueOf } = kit.naming
   const { affinity, coin, shifted } = kit.identity
   const { onScreen, visible } = kit.visibility
 
@@ -421,8 +421,8 @@ export function actInPageCore(
 
   const answer = (result: PreviewActResult): PreviewActResult => ({
     ...result,
-    title: doc.title || '',
-    url: doc.location ? doc.location.href : ''
+    title: hide(doc.title || ''),
+    url: hide(doc.location ? doc.location.href : '')
   })
 
   const fail = (error: string) => answer({ error, success: false })

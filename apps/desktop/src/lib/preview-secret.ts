@@ -20,6 +20,9 @@ export interface SecretKit {
   /** Does `text` contain what secret control `node` currently holds? A page
    *  can mirror what was typed into the control's own attributes. */
   echoes(node: Element, text: string): boolean
+  /** A text filter that blanks what the page's password fields hold now,
+   *  wherever it is repeated. See `hide` below. */
+  hide(doc: Document): (text: string) => string
   /** A form control or node whose contents must never leave the page. */
   isSecretControl(node: Element): boolean
   /** Does a name, id, or autocomplete token read like a credential? */
@@ -316,5 +319,98 @@ export function secretKit(): SecretKit {
     }
   }
 
-  return { echoes, isSecretControl, looksSecret, repeats, textOf, ties }
+  // `ties` follows markup, so it cannot see a copy that nothing ties to its
+  // field: page text, the title, the address, an unrelated button. Those are
+  // blanked by value. A field counts by type as in `ties`, or when its name or
+  // id says password, for a box that was switched to plain text before the
+  // first trip into the page. Contents under four characters are left alone:
+  // that is a password being typed, and ordinary words repeat it everywhere.
+  const hide = (doc: Document): ((text: string) => string) => {
+    const least = 4
+    const piece = 200
+    const named = /passw|passphrase|passcode|pwd/i
+    let held: string[] | undefined
+    let copies: RegExp[] = []
+
+    const collect = () => {
+      const found = new Set<string>()
+
+      const take = (node: Element) => {
+        if (Object.prototype.toString.call(node) === '[object HTMLFormElement]') {
+          return
+        }
+
+        const type = (node.getAttribute('type') || 'text').toLowerCase()
+
+        const secret =
+          wasPasswordBox(node) ||
+          node.hasAttribute('data-secret') ||
+          looksSecret(node.getAttribute('autocomplete') || '') ||
+          (type === 'text' && named.test((node.getAttribute('name') || '') + ' ' + node.id))
+
+        if (secret && type !== 'hidden') {
+          const current = holds(node)
+
+          // In pieces, so that no pattern grows with the size of the page.
+          for (let i = 0; i < current.length; i += piece) {
+            const part = current.slice(i, i + piece)
+
+            if (part.length >= least) {
+              found.add(part)
+            }
+          }
+        }
+      }
+
+      for (const kind of ['input', 'textarea', '[data-secret]']) {
+        doc.querySelectorAll(kind).forEach(take)
+      }
+
+      return Array.from(found).sort((a, b) => b.length - a.length)
+    }
+
+    // One character as text or as an address writes it (`!` or `%21`).
+    const spelled = (char: string): string => {
+      if (char === ' ') {
+        return '(?:\\s|\\+|%20)+'
+      }
+
+      let coded = '%' + char.charCodeAt(0).toString(16)
+
+      try {
+        coded = encodeURIComponent(char) === char ? coded : encodeURIComponent(char)
+      } catch {
+        // Half of a surrogate pair has no coded form.
+      }
+
+      return '(?:' + char.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&') + '|' + coded + ')'
+    }
+
+    return text => {
+      if (!held) {
+        held = collect()
+        copies = held.map(value => new RegExp(Array.from(value).map(spelled).join(''), 'gi'))
+      }
+
+      let out = copies.reduce((said, copy) => said.replace(copy, '[redacted]'), text)
+
+      // A shortened text can end partway through a copy.
+      if (out.endsWith('…')) {
+        const said = out.slice(0, -1)
+        const low = said.toLowerCase()
+
+        for (const value of held) {
+          for (let n = Math.min(value.length - 1, low.length); n >= least; n--) {
+            if (low.endsWith(value.slice(0, n))) {
+              return said.slice(0, -n) + '[redacted]…'
+            }
+          }
+        }
+      }
+
+      return out
+    }
+  }
+
+  return { echoes, hide, isSecretControl, looksSecret, repeats, textOf, ties }
 }
