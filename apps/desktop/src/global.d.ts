@@ -327,7 +327,9 @@ declare global {
           title: string
         } | null
       } | null>
-      readFileDataUrl: (filePath: string) => Promise<string | HermesReadFileErrorResult>
+      /** `'opened'`: the user asked for this file. Without it the reads below, `normalizePreviewTarget`
+       *  and `watchPreviewFile` refuse a path on a network share. */
+      readFileDataUrl: (filePath: string, mode?: 'opened') => Promise<string | HermesReadFileErrorResult>
       /** Remote non-image attach: higher dedicated cap than preview/Settings default. */
       readFileDataUrlForAttach?: (filePath: string) => Promise<string | HermesReadFileErrorResult>
       /** Settings → Chat: max size for local files loaded as data URLs (attach/preview). */
@@ -335,7 +337,10 @@ declare global {
         get: () => Promise<{ defaultMaxMb: number; maxBytes: number; maxMb: number }>
         set: (maxMb: number) => Promise<{ defaultMaxMb: number; maxBytes: number; maxMb: number }>
       }
-      readFileText: (filePath: string) => Promise<HermesReadFileTextResult | HermesReadFileErrorResult>
+      readFileText: (
+        filePath: string,
+        mode?: 'opened'
+      ) => Promise<HermesReadFileTextResult | HermesReadFileErrorResult>
       /** Full-source read for runtime desktop plugins (readFileText truncates
        *  at the 512 KiB preview cap). Absent on older shells — callers fall
        *  back to readFileText and must reject a `truncated` result. */
@@ -415,11 +420,11 @@ declare global {
       getStagedFileForAttach?: (path: string) => HermesStagedUpload | undefined
       /** Browser-picked display name; never replaces the host path or source identity. */
       getStagedFileDisplayName?: (path: string) => string | undefined
-      normalizePreviewTarget: (target: string, baseDir?: string) => Promise<HermesPreviewTarget | null>
+      normalizePreviewTarget: (target: string, baseDir?: string, mode?: 'opened') => Promise<HermesPreviewTarget | null>
       /** Resolves to `HermesReadFileErrorResult` when the watched file was
        *  already gone at call time (a restored tab probing a deleted path) —
        *  structured data instead of a rejection, matching the read handlers. */
-      watchPreviewFile: (url: string) => Promise<HermesPreviewWatch | HermesReadFileErrorResult>
+      watchPreviewFile: (url: string, mode?: 'opened') => Promise<HermesPreviewWatch | HermesReadFileErrorResult>
       /** Watch a directory for entry churn (disk-plugin door); same watcher
        *  registry + onPreviewFileChanged channel as watchPreviewFile. Optional:
        *  older Electron shells predate it and fall back to the readdir poll. */

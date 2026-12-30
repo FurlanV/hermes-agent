@@ -7,6 +7,7 @@ import { isDesktopFsRemoteMode } from '@/lib/desktop-fs'
 import { Download, FolderOpen, MonitorPlay } from '@/lib/icons'
 import { normalizeOrLocalPreviewTarget } from '@/lib/local-preview'
 import { downloadGatewayMediaFile } from '@/lib/media'
+import { opened } from '@/lib/network-share'
 import { previewName } from '@/lib/preview-targets'
 import { notifyError } from '@/store/notifications'
 import { $previewTabSources, closePreviewForSource, openPreview } from '@/store/preview'
@@ -16,7 +17,11 @@ import { $previewTabSources, closePreviewForSource, openPreview } from '@/store/
  * Download, and a bridge-less dev server can't classify. */
 type LocalTargetState = { path: string; type: 'directory' | 'file' } | { type: 'missing' } | null
 
-async function classifyLocalTarget(rawTarget: string, cwd?: string | null): Promise<LocalTargetState> {
+async function classifyLocalTarget(
+  rawTarget: string,
+  cwd?: string | null,
+  ...mode: [] | ['opened']
+): Promise<LocalTargetState> {
   const bridge = window.hermesDesktop
 
   // Only the Electron host's filesystem is knowable here; a remote backend's
@@ -26,9 +31,14 @@ async function classifyLocalTarget(rawTarget: string, cwd?: string | null): Prom
   }
 
   try {
-    const resolved = await bridge.normalizePreviewTarget(rawTarget, cwd || undefined)
+    const resolved = await bridge.normalizePreviewTarget(rawTarget, cwd || undefined, ...mode)
 
-    if (!resolved || resolved.previewKind === 'missing') {
+    // No answer is not "missing": main does not look at a network share until the user opens it.
+    if (!resolved) {
+      return null
+    }
+
+    if (resolved.previewKind === 'missing') {
       return { type: 'missing' }
     }
 
@@ -173,6 +183,15 @@ export function PreviewAttachment({ target }: { target: string }) {
       }
 
       if (!preview) {
+        // A folder on a network share is known as one only now that the user asked.
+        const folder = await classifyLocalTarget(requestTarget, requestCwd, ...opened())
+
+        if (folder?.type === 'directory') {
+          await openInFileManager(folder.path, true)
+
+          return
+        }
+
         throw new Error(`Could not open preview target: ${requestTarget}`)
       }
 

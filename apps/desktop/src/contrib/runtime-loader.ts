@@ -41,6 +41,7 @@ import { atom } from 'nanostores'
 import { brandText } from '@/athena/brand-text'
 import { desktopPluginVerdict, onDesktopPluginModeChanged } from '@/athena/managed/desktop-plugin-gate'
 import { isReadFileErrorResult } from '@/lib/desktop-fs'
+import { opened } from '@/lib/network-share'
 import { installPluginSdk, sdkImportMap } from '@/sdk/runtime'
 import { notifyError } from '@/store/notifications'
 import { forgetPluginPreviewAccess } from '@/store/plugin-preview-grants'
@@ -639,7 +640,7 @@ async function readFolderJson(
       const file = entries.find(entry => entry.name === name && !entry.isDirectory)
 
       try {
-        const read = file ? await desktop.readFileText(file.path) : null
+        const read = file ? await desktop.readFileText(file.path, ...opened()) : null
 
         if (!read || isReadFileErrorResult(read)) {
           return null
@@ -747,7 +748,7 @@ async function readPluginSourceText(file: string): Promise<string> {
     return (await desktop.readPluginSource(file)).text
   }
 
-  const result = await desktop.readFileText(file)
+  const result = await desktop.readFileText(file, ...opened())
 
   if (isReadFileErrorResult(result)) {
     throw new Error(result.message || `Plugin read failed: ${result.error}`)
@@ -864,7 +865,7 @@ async function watchDiskPluginFile(desktop: NonNullable<Window['hermesDesktop']>
   }
 
   try {
-    const watch = await desktop.watchPreviewFile(record.file)
+    const watch = await desktop.watchPreviewFile(record.file, ...opened())
 
     // Structured "folder gone" answer — nothing to watch; the poll still
     // reconciles new folders and edits need a manual reload.
@@ -884,7 +885,7 @@ async function watchDiskPluginSource(desktop: NonNullable<Window['hermesDesktop'
   }
 
   try {
-    const watch = await desktop.watchPreviewFile(record.sourceFile)
+    const watch = await desktop.watchPreviewFile(record.sourceFile, ...opened())
 
     record.sourceWatchId = isReadFileErrorResult(watch) ? null : watch.id
   } catch {

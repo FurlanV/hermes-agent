@@ -17,6 +17,7 @@ import { guardGuestPointers } from '@/lib/guest-pointer-guard'
 import { hostHas } from '@/lib/host-capabilities'
 import { isLoopbackPreviewUrl, openPreviewTargetInBrowser, remoteHtmlPreviewDocument } from '@/lib/local-preview'
 import { isRemoteGateway } from '@/lib/media'
+import { opened } from '@/lib/network-share'
 import {
   addAnnotatePin,
   beginAnnotateMode,
@@ -1042,7 +1043,7 @@ export function PreviewPane({
     })
 
     void window.hermesDesktop
-      .watchPreviewFile(target.url)
+      .watchPreviewFile(target.url, ...opened())
       .then(watch => {
         // The file was already gone when the watch was requested (a restored
         // tab probing a deleted path): structured data, not a rejection. The

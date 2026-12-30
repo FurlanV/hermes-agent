@@ -6,6 +6,7 @@ import { translateNow } from '@/i18n'
 import { desktopFsCacheKey, isReadFileErrorResult, readDesktopFileDataUrl } from '@/lib/desktop-fs'
 import { hostHas } from '@/lib/host-capabilities'
 import { LruCache } from '@/lib/lru-cache'
+import { isNetworkShare } from '@/lib/network-share'
 import { capitalize } from '@/lib/text'
 import { notify, notifyError } from '@/store/notifications'
 import { $connection } from '@/store/session'
@@ -141,6 +142,13 @@ export function isFileMediaPath(path: string): boolean {
 }
 
 export async function resolveMediaDisplaySrc(path: string, owner?: OwnerScope): Promise<string> {
+  // Only a path on this computer: a remote gateway reads its own.
+  const readHere = owner?.connectionId ? owner.connectionId === LOCAL_CONNECTION_ID : !isRemoteGateway()
+
+  if (isNetworkShare(path) && (readHere || !isFileMediaPath(path))) {
+    throw new Error('Image is on a network share')
+  }
+
   if (isInlineMediaSrc(path) || !isFileMediaPath(path)) {
     return path
   }
@@ -318,6 +326,11 @@ export function mediaExternalUrl(path: string): string {
 
       return `${conn.baseUrl}/api/files/download?path=${file}&token=${encodeURIComponent(conn.token)}`
     }
+  }
+
+  // `file://\\server\share` names no file; the opener takes the path itself.
+  if (!/^file:/i.test(path) && isNetworkShare(path)) {
+    return path.trim().replace(/\//g, '\\')
   }
 
   return /^file:/i.test(path) ? path : pathToLocalFileUrl(path)

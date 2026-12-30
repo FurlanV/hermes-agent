@@ -7,6 +7,7 @@ import {
   readDesktopFileDataUrl,
   readDesktopFileText
 } from '@/lib/desktop-fs'
+import { opened } from '@/lib/network-share'
 import { isWindowsAbsolutePath } from '@/lib/path-compare'
 import type { PreviewTarget } from '@/store/preview'
 
@@ -310,13 +311,19 @@ async function enrichPreviewTarget(target: PreviewTarget | null, scope?: Desktop
   }
 }
 
+/** `byAgent`: no user click asked for this target, so one on a network share resolves to nothing. */
 export async function normalizeOrLocalPreviewTarget(
   rawTarget: string,
   cwd?: string | null,
-  scope?: DesktopFsSessionScope
+  scope?: DesktopFsSessionScope,
+  { byAgent = false }: { byAgent?: boolean } = {}
 ): Promise<PreviewTarget | null> {
   try {
-    const normalized = await window.hermesDesktop?.normalizePreviewTarget?.(rawTarget, cwd || undefined)
+    const normalized = await window.hermesDesktop?.normalizePreviewTarget?.(
+      rawTarget,
+      cwd || undefined,
+      ...(byAgent ? [] : opened())
+    )
 
     if (normalized) {
       // Directories and dead links arrive as typed non-previewable results
