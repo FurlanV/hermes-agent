@@ -7,9 +7,10 @@ import path from 'node:path'
 // pane, dialog): off → inert, on → works. Then the real surfaces that carry
 // them: palette rows, slash replies, toasts, OS and in-app deep links, Bot
 // Mode and the terminal pane.
-import { cleanup } from '@testing-library/react'
+import { cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { useSidebarNavItems } from '@/app/chat/sidebar/nav-items'
 import {
   actRender,
   Harness,
@@ -18,16 +19,20 @@ import {
 } from '@/app/session/hooks/use-prompt-actions/index-test-utils'
 import { clearSingleFlightSessionResumeState } from '@/app/session/hooks/use-prompt-actions/single-flight-resume'
 import { $pluginRecords, pluginActive, publishPlugin } from '@/contrib/plugins-store'
+import { registry } from '@/contrib/registry'
+import { isDesktopSlashSuggestion, rememberDesktopCommandsCatalog } from '@/lib/desktop-slash-commands'
 import { pathFromHermesDeepLink, resolveHermesOpenPath } from '@/lib/hermes-open-target'
+import { $inboxAvailable } from '@/store/inbox'
 import { $notifications, clearNotifications, notify, RECOVERY_ACTIONS } from '@/store/notifications'
 import { $connection } from '@/store/session'
 import { dropSessionState } from '@/store/session-states'
+import { SIDEBAR_NAV_PREFS_AREA } from '@/store/sidebar-nav'
 
 import { FEATURE_ROWS, featureEntryFilter, type FeatureRow, rowsForEntry } from '../../../electron/athena/feature-registry'
 import { applyMainPolicies } from '../../../electron/athena/main-policy'
 import { deepLinkAllowed, setMainPolicySeams } from '../../../electron/athena/policy-seams'
 
-import { applyPluginPolicy, sidebarRowsToHide } from './entry-point-guards'
+import { applyPluginPolicy, installEntryPointPolicies, sidebarRowsToHide } from './entry-point-guards'
 import {
   allowedPaletteGroups,
   allowedStatusbarItems,
@@ -232,10 +237,20 @@ describe('slash commands', () => {
   afterEach(() => {
     $connection.set(null)
     dropSessionState(RUNTIME_SESSION_ID)
+    rememberDesktopCommandsCatalog(undefined)
     vi.restoreAllMocks()
   })
 
-  test.each(['/yolo', '/approvals manual', '/subscription', '/tools', '/debug'])(
+  test.each([
+    '/yolo',
+    '/approvals manual',
+    '/subscription',
+    '/tools',
+    '/debug',
+    '/billing topup',
+    '/backup import home.tar.gz',
+    '/mute'
+  ])(
     '%s replies "Not available in Athena" and never reaches the backend',
     async command => {
       setFeatureFilter(featureEntryFilter({}))
@@ -257,6 +272,92 @@ describe('slash commands', () => {
     await handle.submitText('/approvals manual')
 
     expect(text(handle)).not.toContain(SLASH_NOT_AVAILABLE)
+  })
+
+  // v0.23.6 retired 27 names; the backend's catalog says what each became.
+  const retired = {
+    '/export': '`/export` is now `/backup export`.',
+    '/heartbeat': '`/heartbeat` is now `/loop … --later --forever`.',
+    '/import': '`/import` is now `/backup import`.',
+    '/snapshot': '`/snapshot` is now `/backup snapshot`.',
+    '/topup': '`/topup` is now `/billing topup`.'
+  }
+
+  const canon = Object.fromEntries(['/billing', '/backup', '/mute', '/loop', '/status'].map(name => [name, name]))
+
+  test('/billing, /backup and /mute are not offered in the message box', () => {
+    rememberDesktopCommandsCatalog({ canon, retired })
+    setFeatureFilter(featureEntryFilter({}))
+
+    expect(['/billing', '/backup', '/mute'].filter(isDesktopSlashSuggestion)).toEqual([])
+    expect(isDesktopSlashSuggestion('/loop')).toBe(true)
+  })
+
+  test('/heartbeat answers with its new /loop form and runs nothing', async () => {
+    rememberDesktopCommandsCatalog({ canon, retired }, RUNTIME_SESSION_ID)
+    setFeatureFilter(featureEntryFilter({}))
+    const gateway = requestGateway()
+    const handle = await mount(gateway)
+
+    await handle.submitText('/heartbeat check the build')
+
+    expect(gateway.mock.calls.filter(([method]) => method === 'slash.exec')).toEqual([])
+    expect(text(handle)).toContain(retired['/heartbeat'])
+    expect(text(handle)).not.toContain(SLASH_NOT_AVAILABLE)
+  })
+
+  test.each(['/topup', '/import', '/export', '/snapshot'])(
+    '%s, the old name of a command that is off, does not name the new one',
+    async command => {
+      rememberDesktopCommandsCatalog({ canon, retired }, RUNTIME_SESSION_ID)
+      setFeatureFilter(featureEntryFilter({}))
+      const gateway = requestGateway()
+      const handle = await mount(gateway)
+
+      await handle.submitText(command)
+
+      expect(gateway.mock.calls.filter(([method]) => method === 'slash.exec')).toEqual([])
+      expect(text(handle)).toContain(SLASH_NOT_AVAILABLE)
+      expect(text(handle)).not.toContain('is now')
+    }
+  )
+
+  test('no retired name leads to a command that is off', () => {
+    const source = readFileSync(path.resolve(import.meta.dirname, '../../../../../hermes_cli/commands.py'), 'utf8')
+    const table = /^RETIRED_COMMANDS[^{]*\{\n([\s\S]*?)^\}/m.exec(source)?.[1] ?? ''
+    const names = [...table.matchAll(/^\s+"([^"]+)": "([^" ]+)/gm)].map(match => [match[1], match[2]] as const)
+    const allowed = (name: string) => isSlashCommandAllowed([name], featureEntryFilter({}))
+
+    expect(names.length).toBeGreaterThan(20)
+    expect(names.filter(([old, now]) => allowed(old) && !allowed(now))).toEqual([])
+  })
+})
+
+describe('the Inbox (S113)', () => {
+  const rows = () => {
+    const { result } = renderHook(() => useSidebarNavItems([], 'advanced', registry.getArea(SIDEBAR_NAV_PREFS_AREA)))
+
+    return result.current.map(item => item.id)
+  }
+
+  test.each([
+    ['off', {}, false],
+    ['on', { S113: 'on' }, true]
+  ] as const)('scheduled jobs %s: the sidebar row and the page follow, with a backend that has an inbox', (_name, features, shown) => {
+    const filter = featureEntryFilter({ features })
+    setFeatureFilter(filter)
+    $inboxAvailable.set(true)
+    const uninstall = installEntryPointPolicies()
+
+    try {
+      expect(rows().includes('inbox')).toBe(shown)
+      expect(rows()).toContain('capabilities')
+      expect(appRouteVerdict('/inbox', '', filter)).toBe(shown ? 'ok' : 'home')
+      expect(resolveHermesOpenPath('/inbox')).toBe(shown ? '/inbox' : null)
+    } finally {
+      uninstall()
+      $inboxAvailable.set(false)
+    }
   })
 })
 

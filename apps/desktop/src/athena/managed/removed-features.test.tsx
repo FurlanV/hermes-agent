@@ -193,7 +193,7 @@ describe('upstream hooks that leave the last Nous surfaces unmounted', () => {
   const source = (file: string) => readFileSync(path.join(desktop, file), 'utf8')
 
   test.each([
-    ['src/app/contrib/wiring.tsx', "!isMainWindow() || !isFeatureAllowed('dialog:onboarding')"],
+    ['src/app/contrib/hooks/use-first-run-onboarding.ts', "isBrowserHostedDesktop() ||\n    !isFeatureAllowed('dialog:onboarding')"],
     ['src/app/contrib/wiring.tsx', '{!isAuxiliaryWindow() && onboardingAllowed && ('],
     ['src/app/contrib/wiring.tsx', '{!isAuxiliaryWindow() && onboardingAllowed && <OnboardingEnd />}'],
     ['src/app/contrib/wiring.tsx', '{!isAuxiliaryWindow() && sharedMetricsAllowed && ('],

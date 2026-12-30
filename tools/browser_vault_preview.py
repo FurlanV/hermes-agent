@@ -21,6 +21,7 @@ another browser.
 from __future__ import annotations
 
 import json
+import re
 from contextvars import ContextVar
 from typing import Any, Callable
 
@@ -91,13 +92,19 @@ def run_preview_vault(callback: PreviewCallback | None, operation: Callable[[], 
         _request(callback, "close", target=target)
 
 
+# A form with no method puts what was typed into the page's address: ``login.html?password=…``. The next page
+# holds no box to compare with, so the parameter's name decides.
+_PASSWORD_PARAM_RE = re.compile(
+    r"([?&;#](?:[^=&;#\s]*(?:passw|passphrase|passcode|pwd)[^=&;#\s]*|pass)=)[^&#\s\"'<>]+", re.IGNORECASE)
+
+
 def _redact(value: Any, depth: int = 0) -> Any:
     from agent.redact import REDACT_WALK_DEPTH_MARKER, REDACT_WALK_MAX_DEPTH, redact_registered_vault_values
 
     if depth >= REDACT_WALK_MAX_DEPTH:
         return REDACT_WALK_DEPTH_MARKER
     if isinstance(value, str):
-        return redact_registered_vault_values(value)
+        return _PASSWORD_PARAM_RE.sub(r"\1***", redact_registered_vault_values(value))
     if isinstance(value, list):
         return [_redact(v, depth + 1) for v in value]
     if isinstance(value, dict):

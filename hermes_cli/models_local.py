@@ -600,9 +600,10 @@ def ollama_model_supports_thinking(
         return None
 
     from agent.command_token_source import materialize_probe_api_key
+    from agent.proxy_bypass import loopback_httpx_kwargs
     token = materialize_probe_api_key(api_key)
     try:
-        with httpx.Client(timeout=timeout, headers={"Authorization": f"Bearer {token}"} if token else {}) as client:
+        with httpx.Client(timeout=timeout, headers={"Authorization": f"Bearer {token}"} if token else {}, **loopback_httpx_kwargs(server_url)) as client:
             resp = client.post(f"{server_url}/api/show", json={"name": bare_model})
             if resp.status_code != 200:
                 return None

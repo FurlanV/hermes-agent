@@ -56,7 +56,7 @@ export interface PreviewReadResult {
 }
 
 /** What a pane's page reader extracts — the reader module owns the windowing. */
-interface PreviewPage {
+export interface PreviewPage {
   text: string
   title: string
   url: string

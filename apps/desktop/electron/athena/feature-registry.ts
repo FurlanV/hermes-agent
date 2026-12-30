@@ -430,6 +430,9 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'Billing entry points: plan gauge, credit-error links, /subscription, /upgrade, /topup, /usage',
     [
       'statusbar:plan-usage',
+      // v0.23.6: the prompt cache's countdown, and /billing, which replaces /subscription, /upgrade and /topup.
+      'statusbar:prompt-cache',
+      'slash:billing',
       'error-action:use_credits',
       'error-action:open_billing',
       'slash:subscription',
@@ -617,6 +620,8 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'keybind:nav.messaging',
     'palette:nav-messaging',
     'nav:messaging',
+    // v0.23.6: silences a chat on a messaging platform, and does nothing in the app.
+    'slash:mute',
     ...rest('/api/messaging/*', '/api/pairing*')
   ]),
   row('S112', 'disable', 'Surfaces outside Settings', 'Webhooks page', [
@@ -630,8 +635,12 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'palette:nav-cron',
     'nav:cron',
     'statusbar:cron',
+    // v0.23.6: the Inbox, the finished runs of scheduled jobs.
+    'route:/inbox',
+    'nav:inbox',
+    ...st('notifications', 'kind-inbox'),
     ...rest('/api/cron/*'),
-    ...rpc('cron.manage')
+    ...rpc('cron.manage', 'inbox.list', 'inbox.read')
   ]),
   row('S114', 'remove', 'Surfaces outside Settings', 'Command Center › Update Hermes', [
     'command-center:update-hermes',
@@ -663,6 +672,11 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     'dialog:create-profile',
     'palette:profile.import',
     'slash:import',
+    // v0.23.6: /backup holds the import, and these three are its old names.
+    'slash:backup',
+    'slash:snapshot',
+    'slash:snap',
+    'slash:export',
     ...rest('POST /api/profiles', '/api/profiles/import'),
     ...rpc('profiles.create')
   ]),

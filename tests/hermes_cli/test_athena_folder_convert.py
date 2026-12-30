@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import socket
+import tracemalloc
 import zipfile
+import zlib
 
 import anydoc
 import pytest
@@ -90,6 +92,28 @@ def test_documents_get_a_markdown_copy(name):
                                   "photo.png", "noext"])
 def test_text_formats_and_others_get_none(name):
     assert not conv.needs_text(name)
+
+
+def test_a_crafted_character_map_does_not_use_up_the_memory():
+    """GHSA-vxwm-8m4v-3m2w: pypdf before 7.2.0 split every entry of a font's character map before it checked how many
+    there are, so a PDF of a few KB took hundreds of MB."""
+    cmap = b"begincmap\n1 beginbfchar\n" + b"00 " * 3_000_000 + b"\nendbfchar\nendcmap\n"
+    data = zlib.compress(cmap)
+    stream = b"<< /Filter /FlateDecode /Length %d >>\nstream\n" % len(data) + data + b"\nendstream"
+    font = b"/BaseFont /Helvetica >>"
+    pdf = build_pdf([("text", "CRAFTED-PHRASE")])
+    assert font in pdf
+    # This moves the objects, so the offsets are wrong; pypdf then looks for the objects itself.
+    pdf = pdf.replace(font, b"/BaseFont /Helvetica /ToUnicode 99 0 R >>")
+    pdf = pdf.replace(b"\nxref\n", b"\n99 0 obj\n" + stream + b"\nendobj\nxref\n")
+    tracemalloc.start()
+    try:
+        pages = conv.pdf_page_texts(pdf)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert pages is not None and len(pages) == 1
+    assert peak < 10 * len(cmap)
 
 
 def test_a_file_over_the_limit_is_not_converted(monkeypatch):

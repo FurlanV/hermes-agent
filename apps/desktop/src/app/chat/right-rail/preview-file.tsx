@@ -40,6 +40,7 @@ import { isComposerChord } from '@/lib/keybinds/chords'
 import { normalizeOrLocalPreviewTarget } from '@/lib/local-preview'
 import { shikiLanguageForFilename } from '@/lib/markdown-code'
 import { normalizeFilePreviewMath } from '@/lib/markdown-preprocess'
+import { opened } from '@/lib/network-share'
 import {
   decodeHashFragment,
   noteDirectory,
@@ -284,7 +285,7 @@ function dataUrlToBlob(dataUrl: string) {
 
 async function readTextPreview(filePath: string, sessionId?: string) {
   try {
-    return await readDesktopFileText(filePath, { sessionId })
+    return await readDesktopFileText(filePath, { sessionId }, ...opened())
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
 
@@ -295,7 +296,7 @@ async function readTextPreview(filePath: string, sessionId?: string) {
 
   // Back-compat for a running Electron process whose preload hasn't been
   // restarted since readFileText was added. readFileDataUrl already existed.
-  const dataUrl = await window.hermesDesktop.readFileDataUrl(filePath)
+  const dataUrl = await window.hermesDesktop.readFileDataUrl(filePath, ...opened())
 
   if (isReadFileErrorResult(dataUrl)) {
     throw new Error(dataUrl.message || `File read failed: ${dataUrl.error}`)
@@ -831,7 +832,7 @@ export function LocalFilePreview({
         if (isImage || isPdf) {
           // Prefer bytes the caller already handed us (a pasted/dropped
           // screenshot) over re-reading a path that may be transient/unreadable.
-          const dataUrl = target.dataUrl || (await readDesktopFileDataUrl(filePath, { sessionId }))
+          const dataUrl = target.dataUrl || (await readDesktopFileDataUrl(filePath, { sessionId }, ...opened()))
 
           if (active) {
             setState({ dataUrl, loading: false })

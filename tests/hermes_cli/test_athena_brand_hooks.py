@@ -7,6 +7,7 @@ a stock run; data (a file read from disk, a command's output, keys, code) never 
 """
 import argparse
 import json
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -62,10 +63,10 @@ def test_an_unchanged_schema_is_returned_as_is():
 
 
 def _tool_definitions():
-    import model_tools
+    from tools import schemas
 
     with patch("hermes_cli.plugins.discover_plugins", lambda: None):
-        return model_tools.get_tool_definitions(quiet_mode=True)
+        return schemas.get_tool_definitions(quiet_mode=True)
 
 
 def _texts(node, key=""):
@@ -95,12 +96,61 @@ def test_the_tools_the_model_receives_name_athena(on):
     assert strip(branded) == strip(stock)
 
 
-def test_the_tools_are_upstreams_in_a_stock_run(off):
-    import model_tools
+#: What ``_pinned_tool_defs`` does with a pin: its own build's bytes, a pin from another build, a name list.
+_PINS = {"same build": lambda version, tools: {"version": version, "tools": tools},
+         "another build": lambda version, tools: {"version": "an older build", "tools": tools},
+         "names only": lambda version, tools: [t["function"]["name"] for t in tools]}
+
+
+@pytest.mark.parametrize("pin", _PINS.values(), ids=_PINS)
+def test_the_tools_of_a_restored_chat_name_athena(on, pin):
+    """A restored chat takes a tool this process did not build from the registry, not from
+    ``get_tool_definitions``; one whose text names the other tools is written again."""
+    from agent import tool_snapshot
+    from tools.schemas import get_tool_definitions
+
+    def agent(*toolsets):
+        out = SimpleNamespace(enabled_toolsets=list(toolsets), disabled_toolsets=None, session_id=None,
+                              tools=get_tool_definitions(enabled_toolsets=list(toolsets), quiet_mode=True))
+        out.valid_tool_names = {t["function"]["name"] for t in out.tools}
+        return out
 
     with patch("hermes_cli.plugins.discover_plugins", lambda: None):
-        raw = model_tools._compute_tool_definitions(None, None, True)
-        assert model_tools.get_tool_definitions(quiet_mode=True) == raw
+        saved = pin(tool_snapshot.tool_pin_version(), agent("terminal", "file", "code_execution").tools)
+        restored = agent("terminal", "code_execution")  # the file tools are gone: the pinned prefix moves
+        # execute_code's check fails in this process, so the restore carries it from the pin.
+        restored.tools = [t for t in restored.tools if t["function"]["name"] != "execute_code"]
+        assert tool_snapshot.restore_agent_tool_prefix(restored, saved)
+    texts = {t["function"]["name"]: t["function"]["description"] for t in restored.tools}
+    assert "calls Athena tools" in texts["execute_code"]
+    assert [r for text in texts.values() for r in athena_brand.residue(text)] == []
+
+
+def test_a_tool_definition_from_the_registry_names_athena(on):
+    import tools.schemas  # loads the tools
+    from tools.registry import registry
+
+    branded = registry.definition_for("execute_code")
+    athena_brand.set_enabled_for_tests(False)
+    stock = registry.definition_for("execute_code")
+    assert "Hermes" in stock["function"]["description"], "the fixture no longer exercises the pass"
+    assert athena_brand.residue(branded["function"]["description"]) == []
+    assert registry.definition_for("no_such_tool") is None
+
+
+def test_a_vault_prompt_no_window_answered(on):
+    from tools.browser_vault_tool import _prompt_unavailable
+
+    out = json.loads(_prompt_unavailable("unlock", "unlock Bitwarden from an interactive Hermes session"))
+    assert out["error"].endswith("Tell the user to unlock Bitwarden from an interactive Athena session.")
+
+
+def test_the_tools_are_upstreams_in_a_stock_run(off):
+    from tools import schemas
+
+    with patch("hermes_cli.plugins.discover_plugins", lambda: None):
+        raw = schemas._compute_tool_definitions(None, None, True)
+        assert schemas.get_tool_definitions(quiet_mode=True) == raw
 
 
 # ── slash commands, catalog messages, skills ─────────────────────────────────
@@ -109,10 +159,10 @@ def test_the_tools_are_upstreams_in_a_stock_run(off):
 def test_slash_command_descriptions(on):
     from hermes_cli.commands import resolve_command
 
-    assert resolve_command("snapshot").describe() == "Create or restore state snapshots of Athena config/state"
+    assert resolve_command("goal").describe() == "Set a standing goal Athena works on across turns until achieved"
     assert resolve_command("busy").describe() == "Control how messages behave while Athena is working"
     assert "'Hey Hermes'" in resolve_command("wake").describe()  # the phrase a user says aloud
-    assert resolve_command("snapshot").description.count("Hermes") == 1  # the registry itself is upstream's
+    assert resolve_command("goal").description.count("Hermes") == 1  # the registry itself is upstream's
 
 
 def test_no_slash_command_description_says_hermes(on):
@@ -125,7 +175,7 @@ def test_no_slash_command_description_says_hermes(on):
 def test_slash_command_descriptions_in_a_stock_run(off):
     from hermes_cli.commands import resolve_command
 
-    assert resolve_command("snapshot").describe() == resolve_command("snapshot").description
+    assert resolve_command("goal").describe() == resolve_command("goal").description
 
 
 def test_catalog_messages(on):

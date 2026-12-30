@@ -61,6 +61,8 @@ import nodePath from 'node:path'
 
 import type { Client, ClientChannel } from 'ssh2'
 
+import { isNetworkShare } from '../network-share'
+
 import type { HpcSessionFolders } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
 import { deniedFolderOf, insideFolder } from './hpc-cluster-types'
@@ -337,6 +339,12 @@ export function hpcLocalFile(
 
   const asked = path.resolve(root, file)
   const name = path.basename(asked)
+
+  // Looking at a network share signs the user in to its server, and the agent names this path.
+  // Only a chat folder that is itself on a share may reach one.
+  if (isNetworkShare(asked) && ![root, path.resolve(folder)].some(inside => within(path, asked, inside, windows))) {
+    return { code: 'outside_local_folder' }
+  }
 
   // An upload reads what is there, every link followed. A download writes a name in a folder that is there: the
   // folder is resolved, and the name is taken as it is (a link under that name is not written through).

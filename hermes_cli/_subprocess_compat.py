@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import errno
+import functools
 import os
 import re
 import shutil
@@ -22,6 +23,7 @@ __all__ = [
     "IS_WINDOWS",
     "NO_DRIVER_DIFF_FLAGS",
     "NO_LAZY_FETCH_ENV",
+    "UPLOAD_PACK_ARGS",
     "bounded_git_probe",
     "bounded_probe_run",
     "expose_pm_git",
@@ -29,6 +31,7 @@ __all__ = [
     "noninteractive_repo_git_env",
     "pid_exists_stdlib",
     "pid_is_hermes",
+    "popen_detached",
     "resolve_node_command",
     "restore_ambient_pythonpath",
     "selected_git_env",
@@ -38,6 +41,7 @@ __all__ = [
     "windows_detach_flags_without_breakaway",
     "windows_detach_popen_kwargs",
     "windows_hide_flags",
+    "worktree_add_git_env",
 ]
 
 # Flags that neutralize *attribute-scoped* diff drivers on any diff-rendering git command. A
@@ -52,6 +56,9 @@ NO_DRIVER_DIFF_FLAGS = ("--no-ext-diff", "--no-textconv")
 # Only these subcommands accept ``NO_DRIVER_DIFF_FLAGS`` — ``status`` and friends reject them
 # (``unknown option``), so the helper gates on this set rather than blanket-prepending.
 _DIFF_RENDERING_SUBCOMMANDS = frozenset({"diff", "show", "log", "blame"})
+# ``log.showSignature`` makes log/show verify each signed commit with the repository-chosen
+# ``gpg.program`` / ``gpg.<format>.program``, whatever the pretty format asks for.
+_SIGNATURE_SHOWING_SUBCOMMANDS = frozenset({"show", "log"})
 
 # Options that consume the FOLLOWING token, so that value is never mistaken for the subcommand
 # (``-C diff`` is a path; ``-c diff=x`` is a config pair).
@@ -67,7 +74,8 @@ def run(cmd, **kwargs) -> NoReturn:
 
 def harden_git_argv(args: Sequence[str]) -> list[str]:
     """Copy of subcommand-first git *args* (no leading ``"git"``) with :data:`NO_DRIVER_DIFF_FLAGS`
-    inserted right after a diff-rendering subcommand; other subcommands are returned unchanged.
+    inserted right after a diff-rendering subcommand (plus ``--no-show-signature`` after log/show);
+    other subcommands are returned unchanged.
 
     Pair with :func:`noninteractive_git_env`: the env layer disables fsmonitor/hooks/pager/editor/
     credential sinks, this closes the one class (attacker-named attribute drivers) env cannot reach.
@@ -83,7 +91,8 @@ def harden_git_argv(args: Sequence[str]) -> list[str]:
             i += 1
             continue
         if tok in _DIFF_RENDERING_SUBCOMMANDS:
-            return out[: i + 1] + list(NO_DRIVER_DIFF_FLAGS) + out[i + 1 :]
+            no_signature = ["--no-show-signature"] if tok in _SIGNATURE_SHOWING_SUBCOMMANDS else []
+            return out[: i + 1] + list(NO_DRIVER_DIFF_FLAGS) + no_signature + out[i + 1 :]
         return out  # first non-option token is a non-diff subcommand
     return out
 
@@ -185,8 +194,9 @@ def windows_detach_flags() -> int:
     console descendants (git, gh, cmd, node, …) inherit so they don't flash — deliberately replacing
     the old DETACHED_PROCESS approach, which re-created the per-descendant console-flash bug
     (#54220/#56747) at every spawn; CREATE_BREAKAWAY_FROM_JOB escapes Electron/Tauri job objects. A
-    job that forbids breakaway yields PermissionError from Popen — callers catch OSError and fall
-    back to :func:`windows_detach_flags_without_breakaway`.
+    job that forbids breakaway yields PermissionError (WinError 5) from Popen: :func:`popen_detached`
+    retries with :func:`windows_detach_flags_without_breakaway`. Only for children that must outlive
+    this process; an owned child (``process_identity.spawn_owned``) never breaks away.
 
     Rationale: This both detaches it from the parent's console lifetime (closing the launching terminal
     doesn't CTRL_CLOSE it) AND gives every console-subsystem descendant (git, gh, cmd, node, …) a console to
@@ -276,12 +286,43 @@ def windows_detach_popen_kwargs() -> dict:
     return {"start_new_session": True}
 
 
+_ERROR_ACCESS_DENIED = 5
+
+
+def popen_detached(argv, **popen_kwargs) -> subprocess.Popen:
+    """``subprocess.Popen`` for a child that must OUTLIVE this process: the one way to detach.
+
+    POSIX: ``start_new_session=True``. Windows: :func:`windows_detach_flags`, so the child escapes a
+    job that would take it down with its parent. A job without ``JOB_OBJECT_LIMIT_BREAKAWAY_OK`` (an
+    IDE or agent host, Task Scheduler, some service wrappers) refuses ``CREATE_BREAKAWAY_FROM_JOB``
+    with ERROR_ACCESS_DENIED; the child is then started inside that job with
+    :func:`windows_detach_flags_without_breakaway`, which is the best that parent allows. Any other
+    refusal propagates. ``popen_kwargs`` must not carry ``creationflags``/``start_new_session``.
+    A child that must die WITH this process uses ``process_identity.spawn_owned`` instead.
+    """
+    try:
+        return subprocess.Popen(argv, **popen_kwargs, **windows_detach_popen_kwargs())  # detached-spawn: ok — the detach helper itself
+    except OSError as exc:
+        if not IS_WINDOWS or getattr(exc, "winerror", None) != _ERROR_ACCESS_DENIED:
+            raise
+        return subprocess.Popen(argv, **popen_kwargs, creationflags=windows_detach_flags_without_breakaway())
+
+
 # Read-only probes must never lazy-fetch. In a partial (blobless/treeless) clone a missing object makes
 # git spawn ``git fetch`` from the promisor remote, and a probe's timeout kills only its own git: the
 # startup update check's ``merge-base --is-ancestor <fresh upstream tip>`` started a ~233k-object
 # history download on every launch that ran on orphaned, piling up partial packs. With this set the
 # probe fails fast on the missing object instead (git >= 2.44; older git ignores the variable).
 NO_LAZY_FETCH_ENV = {"GIT_NO_LAZY_FETCH": "1"}
+
+# ``remote.<name>.uploadpack`` is a shell command git runs on THIS host for a local-path remote, and
+# git keeps the FIRST value it reads, so a command-scope override cannot outrank the repository's.
+# Only the command-line option does; internal fetch/ls-remote of a repository Hermes did not create
+# pass it. (Over ssh the value names the remote-side program, so a custom remote path is not used.)
+UPLOAD_PACK_ARGS = ("--upload-pack=git-upload-pack",)
+# Transports internal git may use. Overrides every ``protocol.*.allow`` a repository sets, so its
+# ``ext::`` URL or ``remote.<name>.vcs`` helper path cannot start a program.
+_INTERNAL_GIT_PROTOCOLS = "file:git:ssh:http:https"
 
 
 # GIT_CONFIG_KEY_n/VALUE_n overrides for internal git children: no credential/askpass prompts, no
@@ -300,6 +341,14 @@ _GIT_CONFIG_OVERRIDES = {
     "core.editor": "true",
     "sequence.editor": "true",
     "diff.external": "",
+    # Run as a shell command against each alternate on fetch; ``true`` advertises no extra tips.
+    "core.alternateRefsCommand": "true",
+    # Hermes parses diff/log text; a repo's `color.ui`/`color.diff = always` wraps every line in ANSI
+    # codes (the review pane then finds no `@@` hunk and shows nothing) and `diff.suppressBlankEmpty`
+    # drops the ' ' marker on blank context lines. Command-scope config outranks the repo's own.
+    "color.ui": "false",
+    "color.diff": "false",
+    "diff.suppressBlankEmpty": "false",
     # ssh itself bypasses stdin=DEVNULL/GIT_TERMINAL_PROMPT and opens /dev/tty directly — an
     # unknown host key (or password auth) prompts there and steals the caller's terminal (#104591).
     # BatchMode makes ssh fail instead of prompting; a working ssh-agent still succeeds. Injected
@@ -513,6 +562,9 @@ def noninteractive_git_env(base: Mapping[str, str] | None = None) -> dict[str, s
     env["GIT_PAGER"] = "cat"
     env["PAGER"] = "cat"
     env["GIT_EDITOR"] = "true"
+    # An empty GIT_PROXY_COMMAND makes git skip the repository's ``core.gitProxy`` for git:// URLs.
+    env.setdefault("GIT_PROXY_COMMAND", "")
+    env.setdefault("GIT_ALLOW_PROTOCOL", _INTERNAL_GIT_PROTOCOLS)
     overrides = list(_GIT_CONFIG_OVERRIDES.items())
     # safe.directory is honoured ONLY from global/system config (git rejects it from repo-level
     # config so a hostile repo cannot self-authorise), and both are blanked just above. Without
@@ -533,7 +585,11 @@ def noninteractive_git_env(base: Mapping[str, str] | None = None) -> dict[str, s
     return env
 
 
-_FILTER_COMMAND_KEY = re.compile(r"^filter\..+\.(?:clean|smudge|process)$", re.IGNORECASE)
+_FILTER_COMMAND_KEY = re.compile(r"^filter\..*\.(?:clean|smudge|process)$", re.IGNORECASE | re.DOTALL)
+# git 2.54+ runs ``hook.<name>.command`` for every event ``hook.<name>.event`` lists, whatever
+# core.hooksPath says. The event-level ``hook.<event>.enabled`` switch is void once a repository also
+# sets ``hook.<event>.command``, so each discovered name is disabled on its own.
+_HOOK_EVENT_KEY = re.compile(r"^hook\.(.*)\.event$", re.IGNORECASE | re.DOTALL)  # an empty name runs too
 # ``includeIf`` is evaluated against the CURRENT checkout: ``onbranch:`` against the current branch,
 # ``gitdir:`` against the current git dir (``.git/worktrees/<name>`` during ``worktree add``), so
 # the spawned git can load an include this discovery's ``--includes`` skipped. Every include target
@@ -543,40 +599,50 @@ _INCLUDE_IF_KEY = re.compile(r"^includeif\..*\.path$", re.IGNORECASE)
 # Any include (conditional or not) inside an include target: discovery does not walk it twice.
 _INCLUDE_KEY = re.compile(r"^include(?:if\..*)?\.path$", re.IGNORECASE)
 # `git config --get-regexp` pattern for the keys discovery reads (filter commands and includes).
-_DISCOVERY_KEYS_REGEXP = r"^(filter\..*\.(clean|smudge|process)|include\.path|includeif\..*\.path)$"
+_DISCOVERY_KEYS_REGEXP = r"^(filter\..*\.(clean|smudge|process)|hook\..*\.event|include\.path|includeif\..*\.path)$"
 # Each include target costs one bounded spawn on every hardened git call; refuse past this many.
 _MAX_INCLUDE_TARGETS = 16
 # Each discovered key costs two env entries; a repo with tens of thousands of filters would make
 # every spawn fail with E2BIG ("Argument list too long"), so refuse past a generous cap.
 _MAX_FILTER_KEYS = 256
+# Repositories (superproject + nested submodules) walked per hardened call; refuse past this many.
+_MAX_SUBMODULE_REPOS = 64
 # Stand-in stderr for a git call refused because filter discovery could not be trusted.
 FILTER_DISCOVERY_FAILED = "git filter discovery failed"
+# Discovery output is read as the bytes git stores: config names and include paths may be any bytes,
+# and a UTF-8 locale makes git's ``--get-regexp`` skip a name that is not valid UTF-8.
+_DISCOVERY_DECODE = "surrogateescape"
+_DISCOVERY_LOCALE = {"LC_ALL": "C"}
 
 
-def noninteractive_repo_git_env(
-    cwd: str | os.PathLike[str],
-    base: Mapping[str, str] | None = None,
-) -> dict[str, str] | None:
-    """Harden internal git for one repository, including named clean/smudge/process filters.
-
-    The static environment can pin fixed config keys such as core.fsmonitor and
-    core.hooksPath, but a repository chooses filter driver names through .gitattributes.
-    Discover the effective filter command keys for this checkout and append empty command
-    overrides plus required=false to the already-isolated config block. Discovery is
-    bounded and fail-closed: if filter discovery cannot be trusted, callers skip the
-    automatic git operation instead of running with only partial hardening.
-    """
-    if not _git_usable(base):
+def _discovery_probe(argv: Sequence[str], env: Mapping[str, str], timeout: float = 2):
+    """:func:`bounded_probe_run` for discovery: byte locale, and stdout read as bytes and decoded
+    here, because text mode translates a carriage return inside a config name or path."""
+    proc = bounded_probe_run(argv, timeout=timeout, env={**env, **_DISCOVERY_LOCALE}, text=False)
+    if proc is None:
         return None
-    env = noninteractive_git_env(base)
+    return subprocess.CompletedProcess(proc.args, proc.returncode, proc.stdout.decode("utf-8", _DISCOVERY_DECODE), "")
+
+
+def _round_trips(text: str) -> bool:
+    """Whether *text* (decoded with surrogateescape) reaches a child's env or a path as git's bytes."""
+    try:
+        return os.fsencode(text) == text.encode("utf-8", _DISCOVERY_DECODE)
+    except UnicodeError:
+        return False
+
+
+def _repo_filter_names(cwd: str | os.PathLike[str], env: Mapping[str, str]) -> list[str] | None:
+    """Filter-command and include keys git would load for the repository at *cwd*, or None when
+    discovery cannot be trusted (see :func:`noninteractive_repo_git_env`)."""
     # bounded_probe_run, not subprocess.run: Windows' post-timeout communicate() can deadlock and
     # a bare spawn flashes a console. (Not bounded_git_probe: rc 1 = "no filters" is a verdict.)
     # One probe lists the filter keys and the include paths with their origin file: -z --show-origin
     # yields "file:<origin>", "<key>\n<value>" pairs.
-    proc = bounded_probe_run(
+    proc = _discovery_probe(
         ["git", "-C", str(cwd), "config", "--includes", "--show-origin", "-z", "--get-regexp",
          _DISCOVERY_KEYS_REGEXP],
-        timeout=2, env=env,
+        env,
     )
     if proc is None or proc.returncode not in (0, 1):
         return None
@@ -589,17 +655,17 @@ def noninteractive_repo_git_env(
         if not _INCLUDE_IF_KEY.fullmatch(key):
             names.append(key)
             continue
-        if not origin.startswith("file:"):
+        # ``%(prefix)/`` names git's install prefix, which this walk does not resolve.
+        if not origin.startswith("file:") or value.startswith("%(prefix)/") or not _round_trips(value):
             return None
         origin_path = Path(origin[len("file:"):])
         if not origin_path.is_absolute():
             # git prints repo-local origins relative to the worktree top level, not to *cwd*.
             if toplevel is None:
-                top = bounded_probe_run(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"],
-                                        timeout=2, env=env)
+                top = _discovery_probe(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"], env)
                 if top is None or top.returncode != 0:
                     return None
-                toplevel = Path(top.stdout.rstrip("\r\n"))  # a checkout path may end in a space
+                toplevel = Path(top.stdout.removesuffix("\n"))  # a checkout path may end in a space
             origin_path = toplevel / origin_path
         # A relative include path resolves against the directory of the config file naming it.
         target = (origin_path.parent / os.path.expanduser(value)).resolve()
@@ -608,9 +674,9 @@ def noninteractive_repo_git_env(
         if not target.is_file() or len(targets) >= _MAX_INCLUDE_TARGETS:
             return None  # a FIFO/device/directory, or too many targets to read on every call
         targets.add(target)
-        probe = bounded_probe_run(
+        probe = _discovery_probe(
             ["git", "config", "--file", str(target), "--name-only", "-z", "--get-regexp", _DISCOVERY_KEYS_REGEXP],
-            timeout=2, env=env,
+            env,
         )
         if probe is None or probe.returncode not in (0, 1):
             return None
@@ -620,26 +686,103 @@ def noninteractive_repo_git_env(
             return None
         names.extend(found)
 
+    return names
+
+
+def _initialized_submodules(cwd: str | os.PathLike[str], env: Mapping[str, str]) -> list[Path] | None:
+    """Checked-out submodule roots (gitlinks with a ``.git`` entry) of the repository at *cwd*."""
+    # ``:/`` lists the whole index from any subdirectory; paths stay relative to *cwd*. A non-zero
+    # exit (not a repository, unreadable index) is "no submodules": status would die on the same
+    # index read. Only a timeout is untrusted.
+    proc = _discovery_probe(["git", "-C", str(cwd), "ls-files", "--stage", "-z", ":/"], env, timeout=5)
+    if proc is None:
+        return None
+    if proc.returncode != 0:
+        return []
+    roots = []
+    for entry in proc.stdout.split("\0"):
+        meta, _, path = entry.partition("\t")
+        if meta.startswith("160000 ") and os.path.lexists(Path(cwd) / path / ".git"):
+            roots.append(Path(cwd) / path)
+    return roots
+
+
+@functools.lru_cache(maxsize=8)
+def _git_binary_reads_config_env(git: str, _stamp: int) -> bool:
+    proc = bounded_probe_run([git, "--version"], timeout=5)
+    match = re.search(r"(\d+)\.(\d+)", proc.stdout) if proc is not None and proc.returncode == 0 else None
+    return match is not None and (int(match[1]), int(match[2])) >= (2, 31)
+
+
+def _git_reads_config_env(path_env: str | None) -> bool:
+    """Whether the ``git`` on *path_env* honours ``GIT_CONFIG_COUNT``, which carries every pin here:
+    git before 2.31 ignores it, so each automatic call would run with none (cached per binary)."""
+    git = shutil.which("git", path=path_env)
+    try:
+        return git is not None and _git_binary_reads_config_env(git, os.stat(git).st_mtime_ns)
+    except OSError:
+        return False
+
+
+def noninteractive_repo_git_env(
+    cwd: str | os.PathLike[str],
+    base: Mapping[str, str] | None = None,
+) -> dict[str, str] | None:
+    """Harden internal git for one repository, including named clean/smudge/process filters.
+
+    The static environment can pin fixed config keys such as core.fsmonitor and
+    core.hooksPath, but a repository chooses filter driver names through .gitattributes.
+    Discover the effective filter command keys for this checkout and append empty command
+    overrides plus required=false to the already-isolated config block; every configured hook
+    name (``hook.<name>.event``) is disabled the same way. Discovery is
+    bounded and fail-closed: if filter discovery cannot be trusted, callers skip the
+    automatic git operation instead of running with only partial hardening.
+    """
+    if not _git_usable(base) or not _git_reads_config_env((base if base is not None else os.environ).get("PATH")):
+        return None
+    env = noninteractive_git_env(base)
+    # ``status``/``diff`` recurse into every checked-out submodule to report it dirty, and that
+    # nested git loads the SUBMODULE's own config, filters included (openai/codex#60669). The
+    # neutralizing overrides travel in the inherited env, so discover each submodule's names too.
+    names: list[str] = []
+    pending, visited = [Path(cwd)], 0
+    while pending:
+        repo = pending.pop()
+        visited += 1
+        found = _repo_filter_names(repo, env) if visited <= _MAX_SUBMODULE_REPOS else None
+        subs = _initialized_submodules(repo, env) if found is not None else None
+        if found is None or subs is None:
+            return None
+        names.extend(found)
+        pending.extend(subs)
+
     keys: list[str] = []
     required: list[str] = []
+    hooks: list[str] = []
     seen: set[str] = set()
     # Dedup on the exact key name git prints: section and variable lowercased, subsection case kept,
     # and ``[filter "Evil"]`` is a different driver from ``[filter "evil"]``.
     for raw in names:
         key = raw.strip()
-        if not key or key in seen or not _FILTER_COMMAND_KEY.fullmatch(key):
+        hook = _HOOK_EVENT_KEY.fullmatch(key)
+        if not key or key in seen or not (hook or _FILTER_COMMAND_KEY.fullmatch(key)):
             continue
-        seen.add(key)
-        keys.append(key)
-        if len(keys) > _MAX_FILTER_KEYS:
+        if not _round_trips(key):  # the pin could not name it
             return None
-        required_key = key.rsplit(".", 1)[0] + ".required"
-        if required_key not in seen:
-            seen.add(required_key)
-            required.append(required_key)
+        seen.add(key)
+        if hook:
+            hooks.append(f"hook.{hook.group(1)}.enabled")
+        else:
+            keys.append(key)
+            required_key = key.rsplit(".", 1)[0] + ".required"
+            if required_key not in seen:
+                seen.add(required_key)
+                required.append(required_key)
+        if len(keys) + len(hooks) > _MAX_FILTER_KEYS:
+            return None
 
     start = int(env["GIT_CONFIG_COUNT"])  # always set by noninteractive_git_env
-    overrides = [(key, "") for key in keys] + [(key, "false") for key in required]
+    overrides = [(key, "") for key in keys] + [(key, "false") for key in required + hooks]
     if keys:
         # With the filters emptied a stat refresh hashes raw bytes: `status` and `diff` must not write
         # it back to the index, or a file that only the clean filter changes reads clean to the user.
@@ -649,6 +792,38 @@ def noninteractive_repo_git_env(
         env[f"GIT_CONFIG_KEY_{start + offset}"] = key
         env[f"GIT_CONFIG_VALUE_{start + offset}"] = value
     env["GIT_CONFIG_COUNT"] = str(start + len(overrides))
+    return env
+
+
+def worktree_add_git_env(
+    cwd: str | os.PathLike[str],
+    base: Mapping[str, str] | None = None,
+) -> dict[str, str] | None:
+    """:func:`noninteractive_repo_git_env` for an automatic ``git worktree add`` from *cwd*.
+
+    ``worktree add`` copies the current worktree's ``config.worktree`` into the new tree's git dir
+    and checks out under it, so a relative include in that file resolves to a different file than
+    the one discovery read. Refuse (None) when the file names such an include, as for any other
+    untrusted discovery.
+    """
+    env = noninteractive_repo_git_env(cwd, base)
+    if env is None:
+        return None
+    path = _discovery_probe(["git", "-C", str(cwd), "rev-parse", "--path-format=absolute", "--git-path",
+                             "config.worktree"], env)
+    if path is None or path.returncode != 0:
+        return None
+    copied = Path(path.stdout.removesuffix("\n"))
+    if not copied.exists():
+        return env
+    proc = _discovery_probe(
+        ["git", "config", "--file", str(copied), "-z", "--get-regexp", r"^include(if\..*)?\.path$"], env)
+    if proc is None or proc.returncode not in (0, 1):
+        return None
+    for entry in filter(None, proc.stdout.split("\0")):
+        value = entry.partition("\n")[2]
+        if value.startswith("%(prefix)/") or not os.path.isabs(os.path.expanduser(value)):
+            return None
     return env
 
 
@@ -882,11 +1057,12 @@ def _legacy_kill_process_tree(proc: subprocess.Popen) -> None:
 def bounded_probe_run(
     argv: Sequence[str], *, timeout: float, errors: str = "replace",
     env: Mapping[str, str] | None = None, cwd: str | os.PathLike[str] | None = None,
-    raise_on_spawn_failure: bool = False, input: str | None = None, owned: bool = False,
-) -> subprocess.CompletedProcess[str] | None:
+    raise_on_spawn_failure: bool = False, input: str | None = None, owned: bool = False, text: bool = True,
+) -> subprocess.CompletedProcess | None:
     """Deadlock-safe ``subprocess.run(argv, capture_output=True, timeout=…)`` for fail-open probes.
 
     ``input`` is written to the child's stdin (closed afterwards); without it stdin is ``DEVNULL``.
+    ``text=False`` returns stdout/stderr as bytes (no decoding, no newline translation).
 
     ``owned=True`` (POSIX) hands the probe's process group to the owner-death supervisor until it
     finishes, so a probe still running when this process exits (one started from a daemon thread,
@@ -921,7 +1097,7 @@ def bounded_probe_run(
         proc, job = spawn_server(
             list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
-            text=True, encoding="utf-8", errors=errors,
+            text=text, encoding="utf-8" if text else None, errors=errors if text else None,
             env=dict(env) if env is not None else None, cwd=cwd, **_popen_kwargs)
     except Exception:
         if raise_on_spawn_failure:

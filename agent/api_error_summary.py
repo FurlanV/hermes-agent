@@ -69,6 +69,11 @@ def _is_xai_entitlement_text(lower: str) -> bool:
     )
 
 
+def _redacted_head(text: str, limit: int) -> str:
+    """The first *limit* characters of *text*, masked before the cut: a key cut in half matches no pattern."""
+    return redact_sensitive_text(text)[:limit]
+
+
 def _http_prefix(error: Exception) -> str:
     status_code = getattr(error, "status_code", None)
     return f"HTTP {status_code}: " if status_code else ""
@@ -194,7 +199,7 @@ class ApiErrorSummaryMixin:
             return timeout_summary
 
         if is_provider_stream_parse_error(error):
-            return f"Malformed provider streaming response: {raw[:300]}"
+            return f"Malformed provider streaming response: {_redacted_head(raw, 300)}"
 
         prefix = _http_prefix(error)
         # Cloudflare / proxy HTML pages: grab the <title> (and Ray ID) for a clean summary
@@ -210,15 +215,15 @@ class ApiErrorSummaryMixin:
 
         # GeminiAPIError already composes a clean one-liner with guidance; don't re-extract the raw body.
         if type(error).__name__ == "GeminiAPIError":
-            return redact_sensitive_text(raw[:1000])
+            return _redacted_head(raw, 1000)
 
         # JSON body errors from OpenAI/Anthropic SDKs
         body = getattr(error, "body", None)
         if isinstance(body, dict):
             msg = body.get("error", {}).get("message") if isinstance(body.get("error"), dict) else body.get("message")
             if msg:
-                msg = ApiErrorSummaryMixin._coerce_api_error_detail(msg)
-                return ApiErrorSummaryMixin._decorate_xai_entitlement_error(f"{prefix}{msg[:300]}")
+                msg = _redacted_head(ApiErrorSummaryMixin._coerce_api_error_detail(msg), 300)
+                return ApiErrorSummaryMixin._decorate_xai_entitlement_error(f"{prefix}{msg}")
 
         # SDK may leave body empty while httpx has the payload. Redact: the body is attacker-influenced
         # and may echo Authorization / x-api-key / request JSON.
@@ -239,13 +244,13 @@ class ApiErrorSummaryMixin:
                 if isinstance(payload, dict):
                     err = payload.get("error")
                     if isinstance(err, dict) and err.get("message"):
-                        return redact_sensitive_text(f"{prefix}{str(err['message'])[:300]}")
+                        return f"{prefix}{_redacted_head(str(err['message']), 300)}"
                     if payload.get("message"):
-                        return redact_sensitive_text(f"{prefix}{str(payload['message'])[:300]}")
-                return redact_sensitive_text(f"{prefix}{snippet[:300]}")
+                        return f"{prefix}{_redacted_head(str(payload['message']), 300)}"
+                return f"{prefix}{_redacted_head(snippet, 300)}"
 
         # Fallback: truncate the raw string but give more room than 200 chars
-        return ApiErrorSummaryMixin._decorate_xai_entitlement_error(f"{prefix}{raw[:500]}")
+        return ApiErrorSummaryMixin._decorate_xai_entitlement_error(f"{prefix}{_redacted_head(raw, 500)}")
 
     def _mask_api_key_for_logs(self, key: Any) -> Optional[str]:
         # Azure Foundry Entra ID bearer providers are callables — never invoke them in log
@@ -265,7 +270,7 @@ class ApiErrorSummaryMixin:
         # HTML content is common with CloudFlare and gateway error pages
         if error_msg.strip().startswith('<!DOCTYPE html') or '<html' in error_msg:
             return "Service temporarily unavailable (HTML error page returned)"
-        cleaned = ' '.join(error_msg.split())
+        cleaned = redact_sensitive_text(' '.join(error_msg.split()))  # before the cut, as in _redacted_head
         if len(cleaned) > 150:
             cleaned = cleaned[:150] + "..."
         return cleaned

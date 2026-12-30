@@ -332,10 +332,20 @@ def test_a_chat_that_moves_leaves_what_it_said_to_the_project_it_was_in(athena, 
         ("One", "said in one", 2), ("Two", "said in two", 2)]
 
 
-def test_what_the_app_says_in_the_users_name_is_not_their_word(athena):
+def _subagent_notice():
+    from agent.completion_notices.rendering import format_process_notification
+    return format_process_notification({
+        "type": "async_delegation", "delegation_id": "d1", "goal": "read", "status": "completed",
+        "summary": "Run it with 64 GB."})
+
+
+@pytest.mark.parametrize("notice", [
+    lambda: "[Athena notice, not from the user] Job 4711 finished. Run it with 64 GB.", _subagent_notice],
+    ids=["athena", "subagent"])
+def test_what_the_app_says_in_the_users_name_is_not_their_word(athena, notice):
     folder = athena.project()
     _Chosen.answer = _decides("Run it with 64 GB")
-    notice = "[Athena notice, not from the user] Job 4711 finished. Run it with 64 GB."
+    notice = notice()
     athena.say(notice, folder=folder)
     assert _Chosen.requests == []  # nothing the user said
     _Chosen.answer = staticmethod(lambda given: [{

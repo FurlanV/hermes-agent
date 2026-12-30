@@ -24,6 +24,8 @@
  * stringified and is free to import.
  */
 
+import { secretKit } from '../preview-secret'
+
 import { identityKit } from './identity'
 import type { IdentityKit } from './identity'
 import { namingKit } from './naming'
@@ -60,7 +62,7 @@ export interface ActKit {
 /** Assemble the kits for one document. Used in-process; the guest page gets
  *  the same three factories through `actEngineSource`. */
 export function buildActKit(doc: Document): ActKit {
-  const naming = namingKit(doc)
+  const naming = namingKit(doc, secretKit())
 
   return { identity: identityKit(naming), naming, visibility: visibilityKit(doc, doc.defaultView) }
 }
@@ -78,7 +80,7 @@ export function actInPageCore(
   action: PreviewActAction,
   kit: ActKit
 ): PreviewActResult {
-  const { anchorOf, labelOf, selectorFor, stableOf, valueOf } = kit.naming
+  const { anchorOf, hide, labelOf, selectorFor, stableOf, valueOf } = kit.naming
   const { affinity, coin, shifted } = kit.identity
   const { onScreen, visible } = kit.visibility
 
@@ -419,8 +421,8 @@ export function actInPageCore(
 
   const answer = (result: PreviewActResult): PreviewActResult => ({
     ...result,
-    title: doc.title || '',
-    url: doc.location ? doc.location.href : ''
+    title: hide(doc.title || ''),
+    url: hide(doc.location ? doc.location.href : '')
   })
 
   const fail = (error: string) => answer({ error, success: false })
@@ -660,14 +662,14 @@ export function actInPageCore(
 
 /** The engine as one injectable expression: `function (doc, holder, action)`.
  *
- *  The four factories are stringified together so the core's `kit` is built
+ *  The five factories are stringified together so the core's `kit` is built
  *  inside the guest page, out of sources that travelled with it. This is the
  *  ONLY supported way to get the engine's source — taking `.toString()` of any
  *  one piece yields a function whose helpers are not defined, which fails at
  *  call time rather than at injection. */
 export function actEngineSource(): string {
   return `(function (doc, holder, action) {
-  var naming = (${namingKit.toString()})(doc);
+  var naming = (${namingKit.toString()})(doc, (${secretKit.toString()})());
   var kit = {
     naming: naming,
     identity: (${identityKit.toString()})(naming),

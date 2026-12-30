@@ -1,7 +1,7 @@
 """Athena folders (F18 slice 10): the text of a managed folder's ``.hermes.md`` and how it is written.
 
 Every check of "hermes loads it" goes through hermes's own reader, ``agent.prompt_builder.build_context_files_prompt``,
-which runs hermes's own scan (``tools.threat_patterns``): no copy of its patterns is kept here.
+which runs hermes's own scan (``approval.threat_patterns``): no copy of its patterns is kept here.
 """
 
 from __future__ import annotations

@@ -329,6 +329,10 @@ function messageReactions(metadata: SessionMessage['display_metadata']): Message
   )
 }
 
+// agent/completion_notices/rendering.py::_frame_subagent_text: a tag, one boundary paragraph for the
+// model, a blank line, the child's text. The producer defangs the tag inside that text.
+const SUBAGENT_FRAME_RE = /<subagent_result>\n[^\n]*\n\n([\s\S]*?)\n<\/subagent_result>/g
+
 // Only parse producer-owned boundaries, never render the model's task preamble.
 // Older backends can persist an unwrapped result rather than an envelope.
 function asyncResultBody(content: string): string | undefined {
@@ -356,7 +360,10 @@ function asyncResultBody(content: string): string | undefined {
         const output = body.startsWith('Cron job ') ? body.match(/^--- JOB OUTPUT ---\r?\n/m) : null
         const result = output ? body.slice(output.index! + output[0].length) : body
 
-        return result.replace(/\nFull live transcript \(complete tool\/assistant trace\): [^\n]*\n*$/, '').trim()
+        return result
+          .replace(/\nFull live transcript \(complete tool\/assistant trace\): [^\n]*\n*$/, '')
+          .replace(SUBAGENT_FRAME_RE, (_frame, report: string) => report)
+          .trim()
       })
       .filter(Boolean)
       .join('\n\n') || undefined

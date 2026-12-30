@@ -14,6 +14,8 @@ import {
 } from '../../shared/src/data-url-read-max'
 
 import { brandText } from './athena/brand-text'
+import { directoryExists, fileExists } from './fs-probes'
+import { isNetworkShare } from './network-share'
 
 const DEFAULT_FETCH_TIMEOUT_MS = 30_000
 // Remote file.attach sends one base64 JSON-RPC frame. Cap the dedicated attach
@@ -348,6 +350,11 @@ function setSensitiveHermesHome(hermesHome: null | string | undefined) {
   hermesHomes = [...new Set(homes)]
 }
 
+/** The Hermes homes registered with `setSensitiveHermesHome` (given spelling and realpath). */
+function sensitiveHermesHomes(): readonly string[] {
+  return hermesHomes
+}
+
 function realpathOrNull(filePath: string): null | string {
   try {
     return fs.realpathSync.native(filePath)
@@ -424,9 +431,27 @@ function hermesCredentialStoreReason(normalized: string): null | string {
     : null
 }
 
-function sensitiveFileBlockReason(filePath) {
+// Windows opens `name.`, `name ` and `name::$DATA` as `name`, in folder names too.
+// Elsewhere each is a file of its own, so the fold is for Windows only.
+function foldWindowsNameSpellings(normalized: string): string {
+  return normalized
+    .split('/')
+    .map(part =>
+      part === '.' || part === '..' || /^[a-z]:$/.test(part) ? part : part.replace(/:.*$/, '').replace(/[. ]+$/, '')
+    )
+    .join('/')
+}
+
+function sensitiveFileBlockReason(filePath, platform: NodeJS.Platform = process.platform) {
   const normalized = normalizeSensitivePath(filePath)
 
+  return (
+    sensitiveNameReason(normalized) ??
+    (platform === 'win32' ? sensitiveNameReason(foldWindowsNameSpellings(normalized)) : null)
+  )
+}
+
+function sensitiveNameReason(normalized: string): null | string {
   const basename = path.basename(normalized)
   const ext = path.extname(basename)
 
@@ -640,6 +665,73 @@ function homeRelativeAttachmentCandidates(raw, home, hermesHome) {
   return [path.join(home, normalized), path.join(hermesHome, 'attachments', path.basename(normalized))]
 }
 
+/** Markdown hrefs must percent-encode spaces (`/my%20notes/x.md`), but the
+ *  on-disk path is the decoded form. When the raw path misses, retry decoded
+ *  so chat links to paths with spaces still open in the preview rail. */
+function decodedPathIfMissing(resolvedPath: string): null | string {
+  if (!/%[0-9a-fA-F]{2}/.test(resolvedPath)) {
+    return null
+  }
+
+  let decoded
+
+  try {
+    decoded = decodeURIComponent(resolvedPath)
+  } catch {
+    return null
+  }
+
+  return decoded !== resolvedPath ? decoded : null
+}
+
+function rejectNetworkShare(resolvedPath: string, purpose: string): void {
+  if (isNetworkShare(resolvedPath)) {
+    throw ipcPathError('network-share', `${purpose} blocked: the file is on a network share. Open it to read it.`)
+  }
+}
+
+/**
+ * The file or folder a preview target names. Checked before the first look at the disk: a card is
+ * drawn without a click, and looking at a share contacts its server. `opened`: the user asked.
+ */
+function resolvePreviewFilePath(
+  raw: string,
+  target: string,
+  options: { baseDir: string; hermesHome: string; home: string; opened: boolean }
+): string {
+  const { baseDir, hermesHome, home, opened } = options
+  const exists = (file: string) => (opened || !isNetworkShare(file)) && (fileExists(file) || directoryExists(file))
+  const resolved = resolveRequestedPathForIpc(target, { baseDir, purpose: 'Preview target' })
+
+  if (!opened) {
+    rejectNetworkShare(resolved, 'Preview target')
+  }
+
+  if (exists(resolved)) {
+    return resolved
+  }
+
+  // Attachment references stored in chat history are frequently HOME-relative
+  // (e.g. "AppData/Local/hermes/attachments/foo.xlsx" on Windows, or
+  // ".hermes/attachments/foo.xlsx" elsewhere) rather than relative to the
+  // agent's working directory. The primary resolution above only tries
+  // `baseDir` (the working dir), so such a ref never exists there and the
+  // preview/download 404s even though the file is present on disk (#115609).
+  const attachment = homeRelativeAttachmentCandidates(raw, home, hermesHome).find(
+    candidate => (opened || !isNetworkShare(candidate)) && fileExists(candidate)
+  )
+
+  if (attachment) {
+    return attachment
+  }
+
+  // When the encoded path misses, retry the decoded form (#102782), before the
+  // caller tells a folder from a missing file.
+  const decoded = decodedPathIfMissing(resolved)
+
+  return decoded && exists(decoded) ? decoded : resolved
+}
+
 async function statForIpc(fsImpl: { promises: { stat: typeof fs.promises.stat } }, resolvedPath, purpose, typeLabel) {
   try {
     return await fsImpl.promises.stat(resolvedPath)
@@ -714,11 +806,17 @@ async function resolveReadableFileForIpc(
     fs?: typeof fs
     blockSensitive?: boolean
     maxBytes?: number
+    /** The user asked for this file, so it may be read from a network share. */
+    opened?: boolean
   } = {}
 ) {
   const purpose = String(options.purpose || 'File read')
   const fsImpl = options.fs || fs
   const resolvedPath = resolveRequestedPathForIpc(filePath, { baseDir: options.baseDir, purpose })
+
+  if (!options.opened) {
+    rejectNetworkShare(resolvedPath, purpose)
+  }
 
   if (options.blockSensitive !== false) {
     rejectSensitiveFilePath(resolvedPath, purpose)
@@ -764,6 +862,7 @@ async function readFileDataUrlForIpc(
     blockSensitive?: boolean
     maxBytes?: number
     mimeType: string
+    opened?: boolean
   }
 ): Promise<string> {
   const fsImpl = options.fs || fs
@@ -826,6 +925,7 @@ export {
   rejectUnsafePathSyntax,
   resolveDirectoryForIpc,
   resolvePersistedRemoteToken,
+  resolvePreviewFilePath,
   resolveReadableFileForIpc,
   resolveRemoteTokenPlainText,
   resolveRequestedPathForIpc,
@@ -833,6 +933,7 @@ export {
   SAFE_STORAGE_ENCODING,
   SECRET_FILE_MODE,
   sensitiveFileBlockReason,
+  sensitiveHermesHomes,
   setSensitiveHermesHome,
   TEXT_PREVIEW_SOURCE_MAX_BYTES,
   tightenSecretFileMode,

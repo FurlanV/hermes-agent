@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { toChatMessages } from '@/lib/chat-messages/hydration'
 import { toRuntimeMessage } from '@/lib/chat-runtime'
 
+import notices from '../../../../tests/fixtures/subagent_notices.json'
+
 const report = '# Report\n\n**Conclusion:** ready\n\n| Task | Status |\n|---|---|\n| probe | ok |'
 
 const envelope = (body: string) =>
@@ -35,6 +37,12 @@ describe('async report hydration', () => {
       expect(message.content).toEqual([{ type: 'text', text: '1 background agent finished' }])
       expect(message.metadata.custom.asyncResult).toBe(report)
     }
+  })
+
+  // The engine test (tests/tools/test_async_delegation.py) checks that it still writes these very texts.
+  it.each(notices)('shows the report without the frame the model reads: $name', ({ notice, shown }) => {
+    expect(notice).toContain('<subagent_result>')
+    expect(hydrate(notice).metadata.custom.asyncResult).toBe(shown)
   })
 
   it('separates batch result blocks without leaking preambles or transcript plumbing', () => {

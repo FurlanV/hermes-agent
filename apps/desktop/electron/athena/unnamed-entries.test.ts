@@ -58,7 +58,7 @@ describe('every Desktop entry is named by a feature row or left open on purpose'
   })
 
   test("the commands that start turns with no person present are open on the owner's decision", () => {
-    for (const key of ['slash:loop', 'slash:heartbeat', 'slash:goal']) {
+    for (const key of ['slash:loop', 'slash:goal']) {
       expect(open.entries[key], key).toBe('p22-d3-d5')
     }
   })

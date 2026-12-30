@@ -90,6 +90,13 @@ def loopback_request_kwargs(url: str) -> dict:
     return {"proxies": {"http": None, "https": None}} if is_loopback_host(split_host_port(url)[0]) else {}
 
 
+def loopback_httpx_kwargs(url: str) -> dict:
+    """``httpx.Client`` kwargs for a request that may carry a token: ``{"trust_env": False}`` when
+    ``url`` targets loopback, so the token goes to the local server and never to the env or macOS
+    system proxy, else ``{}``."""
+    return {"trust_env": False} if is_loopback_host(split_host_port(url)[0]) else {}
+
+
 def add_loopback_no_proxy(env: dict) -> dict:
     """Append the loopback hosts to ``NO_PROXY`` / ``no_proxy`` in ``env`` (both casings),
     keeping every operator-provided entry; returns ``env``. An operator ``*`` (bypass everything)

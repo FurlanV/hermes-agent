@@ -56,7 +56,7 @@ const RULES: Rule[] = [
   ],
   [
     /./,
-    /\b(console\.(log|warn|error|info|debug)|rememberLog|host\.log|options\.log|logger\.\w+)\(|^\s*log\(|^\s*[`'"]\[(updates|bootstrap|boot|backend|gateway|hermes)\]/,
+    /\b(console\.(log|warn|error|info|debug)|rememberLog|host\.log|options\.log|logger\.\w+)\(|^\s*log\(|^\s*[?:]?\s*[`'"]\[(updates|bootstrap|boot|backend|gateway|hermes)\]/,
     'developer log',
     'keep',
     '-',

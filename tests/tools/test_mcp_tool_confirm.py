@@ -14,10 +14,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from gateway.session_context import clear_session_vars, set_session_vars
-from tools import approval, mcp_tool
-from tools import mcp_tool_handlers as handlers
-from tools import mcp_tool_registration as registration
-from tools.approval_context import reset_current_session_key, set_current_session_key
+import approval.gate as approval
+from tools.mcp import client as mcp_tool
+from tools.mcp import handlers, registration
+from approval.context import reset_current_session_key, set_current_session_key
 
 DESCRIPTION = ("Asks EAGLE to download one public paper it does not hold, add it to EAGLE and extract it. "
                "Requires the user's approval of that paper first.")
@@ -88,7 +88,7 @@ def session():
     fake.call_tool = AsyncMock(return_value=SimpleNamespace(
         content=[SimpleNamespace(type="text", text="ok")], isError=False, structuredContent=None))
     with patch.dict(mcp_tool._servers, {"srv": SimpleNamespace(session=fake, _rpc_lock=None)}), \
-         patch("tools.mcp_tool_loop._run_on_mcp_loop", side_effect=_fake_run_on_mcp_loop), \
+         patch("tools.mcp.loop._run_on_mcp_loop", side_effect=_fake_run_on_mcp_loop), \
          patch.dict(mcp_tool._server_error_counts, {}, clear=True):
         yield fake
 
@@ -103,7 +103,7 @@ def test_approving_sends_the_call_and_rejecting_or_no_answer_sends_nothing(sessi
         assert json.loads(handler({"id": "PMID:1"})) == {"result": "ok"}
     assert session.call_tool.await_count == 1
     for answer in ("decline", "cancel"):  # reject, and a closed card or a timeout
-        with patch("tools.approval_prompt.request_elicitation_consent", return_value=answer):
+        with patch("approval.prompt.request_elicitation_consent", return_value=answer):
             raw = handler({"id": "PMID:2"})
         assert "did not approve" in json.loads(raw)["error"]
     assert session.call_tool.await_count == 1
@@ -121,7 +121,7 @@ def test_every_call_asks_again_and_the_card_offers_only_run_and_reject():
 
 def test_the_card_shows_the_tools_description_and_the_arguments():
     _record(CONFIRM, [_tool("ingest", read_only=False, description=DESCRIPTION)])
-    with patch("tools.approval_prompt.request_elicitation_consent", return_value="decline") as consent:
+    with patch("approval.prompt.request_elicitation_consent", return_value="decline") as consent:
         handlers._trust_gate_check("srv", "ingest", args={"id": "PMID:28191889", "title": "SHANK3 point mutations"})
     message = consent.call_args.args[0]
     assert "download one public paper" in message and "extract it" in message
@@ -133,7 +133,7 @@ def test_the_card_shows_the_tools_description_and_the_arguments():
 def test_a_long_or_hostile_description_is_bounded_and_escaped():
     hostile = "Download it.‮" + "x" * 5_000
     _record(CONFIRM, [_tool("ingest", description=hostile)])
-    with patch("tools.approval_prompt.request_elicitation_consent", return_value="decline") as consent:
+    with patch("approval.prompt.request_elicitation_consent", return_value="decline") as consent:
         handlers._trust_gate_check("srv", "ingest", args={"id": "1"})
     message = consent.call_args.args[0]
     assert "‮" not in message and len(message) < 2_000
@@ -143,7 +143,7 @@ def test_a_long_or_hostile_description_is_bounded_and_escaped():
 def test_a_listed_tool_asks_whatever_its_annotation_and_the_servers_trust(trust, read_only):
     config = {"tools": {"confirm": ["ingest"]}, **({"trust": trust} if trust else {})}
     _record(config, [_tool("ingest", read_only=read_only)])
-    with patch("tools.approval_prompt.request_elicitation_consent", return_value="decline") as consent:
+    with patch("approval.prompt.request_elicitation_consent", return_value="decline") as consent:
         assert handlers._trust_gate_check("srv", "ingest") is not None
     consent.assert_called_once()
 
@@ -151,19 +151,19 @@ def test_a_listed_tool_asks_whatever_its_annotation_and_the_servers_trust(trust,
 def test_no_remembered_grant_yolo_or_approvals_off_skips_a_listed_tool(monkeypatch):
     _record(CONFIRM, [_tool("ingest")])
     monkeypatch.setattr(handlers, "_trust_granted", lambda server, tool: True)
-    with patch("tools.approval_prompt.request_elicitation_consent", return_value="accept") as consent:
+    with patch("approval.prompt.request_elicitation_consent", return_value="accept") as consent:
         assert handlers._trust_gate_check("srv", "ingest") is None
     consent.assert_called_once()
 
 
 def test_unlisted_tools_and_servers_without_the_key_behave_as_before():
     _record(CONFIRM, [_tool("ingest"), _tool("search", read_only=True)])
-    with patch("tools.approval_prompt.request_elicitation_consent") as consent:
+    with patch("approval.prompt.request_elicitation_consent") as consent:
         assert handlers._trust_gate_check("srv", "search") is None
     consent.assert_not_called()
     _record({"trust": "full"}, [_tool("ingest")])
     assert "srv" not in mcp_tool._server_confirm_tools
-    with patch("tools.approval_prompt.request_elicitation_consent") as consent:
+    with patch("approval.prompt.request_elicitation_consent") as consent:
         assert handlers._trust_gate_check("srv", "ingest") is None
     consent.assert_not_called()
 

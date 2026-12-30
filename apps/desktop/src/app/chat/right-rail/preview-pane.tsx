@@ -17,6 +17,7 @@ import { guardGuestPointers } from '@/lib/guest-pointer-guard'
 import { hostHas } from '@/lib/host-capabilities'
 import { isLoopbackPreviewUrl, openPreviewTargetInBrowser, remoteHtmlPreviewDocument } from '@/lib/local-preview'
 import { isRemoteGateway } from '@/lib/media'
+import { opened } from '@/lib/network-share'
 import {
   addAnnotatePin,
   beginAnnotateMode,
@@ -29,6 +30,7 @@ import {
 } from '@/lib/preview-annotate'
 import { handoffPreviewAnnotateStack } from '@/lib/preview-annotate/handoff'
 import { admitPreviewExternalUrl, PREVIEW_EXTERNAL_CHANNEL } from '@/lib/preview-external'
+import { pageReadSource } from '@/lib/preview-page-read'
 import { reachablePreviewUrl } from '@/lib/preview-reach'
 import { rafCoalesce } from '@/lib/raf-coalesce'
 import { cn } from '@/lib/utils'
@@ -79,7 +81,7 @@ import { LocalFilePreview, PreviewEmptyState, PreviewModeSwitcher } from './prev
 import { usePreviewGuestOffscreen } from './preview-guest-offscreen'
 import { type PreviewInputEvent } from './preview-input'
 import { PREVIEW_BROWSER_ATTR, registerPreviewNav } from './preview-nav'
-import { registerPreviewPageReader } from './preview-reader'
+import { type PreviewPage, registerPreviewPageReader } from './preview-reader'
 import { watchPreviewDocumentLifecycle } from './preview-script-runner'
 import { RealProfileConsentDialog } from './real-profile-consent-dialog'
 
@@ -872,15 +874,12 @@ export function PreviewPane({
         throw new Error('preview webview is not ready')
       }
 
-      const text = await withPreviewDeadline(
-        signal => runPreviewGuestScript(webview, 'document.body ? document.body.innerText : ""', signal),
+      const page = await withPreviewDeadline(
+        signal => runPreviewGuestScript(webview, pageReadSource(), signal),
         lifetime.signal
       )
 
-      return {
-        text: typeof text === 'string' ? text : '',
-        ...guestPage(webview)
-      }
+      return page as PreviewPage
     })
 
     return () => {
@@ -1044,7 +1043,7 @@ export function PreviewPane({
     })
 
     void window.hermesDesktop
-      .watchPreviewFile(target.url)
+      .watchPreviewFile(target.url, ...opened())
       .then(watch => {
         // The file was already gone when the watch was requested (a restored
         // tab probing a deleted path): structured data, not a rejection. The

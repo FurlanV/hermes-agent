@@ -151,8 +151,11 @@ unpacked zip, not an MSIX).
   contributes `splash.tsx` to `chat.empty` with the lowest order, so cards
   other plugins add to that area, such as the Athena sign-in card, render
   below it. The thread shows the `chat.empty` slot on a fresh draft too, in
-  place of core's "HERMES AGENT" intro; the Intro Splash toggle in Settings
-  still turns it off.
+  place of core's intro and its wing; the Intro Splash toggle in Settings
+  still turns it off. A stock build keeps core's, and the plugin adds nothing.
+- `boot-mark.ts` draws the wordmark and the name on the page shown when the
+  window cannot load (`src/lib/boot-failure.ts`), where a stock build has the
+  wing. Everything in it is inline: the app's files may be what failed.
 
 ## SickKids instead of Nous Research
 
@@ -219,7 +222,7 @@ Keep the diff to these, plus this folder (D05 › Upstream files touched).
 | `index.html`                                                                                                                   | Title, `theme-color`, pre-paint fallback colours                                                                                                                                                                  |
 | `src/themes/presets.ts`                                                                                                        | Register the `athena` skin; `DEFAULT_SKIN_NAME = 'athena'`                                                                                                                                                        |
 | `src/themes/{backend-sync,classic-skin,persist-accent}.test.*`                                                                 | Read the default skin from `DEFAULT_SKIN_NAME` instead of hard-coding `'nous'`                                                                                                                                    |
-| `src/components/assistant-ui/thread/index.tsx`                                                                                 | Fresh draft shows the `chat.empty` slot (the Athena splash) instead of core's intro. Not in D05's list: `chat.empty` only mounts for existing sessions, so the splash could not reach the launch screen otherwise |
+| `src/components/assistant-ui/thread/index.tsx`                                                                                 | Fresh draft shows the `chat.empty` slot (the Athena splash) instead of core's intro, in the Athena build only. Not in D05's list: `chat.empty` only mounts for existing sessions, so the splash could not reach the launch screen otherwise |
 | `src/plugins/athena-brand/plugin.tsx`                                                                                          | New: one-line re-export that joins the bundled-plugin glob                                                                                                                                                        |
 | `product-identity.d.cts`                                                                                                       | Optional `copyright` field (Athena variant only)                                                                                                                                                                  |
 | `package.json`                                                                                                                 | `author: "SickKids"`, `copyright` crediting Hermes Agent (MIT)                                                                                                                                                    |
@@ -1187,10 +1190,13 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
 | `src/app/settings/constants.ts`                                             | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
 | `src/app/settings/model-settings.tsx`                                       | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
 | `src/components/assistant-ui/thread/message-reactions.tsx`                  | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/components/assistant-ui/thread/index.tsx`                              | Asks `athenaBrandActive` on a fresh draft: the splash in the Athena build, core's intro in a stock one (P23)                                                                           |
 | `src/components/assistant-ui/thread/status.tsx`                             | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
 | `src/components/chat/intro.tsx`                                             | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/components/chat/wing.tsx`                                              | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05; added with the v0.23.6 upgrade, P23)                                                                       |
 | `src/contrib/runtime-loader.ts`                                             | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
-| `src/lib/boot-failure.ts`                                                   | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
+| `src/lib/boot-failure.ts`                                                   | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05); draws `athenaBootMark` (`src/athena/boot-mark.ts`) in place of the wing (P23)                             |
+| `src/lib/mcp-dashboard-oauth.ts`                                            | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05; added with the v0.23.6 upgrade, P23)                                                                       |
 | `src/lib/commit-changelog.ts`                                               | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
 | `src/lib/error-surface.ts`                                                  | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
 | `src/plugins/kanban/transfer.ts`                                            | Lines that say Hermes to the user are wrapped in `brandText` (F14 slice 05)                                                                                                            |
@@ -1235,6 +1241,7 @@ Keep the F14 diff to these, plus `src/athena/**` and `electron/athena/**`.
 | `electron/windows-hermes-path.ts`                                           | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
 | `electron/windows-remote-lifecycle.ts`                                      | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06)                                                                 |
 | `electron/appimage-payload.ts`                                              | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10)                            |
+| `electron/updater/appimage.ts`                                              | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.6 upgrade, P23)                            |
 | `electron/profile-backend-confirm.ts`                                       | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10)                            |
 | `electron/profile-runs-elsewhere.ts`                                        | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14 slice 06; added with the v0.23.4 upgrade, P10)                            |
 | `electron/connection-registry.ts`                                           | Lines that say Hermes to the user are wrapped in the main `brandText` (`electron/athena/brand-text.ts`) (F14, the names decided on 2026-12-07)                                         |
@@ -2943,7 +2950,7 @@ interface "folder" is only the folder on disk.
   (hermes's `search_files` skips hidden directories). PDFs go to
   `firecrawl-anydoc` (never `ocr="hosted"`); when it refuses a PDF (a page
   it takes for a scan, often wrongly), each page's text is taken with
-  `pypdf` (decision 12; `pypdf==6.21.4` is now a core dependency of the
+  `pypdf` (decision 12; `pypdf==7.2.0` is now a core dependency of the
   fork, so every Payload has it). Other formats go through hermes's
   `extract_document_bytes`. `.csv`, `.txt` and other text files get no
   copy. Removing a file removes its copy. What is known about each copy
@@ -4116,3 +4123,61 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `src/app/session/hooks/use-background-queue-drain.ts`, `src/store/dead-session-prune.ts` | A project page's draft key is not a chat (slice 23) |
 | `agent/system_prompt.py` (repo root) | `_context_files_part` adds `project_prompt(cwd)` (slice 32) |
 | `apps/shared/src/gateway-contract.generated.ts`, `apps/shared/src/gateway-contract.openrpc.json`, `tests/hermes_cli/serve_handler_ledger.json`, `website/docs/developer-guide/programmatic-integration.md` (repo root) | Generated again for `folders.check` and the new parameters (slice 32), and for `overview.*` (slice 28) |
+
+## Upstream fixes ahead of their release (P23)
+
+The upgrade to `v0.23.6` carries security fixes that upstream made later, some on its main branch only. They are not
+Athena's changes, but they differ from the base plus the release, so they are listed here. The second column is the
+subject of the commit, whose body names the upstream commits. Drop a row when the fork's release has the fix; if it
+does not have it, the merge must keep the fork's side.
+
+### Upstream files touched (P23)
+
+| File | Change |
+|---|---|
+| `src/app/chat/sidebar/nav-items.tsx` | Artifacts shows in both modes (F36). The rows were in `sidebar/index.tsx` before `v0.23.6` |
+| `src/app/contrib/hooks/use-first-run-onboarding.ts` | The `dialog:onboarding` gate (S109, F02). The hook was in `wiring.tsx` before `v0.23.6` |
+| `src/app/session/hooks/use-model-controls.test.tsx` | The fork's three tests for the pill of an open chat go: `v0.23.6` has the fix and its own tests |
+| `src/lib/execution-authority.test.ts` | A comment no longer names the fork's `publish_idle_info`, which is gone |
+| `ENGINEERING.md` | "keep web security on in every web view" |
+| `electron/external-terminal.test.ts`, `electron/external-terminal.ts` | "keep Open in Terminal values out of the launcher's commands" |
+| `electron/git-repo-programs.ts`, `electron/git-review-ops.test.ts`, `electron/git-review-ops.ts`, `electron/no-console-git.test.ts`, `electron/no-console-git.ts` | "run no program that a project folder names" |
+| `electron/hardening.test.ts` | "refuse a protected file under another Windows spelling" |
+| `electron/local-filesystem-path.test.ts`, `electron/local-filesystem-path.ts` | "show a launchable file from a chat link instead of running it" |
+| `electron/network-share.test.ts`, `electron/network-share.ts`, `src/app/chat/right-rail/preview-file.tsx`, `src/app/right-sidebar/files/ipc.ts`, `src/app/session/hooks/use-preview-routing.ts`, `src/app/session/hooks/use-prompt-actions/upload-server-image.ts`, `src/app/session/hooks/use-prompt-actions/utils.ts`, `src/components/chat/preview-attachment.tsx`, `src/global.d.ts`, `src/lib/desktop-fs.ts`, `src/lib/local-preview.ts`, `src/lib/media.ts`, `src/lib/network-share.test.tsx`, `src/lib/network-share.ts` | "contact no network share when a reply is drawn" |
+| `electron/preview-file-scope.test.ts`, `electron/preview-file-scope.ts`, `src/lib/path-compare.ts` | "keep local HTML previews inside their folder" |
+| `src/app/chat/right-rail/preview-pane.tsx` | "contact no network share when a reply is drawn"; "blank a typed password wherever a preview repeats it" |
+| `src/app/chat/right-rail/preview-reader.ts`, `src/app/chat/right-rail/preview-tour.ts`, `src/lib/preview-page-read.test.ts`, `src/lib/preview-page-read.ts` | "blank a typed password wherever a preview repeats it" |
+| `src/components/assistant-ui/inline-preview-directive.frame.test.tsx`, `src/components/assistant-ui/inline-preview-directive.tsx` | "keep local HTML previews inside their folder"; "take preview messages only from their own frame" |
+| `src/components/assistant-ui/markdown-text.overflow.test.tsx` | "update parse5 to 8.1.1 for the Desktop's Markdown" |
+| `src/components/chat/compact-markdown.test.tsx`, `src/components/chat/compact-markdown.tsx`, `src/components/ui/preview-document-frame.tsx` | "take preview messages only from their own frame" |
+| `src/lib/async-report.test.ts`, `src/lib/chat-messages/hydration.ts` | "frame a subagent's text as a report" |
+| `src/lib/preview-act/act-in-page.test.ts`, `src/lib/preview-act/naming.test.ts`, `src/lib/preview-annotate/in-page.test.ts`, `src/lib/preview-annotate/in-page.ts` | "keep passwords out of what drive_preview reports" |
+| `src/lib/preview-act/act-in-page.ts`, `src/lib/preview-act/naming.ts`, `src/lib/preview-secret.ts` | "blank a typed password wherever a preview repeats it"; "keep passwords out of what drive_preview reports" |
+
+### Hermes tests changed (P23)
+
+ADR 0009 allows no edit of an existing hermes test, except the tests that come with such a fix and Athena's own tests
+that follow a moved module. Paths from the repository's root; `managed/diff-scope.test.ts` reads this table too.
+
+| Test | Change |
+|---|---|
+| `skills/productivity/pdf/tests/test_pdf_skill.py`, `tests/hermes_cli/test_athena_folder_convert.py` | "update pypdf to 7.2.0" |
+| `tests/agent/test_context_references.py` | "refuse protected files in @diff, @staged and @git references" |
+| `tests/agent/test_read_dedup_rewrite_boundaries.py`, `tests/agent/test_stall_guards.py` | "let a long turn read a file again after compaction" |
+| `tests/agent/test_skill_utils.py` | "do not offer the model a skill that Athena turned off" |
+| `tests/agent/test_summarize_api_error.py` | "mask a key quoted in a provider error on every path" |
+| `tests/approval/test_approval_deny_rules.py`, `tests/approval/test_hardline_floor_false_positives.py`, `tests/approval/test_self_repo_guard.py`, `tests/tools/test_approval_sensitive_home_writes.py` | "ask before commands that hide what they do" |
+| `tests/approval/test_approval_detection_backtracking.py` | "ask before writes to keys and startup files" |
+| `tests/gateway/test_session_mutation_model.py`, `tests/gateway/test_session_service_tier_options.py` | Upstream's version: it names the generation itself, so the fork's edit goes |
+| `tests/hermes_cli/test_athena_brand.py`, `tests/hermes_cli/test_athena_brand_hooks.py`, `tests/hermes_cli/test_athena_brand_inventory.py` | "keep Athena's name in tool and voice texts after v0.23.6" |
+| `tests/hermes_cli/test_athena_folder_context.py` | Athena's own: the scan moved to `approval/threat_patterns.py` |
+| `tests/hermes_cli/test_athena_overview_reader.py`, `tests/tools/test_async_delegation.py` | "frame a subagent's text as a report" |
+| `tests/hermes_cli/test_daemon_interpreter.py` | "keep the client's Python when nothing is committed" |
+| `tests/hermes_cli/test_profile_export_credentials.py`, `tests/hermes_cli/test_profile_export_special_files.py` | "keep keys out of an exported profile" |
+| `tests/hermes_cli/test_web_read_confinement.py`, `tests/hermes_cli/test_web_server_git.py`, `tests/hermes_cli/test_worktree_cleanup_repo_config.py`, `tests/security/test_gitspawn_config_injection.py` | "run no program that a project folder names" |
+| `tests/terminal_backends/test_terminal_macos_open.py` | "pass an app name to AppleScript as an argument, not as source" |
+| `tests/test_hermes_bootstrap.py` | "do not run a git.exe or node.exe from the project folder" |
+| `tests/tools/test_browser_vault_preview.py` | "blank a typed password wherever a preview repeats it" |
+| `tests/tools/test_mcp_auth_command.py` | "send a refused catalog call to Athena's sign-in" |
+| `tests/tools/test_mcp_tool_confirm.py` | Athena's own: the MCP modules moved to `tools/mcp/` |

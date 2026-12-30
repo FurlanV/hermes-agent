@@ -124,17 +124,19 @@ def _interpret_exit_code(command: str, exit_code: int) -> str | None:
     return _EXIT_CODE_SEMANTICS.get(base_cmd, {}).get(exit_code)
 
 
-def _sudo_annotations(command: str, output: str, env_type: str) -> tuple[str, bool, bool]:
-    """Sudo failure handling -> (output, auth_failed, cache_cleared)."""
+def _sudo_annotations(command: str, output: str, env_type: str, raw_signals: list[str] | tuple[str, ...] = ()) -> tuple[str, bool, bool]:
+    """Sudo failure handling -> (output, auth_failed, cache_cleared). *raw_signals* are sudo's messages
+    the capture saw before masking (``SUDO_DIAGNOSTICS``): the masked *output* may no longer read as them."""
     import tools.terminal_tool as tt
-    from tools.terminal_tool_sudo import (
+    from terminal_backends.sudo import (
         _handle_sudo_failure, _invalidate_cached_sudo_on_auth_failure, _no_sudo_user,
         _sudo_wrong_password_failure,
     )
     from utils import env_var_enabled
-    output = _handle_sudo_failure(output, env_type)
-    auth_failed = _sudo_wrong_password_failure(output)
-    cache_cleared = _invalidate_cached_sudo_on_auth_failure(command, output)
+    evidence = "\n".join([output, *raw_signals])
+    output = _handle_sudo_failure(output, env_type, evidence)
+    auth_failed = _sudo_wrong_password_failure(evidence)
+    cache_cleared = _invalidate_cached_sudo_on_auth_failure(command, evidence)
     can_reprompt = cache_cleared and (
         tt._get_sudo_password_callback() is not None or env_var_enabled("HERMES_INTERACTIVE")
     ) and not _no_sudo_user()
@@ -149,7 +151,7 @@ def _apply_output_transform_hook(command, output, returncode, task_id, env_type)
     Replacements are still subject to the output limit applied afterwards."""
     with _quiet("transform_terminal_output hook"):
         from hermes_cli.lifecycle import invoke_hook
-        from tools.approval_context import _approval_tool_call_id
+        from approval.context import _approval_tool_call_id
         # Concurrent terminal calls in one turn must gate per call, not collapse into one;
         # an empty id is treated as "no identity" by the hook gate.
         results = invoke_hook("transform_terminal_output", command=command, output=output,
@@ -160,8 +162,8 @@ def _apply_output_transform_hook(command, output, returncode, task_id, env_type)
 
 
 def _truncate_head_tail(output: str) -> str:
-    from tools.tool_output_limits import get_max_bytes
-    from tools.tool_output_truncate import truncate_head_tail
+    from tools.results import get_max_bytes
+    from tools.results import truncate_head_tail
     return truncate_head_tail(output, get_max_bytes())
 
 
@@ -186,8 +188,8 @@ def _redact_spill_file(path, total_chars, command) -> list[tuple[str, Any]]:
         return []
     try:
         from agent.redact import redact_terminal_output
-        from tools.ansi_strip import strip_ansi
-        from tools.spill_safety import write_text_exclusive
+        from utils.text import strip_ansi
+        from utils.spill_safety import write_text_exclusive
         raw_spill = Path(path).read_text(encoding="utf-8-sig", errors="replace")
         # lstat-checked unlink + exclusive create: the redacted copy can't
         # be diverted through a symlink planted since the collector's write.
@@ -215,6 +217,30 @@ def _verification_evidence(command, cwd, session_id, returncode, output, pipelin
     return None
 
 
+def model_facing_output(command: str, output: str, returncode: Optional[int], effective_task_id: str,
+                        env_type: str) -> str:
+    """Hook, head/tail window, ANSI strip and secret redaction for command output the model sees.
+
+    Shared by a completed foreground result and one yielded to the background mid-run
+    (``returncode`` None, as the background-process seam passes it), so a secret printed before
+    a yield is masked exactly as it is in a completed result (#160036).
+    """
+    output = _apply_output_transform_hook(command, output, returncode, effective_task_id, env_type)
+    output = _truncate_head_tail(output)
+    # Strip ANSI so the model never copies escapes into file writes, then
+    # redact secrets; redact_terminal_output is command-aware (env-dump
+    # commands get the KEY=value pass, source/config dumps skip it).
+    from agent.redact import redact_terminal_output
+    from utils.text import strip_ansi
+    output = strip_ansi(output)
+    # For source/config dumps (MAX_TOKENS=100, "apiKey": "x" fixtures, postgresql:// f-string templates) the
+    # ENV/JSON/template passes are skipped to avoid false positives (code_file=True). But for env-dump
+    # commands (env/printenv/set/export/declare) the output IS a KEY=value credential dump, so
+    # redact_terminal_output runs the ENV pass (code_file=False) to mask opaque tokens with no vendor
+    # prefix. Real prefixes, auth headers, JWTs, private keys are masked in both modes. See issue #43025.
+    return redact_terminal_output(output.strip(), command) if output else ""
+
+
 def finalize_foreground_result(
     *, command: str, result: dict, env: Any, env_type: str, effective_task_id: str,
     task_id: Optional[str], session_id: Optional[str], session_key: str,
@@ -237,21 +263,8 @@ def finalize_foreground_result(
 
     output = result.get("output", "")
     returncode = result.get("returncode", 0)
-    output, sudo_auth_failed, sudo_cache_cleared = _sudo_annotations(command, output, env_type)
-    output = _apply_output_transform_hook(command, output, returncode, effective_task_id, env_type)
-    output = _truncate_head_tail(output)
-    # Strip ANSI so the model never copies escapes into file writes, then
-    # redact secrets; redact_terminal_output is command-aware (env-dump
-    # commands get the KEY=value pass, source/config dumps skip it).
-    from agent.redact import redact_terminal_output
-    from tools.ansi_strip import strip_ansi
-    output = strip_ansi(output)
-    # For source/config dumps (MAX_TOKENS=100, "apiKey": "x" fixtures, postgresql:// f-string templates) the
-    # ENV/JSON/template passes are skipped to avoid false positives (code_file=True). But for env-dump
-    # commands (env/printenv/set/export/declare) the output IS a KEY=value credential dump, so
-    # redact_terminal_output runs the ENV pass (code_file=False) to mask opaque tokens with no vendor
-    # prefix. Real prefixes, auth headers, JWTs, private keys are masked in both modes. See issue #43025.
-    output = redact_terminal_output(output.strip(), command) if output else ""
+    output, sudo_auth_failed, sudo_cache_cleared = _sudo_annotations(command, output, env_type, result.get("raw_signals", ()))
+    output = model_facing_output(command, output, returncode, effective_task_id, env_type)
 
     exit_note = _interpret_exit_code(command, returncode)
     failure_hint = _failure_hint(command, returncode, output, exit_note)

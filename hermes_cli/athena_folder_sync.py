@@ -77,7 +77,7 @@ def project_prompt(cwd: Any) -> str:
             return ""
         from agent.safe_worker_policy import safe_worker_enabled
         from hermes_cli import projects_db as pdb
-        from tools.hosted_tool_policy import host_feature_enabled
+        from tools.context import host_feature_enabled
         if safe_worker_enabled() or not host_feature_enabled("context_files") or not pdb.projects_db_path().exists():
             return ""
         with pdb.connect_closing() as conn:

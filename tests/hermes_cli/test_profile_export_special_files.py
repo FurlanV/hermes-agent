@@ -88,3 +88,30 @@ def test_default_profile_export_survives_unix_socket(tmp_path, monkeypatch):
     assert any("config.yaml" in n for n in names)
     assert any("log.jsonl" in n for n in names)
     assert not any(n.endswith("ipc") for n in names)
+
+
+def test_extra_files_replace_a_link_and_are_refused_below_one(tmp_path, monkeypatch):
+    """The Desktop adds its own ``desktop.json`` to an export. The staged copy keeps the profile's links, so
+    writing through one would overwrite the live file behind it."""
+    profiles_root = tmp_path / "profiles"
+    profile_dir = profiles_root / "linked"
+    profile_dir.mkdir(parents=True)
+    (profile_dir / "config.yaml").write_text("model: gpt-4\n")
+    outside = tmp_path / "live.json"
+    outside.write_text("keep me")
+    (profile_dir / "desktop.json").symlink_to(outside)
+    outside_dir = tmp_path / "live-dir"
+    outside_dir.mkdir()
+    (profile_dir / "sub").symlink_to(outside_dir)
+    _patch_named_profile(monkeypatch, profiles_root, profile_dir)
+
+    result = export_profile("linked", str(tmp_path / "linked.tar.gz"), extra_files={"desktop.json": "{}"})
+
+    assert outside.read_text() == "keep me"
+    with tarfile.open(result, "r:gz") as tf:
+        member = tf.getmember("linked/desktop.json")
+        assert member.isfile() and tf.extractfile(member).read() == b"{}"
+    for rel in ("sub/new.json", "a/D:new.json"):
+        with pytest.raises(ValueError):
+            export_profile("linked", str(tmp_path / "refused.tar.gz"), extra_files={rel: "{}"})
+    assert list(outside_dir.iterdir()) == []

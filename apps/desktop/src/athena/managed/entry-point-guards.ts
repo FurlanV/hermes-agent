@@ -21,7 +21,7 @@ import { useHpcPageRefused } from './hpc-page'
 import { notifyFeatureUnavailable } from './settings-route-guard'
 
 /** Core sidebar nav rows the registry may hide (`nav:<id>`). */
-const SIDEBAR_ROWS = ['messaging', 'artifacts', 'cron'] as const
+const SIDEBAR_ROWS = ['messaging', 'artifacts', 'cron', 'inbox'] as const
 
 /** Bundled plugins under a flag (`plugin:<id>`), with the plugin's own default. */
 const POLICY_PLUGINS: Readonly<Record<string, boolean>> = { 'hermes-bots': true }

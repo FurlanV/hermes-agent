@@ -1,4 +1,5 @@
 import { hermesApi } from '@/api/client'
+import { opened } from '@/lib/network-share'
 import type { ComposerAttachment } from '@/store/composer'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $connection } from '@/store/session'
@@ -25,7 +26,7 @@ export async function uploadServerOwnedImage(
 
   const dataUrl = attachment.previewUrl?.includes(';base64,')
     ? attachment.previewUrl
-    : await window.hermesDesktop?.readFileDataUrl(path)
+    : await window.hermesDesktop?.readFileDataUrl(path, ...opened())
 
   if (!dataUrl) {
     throw new Error(`Could not read ${label}`)

@@ -8,6 +8,7 @@ import type {
 } from '@/global'
 import { translateNow } from '@/i18n'
 import { hostHas } from '@/lib/host-capabilities'
+import { opened } from '@/lib/network-share'
 import { $connection } from '@/store/session'
 
 export interface DesktopFsRemotePicker {
@@ -131,12 +132,14 @@ export async function readDesktopDir(path: string): Promise<HermesReadDirResult>
   return remoteFsApi<HermesReadDirResult>(fsPath('list', path))
 }
 
+/** `mode` 'opened': the user asked for this file, so it may be read from a network share. */
 export async function readDesktopFileText(
   path: string,
-  scope?: DesktopFsSessionScope
+  scope?: DesktopFsSessionScope,
+  ...mode: [] | ['opened']
 ): Promise<HermesReadFileTextResult> {
   if (!isDesktopFsRemoteMode()) {
-    const result = await bridge().readFileText(path)
+    const result = await bridge().readFileText(path, ...mode)
 
     if (isReadFileErrorResult(result)) {
       throwForReadErrorResult(result)
@@ -189,9 +192,13 @@ export async function createRemoteDir(path: string): Promise<string> {
   return result.path || path
 }
 
-export async function readDesktopFileDataUrl(path: string, scope?: DesktopFsSessionScope): Promise<string> {
+export async function readDesktopFileDataUrl(
+  path: string,
+  scope?: DesktopFsSessionScope,
+  ...mode: [] | ['opened']
+): Promise<string> {
   if (!isDesktopFsRemoteMode()) {
-    const result = await bridge().readFileDataUrl(path)
+    const result = await bridge().readFileDataUrl(path, ...mode)
 
     if (isReadFileErrorResult(result)) {
       throwForReadErrorResult(result)
@@ -218,7 +225,7 @@ export async function readDesktopFileDataUrl(path: string, scope?: DesktopFsSess
  */
 export async function readDesktopFileDataUrlLocalFirst(path: string): Promise<string> {
   try {
-    const local = await window.hermesDesktop?.readFileDataUrl?.(path)
+    const local = await window.hermesDesktop?.readFileDataUrl?.(path, ...opened())
 
     if (local && !isReadFileErrorResult(local)) {
       return local

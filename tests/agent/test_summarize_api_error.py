@@ -10,6 +10,7 @@ contract: when ``body`` is empty, fall back to ``response.text`` (parsing a JSON
 provider error. This is a diagnostic improvement and is platform-agnostic.
 """
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -93,3 +94,26 @@ def test_unread_streaming_response_does_not_crash_and_falls_back_to_exception_me
     summary = AIAgent._summarize_api_error(err)
     assert "HTTP 429" in summary
     assert "Gemini HTTP 429: quota exceeded" in summary
+
+
+@pytest.mark.parametrize("wrap", [lambda e: [{"error": e}], lambda e: {"error": e}], ids=["list", "dict"])
+def test_key_quoted_in_a_provider_error_is_masked_on_every_path(monkeypatch, wrap):
+    """Google names the refused key in its message, here across the 300-character cut."""
+    monkeypatch.setattr("agent.redact._REDACT_ENABLED", True)
+    key = "AIza" + "Sy" + "Q7" * 16 + "x"
+    message = "p" * 270 + f" Consumer 'api_key:{key}' has been suspended."
+    body = wrap({"code": 403, "message": message, "status": "PERMISSION_DENIED"})
+    err = Exception(f"Error code: 403 - {message}")
+    err.status_code = 403
+    for err.body, text in ((body, ""), (None, json.dumps(body)), (None, "")):
+        err.response = SimpleNamespace(text=text)
+        summary = AIAgent._summarize_api_error(err)
+        assert summary.startswith("HTTP 403") and key[:16] not in summary
+
+
+def test_key_quoted_in_a_provider_error_is_masked_in_the_interrupt_notice(monkeypatch):
+    """Stop pressed while a provider error is handled: that notice cuts the error text at 150 characters."""
+    monkeypatch.setattr("agent.redact._REDACT_ENABLED", True)
+    key = "sk-proj-" + "Zq8xR2vT9mW4nB7kL1pS6dF3hJ0cY5gA"
+    agent = object.__new__(AIAgent)
+    assert key[:12] not in agent._clean_error_message("p" * 130 + f" {key} refused")

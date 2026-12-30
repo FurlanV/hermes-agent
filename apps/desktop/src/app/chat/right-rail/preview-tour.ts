@@ -18,6 +18,7 @@
 import driverCss from 'driver.js/dist/driver.css?raw'
 import driverIife from 'driver.js/dist/driver.js.iife.js?raw'
 
+import { secretKit } from '@/lib/preview-secret'
 import { collectTourTargets } from '@/lib/tour/collect-targets'
 import { runTourEngine, type TourAction, type TourResult } from '@/lib/tour/engine'
 import type { PreviewOwner } from '@/store/preview-ownership'
@@ -40,13 +41,15 @@ function buildTourScript(action: TourAction): string {
     style.textContent = ${JSON.stringify(driverCss)};
     (document.head || document.documentElement).appendChild(style);
   }
+  // Targets are listed by their labels, and a page can put a typed password in one.
+  var hide = (${secretKit.toString()})().hide(document);
   return JSON.stringify(w.__hermesTourEngine(
     w.driver.js.driver,
     w.__hermesTourHolder,
     ${JSON.stringify(action)},
     w.__hermesTourCollect,
     document
-  ));
+  ), function (key, value) { return typeof value === 'string' ? hide(value) : value; });
 })()`
 }
 
