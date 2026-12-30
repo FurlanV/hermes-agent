@@ -68,14 +68,14 @@ def resolve_bang_cwd(session_key: Optional[str] = None) -> Optional[str]:
         return None
 
 
-def check_bang_approval(command: str) -> dict:
+def check_bang_approval(command: str, *, cwd: Optional[str] = None) -> dict:
     """Run *command* through the terminal tool's approval gate.
 
     Reuses ``tools.terminal_tool._check_all_guards`` — exactly what ``terminal_tool()`` calls — so the
     hardline blocklist, user deny rules and the dangerous-command prompt all apply
     to user-typed bang commands too. Returns the gate's ``{"approved": bool, "message": ...}``;
     falls back to *approved* only when the gate itself cannot be imported (a broken install, not a
-    policy decision).
+    policy decision). ``cwd``: the directory it will run in.
     """
     try:
         from tools.terminal_tool import _check_all_guards
@@ -83,7 +83,9 @@ def check_bang_approval(command: str) -> dict:
         return {"approved": True, "message": None}
 
     # Bang commands always run locally in the CLI process, never inside a remote/sandbox backend.
-    return _check_all_guards(command, "local", has_host_access=False)
+    # ``run_bang_command`` runs in this process's cwd when the recorded one is gone.
+    run_cwd = os.path.expanduser(cwd) if cwd else ""
+    return _check_all_guards(command, "local", has_host_access=False, cwd=run_cwd if os.path.isdir(run_cwd) else None)
 
 
 def _bang_env() -> dict:

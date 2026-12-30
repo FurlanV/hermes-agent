@@ -578,7 +578,8 @@ class CLIInfoMixin:
             self._console_print(f"[dim]{USAGE_HINT}[/]")
             return True
 
-        approval = check_bang_approval(command)
+        cwd = resolve_bang_cwd(getattr(self, "session_id", None))
+        approval = check_bang_approval(command, cwd=cwd)
         if not approval.get("approved"):
             message = approval.get("message") or t(
                 "cli.shell.command_denied",
@@ -588,7 +589,7 @@ class CLIInfoMixin:
 
         exit_code = run_bang_command(
             command,
-            cwd=resolve_bang_cwd(getattr(self, "session_id", None)),
+            cwd=cwd,
             writer=lambda line: self._console_print(_rich_text_from_ansi(line)))
         if exit_code:
             self._console_print(f"[dim]{t('cli.shell.exited', code=str(exit_code))}[/]")

@@ -60,18 +60,19 @@ _lines_guard = threading.Lock()
 
 
 def checked(write: Callable[[Any], None], data: str | None = None, *,
-            cr_is_enter: bool = True) -> Callable[[Any], dict | None]:
+            cr_is_enter: bool = True, cwd: str | None = None) -> Callable[[Any], dict | None]:
     """``op(sink)`` for ``ProcessRegistry._stdin_op``: judge the lines *data* finishes on *sink*, then
     run ``write(sink)``. Returns the refusal as the process-tool result, with nothing written, when
     the check refuses. ``data=None`` is the end of input (close): it finishes the kept line.
-    ``cr_is_enter``: a carriage return ends the reader's line (a PTY); on a pipe it is a character."""
+    ``cr_is_enter``: a carriage return ends the reader's line (a PTY); on a pipe it is a character.
+    ``cwd``: where the process was started; a ``cd`` typed on an earlier line is not followed."""
     def op(sink: Any) -> dict | None:
         with _lines_guard:
             line = _lines.setdefault(sink, _Line())
         with line.lock:
             judged, kept = _plan(line.kept, data, cr_is_enter)
             for text in judged:
-                if (refusal := _refusal(text, cr_is_enter)) is not None:
+                if (refusal := _refusal(text, cr_is_enter, cwd)) is not None:
                     if line.kept:
                         refusal["note"] = (f"{len(line.kept)} characters sent earlier without a line end are still "
                                            "typed into the process and are checked again with whatever ends that line; kill the process to drop them.")
@@ -111,7 +112,7 @@ def _line_start(typed: str, start: int, ends: str) -> int:
     return 0
 
 
-def _refusal(text: str, cr_is_enter: bool) -> dict | None:
+def _refusal(text: str, cr_is_enter: bool, cwd: str | None) -> dict | None:
     """The process-tool result when the command check refuses *text*, else None."""
     if cr_is_enter:  # the check reads lines as a terminal command has them
         text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -130,7 +131,7 @@ def _refusal(text: str, cr_is_enter: bool) -> dict | None:
                if _command_parser_limit_exceeded(command) else [command])
     for window in windows:
         # A stdin sink is a host PTY or pipe: only ``spawn_local`` / ``adopt_local`` sessions have one.
-        approval = check_dangerous_command(window, "local")
+        approval = check_dangerous_command(window, "local", cwd=cwd)
         if not approval.get("approved"):
             break
     else:
