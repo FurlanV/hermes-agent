@@ -1886,6 +1886,11 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         except Exception as e:
             return {"status": "error", "error": str(e)}
 
+    def _start_cwd(self, session_id: str) -> str | None:
+        """Where the process was started; None when it was not recorded."""
+        session = self.get(session_id)
+        return (session.cwd or None) if session is not None else None
+
     def write_stdin(self, session_id: str, data: str) -> dict:
         """Send raw data to a running process's stdin (no newline appended), once the lines it finishes pass the command check."""
 
@@ -1901,7 +1906,9 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         def via_pipe(stdin):
             stdin.write(data)
             stdin.flush()
-        return self._stdin_op(session_id, checked(via_pty, data), checked(via_pipe, data, cr_is_enter=False), {"status": "ok", "bytes_written": len(data)})
+        cwd = self._start_cwd(session_id)
+        return self._stdin_op(session_id, checked(via_pty, data, cwd=cwd), checked(via_pipe, data, cr_is_enter=False, cwd=cwd),
+                              {"status": "ok", "bytes_written": len(data)})
 
     def submit_stdin(self, session_id: str, data: str = "") -> dict:
         """Send data + Enter. On a PTY Enter is the CR a keyboard sends: raw-mode TUIs (prompt_toolkit,
@@ -1933,8 +1940,10 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         """Close a running process's stdin / send EOF without killing the process; a line left unfinished is checked first."""
         session = self.get(session_id)
         msg = "EOF sent" if session is not None and session._pty else "stdin closed"
+        cwd = self._start_cwd(session_id)
         return self._stdin_op(
-            session_id, checked(lambda pty: pty.sendeof()), checked(lambda stdin: stdin.close(), cr_is_enter=False), {"status": "ok", "message": msg})
+            session_id, checked(lambda pty: pty.sendeof(), cwd=cwd), checked(lambda stdin: stdin.close(), cr_is_enter=False, cwd=cwd),
+            {"status": "ok", "message": msg})
 
     def count_running(self) -> int:
         """O(1) running count for status-bar polling; dict ``len()`` is atomic, no lock."""

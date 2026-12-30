@@ -234,13 +234,13 @@ def _resolve_target(raw: str, cwd: str) -> str:
 
     An absolute word (or one whose ``~`` expands to an absolute path) is already
     unambiguous; anything else is joined onto ``cwd`` so a preceding ``cd`` is
-    honoured. When ``cwd`` is unknown (``""``) the word is returned verbatim and
-    ``_normalize_path`` resolves it against the process cwd, as it always did.
+    honoured. When ``cwd`` is unknown (``""``) a relative word answers ``""``: it
+    names no path yet.
     """
     word = (raw or "").strip().strip("\"'")
     if not word or os.path.isabs(os.path.expandvars(os.path.expanduser(word))):
         return word  # `$HOME/...` is as absolute as `~/...`
-    return os.path.join(cwd, word) if cwd else word
+    return os.path.join(cwd, word) if cwd else ""
 
 
 class _DirectoryChange(NamedTuple):
@@ -325,15 +325,21 @@ def _uv_uninstall_target(words: list[str]) -> Optional[str]:
     return None
 
 
-def command_deletes_runtime(command: str) -> Optional[str]:
+def command_deletes_runtime(command: str, cwd: Optional[str] = None) -> Optional[str]:
     """Description of the runtime path ``command`` would delete, else ``None``.
 
     Covers ``rm``/``rmdir``/``rd``/``del``/``erase``/``Remove-Item`` (any flags —
     the interpreter is a file, so no recursion is needed to kill it), the
     ``find <roots> -delete`` form, and ``uv python uninstall``. A relative
     target is resolved against the directory an earlier ``cd``/``pushd`` moved
-    the shell to, falling back to the process cwd when that cannot be known
-    statically (``cd -``, ``cd "$DIR"``, ``popd``). Known limits: paths
+    the shell to, falling back to where the shell started when that cannot be
+    known statically (``cd -``, ``cd "$DIR"``, ``popd``).
+
+    ``cwd`` is the directory the shell starts in. ``None`` means the process cwd,
+    ``""`` that nobody knows it yet: relative targets are then left to the check
+    that runs when it is known. Pass it whenever the shell has its own cwd: an
+    installed gateway runs from inside its venv, where every relative path of the
+    process is a protected one. Known limits: paths
     assembled by ``xargs``/command substitution are invisible here, and
     ``shutil.rmtree`` inside executed *code* is a different sandbox.
     """
@@ -344,7 +350,7 @@ def command_deletes_runtime(command: str) -> Optional[str]:
         return None
 
     try:
-        start = _normalize_path(os.getcwd())
+        start = _normalize_path(os.getcwd() if cwd is None else cwd)
     except OSError:  # the process cwd was removed under us
         start = ""
     walk = _ShellWalk(
@@ -372,7 +378,8 @@ def command_deletes_runtime(command: str) -> Optional[str]:
             change = _parse_directory_change(raw, segment=segment, home_known=home_known)
             walk.step(*walk.after_directory_change(change), joiner)
             continue
-        hit = _segment_deletes_runtime(segment, words, os.path.basename(words[0]).lower(), walk.cwds)
+        cwds = tuple(dict.fromkeys(at or start for at in walk.cwds))
+        hit = _segment_deletes_runtime(segment, words, os.path.basename(words[0]).lower(), cwds)
         if hit:
             return hit
         walk.trusted = False  # this command may have created or removed directories
