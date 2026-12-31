@@ -20,8 +20,9 @@ import { revealPath } from '@/store/projects'
 
 import { canAddFiles } from '../folders/files'
 
+import { type Bring, bringItems, BringPart, rowWords } from './bring-row'
 import { type FileAt, type FileGroup, type FileRow, type FilesAnswer, filesIn } from './file-store'
-import { asOf, copyWords, FILE_TEXT, GROUP_WORDS, livesOn, rowName, shownName, sizeWords, workWords } from './file-words'
+import { asOf, copyWords, FILE_TEXT, GROUP_WORDS, livesOn, rowName, shownName, sizeWords } from './file-words'
 
 /** How many rows of a group are shown before the user asks for all. */
 const SHOWN = 30
@@ -41,14 +42,21 @@ const hereOf = (row: FileRow): FileAt | undefined =>
   row.secret || !canAddFiles() ? undefined : row.at.find(at => at.place === 'laptop' && at.exact)
 
 export interface FileTableProps {
+  /** What the rows can have brought where it is needed (bring-row.tsx); null where nothing can. */
+  bring: Bring | null
   /** The places whose list is an old one: a row in one says of when it is. */
   old: ReadonlySet<string>
   onRemove: (managedPath: string) => void
   onSetUpGit: (row: FileRow) => void
 }
 
-function RowMenu({ here, onRemove, row }: { here: FileAt; row: FileRow } & Pick<FileTableProps, 'onRemove'>) {
-  const removable = row.kind === 'file' ? here.managed_path : null
+function RowMenu({ bring, here, onRemove, row }: { here?: FileAt; row: FileRow } & Pick<FileTableProps, 'bring' | 'onRemove'>) {
+  const removable = row.kind === 'file' ? (here?.managed_path ?? null) : null
+  const items = bringItems(row, bring)
+
+  if (!here && items.length === 0) {
+    return null
+  }
 
   return (
     <DropdownMenu>
@@ -64,12 +72,20 @@ function RowMenu({ here, onRemove, row }: { here: FileAt; row: FileRow } & Pick<
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {row.kind === 'file' && OPENS.test(here.path) ? (
+        {here && row.kind === 'file' && OPENS.test(here.path) ? (
           <DropdownMenuItem onSelect={() => void window.hermesDesktop?.openExternal?.(here.path)}>
             {FILE_TEXT.open}
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem onSelect={() => void revealPath(here.path)}>{FILE_TEXT.reveal}</DropdownMenuItem>
+        {here ? (
+          <DropdownMenuItem onSelect={() => void revealPath(here.path)}>{FILE_TEXT.reveal}</DropdownMenuItem>
+        ) : null}
+        {here && items.length > 0 ? <DropdownMenuSeparator /> : null}
+        {items.map(({ label, run }) => (
+          <DropdownMenuItem key={label} onSelect={run}>
+            {label}
+          </DropdownMenuItem>
+        ))}
         {removable !== null ? (
           <>
             <DropdownMenuSeparator />
@@ -116,12 +132,14 @@ function Name({ here, onOpen, open, row }: { here?: FileAt; onOpen: (() => void)
   return <span className={look}>{name}</span>
 }
 
-function Use({ now, onSetUpGit, row }: { now: number; row: FileRow } & Pick<FileTableProps, 'onSetUpGit'>) {
-  const { text, warn } = workWords(row)
+const LOOKS = { good: 'text-(--status-success)', plain: 'text-(--ui-text-secondary)', warn: 'text-(--status-warning)' }
+
+function Use({ bring, now, onSetUpGit, row }: { now: number; row: FileRow } & Pick<FileTableProps, 'bring' | 'onSetUpGit'>) {
+  const { look, text } = rowWords(row, bring)
 
   return (
     <div className="grid justify-items-start gap-1">
-      <p className={cn('break-words', warn ? 'text-(--status-warning)' : 'text-(--ui-text-secondary)')}>{text}</p>
+      <p className={cn('break-words', LOOKS[look])}>{text}</p>
       {row.needed_by.length > 0 ? (
         <p className="text-label break-words text-(--ui-text-tertiary)">
           {FILE_TEXT.neededBy(row.needed_by.map(({ title }) => title))}
@@ -137,6 +155,7 @@ function Use({ now, onSetUpGit, row }: { now: number; row: FileRow } & Pick<File
           {FILE_TEXT.gitSetUp}
         </Button>
       ) : null}
+      {bring ? <BringPart bring={bring} row={row} /> : null}
     </div>
   )
 }
@@ -222,10 +241,16 @@ function Line({ answer, inner, row, ...table }: { answer: FilesAnswer; inner?: b
           <span>{size}</span>
         </td>
         <td className={CELL}>
-          {inner && !row.secret ? null : <Use now={answer.now} onSetUpGit={table.onSetUpGit} row={row} />}
+          {!inner || row.secret ? (
+            <Use bring={table.bring} now={answer.now} onSetUpGit={table.onSetUpGit} row={row} />
+          ) : table.bring ? (
+            <div className="grid justify-items-start gap-1">
+              <BringPart bring={table.bring} inner row={row} />
+            </div>
+          ) : null}
         </td>
         <td className={cn(CELL, 'pe-0 text-end')}>
-          {here ? <RowMenu here={here} onRemove={table.onRemove} row={row} /> : null}
+          <RowMenu bring={table.bring} here={here} onRemove={table.onRemove} row={row} />
         </td>
       </tr>
       {open && opens ? <Inside {...table} answer={answer} row={row} /> : null}

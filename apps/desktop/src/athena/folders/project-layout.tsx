@@ -29,7 +29,7 @@ import { revealPath } from '@/store/projects'
 
 import { formatFileDate, formatFileSize } from './file-details'
 import { FileTextMark } from './file-text'
-import { canAddFiles, type FolderFileInfo, type FolderFilesView, pickFilesForFolder } from './files'
+import { canAddFiles, type FolderFileInfo, type FolderFilesView, pickFilesForFolder, pickPaths } from './files'
 import { useFolderFileDrop } from './folder-drop'
 import { FolderInstructions, INSTRUCTIONS_TEXT } from './folder-instructions'
 import { $folderInstructions, loadFolderInstructions } from './instructions'
@@ -121,8 +121,19 @@ function FileRow({ file, fresh, onRemove }: { file: FolderFileInfo; fresh: boole
   )
 }
 
-/** Where files are dropped or chosen. The section around it takes the drop (`useFolderFileDrop`) and is `group/drop`. */
-export function DropFiles({ className, projectId }: { className?: string; projectId: string }) {
+/** Where files are dropped or chosen. The section around it takes the drop (`useFolderFileDrop`) and is `group/drop`.
+ *  `onPaths`: what is chosen goes there, and is not added at once (F39 slice 13). */
+export function DropFiles({
+  className,
+  onPaths,
+  projectId,
+  text = PROJECT_PAGE.drop
+}: {
+  className?: string
+  onPaths?: (paths: string[]) => void
+  projectId: string
+  text?: string
+}) {
   return (
     <p
       className={cn(
@@ -131,10 +142,10 @@ export function DropFiles({ className, projectId }: { className?: string; projec
         className
       )}
     >
-      {PROJECT_PAGE.drop} {/* The whole box is its target. */}
+      {text} {/* The whole box is its target. */}
       <button
         className="cursor-pointer underline-offset-2 outline-none after:absolute after:inset-0 after:rounded-[8px] hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline focus-visible:after:outline-2 focus-visible:after:outline-ring"
-        onClick={() => void pickFilesForFolder(projectId)}
+        onClick={() => void (onPaths ? pickPaths().then(onPaths) : pickFilesForFolder(projectId))}
         type="button"
       >
         {PROJECT_PAGE.browse}

@@ -30,7 +30,7 @@ import { randomBytes } from 'node:crypto'
 
 import type { Client } from 'ssh2'
 
-import { hpcExec } from './hpc-exec'
+import { hpcExec, shellQuote } from './hpc-exec'
 
 /** The folder in a write folder where Athena keeps its own things on the cluster. */
 export const HPC_ATHENA_FOLDER = '.athena'
@@ -357,29 +357,52 @@ export type HpcFilesStep =
   | 'tree'
   | 'write'
 
-const WIRE_SCRIPT = Buffer.from(
-  HPC_FILES_SCRIPT.split('\n')
-    .filter(line => line.trim() !== '' && !line.trimStart().startsWith('#'))
-    .join('\n')
-).toString('base64')
+const wire = (script: string): string =>
+  Buffer.from(
+    script
+      .split('\n')
+      .filter(line => line.trim() !== '' && !line.trimStart().startsWith('#'))
+      .join('\n')
+  ).toString('base64')
+
+const WIRE_SCRIPT = wire(HPC_FILES_SCRIPT)
+
+/** A script of other steps (`case $S in …`) that has the functions of this one, to be run by `hpcFilesStep`. */
+export const hpcNodeScript = (steps: string): string =>
+  wire(`${HPC_FILES_SCRIPT.slice(0, HPC_FILES_SCRIPT.indexOf('\ncase $S in\n'))}\n${steps}`)
 
 /** One argument of the script: `b` and base64, so an empty one does not shift the ones after it. */
 const word = (value: string): string => `b${Buffer.from(value, 'utf8').toString('base64')}`
 
 /** The command line of one step. Every word of it is fixed, hex or base64. */
-export function hpcFilesCommandLine(mark: string, step: HpcFilesStep, args: readonly string[]): string {
+export function hpcFilesCommandLine(
+  mark: string,
+  step: string,
+  args: readonly string[],
+  script: string = WIRE_SCRIPT,
+  environment?: Readonly<Record<string, string>>
+): string {
   if (!/^[0-9a-f]+$/.test(mark)) {
     throw new Error('not a mark')
   }
 
-  return [`sh -c 'eval "$(echo ${WIRE_SCRIPT} | base64 -d)"' athena`, mark, step, ...args.map(word)].join(' ')
+  // With an environment of our own nothing the account's start files set reaches the step.
+  const own = environment
+    ? ['/usr/bin/env -i HOME="$HOME"', ...Object.entries(environment).map(([name, value]) => `${name}=${shellQuote(value)}`)]
+    : []
+
+  return [...own, `${environment ? '/bin/sh' : 'sh'} -c 'eval "$(echo ${script} | base64 -d)"' athena`, mark, step, ...args.map(word)].join(' ')
 }
 
 export interface HpcFilesStepOptions {
+  /** The whole environment of the step besides the home (`findHpcPrograms`). Left out: that of the account's shell. */
+  environment?: Readonly<Record<string, string>>
   /** What the step reads on its input: the content of a file to write. */
   input?: Buffer
   /** How much of the step's answer is kept, in bytes. */
   maxBytes?: number
+  /** Other steps than the file tool's (`hpcNodeScript`). */
+  script?: string
   /** How long the step may take. */
   timeoutMs: number
 }
@@ -409,16 +432,16 @@ export const lineValue = (answer: HpcFilesAnswer, name: string): string | undefi
   answer.lines.find(line => line.startsWith(`${name}:`))?.slice(name.length + 1)
 
 /** Run one step of the script on the login node. Never rejects. */
-export async function hpcFilesStep(
+export async function hpcFilesStep<Script extends string | undefined = undefined>(
   client: Client,
-  step: HpcFilesStep,
+  step: Script extends string ? string : HpcFilesStep,
   args: readonly string[],
-  options: HpcFilesStepOptions
+  options: HpcFilesStepOptions & { script?: Script }
 ): Promise<{ failure: HpcFilesFailure } | HpcFilesAnswer> {
   const mark = randomBytes(8).toString('hex')
 
   try {
-    const result = await hpcExec(client, hpcFilesCommandLine(mark, step, args), {
+    const result = await hpcExec(client, hpcFilesCommandLine(mark, step, args, options.script, options.environment), {
       input: options.input,
       maxBytes: options.maxBytes,
       timeoutMs: options.timeoutMs

@@ -136,6 +136,10 @@ interface LookAnswer {
   state: 'missing' | 'ok' | 'read_only' | 'refused'
 }
 
+/** A folder of the HPC that is not cleared from time to time (`is_scratch` of the plugin). */
+export const isProjectSpace = ({ path, place }: Pick<Location, 'path' | 'place'>): boolean =>
+  place === 'hpc' && !path.split('/').some(part => /^scratch/i.test(part))
+
 /** A folder on this computer. `projectId` null: for a project that is not made yet. */
 export async function lookHere(projectId: null | string, path: string): Promise<Looked> {
   try {

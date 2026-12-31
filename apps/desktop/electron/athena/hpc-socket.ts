@@ -85,6 +85,7 @@ import { hpcViewChannel, hpcViewOn, installAthenaHpcView } from './hpc-view'
 import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 import { onMainPoliciesChanged } from './main-policy'
 import { installAthenaProjectAsks, projectAsks } from './project-asks'
+import { installAthenaProjectBring } from './project-bring'
 import { installHpcProjectFiles } from './project-files'
 import { installProjectFolderJobs } from './project-folder-jobs'
 import { installAthenaForeignJobs, projectLevelBack } from './project-foreign-jobs'
@@ -805,7 +806,11 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     foreign: { asks: () => foreign.asks(), seen: read => foreign.seen(read) },
     log: options.log,
     notify: options.notify,
-    onRead: read => runs.seen(read),
+    onRead: read => {
+      runs.seen(read)
+      // Its results may be there to copy (F39 slice 13).
+      void bring.look()
+    },
     ...options.watchTimings
   })
 
@@ -882,6 +887,9 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   installHpcProjectFiles(place)
   installProjectFolderJobs(options)
 
+  // Pull, clone, copies and moves: the user's own clicks, and the results of a run that ended (F39 slice 13).
+  const bring = installAthenaProjectBring({ ...place, athenaDir: options.athenaDir, log: options.log })
+
   // Each time the connection is up (F39 slice 02): what became of a run whose answer was lost, and of the jobs that went
   // on while the laptop was closed. Nothing is asked while row F39 is off, or without the row the socket is behind.
   const connected = () => {
@@ -893,6 +901,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
 
       void runs.look()
       void watch.tick()
+      void bring.look()
     }
   }
 

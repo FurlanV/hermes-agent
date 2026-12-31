@@ -1,6 +1,6 @@
 /**
  * A project's Files tab. With row F39e (slice 12) it is one list of what is in all places of the project, in Code, Data
- * and Documents and results, with a filter, a search, and beside it the places and the rules. Without it, it is the list
+ * and Documents and results, with a filter, a search, and beside it the places, the rules and the drop area. Without it, it is the list
  * F37's page has beside the message box, of the project's own folder.
  *
  * What a place has is asked when the tab opens (file-store.ts). A place that is not connected shows its last list with its
@@ -18,9 +18,15 @@ import { SegmentedControl } from '@/components/ui/segmented-control'
 import { canAddFiles, type FolderFilesView } from '../folders/files'
 import { useFolderFileDrop } from '../folders/folder-drop'
 import { projectChatsStore } from '../folders/project-chats'
-import { DropFiles, Files } from '../folders/project-layout'
-import { EmptyPart, Heading } from '../folders/project-parts'
+import { Files } from '../folders/project-layout'
+import { EmptyPart } from '../folders/project-parts'
 
+import { hpcTarget } from './bring-drop'
+import { DropBox, useDropped } from './bring-drop-box'
+import { MoveDialog, type Moving } from './bring-move'
+import type { Bring } from './bring-row'
+import { Rules } from './bring-rules'
+import { $projectMoves, $projectResults, useBringing } from './bring-store'
 import {
   type FileGroup,
   type FilePlace,
@@ -31,7 +37,7 @@ import {
   useProjectFiles
 } from './file-store'
 import { FileGroupTable, type FileTableProps } from './file-table'
-import { FILE_TEXT, FILTERS, GIT_STEPS, placeNotice, ruleWords, shownName } from './file-words'
+import { FILE_TEXT, FILTERS, GIT_STEPS, placeNotice, shownName } from './file-words'
 import { $projectFilesOn } from './gate'
 import { ActionButton, useReach } from './location-list'
 import { placeStatus, type Reach } from './location-words'
@@ -138,23 +144,6 @@ function GitSteps({ onClose, row }: { onClose: () => void; row: FileRow }) {
   )
 }
 
-function Rules({ rows }: { rows: readonly FileRow[] }) {
-  const code = rows.filter(row => row.whole_place && row.at.length > 1).map(row => row.at.find(at => at.is_main)?.place)
-  // With code whose main copies are in different places, each row says it for itself.
-  const main = code.length > 0 && code.every(place => place === code[0]) ? (code[0] ?? null) : null
-
-  return (
-    <section aria-label={FILE_TEXT.rules}>
-      <Heading title={FILE_TEXT.rules} />
-      <div className="mt-1.5 grid gap-2 border-t border-(--ui-stroke-tertiary) pt-2.5 text-body text-(--ui-text-secondary)">
-        {ruleWords(main).map(rule => (
-          <p key={rule}>{rule}</p>
-        ))}
-      </div>
-    </section>
-  )
-}
-
 function Groups({
   answer,
   filter,
@@ -203,17 +192,35 @@ function useChanged(locations: readonly Location[] | undefined, view: FolderFile
   )
 }
 
+const NONE: readonly never[] = []
+
+/** What the rows can have brought where it is needed; null where hermes, and so the project's folder, is elsewhere. */
+function useBring(projectId: string, answer: FilesAnswer | null, reach: Reach, onMove: (moving: Moving) => void): Bring | null {
+  const moves = useStore($projectMoves)[projectId] ?? NONE
+  const results = useStore($projectResults)[projectId] ?? null
+  const folder = useStore($projectLocations)[projectId]?.find(place => place.main_folder)?.path ?? null
+
+  useBringing(projectId, reach.hpc === 'off' ? null : inReach('hpc', reach))
+
+  return answer && canAddFiles()
+    ? { answer, folder, moves, onMove: (row, at, path) => onMove({ at, path, row }), results }
+    : null
+}
+
 function AllFiles({ onRemoveFile, projectId, view }: ProjectTabProps) {
   const field = useId()
   const reach = useReach()
-  const drop = useFolderFileDrop({ id: projectId })
   const locations = useStore($projectLocations)[projectId]
   const [filter, setFilter] = useState<'all' | Place>('all')
   const [words, setWords] = useState('')
   const [settingUp, setSettingUp] = useState<FileRow | null>(null)
+  const [moving, setMoving] = useState<Moving | null>(null)
 
   const changed = useChanged(locations, view)
   const { answer, error, looking, refresh } = useProjectFiles(projectId, reach, changed)
+  const bring = useBring(projectId, answer, reach, setMoving)
+  const { dropped, setDropped, take } = useDropped(projectId, locations ?? NONE, reach.hpc !== 'off')
+  const drop = useFolderFileDrop({ id: projectId }, take)
   const search = useFound(projectId, words, filter, answer)
   const shown = search.found?.answer ?? answer
   const places = answer?.places ?? []
@@ -277,6 +284,7 @@ function AllFiles({ onRemoveFile, projectId, view }: ProjectTabProps) {
         {shown && (shown.rows.length > 0 || !looking) ? (
           <Groups
             answer={shown}
+            bring={bring}
             filter={active}
             old={old}
             onRemove={remove}
@@ -295,10 +303,22 @@ function AllFiles({ onRemoveFile, projectId, view }: ProjectTabProps) {
       </div>
       <aside className="group/drop grid min-w-0 gap-6" {...(canAddFiles() ? drop : {})}>
         <Places beside={FILE_TEXT.places} projectId={projectId} />
-        <Rules rows={answer?.rows ?? []} />
-        {canAddFiles() && view ? <DropFiles projectId={projectId} /> : null}
+        <Rules projectId={projectId} rows={answer?.rows ?? []} />
+        {canAddFiles() && view ? (
+          <DropBox
+            dropped={dropped}
+            names={new Set(view.files.map(({ path }) => path.split('/')[0]!))}
+            onChange={setDropped}
+            onTake={take}
+            projectId={projectId}
+            target={hpcTarget(locations ?? NONE)}
+          />
+        ) : null}
       </aside>
       {settingUp ? <GitSteps onClose={() => setSettingUp(null)} row={settingUp} /> : null}
+      {moving ? (
+        <MoveDialog locations={locations ?? NONE} moving={moving} onClose={() => setMoving(null)} projectId={projectId} />
+      ) : null}
     </div>
   )
 }

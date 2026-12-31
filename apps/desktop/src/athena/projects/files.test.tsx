@@ -316,8 +316,8 @@ describe('what can be done with a row', () => {
     await settle()
   })
 
-  test('a script is shown in its folder and not opened; a file elsewhere has no menu', async () => {
-    withFiles([fileRow('run.command', [at(HOME, 'run.command')]), fileRow('far.pdf', [at(CLUSTER, 'far.pdf')])])
+  test('a script is shown in its folder and not opened; a file on Expedition has no menu', async () => {
+    withFiles([fileRow('run.command', [at(HOME, 'run.command')]), fileRow('far.pdf', [at(WORKBENCH, 'far.pdf')])])
     openFiles()
     await screen.findByText('run.command')
     expect(row('far.pdf').queryAllByRole('button')).toEqual([])

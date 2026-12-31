@@ -7,6 +7,7 @@
  *   leave with it. The project's own folder stays: its files and its instructions are there.
  */
 
+import { useStore } from '@nanostores/react'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
@@ -14,8 +15,11 @@ import { Button } from '@/components/ui/button'
 import { ChevronLeft } from '@/lib/icons'
 import { confirm } from '@/store/confirm'
 
+import { canAddFiles } from '../folders/files'
 import { Heading } from '../folders/project-parts'
 
+import { ClonePlace } from './clone-place'
+import { $projectFilesOn } from './gate'
 import { AddPlace } from './location-add'
 import { ActionButton, AddMenu, PlaceRow, useReach } from './location-list'
 import { gitWords, HOLDS_WORDS, LOCATION_TEXT, placeLine, type PlaceProblem, placeStatus } from './location-words'
@@ -98,7 +102,9 @@ function Row({ all, location, onGone }: { all: readonly Location[]; location: Lo
  *  the word on what chats are told. */
 export function Places({ beside, projectId }: { beside?: string; projectId: string }) {
   const { error, locations, reload } = useLocations(projectId)
-  const [adding, setAdding] = useState<null | Place>(null)
+  const [adding, setAdding] = useState<'clone' | null | Place>(null)
+  const canClone = useStore($projectFilesOn) && canAddFiles()
+  const main = locations?.find(place => place.main_folder)
   const section = useRef<HTMLElement>(null)
 
   // The row, or the form, that had the focus is gone.
@@ -113,7 +119,13 @@ export function Places({ beside, projectId }: { beside?: string; projectId: stri
       tabIndex={-1}
     >
       <Heading title={beside ?? LOCATION_TEXT.heading}>
-        {locations ? <AddMenu disabled={adding !== null} onChoose={setAdding} /> : null}
+        {locations ? (
+          <AddMenu
+            disabled={adding !== null}
+            onChoose={setAdding}
+            onClone={canClone ? () => setAdding('clone') : undefined}
+          />
+        ) : null}
       </Heading>
       {error && !locations ? (
         <div className="mt-2 grid justify-items-start gap-2 text-body text-(--ui-text-secondary)">
@@ -130,7 +142,16 @@ export function Places({ beside, projectId }: { beside?: string; projectId: stri
               <Row all={locations} key={location.id} location={location} onGone={focusSection} />
             ))}
           </ul>
-          {adding ? (
+          {adding === 'clone' ? (
+            <ClonePlace
+              onDone={() => {
+                setAdding(null)
+                focusSection()
+              }}
+              parent={main ? main.path.replace(/[\\/][^\\/]+[\\/]?$/, '') : ''}
+              projectId={projectId}
+            />
+          ) : adding ? (
             <AddPlace
               key={adding}
               known={locations}

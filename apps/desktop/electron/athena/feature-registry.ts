@@ -779,7 +779,8 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   ]),
   // F39e: the Files tab lists what is in all the project's places, with where its code stands in git (src/athena/
   // projects/files.tsx). It needs F39, and F19 or F28 for a place there. The row gates main's listing of a folder on the
-  // HPC and on Expedition (project-files.ts) and the plugin's calls for the list. Off, the tab is the old list.
+  // HPC and on Expedition (project-files.ts), the user's Pull, clone, copy and move there and the copies of results after
+  // a run (project-bring.ts), and the plugin's calls for the list. Off, the tab is the old list.
   row('F39e', 'disable', 'Projects', 'The Project section: files over all places', [
     ...ipc('athena:projects:files-*'),
     ...rpc('plugin.athena_projects.files.*')

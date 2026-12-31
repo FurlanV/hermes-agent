@@ -9,6 +9,8 @@ import type { Place } from './locations'
 const many = (count: number, one: string, more = `${one}s`): string => `${count.toLocaleString()} ${count === 1 ? one : more}`
 
 export const FILE_TEXT = {
+  cancel: 'Cancel',
+  close: 'Close',
   columns: { name: 'Name', place: 'Lives on', size: 'Size', use: 'How Athena works with it' },
   empty: 'No files yet',
   emptyHint: 'Drop files here, or add a folder of this computer, the HPC or Expedition.',
@@ -261,10 +263,10 @@ export function placeNotice(place: FilePlace, reached: boolean, now: number): nu
   return null
 }
 
-/** The rules that hold today. `main`: where the main copy is, of code that is in two places. */
+/** The rules that hold for every project. `main`: where the main copy is, of code that is in two places. */
 export const ruleWords = (main: null | Place): readonly string[] => [
   `Code moves through git only.${main ? ` The ${main === 'laptop' ? 'copy on this computer' : `${PLACE_WORDS[main]} copy`} is the main one.` : ''}`,
-  'Other files stay where they are. Athena sends the work to them.'
+  'Files over 1 GB stay where they are. Athena sends the work to them.'
 ]
 
 /** What "Set up git" explains. Athena does none of it by itself. */

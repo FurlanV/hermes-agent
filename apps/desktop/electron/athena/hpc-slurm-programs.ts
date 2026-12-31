@@ -81,7 +81,12 @@ export const slurmNames = ({ programs }: HpcSlurm): string =>
     .map(([name, path]) => `${name}() { ${path === null ? 'return 127' : `${shellQuote(path)} "$@"`}; }`)
     .join('\n')
 
-function findScript(mark: string, { owner, profile, top }: HpcSlurmTrust): string {
+function findScript(
+  mark: string,
+  { owner, profile, top }: HpcSlurmTrust,
+  programs: readonly string[],
+  variables: readonly string[]
+): string {
   return String.raw`
 exec </dev/null
 cd /
@@ -97,37 +102,65 @@ owned() {
     [ $((0$mode & 16)) = 0 ] || [ "$group" = 0 ] || return 1
   done <<< "$said"
 }
-for name in ${PROGRAMS.join(' ')}; do
-  at=$(type -P "$name")
-  case $at in /*) ;; *) continue ;; esac
-  real=$(readlink -f -- "$at") && owned "$at" && owned "$real" && printf '%s\n' "${mark}:program:$name:$at"
+for name in ${programs.join(' ')}; do
+  while read -r at; do
+    case $at in /*) ;; *) continue ;; esac
+    real=$(readlink -f -- "$at") && owned "$at" && owned "$real" && printf '%s\n' "${mark}:program:$name:$at" && break
+  done <<< "$(type -aP "$name")"
 done
-for name in ${VARIABLES.join(' ')}; do
+for name in ${variables.join(' ')}; do
   [ -z "${'$'}{!name}" ] || printf '%s\n' "${mark}:set:$name:${'$'}{!name}"
 done
 printf '%s\n' "${mark}:end"
 `
 }
 
-/** Find the programs. `unreachable`: the cluster did not answer, or not to the end. */
-async function find(client: Client, trust: HpcSlurmTrust): Promise<'not_found' | 'unreachable' | HpcSlurm> {
+export interface HpcOwnPrograms {
+  /** What `/etc/profile` sets of the variables that were asked for. */
+  environment: Readonly<Record<string, string>>
+  programs: Readonly<Record<string, null | string>>
+}
+
+/**
+ * Find programs of the system's own, also for others of main's commands (project-git-hpc.ts). Null: the cluster did not
+ * answer, or not to the end. `names` and `variables` are fixed words of ours.
+ */
+export async function findHpcPrograms(
+  client: Client,
+  names: readonly string[],
+  variables: readonly string[],
+  trust: HpcSlurmTrust = SYSTEM
+): Promise<HpcOwnPrograms | null> {
   const mark = `athena-${randomBytes(8).toString('hex')}`
-  const line = cleanBash({ PATH: SYSTEM_PATH }, findScript(mark, trust), [], '/nonexistent')
+  const line = cleanBash({ PATH: SYSTEM_PATH }, findScript(mark, trust, names, variables), [], '/nonexistent')
   const answer = await hpcExec(client, line, { timeoutMs: READ_MS }).catch(() => null)
   const lines = (answer?.stdout ?? '').split('\n')
 
   if (!lines.includes(`${mark}:end`)) {
-    return 'unreachable'
+    return null
   }
 
   const said = (kind: string, name: string): null | string =>
     lines.find(text => text.startsWith(`${mark}:${kind}:${name}:`))?.slice(`${mark}:${kind}:${name}:`.length) ?? null
 
-  const programs = Object.fromEntries(PROGRAMS.map(name => [name, said('program', name)])) as HpcSlurm['programs']
+  return {
+    environment: Object.fromEntries(
+      variables.map(name => [name, said('set', name)]).filter((entry): entry is [string, string] => entry[1] !== null)
+    ),
+    programs: Object.fromEntries(names.map(name => [name, said('program', name)]))
+  }
+}
 
-  const environment = Object.fromEntries(
-    VARIABLES.map(name => [name, said('set', name)]).filter((entry): entry is [string, string] => entry[1] !== null)
-  )
+/** Find Slurm's. `unreachable`: the cluster did not answer, or not to the end. */
+async function find(client: Client, trust: HpcSlurmTrust): Promise<'not_found' | 'unreachable' | HpcSlurm> {
+  const found = await findHpcPrograms(client, PROGRAMS, VARIABLES, trust)
+
+  if (!found) {
+    return 'unreachable'
+  }
+
+  const { environment } = found
+  const programs = found.programs as HpcSlurm['programs']
 
   return NEEDED.every(name => programs[name] !== null) ? { environment, programs } : 'not_found'
 }

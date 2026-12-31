@@ -96,6 +96,18 @@ const PROJECT_FILES_HPC = 'athena:projects:files-hpc'
 const PROJECT_FILES_EXPEDITION = 'athena:projects:files-expedition'
 // Mirrors PROJECT_FOREIGN_CANCEL in project-foreign-job-types.ts (F39 slice 22).
 const PROJECT_FOREIGN_CANCEL = 'athena:projects:foreign-cancel'
+// Mirrors PROJECT_BRING_CHANNELS in project-bring-types.ts (F39 slice 13: pull, clone, copy and move).
+const PROJECT_FILES_CHANGED = 'athena:projects:files-changed'
+const PROJECT_CLONE = 'athena:projects:files-clone'
+const PROJECT_CLONE_STOP = 'athena:projects:files-clone-stop'
+const PROJECT_COPY = 'athena:projects:files-copy'
+const PROJECT_MEASURE = 'athena:projects:files-measure'
+const PROJECT_MOVE = 'athena:projects:files-move'
+const PROJECT_MOVES = 'athena:projects:files-moves'
+const PROJECT_PULL = 'athena:projects:files-pull'
+const PROJECT_RESULTS = 'athena:projects:files-results'
+const PROJECT_RESULTS_RULE = 'athena:projects:files-results-rule'
+const PROJECT_SEND = 'athena:projects:files-send'
 // Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
 const UPDATE_STATUS = 'athena:update:status'
 const UPDATE_CHECK = 'athena:update:check'
@@ -488,6 +500,54 @@ export function exposeAthenaBridge(): void {
           commits: Array.isArray(ask?.commits) ? ask.commits.map(String) : [],
           path: String(ask?.path)
         }),
+      // Slice 13: the user's Pull, clone, copy and move. A place is named by its id; main knows where it is.
+      clone: (ask: { address: string; name?: string; parent: string }) =>
+        ipcRenderer.invoke(PROJECT_CLONE, {
+          address: String(ask?.address),
+          parent: String(ask?.parent),
+          ...(ask?.name === undefined ? {} : { name: String(ask.name) })
+        }),
+      cloneStop: () => ipcRenderer.invoke(PROJECT_CLONE_STOP),
+      copyHere: (ask: { keepBoth?: boolean; location: string; path: string; project: string; synced?: boolean }) =>
+        ipcRenderer.invoke(PROJECT_COPY, {
+          keepBoth: ask?.keepBoth === true,
+          location: String(ask?.location),
+          path: String(ask?.path),
+          project: String(ask?.project),
+          synced: ask?.synced === true
+        }),
+      measure: (ask: { paths: string[]; project: string }) =>
+        ipcRenderer.invoke(PROJECT_MEASURE, {
+          paths: Array.isArray(ask?.paths) ? ask.paths.map(String) : [],
+          project: String(ask?.project)
+        }),
+      move: (ask: { from: { location: string; path: string }; project: string; to: string }) =>
+        ipcRenderer.invoke(PROJECT_MOVE, {
+          from: { location: String(ask?.from?.location), path: String(ask?.from?.path) },
+          project: String(ask?.project),
+          to: String(ask?.to)
+        }),
+      moves: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_MOVES, { project: String(ask?.project) }),
+      onFilesChanged: (callback: (project: string) => void) => {
+        const listener = (_event: unknown, project: unknown) => callback(String(project))
+        ipcRenderer.on(PROJECT_FILES_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_FILES_CHANGED, listener)
+        }
+      },
+      pull: (ask: { location: string; project: string }) =>
+        ipcRenderer.invoke(PROJECT_PULL, { location: String(ask?.location), project: String(ask?.project) }),
+      results: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_RESULTS, { project: String(ask?.project) }),
+      sendToHpc: (ask: { keepBoth?: boolean; location: string; path: string; project: string }) =>
+        ipcRenderer.invoke(PROJECT_SEND, {
+          keepBoth: ask?.keepBoth === true,
+          location: String(ask?.location),
+          path: String(ask?.path),
+          project: String(ask?.project)
+        }),
+      setResultsRule: (ask: { project: string; rule: { copy?: boolean; maxMb?: number; synced?: boolean } }) =>
+        ipcRenderer.invoke(PROJECT_RESULTS_RULE, { project: String(ask?.project), rule: ask?.rule }),
       onChanged: (callback: () => void) => {
         const listener = () => callback()
         ipcRenderer.on(PROJECT_RUNS_CHANGED, listener)

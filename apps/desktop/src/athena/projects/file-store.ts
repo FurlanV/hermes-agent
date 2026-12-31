@@ -5,7 +5,7 @@
  *
  * - `useProjectFiles(id, reach)`: the last lists at once, then a new look at each place: when the tab opens, when a place
  *   comes in reach or is added, and when a file was added here. Main leaves out a place it listed in the last five
- *   minutes. `refresh` is the user's: all places that can be reached, now.
+ *   minutes. `refresh` is the user's: all places that can be reached, now; so is a look after files were brought.
  * - A place that cannot be reached is not asked. Its last list stays, with its date.
  * - `findFiles`, `filesIn`: a search over all of it, and the files of one row.
  */
@@ -60,6 +60,9 @@ export interface FileRow {
   at: FileAt[]
   /** How many files are in it; null for a file. */
   count: null | number
+  /** How many of its files are copied to this computer (slice 13), and how many of these are older than the originals;
+   *  null when none is. A file's own copy is in `at`. */
+  copied?: { files: number; older: number } | null
   git: { compared: GitBeside[]; copies: GitCopy[]; remote: boolean } | null
   group: FileGroup
   id: string
@@ -113,6 +116,9 @@ export const FILES_RPC = {
 } as const
 
 export const $projectFiles = atom<Readonly<Record<string, FilesAnswer>>>({})
+
+/** How often files of a project were brought somewhere while its page was open (bring-store.ts): it is listed again. */
+export const $broughtFiles = atom<Readonly<Record<string, number>>>({})
 
 const filesApi = (): AthenaProjectFilesApi | undefined =>
   (window as { athenaDesktop?: { projects?: AthenaProjectFilesApi } }).athenaDesktop?.projects
@@ -205,6 +211,8 @@ export interface ProjectFiles {
  *  is not known yet. */
 export function useProjectFiles(projectId: string, reach: Reach, changed: string): ProjectFiles {
   const answer = useStore($projectFiles)[projectId] ?? null
+  const brought = useStore($broughtFiles)[projectId] ?? 0
+  const [first] = useState(brought)
   const [error, setError] = useState<null | string>(null)
   const [looking, setLooking] = useState(0)
   const hpc = inReach('hpc', reach)
@@ -238,6 +246,13 @@ export function useProjectFiles(projectId: string, reach: Reach, changed: string
     // Only what can be reached matters of `reach`, which is a new object each time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [changed, expedition, hpc, projectId, run]
+  )
+
+  useEffect(
+    () => (brought > first ? run(() => lookOnce(projectId, reach, `brought ${brought}`, true)) : undefined),
+    // As above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [brought, first, projectId, run]
   )
 
   return { answer, error, looking: looking > 0, refresh: () => void run(() => lookOnce(projectId, reach, 'asked', true)) }

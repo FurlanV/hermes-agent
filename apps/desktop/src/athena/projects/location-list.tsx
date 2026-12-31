@@ -31,6 +31,7 @@ import { $hpcConnection, connectToHpc } from '../managed/hpc-connection'
 import { openHpcSettings } from '../managed/hpc-settings-page'
 import { $localModelsDialog } from '../managed/local-models'
 
+import { CLONE_TEXT } from './bring-words'
 import { HOLDS_WORDS, LOCATION_TEXT, PLACE_WORDS, type PlaceAction, type PlaceStatus, type Reach } from './location-words'
 import type { Holds, Place } from './locations'
 
@@ -178,8 +179,16 @@ function PlaceMenu({ holds, onCheck, onHolds, onMain, onRemove, path, place }: P
   )
 }
 
-/** The heading's "Add", with the places this role may use. */
-export function AddMenu({ disabled, onChoose }: { disabled?: boolean; onChoose: (place: Place) => void }) {
+/** The heading's "Add", with the places this role may use. `onClone`: a repository can also be cloned (slice 13). */
+export function AddMenu({
+  disabled,
+  onChoose,
+  onClone
+}: {
+  disabled?: boolean
+  onChoose: (place: Place) => void
+  onClone?: () => void
+}) {
   const places: Place[] = [
     'laptop',
     ...(useStore($hpcClusterOn) ? (['hpc'] as const) : []),
@@ -187,7 +196,7 @@ export function AddMenu({ disabled, onChoose }: { disabled?: boolean; onChoose: 
   ]
 
   /** The form opens once the menu is gone: until then the menu holds the focus, which the form's field needs. */
-  const chosen = useRef<null | Place>(null)
+  const chosen = useRef<(() => void) | null>(null)
 
   return (
     <DropdownMenu>
@@ -208,7 +217,7 @@ export function AddMenu({ disabled, onChoose }: { disabled?: boolean; onChoose: 
         onCloseAutoFocus={event => {
           if (chosen.current) {
             event.preventDefault()
-            onChoose(chosen.current)
+            chosen.current()
             chosen.current = null
           }
         }}
@@ -217,12 +226,24 @@ export function AddMenu({ disabled, onChoose }: { disabled?: boolean; onChoose: 
           <DropdownMenuItem
             key={place}
             onSelect={() => {
-              chosen.current = place
+              chosen.current = () => onChoose(place)
             }}
           >
             {PLACE_WORDS[place]}
           </DropdownMenuItem>
         ))}
+        {onClone ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                chosen.current = onClone
+              }}
+            >
+              {CLONE_TEXT.menu}
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )
