@@ -215,6 +215,16 @@ describe('the Expedition job dialog', () => {
     )
   })
 
+  test('and when main cannot confirm that it is', async () => {
+    const asks = { ...request('r1'), alwaysAsk: true as const, slice: { minutes: 0, position: 2, title: 'Every site', unconfirmed: true as const } }
+
+    open(fakeMain([asks]))
+    await shown()
+    expect(screen.getByRole('alert').textContent).toBe(
+      `Athena could not confirm that ${asks.script} is the script you approved with the plan. Read it on the workbench before you press Submit.`
+    )
+  })
+
   test('a ticket’s job names the ticket and its slice, runs once, and says when it may take longer than the plan', async () => {
     const plan = () => screen.getByTestId('athena-expedition-submit-plan').textContent
 

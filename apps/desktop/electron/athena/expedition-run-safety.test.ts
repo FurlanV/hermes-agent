@@ -263,12 +263,29 @@ describe('a chat’s job', () => {
 
     const app = await startApp(world)
 
+    await app.approve()
     await app.session()
 
     const answer = app.submitJob()
     const { slice } = await app.dialog()
 
     expect(slice?.otherScript ?? false).toBe(other)
+    await app.press({}, 'decline')
+    expect(await answer).toEqual({ status: 'declined' })
+  })
+
+  test('says in the dialog when main cannot confirm which script was approved', async () => {
+    world.plan.slices({ place: 'expedition', script: { file: SCRIPT, location: 'l_exp', sha256: sha('print("hello from the stand-in")\n') }, worst: [30, 2, 4096, 0] })
+    world.plan.set('s_1', 'starting')
+    world.plan.link('s_1', 'chat-1')
+
+    const app = await startApp(world)
+
+    await app.session()
+
+    const answer = app.submitJob()
+
+    expect((await app.dialog()).slice).toMatchObject({ unconfirmed: true })
     await app.press({}, 'decline')
     expect(await answer).toEqual({ status: 'declined' })
   })

@@ -183,7 +183,7 @@ export interface ExpeditionRunRecord {
     chat: null | string
   ) =>
     | { refused: ExpeditionRunRefusal }
-    /** `approved`: the SHA-256 of the script the plan names; null when it names none. */
+    /** `approved`: the SHA-256 of the script the user approved; empty when main cannot confirm it; null when the plan names none. */
     | { approved: null | string; slice: NonNullable<ExpeditionSubmitRequest['slice']> }
     | null
 }

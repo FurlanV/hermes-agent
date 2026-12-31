@@ -85,6 +85,7 @@ import { hpcTransferOp } from './hpc-transfer'
 import { hpcViewChannel, hpcViewOn, installAthenaHpcView } from './hpc-view'
 import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 import { onMainPoliciesChanged } from './main-policy'
+import { ProjectApprovals } from './project-approvals'
 import { installAthenaProjectAsks, projectAsks } from './project-asks'
 import { installAthenaProjectBring } from './project-bring'
 import { allProjects } from './project-chats'
@@ -684,8 +685,12 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
 
   const rules = projectRules(options)
 
+  // What the user approved of the plans' slices: the plugin's database alone does not say it (F39 slice 11).
+  const approvals = new ProjectApprovals({ athenaDir: options.athenaDir, log: options.log, sign: text => rules.sign(text) })
+
   // The slices of the projects' plans (F39 slice 11): what a chat's or a ticket's job is held to.
   const slices = new ProjectSlices({
+    approvals,
     athenaDir: options.athenaDir,
     // A script that is on this computer goes there by slice 13's copy, which asks nobody: ProjectSlices compares its
     // SHA-256 with the approved one before and after.
@@ -894,6 +899,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       }
     },
     now: options.now,
+    approvals,
     sessions,
     slices,
     small,

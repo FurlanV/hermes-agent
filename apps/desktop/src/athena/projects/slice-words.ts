@@ -14,6 +14,7 @@ export const SLICE_TEXT = {
     'Slurm will not read the #PBS and #BSUB lines of this script, so the numbers here are the ones that count.',
   above: 'Submit with more than the plan',
   asIs: 'The script you approved with the plan. It did not change since.',
+  asPlanned: 'The script of this plan. You approve it with the plan.',
   asRan: 'The same script as the last time. It did not change since.',
   changedFiles: 'Files that changed since it started',
   changedFilesHint: 'All files of the project on this computer that were written since then, whoever wrote them.',
@@ -67,6 +68,8 @@ export const SLICE_TEXT = {
   test: 'How you know it works',
   tooLarge: 'It is too large to show here.',
   tryAgain: 'Try again',
+  unconfirmed:
+    'Athena could not confirm that you approved this script and these limits. Read the script and check the numbers before you submit it.',
   yours: 'Your word counts, whatever Athena found.'
 } as const
 
@@ -188,7 +191,7 @@ const listed = (names: readonly string[]): string =>
 export function overWords(over: readonly SliceOver[], most: SliceMost): string {
   const texts = mostTexts(most)
 
-  return `This is more ${listed(over.map(name => OVER[name]))} than the worst case you approved with the plan (${over.map(name => `${OVER[name]}: ${texts[name]}`).join(', ')}, for all its tasks together). Nothing was submitted. Change the numbers, or press again to submit with more.`
+  return `This is more ${listed(over.map(name => OVER[name]))} than the worst case in the plan (${over.map(name => `${OVER[name]}: ${texts[name]}`).join(', ')}, for all its tasks together). Nothing was submitted. Change the numbers, or press again to submit with more.`
 }
 
 /** "At most 4 CPUs, 16G of memory, 2:00:00, no GPU for the whole slice." */

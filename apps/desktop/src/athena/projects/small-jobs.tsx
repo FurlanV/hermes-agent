@@ -158,6 +158,9 @@ export interface SmallStartShown {
   slice: PlanSlice
 }
 
+/** The script is the one the plan was made with. */
+const PLANNED: ReadonlySet<ShownScript['state']> = new Set(['approved', 'planned', 'unconfirmed'])
+
 /**
  * The slice that Start would start, when its job may go without another question; null when it would be asked for all the
  * same. `slice` null: nothing starts here.
@@ -175,8 +178,8 @@ export function useSmallStart(item: WorkItem, plan: Plan, slice: null | PlanSlic
 
   const { shown } = useShownScript(may ? scriptAsk(item, may) : null)
 
-  // Another script than the plan's is one main asks about.
-  return may && shown?.state === 'approved' && !shown.copiesTo ? { limits: view!.limits, shown, slice: may } : null
+  // Another script than the plan's is one main asks about. With this one on the screen, Start approves it.
+  return may && shown && PLANNED.has(shown.state) && !shown.copiesTo ? { limits: view!.limits, shown, slice: may } : null
 }
 
 /** The id of the words that say what Start does. The button names them. */

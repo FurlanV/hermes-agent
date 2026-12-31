@@ -1482,7 +1482,7 @@ export class ExpeditionSubmits {
       reason: proposal.reason,
       script: script.path,
       session: { cpu: session.values.cpu, gpu: session.values.gpu, memory: session.values.memory },
-      slice: plan ? { ...plan.slice, ...(plan.approved === null || plan.approved === asked.sha256 ? {} : { otherScript: true }) } : undefined,
+      slice: plan ? { ...plan.slice, ...(plan.approved === null || plan.approved === asked.sha256 ? {} : plan.approved === '' ? { unconfirmed: true } : { otherScript: true }) } : undefined,
       values: values.values
     })
 

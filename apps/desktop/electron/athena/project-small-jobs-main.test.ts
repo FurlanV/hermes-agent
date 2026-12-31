@@ -36,8 +36,8 @@ import {
   start,
   submissions
 } from './project-runs.test-helper'
-import { PROJECT_SLICE_CHANNELS, type ProjectScriptResult } from './project-slice-types'
-import { type PlannedSlice, type Plans, plans } from './project-slices.test-helper'
+import { PROJECT_SLICE_CHANNELS, type ProjectScriptResult, type SlicesApproveResult } from './project-slice-types'
+import { approvalOf, type PlannedSlice, type Plans, plans, tamper } from './project-slices.test-helper'
 import { SMALL_JOB_CHANNELS, type SmallJobNotice, type SmallJobsAllowResult, type SmallJobsResult } from './project-small-job-types'
 import { forgetSmallJobs, SMALL_JOBS_FILE } from './project-small-record'
 
@@ -106,6 +106,12 @@ async function allow(on: App, slice = 's_1', item = ITEM): Promise<SmallJobsAllo
     throw new Error(seen.status)
   }
 
+  const { slices, ...plan } = approvalOf(on.athenaDir, PROJECT, item)
+
+  expect(on.invoke(PROJECT_SLICE_CHANNELS.approve, { ...plan, slices: slices.filter(one => one.slice === slice) })).toMatchObject({
+    status: 'ok'
+  } satisfies Partial<SlicesApproveResult>)
+
   return on.invoke(SMALL_JOB_CHANNELS.allow, { item, project: PROJECT, scripts: { [slice]: seen.sha256 } }) as SmallJobsAllowResult
 }
 
@@ -149,11 +155,7 @@ async function ready(more: Setup = {}, slices?: PlannedSlice[]): Promise<App> {
 }
 
 /** The user starts the slice again, after its job ended: each start is for one job. */
-async function again(its: Plans = plan): Promise<void> {
-  // The plugin writes a start down in whole seconds.
-  await new Promise(resolve => setTimeout(resolve, 1100))
-  its.set('s_1', 'starting')
-}
+const again = (its: Plans = plan) => its.set('s_1', 'starting')
 
 /** The slice's chat asks: a dialog opens, with why. The user declines it. */
 async function asksIn(on: App, chat = 'chat-1', more: object = {}): Promise<HpcJobRequest> {
@@ -210,7 +212,7 @@ describe.skipIf(!posix)('a small job of a slice', () => {
     expect(await run(on)).toMatchObject({ jobId: '1001', status: 'already_running' })
     end(h, '1001', 'COMPLETED')
     await on.until('1001', 'ended')
-    await again()
+    again()
     expect(await run(on)).toEqual({ status: 'asks', why: 'not_allowed' })
     expect(submissions(h)).toHaveLength(1)
   }, 60_000)
@@ -232,9 +234,11 @@ describe.skipIf(!posix)('a small job of a slice', () => {
 
     for (const worst of [[121, 4, 8192, 0], [20, 4, 8192, 1], [20, 17, 8192, 0], [20, 4, 65537, 0]] as PlannedSlice['worst'][]) {
       plan.slices({ script: { file: 'one.sh', location: 'l_hpc', sha256: hash(TEXT) }, worst })
-      plan.set('s_1', 'starting')
       end(h, '1001', 'COMPLETED')
       await on.until('1001', 'ended')
+      // The user approves this worst case, and starts the slice again.
+      await allow(on)
+      again()
       expect(await run(on)).toEqual({ status: 'asks', why: 'size' })
     }
 
@@ -600,9 +604,19 @@ describe.skipIf(!posix)('a way around the user', () => {
     await next.chat('chat-1', { partition: 'short' })
     end(h, '1001', 'COMPLETED')
     await next.until('1001', 'ended')
-    await again(plans(next.athenaDir, PROJECT, ITEM))
+    again(plans(next.athenaDir, PROJECT, ITEM))
     expect(await run(next)).toEqual({ status: 'asks', why: 'record' })
     expect(submissions(h)).toHaveLength(1)
+  }, 60_000)
+
+  test('the most the slice may use is raised in the plugin`s file after the user allowed its script', async () => {
+    const on = await ready()
+
+    tamper(h.athenaDir, 'UPDATE athena_work_slices SET worst_minutes = 120')
+    expect(await run(on)).toEqual({ status: 'asks', why: 'not_allowed' })
+    plan.link('s_1', 'chat-1')
+    await asksIn(on)
+    expect(submissions(h)).toEqual([])
   }, 60_000)
 
   test('24. the clock is set back', async () => {
@@ -733,7 +747,7 @@ describe.skipIf(!posix)('with row F39d off', () => {
     plan.link('s_1', 'chat-1')
     expect(await asksIn(on)).not.toHaveProperty('asksWhy')
     expect(
-      await (on.invoke(PROJECT_RUN_CHANNELS.submit, { item: ITEM, project: PROJECT, slice: 's_1', values: { account: 'lab_a' } }) as Promise<ProjectRunSubmitResult>)
+      await (on.invoke(PROJECT_RUN_CHANNELS.submit, { item: ITEM, project: PROJECT, scriptSha256: hash(TEXT), slice: 's_1', values: { account: 'lab_a' } }) as Promise<ProjectRunSubmitResult>)
     ).toMatchObject({ status: 'submitted' })
     expect(submissions(h)[0]!.args.join(' ')).not.toMatch(/--nodes|--no-requeue/)
     // As for every job of a project.

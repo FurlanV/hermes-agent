@@ -164,6 +164,8 @@ export interface ExpeditionSubmitRequest extends ChatShown {
     minutes: number
     /** The script is not the one the user approved with the plan. */
     otherScript?: true
+    /** Main cannot say which script they approved (project-approvals.ts). */
+    unconfirmed?: true
     position: number
     title: string
   }

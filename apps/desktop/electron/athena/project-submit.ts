@@ -11,7 +11,7 @@ import { hpcJobMemoryText, hpcJobTimeText } from './hpc-job-types'
 import { HPC_WIRE_JOB_FIELDS } from './hpc-jobs'
 import { proposedRun } from './project-proposals'
 import type { ProjectRun, ProjectRunSubmit, ProjectRunValues } from './project-run-types'
-import type { ProjectScriptAsk, ProjectScriptResult } from './project-slice-types'
+import type { ProjectScriptAsk, ProjectScriptResult, ProjectScriptState } from './project-slice-types'
 import type { FoundScript, ProjectSlices, ScriptOffer, SliceWork } from './project-slices'
 
 /** The longest id of a project or a ticket taken from a window. */
@@ -148,6 +148,32 @@ export type SentScript =
   | { status: 'chat' }
   | { expected: null | string; found: Extract<FoundScript, { sha256: string }> | null; script: string }
 
+/** The SHA-256 the user approved, as main can confirm it; empty: they confirm the script first. */
+export const approvedHash = ({ confirmed, script }: Pick<SliceWork, 'confirmed' | 'script'>): string => (confirmed && script?.sha256) || ''
+
+/** How the user knows the script that is there now. `expected`: of the run it repeats. */
+export function scriptState({ offer, previous, slice }: PlannedRun, expected: null | string, sha256: string): ProjectScriptState {
+  if (offer) {
+    return 'new'
+  }
+
+  if (previous) {
+    return expected === null || expected === sha256 ? 'ran' : 'changed'
+  }
+
+  const planned = slice?.script?.sha256 ?? null
+
+  return planned === null
+    ? 'new'
+    : planned !== sha256
+      ? 'changed'
+      : slice!.plan === 'in_review'
+        ? 'planned'
+        : slice!.confirmed
+          ? 'approved'
+          : 'unconfirmed'
+}
+
 /**
  * Where the script of a run is. One of a run that is repeated is where it was, and what is in it is compared as it is
  * submitted; the script of a plan, and one that is `read` for the user, is looked at now.
@@ -167,7 +193,7 @@ export async function sentScript(
 
     const found = await slices.findScript(client, slice)
 
-    return 'sha256' in found ? { expected: slice.script.sha256 ?? '', found, script: found.script } : found
+    return 'sha256' in found ? { expected: approvedHash(slice), found, script: found.script } : found
   }
 
   const expected = offer ? '' : previous!.scriptSha256
@@ -194,7 +220,6 @@ export async function shownScript(
   session: Pick<HpcSessionValues, 'account' | 'partition'>
 ): Promise<ProjectScriptResult> {
   const { offer, previous, slice, values } = planned
-  const same = expected === null || expected === found!.sha256
   // The lines that differ from the script it takes the place of, while that one is as it was.
   const earlier = offer && previous ? await slices.readScript(client, previous.script) : null
   const before = earlier && typeof earlier === 'object' && 'text' in earlier && earlier.script !== found!.script ? earlier.text : undefined
@@ -205,7 +230,7 @@ export async function shownScript(
     ...(slice ? { most: slice.most } : {}),
     script,
     sha256: found!.sha256,
-    state: offer ? 'new' : same ? (previous ? 'ran' : 'approved') : expected === '' ? 'new' : 'changed',
+    state: scriptState(planned, expected, found!.sha256),
     status: 'ok',
     text: found!.text,
     values: previous ? values : { ...values, account: session.account, partition: session.partition }

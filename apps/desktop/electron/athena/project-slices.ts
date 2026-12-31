@@ -12,6 +12,10 @@
 //   worst case. While its plan is not over it can submit no other: what comes next is started by the user.
 // - **A paused project** (project-rules.ts) sends nothing. That is asked before anything else, and again in the one step
 //   that writes the run down.
+// - **What the user approved** is in main's own signed record too (project-approvals.ts): the plugin's file is one that a
+//   terminal command can write to. A slice is `confirmed` while its plan has the script and the worst case of that record.
+//   Else a window shows the script and says so, nothing is sent without its SHA-256 from there, and the smaller of the two
+//   worst cases counts.
 // - **Where the script is** (`findScript`). The user approved a file by its SHA-256. On the HPC it is where the plan says.
 //   One that is on this computer is looked for under the same name in the project's folders there. When none has it, a
 //   Submit is refused, unless main has a way to copy it (`bring`): then the Submit copies it first.
@@ -29,6 +33,7 @@ import { deniedFolderOf, insideFolder } from './hpc-cluster-types'
 import { hpcResolve } from './hpc-files'
 import { hpcFilesStep, lineValue } from './hpc-files-node'
 import type { HpcSubmitResult, HpcTicketRun } from './hpc-jobs'
+import { comparedWith, type ProjectApprovals } from './project-approvals'
 import { CHATS_DB, type ProjectNamed, PROJECTS_DB, reading } from './project-chats'
 import type { ProjectRunPlace } from './project-run-types'
 import { readProjectRuns } from './project-runs'
@@ -48,8 +53,11 @@ const SHA256 = /^[0-9a-f]{64}$/
 
 /** A slice of the plan that counts for its ticket, or of one that did. */
 export interface SliceWork {
+  /** The plan has the script and the worst case that main wrote down when the user approved it. */
+  confirmed: boolean
   id: string
   item: string
+  /** The most it may use: by the plan, and by main's record of the approval when there is one. */
   most: SliceMost
   /** The files it said it would show. */
   names: string[]
@@ -61,9 +69,11 @@ export interface SliceWork {
   plan: string
   /** The id of that version. */
   planId: string
+  /** The most it may use, as the plan says it now. */
+  planned: SliceMost
   position: number
   project: string
-  /** Null: it has none yet. `file` is its path in the place `location`; `sha256`: as the user approved it. */
+  /** Null: it has none yet. `file` is its path in the place `location`; `sha256`: as the plan has it. */
   script: null | { file: string; folder: string; location: string; place: string; sha256: null | string }
   /** When the user last started it, in seconds; 0: never. */
   startedAt: number
@@ -94,6 +104,8 @@ export type BringScript = (ask: {
 }) => Promise<{ path: string; status: 'copied' | 'exists' } | { status: string; why?: string }>
 
 export interface ProjectSlicesOptions {
+  /** What main wrote down when the user approved a slice. Default: nothing, so none is confirmed. */
+  approvals?: Pick<ProjectApprovals, 'of'>
   athenaDir: string
   /** Default: main has no way to copy a file there. */
   bring?: BringScript
@@ -159,20 +171,24 @@ function sliceOf(row: Record<string, unknown>): SliceWork {
   const file = text(row.script_path)
   const approved = text(row.approved)
 
+  const planned = {
+    cpus: count(row.worst_cpus),
+    gpus: count(row.worst_gpus),
+    memoryMb: count(row.worst_memory_mb),
+    minutes: count(row.worst_minutes)
+  }
+
   return {
+    confirmed: false,
     id: text(row.id),
     item: text(row.item_id),
-    most: {
-      cpus: count(row.worst_cpus),
-      gpus: count(row.worst_gpus),
-      memoryMb: count(row.worst_memory_mb),
-      minutes: count(row.worst_minutes)
-    },
+    most: planned,
     names: names(row.names),
     over: Boolean(row.plan_over),
     place: text(row.place),
     plan: text(row.plan_status),
     planId: text(row.plan_id),
+    planned,
     position: count(row.position),
     project: text(row.project_id),
     script:
@@ -217,12 +233,18 @@ export class ProjectSlices {
     return this.options.paused(project)
   }
 
+  private compared(row: Record<string, unknown>): SliceWork {
+    const slice = sliceOf(row)
+
+    return comparedWith(slice, this.options.approvals?.of(slice) ?? null)
+  }
+
   /** The slice of this id; null when there is none. Throws when the file cannot be read. */
   of(id: string): null | SliceWork {
     return this.read(db => {
       const row = ID.test(id) ? db.prepare(`${SLICE} WHERE s.id = ?`).get(id) : undefined
 
-      return row ? sliceOf(row) : null
+      return row ? this.compared(row) : null
     })
   }
 
@@ -242,7 +264,7 @@ export class ProjectSlices {
             )
             .get(...chats)
 
-          return row ? sliceOf(row) : null
+          return row ? this.compared(row) : null
         })
   }
 

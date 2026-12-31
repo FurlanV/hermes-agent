@@ -95,6 +95,7 @@ const PROJECT_ASK_ANSWER = 'athena:projects:ask-answer'
 const PROJECT_ASKS_CHANGED = 'athena:projects:asks-changed'
 // Mirrors PROJECT_RULE_CHANNELS.pause and PROJECT_SLICE_CHANNELS in project-slice-types.ts (F39 slice 11).
 const PROJECT_PAUSE = 'athena:projects:slice-pause'
+const PROJECT_SLICE_APPROVE = 'athena:projects:slice-approve'
 const PROJECT_SLICE_SCRIPT = 'athena:projects:slice-script'
 const PROJECT_SLICE_RESULT = 'athena:projects:slice-result'
 // Mirrors SMALL_JOB_CHANNELS in project-small-job-types.ts (F39 slice 17: small jobs without asking).
@@ -469,7 +470,15 @@ export function exposeAthenaBridge(): void {
           ...(request?.scriptSha256 === undefined ? {} : { scriptSha256: String(request.scriptSha256) }),
           values: request?.values
         }),
-      // Slice 11: the script and the values a Submit would send, a file a slice made on the HPC, and the pause.
+      // Slice 11: what the user approves of a plan, the script and the values a Submit would send, a file a slice made on the
+      // HPC, and the pause.
+      approveSlices: (ask: { item: string; plan: string; project: string; slices: unknown }) =>
+        ipcRenderer.invoke(PROJECT_SLICE_APPROVE, {
+          item: String(ask?.item),
+          plan: String(ask?.plan),
+          project: String(ask?.project),
+          slices: ask?.slices
+        }),
       sliceScript: (ask: ProjectJobNamed) => ipcRenderer.invoke(PROJECT_SLICE_SCRIPT, projectJob(ask)),
       sliceResult: (ask: { name: string; token: string }) =>
         ipcRenderer.invoke(PROJECT_SLICE_RESULT, { name: String(ask?.name), token: String(ask?.token) }),

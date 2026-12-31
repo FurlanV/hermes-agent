@@ -7,9 +7,11 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type { HpcCredentialCipher } from './hpc-credential'
 import { HPC_JOB_CHANNELS, type HpcJobRequest, hpcJobTexts } from './hpc-job-types'
 import { SHELL_PASSWORD, type ShellHarness } from './hpc-shell.test-helper'
 import { readPointer, request } from './hpc-socket.test-helper'
+import { APPROVALS_FILE } from './project-approvals'
 import { PROJECT_NOTE_FILE } from './project-note'
 import { readProjectProposals } from './project-proposals'
 import { PROJECT_RULE_CHANNELS, type ProjectLevelResult } from './project-rule-types'
@@ -31,9 +33,9 @@ import {
   start,
   submissions
 } from './project-runs.test-helper'
-import { overMost, PROJECT_SLICE_CHANNELS, type ProjectResultFile, type ProjectScriptResult } from './project-slice-types'
+import { overMost, PROJECT_SLICE_CHANNELS, type ProjectResultFile, type ProjectScriptResult, type SlicesApproveResult } from './project-slice-types'
 import { ProjectSlices } from './project-slices'
-import { type Plans, plans } from './project-slices.test-helper'
+import { approvalOf, type Plans, plans, tamper } from './project-slices.test-helper'
 
 runsHooks()
 
@@ -43,6 +45,14 @@ const TEXT = '#!/bin/bash\n#SBATCH --mem=1G\n./align.sh\n'
 const ROWS = { F39c: 'on' } as const
 const JOB = { memory: '1G', reason: 'Slice 1 of the plan.', time: '1:00:00' }
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
+
+/** A secret store that opens. */
+const cipher: HpcCredentialCipher = {
+  backend: () => 'darwin',
+  decrypt: data => Buffer.from(data).reverse().toString('utf8'),
+  encrypt: text => Buffer.from(text, 'utf8').reverse(),
+  isAvailable: () => true
+}
 
 let h: ShellHarness
 let at: Places
@@ -68,6 +78,17 @@ beforeEach(async () => {
 
 afterEach(() => forgetProjectRules(h?.athenaDir))
 
+/** The user approves the plan with its page on the screen: the window tells main, and the plugin sets the state. */
+function approve(on: App): SlicesApproveResult {
+  plan.approve('in_review')
+
+  const answer = on.invoke(PROJECT_SLICE_CHANNELS.approve, approvalOf(on.athenaDir, PROJECT, ITEM)) as SlicesApproveResult
+
+  plan.approve('approved')
+
+  return answer
+}
+
 /** Main with a session the user accepted for the project's folder, and an approved plan of two slices with scripts. */
 async function app(setup: Setup = {}, sha256: null | string = hash(TEXT)): Promise<App> {
   script(h, 'one.sh', TEXT)
@@ -78,7 +99,11 @@ async function app(setup: Setup = {}, sha256: null | string = hash(TEXT)): Promi
   )
   saved(h)
 
-  return main(h, { features: ROWS, ...setup })
+  const on = await main(h, { cipher, features: ROWS, ...setup })
+
+  expect(approve(on)).toMatchObject({ status: 'ok' })
+
+  return on
 }
 
 const named = (more: object) => ({ item: ITEM, project: PROJECT, ...more })
@@ -281,16 +306,107 @@ describe.skipIf(!posix)('the first job of a slice with an approved script', () =
   }, 60_000)
 })
 
+describe.skipIf(!posix)('what the user approved', () => {
+  /** A terminal command of the agent's changes the script, and what the plugin's file says of it. */
+  const forge = (text: string) => {
+    script(h, 'one.sh', text)
+    tamper(h.athenaDir, "UPDATE athena_work_plan_sources SET fingerprint = ? WHERE path = 'one.sh'", hash(text))
+  }
+
+  test('is not what the plugin`s file says alone: a script changed there too is shown, and sent only as it was shown', async () => {
+    const on = await app()
+    const other = `${TEXT}./more.sh\n`
+
+    forge(other)
+    plan.set('s_1', 'starting')
+    expect(await shown(on, { slice: 's_1' })).toMatchObject({ state: 'unconfirmed', text: other })
+    expect(await submit(on, { slice: 's_1' })).toEqual({ script: path.join(folder, 'one.sh'), sha256: hash(other), status: 'script_changed' })
+    expect(submissions(h)).toEqual([])
+    expect(await submit(on, { scriptSha256: hash(other), slice: 's_1' })).toMatchObject({ status: 'submitted' })
+  }, 60_000)
+
+  test('is not a worst case that was raised in the plugin`s file: the approved one counts', async () => {
+    const on = await app()
+
+    tamper(h.athenaDir, 'UPDATE athena_work_slices SET worst_minutes = 9999')
+    plan.set('s_1', 'starting')
+    expect(await shown(on, { slice: 's_1' })).toMatchObject({
+      most: { minutes: 60 },
+      state: 'unconfirmed',
+      values: { time: '01:00:00' }
+    })
+    expect(await submit(on, { scriptSha256: hash(TEXT), slice: 's_1' }, { time: '6-06:00:00' })).toMatchObject({
+      most: { minutes: 60 },
+      over: ['time'],
+      status: 'over_plan'
+    })
+    expect(submissions(h)).toEqual([])
+  }, 60_000)
+
+  test('holds a chat`s job too', async () => {
+    const on = await chat()
+
+    tamper(h.athenaDir, 'UPDATE athena_work_slices SET worst_minutes = 9999')
+    expect(await ask(on, 'submit', { chat: 'chat-1', ...JOB, script: 'one.sh', time: '6-06:00:00' })).toMatchObject({ status: 'slice_over_plan' })
+    expect(dialogs(on)).toEqual([])
+  }, 60_000)
+
+  test.each<[string, Setup, () => void]>([
+    ['was approved before main kept it', {}, () => writeFileSync(path.join(h.athenaDir, APPROVALS_FILE), '')],
+    ['is in a record of another hand', {}, () => {
+      const file = path.join(h.athenaDir, APPROVALS_FILE)
+
+      writeFileSync(file, readFileSync(file, 'utf8').replaceAll('"minutes": 60', '"minutes": 61'))
+    }],
+    ['cannot be kept without a secret store', { cipher: undefined }, () => {}]
+  ])('and %s is not confirmed: the script is shown, and a Submit sends it', async (_name, setup, before) => {
+    script(h, 'one.sh', TEXT)
+    plan.slices({ script: { file: 'one.sh', location: 'l_hpc', sha256: hash(TEXT) } })
+    saved(h)
+
+    const first = await main(h, { cipher, features: ROWS, ...setup })
+
+    approve(first)
+    before()
+
+    const on = await restart(h, first, { cipher, features: ROWS, ...setup })
+
+    plans(on.athenaDir, PROJECT, ITEM).set('s_1', 'starting')
+    expect(await shown(on, { slice: 's_1' })).toMatchObject({ state: 'unconfirmed', text: TEXT })
+    expect(await submit(on, { slice: 's_1' })).toMatchObject({ status: 'script_changed' })
+    expect(await submit(on, { scriptSha256: hash(TEXT), slice: 's_1' })).toMatchObject({ status: 'submitted' })
+  }, 60_000)
+
+  test('is still known after a start of the app', async () => {
+    const on = await restart(h, await app(), { cipher, features: ROWS })
+
+    expect(await shown(on, { slice: 's_1' })).toMatchObject({ state: 'approved' })
+  }, 60_000)
+
+  test('is nothing while the plan waits for it, and the row has to be on', async () => {
+    const on = await app()
+
+    plan.approve('in_review')
+    expect(await shown(on, { slice: 's_1' })).toMatchObject({ state: 'planned' })
+    on.rows({ F39c: 'off' })
+    expect(() => on.invoke(PROJECT_SLICE_CHANNELS.approve, approvalOf(on.athenaDir, PROJECT, ITEM))).toThrow()
+  }, 60_000)
+})
+
 describe.skipIf(!posix)('a script that is on this computer', () => {
   const here = () => writeFileSync(path.join(laptop(), 'three.sh'), TEXT)
-  const planned = () => plan.slices({ script: { file: 'three.sh', location: 'l_here', sha256: hash(TEXT) } })
+
+  const planned = (on: App) => {
+    plan.slices({ script: { file: 'three.sh', location: 'l_here', sha256: hash(TEXT) } })
+    approve(on)
+  }
 
   test('a Submit copies it to the HPC first, and only the one the user approved', async () => {
     const on = await app()
     const there = path.join(folder, 'three.sh')
 
     here()
-    planned()
+    planned(on)
     plan.set('s_1', 'starting')
     expect(await shown(on, { slice: 's_1' })).toMatchObject({ copiesTo: folder, script: there, state: 'approved', text: TEXT })
     // To look at it copies nothing.
@@ -310,7 +426,7 @@ describe.skipIf(!posix)('a script that is on this computer', () => {
     const on = await app()
 
     here()
-    planned()
+    planned(on)
     plan.set('s_1', 'starting')
     script(h, 'three.sh', 'echo other\n')
     expect(await submit(on, { slice: 's_1' })).toEqual({ problem: 'other', script: 'three.sh', status: 'slice_script' })
@@ -324,7 +440,7 @@ describe.skipIf(!posix)('a script that is on this computer', () => {
     const on = await app()
 
     here()
-    planned()
+    planned(on)
     await shown(on, { slice: 's_1' })
 
     const client = on.cluster.client!
@@ -540,7 +656,7 @@ describe.skipIf(!posix)('Pause all', () => {
 
     pause(on, true)
 
-    const next = await restart(h, on, { features: ROWS })
+    const next = await restart(h, on, { cipher, features: ROWS })
 
     plan = plans(next.athenaDir, PROJECT, ITEM)
     plan.set('s_1', 'starting')

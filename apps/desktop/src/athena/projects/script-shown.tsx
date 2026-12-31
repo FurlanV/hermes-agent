@@ -1,7 +1,7 @@
 /**
  * The script a Submit would send (F39 slice 11), as main read it on the HPC: its text, or the lines that differ from the
- * script it takes the place of. The words say how the user knows it: approved, run before, changed since, or written by
- * Athena. An added and a removed line have a sign and a word, not only a colour.
+ * script it takes the place of. The words say how the user knows it: approved, run before, changed since, written by
+ * Athena, or one whose approval main could not confirm. An added and a removed line have a sign and a word, not only a colour.
  */
 
 import { useState } from 'react'
@@ -45,17 +45,22 @@ const STATES: Readonly<Record<ShownScript['state'], string>> = {
   approved: SLICE_TEXT.asIs,
   changed: SLICE_TEXT.changedScript,
   new: SLICE_TEXT.newScript,
-  ran: SLICE_TEXT.asRan
+  planned: SLICE_TEXT.asPlanned,
+  ran: SLICE_TEXT.asRan,
+  unconfirmed: SLICE_TEXT.unconfirmed
 }
+
+/** The user knows it: it needs no reading before a Submit. */
+const KNOWN: ReadonlySet<ShownScript['state']> = new Set(['approved', 'planned', 'ran'])
+const WARNS: ReadonlySet<ShownScript['state']> = new Set(['changed', 'unconfirmed'])
 
 /** `shown.text` stays closed for a script the user knows, and open for one they have to read; `opened`: that is this one. */
 export function ScriptShown({ opened = false, shown }: { opened?: boolean; shown: ShownScript }) {
-  const known = shown.state === 'approved' || shown.state === 'ran'
-  const [open, setOpen] = useState(opened || (!known && shown.before === undefined))
+  const [open, setOpen] = useState(opened || (!KNOWN.has(shown.state) && shown.before === undefined))
 
   return (
     <div className="grid min-w-0 gap-2" data-testid="athena-script">
-      <p className={cn('text-body', shown.state === 'changed' ? 'text-(--status-warning)' : 'text-(--ui-text-secondary)')}>
+      <p className={cn('text-body', WARNS.has(shown.state) ? 'text-(--status-warning)' : 'text-(--ui-text-secondary)')}>
         {STATES[shown.state]}
       </p>
       {shown.copiesTo ? <p className="text-label text-(--ui-text-tertiary)">{SLICE_TEXT.copies(shown.copiesTo)}</p> : null}

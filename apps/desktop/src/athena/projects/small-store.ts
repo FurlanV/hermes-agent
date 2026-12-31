@@ -21,7 +21,7 @@ import { routeAction } from '../managed/entry-points'
 
 import { ticketPath } from './address'
 import { $smallJobsOn } from './gate'
-import type { Plan, PlanSlice } from './plan-store'
+import { type Plan, type PlanSlice, tellApproved } from './plan-store'
 import { type ShownScript, type Started, startSlice } from './slice-store'
 import { noticeWords, SMALL_TEXT } from './small-words'
 import { cancelRun, projectsApi, refreshWork } from './store'
@@ -54,6 +54,11 @@ export async function startSmallSlice(item: WorkItem, plan: Plan, slice: PlanSli
   putSmallStart(slice.id, 'sending')
 
   try {
+    // A version that was approved before is approved with the script that is on the screen now. Another one by the start.
+    if (plan.status !== 'in_review') {
+      await tellApproved(item, plan, [slice])
+    }
+
     // Without an answer main has nothing the user allowed, and asks.
     await smallApi()?.allowSmallJobs?.({ item: ticket, project, scripts: { [slice.id]: shown.sha256 } }).catch(() => undefined)
 

@@ -304,6 +304,7 @@ beforeEach(() => {
   chatRule = { level: 'small', project: { id: 'p_1', name: 'Pilot' } }
   found = { script: '/p/one.sh', sha256: SHA, text: TEXT }
   slice = {
+    confirmed: true,
     id: 's_1',
     item: 'w_1',
     most: { cpus: 4, gpus: 0, memoryMb: 8192, minutes: 60 },
@@ -312,6 +313,7 @@ beforeEach(() => {
     place: 'hpc',
     plan: 'approved',
     planId: 'n_1',
+    planned: { cpus: 4, gpus: 0, memoryMb: 8192, minutes: 60 },
     position: 1,
     project: 'p_1',
     script: { file: 'one.sh', folder: '/p', location: 'l_1', place: 'hpc', sha256: SHA },
@@ -348,6 +350,7 @@ describe('a job of a slice', () => {
     ['its place is not known', 'size', () => (slice.place = '')],
     ['the plan is not approved', 'not_allowed', () => (slice.plan = 'in_review')],
     ['the plan is another version by now', 'not_allowed', () => (slice.planId = 'n_2')],
+    ['main cannot confirm what the user approved', 'not_allowed', () => (slice.confirmed = false)],
     ['the user did not start the slice', 'not_allowed', () => (slice.status = 'waiting')],
     ['it waits for the check', 'not_allowed', () => (slice.status = 'checking')],
     ['the plan was approved with another script', 'script', () => (slice.script!.sha256 = 'a'.repeat(64))],

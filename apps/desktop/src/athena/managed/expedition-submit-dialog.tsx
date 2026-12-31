@@ -101,6 +101,8 @@ export const EXPEDITION_SUBMIT_DIALOG = {
   noRuntime: 'The workbench offers no runtime',
   otherScript: (script: string) =>
     `${script} is not the script you approved with the plan. Read it on the workbench before you press Submit.`,
+  unconfirmed: (script: string) =>
+    `Athena could not confirm that ${script} is the script you approved with the plan. Read it on the workbench before you press Submit.`,
   outputKept: (script: string) =>
     `Athena starts ${script} through a small wrapper it writes in .athena/runs, which keeps what the script prints so Athena can show the end of it. The job runs your script as it is.`,
   outputNotKept:
@@ -726,13 +728,13 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
         )}
       </div>
       <SubmitFooter busy={busy} failed={failed} id={request.id} waiting={waiting}>
-        {request.slice?.otherScript ? (
+        {request.slice?.otherScript || request.slice?.unconfirmed ? (
           <p
             className="text-label break-words text-(--status-warning)"
             data-testid="athena-expedition-submit-other-script"
             role="alert"
           >
-            {EXPEDITION_SUBMIT_DIALOG.otherScript(request.script)}
+            {EXPEDITION_SUBMIT_DIALOG[request.slice.otherScript ? 'otherScript' : 'unconfirmed'](request.script)}
           </p>
         ) : null}
         {most === null ? null : (

@@ -1,6 +1,7 @@
 // Test helper (F39 slice 18): main with Expedition, its socket and the record of the projects' runs, as they are installed,
 // against the stand-in workbench; and the app that was killed at a call, with the next one on its files. There is no
 // cluster: what would ask one fails.
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -18,6 +19,7 @@ import {
 import { EXPEDITION_SUBMIT_CHANNELS, type ExpeditionJobValues, type ExpeditionSubmitRequest } from './expedition-submit-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { testCipher } from './hpc-cluster.test-helper'
+import { ProjectApprovals } from './project-approvals'
 import { readProjectProposals } from './project-proposals'
 import { forgetProjectRules, PROJECT_RULES_FILE, projectRules } from './project-rules'
 import { hermesPlaces, type Places } from './project-rules.test-helper'
@@ -25,7 +27,7 @@ import { PROJECT_RUN_CHANNELS, type ProjectRun } from './project-run-types'
 import { installAthenaProjectRuns, PROJECT_RUNS_FILE, readProjectRuns } from './project-runs'
 import { PROJECT_SLICE_CHANNELS } from './project-slice-types'
 import { ProjectSlices } from './project-slices'
-import { type Plans, plans } from './project-slices.test-helper'
+import { approvalOf, type Plans, plans } from './project-slices.test-helper'
 
 export const KEY = 'fake-expedition-key-for-tests-0000-not-real-18aa'
 export const PYTHON = 'docker.repository.example.invalid/cml/ml-runtime-pbj-workbench-python3.11-standard:2025.09.1-b5'
@@ -125,7 +127,10 @@ export async function startApp(world: World, { followMs = 600_000, level = 'full
     before: ({ allWindows, clientConfig, ipcMain, log }) => {
       const rules = projectRules({ athenaDir, clientConfig: () => clientConfig })
 
+      const approvals = new ProjectApprovals({ athenaDir, sign: text => createHash('sha256').update(`k${text}`).digest('hex') })
+
       const record = installAthenaProjectRuns({
+        approvals,
         allWindows,
         athenaDir,
         clientConfig: () => clientConfig,
@@ -136,6 +141,7 @@ export async function startApp(world: World, { followMs = 600_000, level = 'full
         log: line => log.push(line),
         sessions: { closeForTicket: () => {}, openForTicket: never } as never,
         slices: new ProjectSlices({
+          approvals,
           athenaDir,
           deniedPaths: () => [],
           on: () => rules.pauses(),
@@ -195,6 +201,13 @@ export async function startApp(world: World, { followMs = 600_000, level = 'full
   const scriptOf = (given: Record<string, unknown> = {}) =>
     call(PROJECT_SLICE_CHANNELS.script, { item: ITEM, project: PROJECT, ...('previous' in given ? {} : { slice: 's_1' }), ...given })
 
+  /** The user approves the plan with its page on the screen. */
+  const approve = async () => {
+    world.plan.approve('in_review')
+    expect(await call(PROJECT_SLICE_CHANNELS.approve, approvalOf(athenaDir, PROJECT, ITEM))).toMatchObject({ approved: ['s_1'], status: 'ok' })
+    world.plan.approve('approved')
+  }
+
   /** Submit with the script the user saw, and press Submit in main's dialog. */
   const run = async (given: Record<string, unknown> = {}) => {
     const { sha256 } = await scriptOf('previous' in given ? { previous: given.previous } : {})
@@ -221,6 +234,7 @@ export async function startApp(world: World, { followMs = 600_000, level = 'full
 
   return {
     app,
+    approve,
     ask,
     call,
     /** The app quits. */

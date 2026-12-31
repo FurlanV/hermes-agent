@@ -662,6 +662,7 @@ export function fakeAthena(
 
         return jobId ? { jobId, status: 'submitted' as const } : { status: 'not_submitted' as const }
       }),
+      approveSlices: vi.fn(async ({ slices }) => ({ approved: slices.map(({ slice }) => slice), status: 'ok' as const })),
       sliceResult: vi.fn(async () => ({ status: 'ok' as const, text: 'week,visits\n1,12\n' })),
       sliceScript: vi.fn(async () => fake.script),
       submit: vi.fn(async request => {

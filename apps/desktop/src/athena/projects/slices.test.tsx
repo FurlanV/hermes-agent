@@ -20,7 +20,7 @@ import { BACKLOG_TAB, projectPagePath } from './address'
 import { backlogTicket, sent } from './backlog-fixture'
 import { fakeBring, forgetBrought, resultsOf } from './bring-fixture'
 import { planOf, sliceOf } from './plan-fixture'
-import type { Plan } from './plan-store'
+import { NO_WORST, type Plan } from './plan-store'
 import { PLAN_TEXT } from './plan-words'
 import { $sliceDraft, installSliceChats } from './slice-chats'
 import { doneOf, type FakeSlices, fakeSlices, fileOf } from './slice-fixture'
@@ -139,6 +139,73 @@ const running = async () => {
   await press(startLabel)
   await press(TICKET_TEXT.submit)
 }
+
+describe('what main hears of an approval', () => {
+  const hash = 'b'.repeat(64)
+  const slices = [sliceOf(1, { script_sha256: hash }), sliceOf(2, { worst: { ...NO_WORST, minutes: 30 } }), sliceOf(3, { place: 'laptop' })]
+  const told = () => fake.projects.approveSlices.mock.calls.map(([ask]) => ask)
+
+  const all = {
+    item: ID,
+    plan: 'p_1',
+    project: PROJECT,
+    slices: [
+      { most: { cpus: 4, gpus: 0, memoryMb: 16_384, minutes: 120 }, sha256: hash, slice: 's_1' },
+      { most: { cpus: 0, gpus: 0, memoryMb: 0, minutes: 30 }, sha256: null, slice: 's_2' }
+    ]
+  }
+
+  test('Approve tells it each script and worst case on the screen, before the plugin is asked', async () => {
+    planned({ slices, status: 'in_review' })
+    await openPlan()
+
+    let before = -1
+
+    fake.projects.approveSlices.mockImplementationOnce(async () => {
+      before = sent(fake, 'plan.approve').length
+
+      return { approved: [], status: 'ok' }
+    })
+    await press(PLAN_TEXT.approve)
+    expect(told()).toEqual([all])
+    expect(before).toBe(0)
+    expect(sent(fake, 'plan.approve')).toHaveLength(1)
+  })
+
+  test('so does a Start that approves, and no other Start', async () => {
+    planned({ slices, status: 'in_review' })
+    await openPlan()
+    await press(startLabel)
+    expect(told()).toEqual([all])
+    cleanup()
+
+    planned({ slices })
+    await openPlan()
+    await press(startLabel)
+    expect(started()).toHaveLength(1)
+    expect(told()).toEqual([])
+  })
+
+  test('an approval that main cannot keep stops nothing', async () => {
+    planned({ slices, status: 'in_review' })
+    fake.projects.approveSlices.mockRejectedValue(new Error('locked'))
+    await openPlan()
+    await press(PLAN_TEXT.approve)
+    expect(status()).toBe(PLAN_TEXT.approved)
+  })
+
+  test('a script it cannot confirm is open, with words that say so, and Submit names what was shown', async () => {
+    planned()
+    fake.script = shownScript({ state: 'unconfirmed' })
+    await openPlan()
+    await press(startLabel)
+    expect(job().getByText(/Athena could not confirm that you approved this script/)).toBeTruthy()
+    expect(job().queryByText(SLICE_TEXT.asIs)).toBeNull()
+    expect(job().getByRole('group', { name: SLICE_TEXT.script }).textContent).toContain('Rscript count.R --year 2023')
+    await press(TICKET_TEXT.submit)
+    expect(submitted()).toEqual([expect.objectContaining({ scriptSha256: SHA })])
+  })
+})
 
 describe('Start', () => {
   test('shows the script the user approved and at most the worst case, and Submit sends just that', async () => {
@@ -283,7 +350,7 @@ describe('the job of a slice', () => {
     fireEvent.change(job().getByRole('textbox', { name: /^Memory/ }), { target: { value: '64G' } })
     await press(TICKET_TEXT.submit)
     expect(submitted()[0]).not.toHaveProperty('above')
-    expect(job().getByRole('alert').textContent).toContain('This is more memory than the worst case you approved with the plan (memory: 16G')
+    expect(job().getByRole('alert').textContent).toContain('This is more memory than the worst case in the plan (memory: 16G')
 
     // Another number is another question.
     fireEvent.change(job().getByRole('textbox', { name: /^Memory/ }), { target: { value: '65G' } })

@@ -4,14 +4,14 @@
  *
  * - `startSlice`: for a slice on the HPC, or on Expedition (slice 18), main is asked first for the script it would send. Without a connection, or
  *   without the script, nothing is started. Then the plugin starts the slice, which approves the version on the screen
- *   when that was not done. A job is sent by a Submit after that (slice-submit.tsx).
+ *   when that was not done; main hears of that approval first. A job is sent by a Submit after that (slice-submit.tsx).
  * - `stopSlice`: main cancels the job first, and only then the plugin hears of the stop.
  */
 
 import type { ProjectScriptAsk, ProjectScriptResult } from '../../../electron/athena/project-slice-types'
 
 import { jobPlace } from './expedition-job'
-import { askPlan, type Plan, PLAN_RPC, type PlanAnswer, type PlanSlice, type SliceFile, type SlicePlace, type TestSays } from './plan-store'
+import { askPlan, type Plan, PLAN_RPC, type PlanAnswer, type PlanSlice, type SliceFile, type SlicePlace, tellApproved, type TestSays } from './plan-store'
 import { askPlugin, cancelRun, itemNow, readScript, refreshWork, WorkRefusal } from './store'
 import { cancelRefusal } from './words'
 import type { NoAnswer, WorkItem } from './work-types'
@@ -66,6 +66,10 @@ export async function startSlice(item: WorkItem, plan: Plan, slice: PlanSlice, a
     if (script.status !== 'ok' && script.status !== 'chat') {
       return { place: slice.place, refusal: script, status: 'refused' }
     }
+  }
+
+  if (plan.status === 'in_review') {
+    await tellApproved(item, plan)
   }
 
   const { changed, how, plan: next, started } = await begin(itemNow(item), plan, slice.position)

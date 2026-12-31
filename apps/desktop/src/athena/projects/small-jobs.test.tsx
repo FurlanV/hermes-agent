@@ -131,6 +131,25 @@ describe('Start', () => {
     expect(screen.queryByTestId('athena-small-start')).toBeNull()
   })
 
+  test('of a script main cannot confirm shows it too, and approves it with this worst case before it is allowed', async () => {
+    planned({ slices: [sliceOf(1, { script_sha256: SHA }), sliceOf(2)] })
+    fake.script = shownScript({ state: 'unconfirmed' })
+    await openPlan()
+    expect(screen.getByTestId('athena-small-start').textContent).toContain('Athena could not confirm')
+
+    await press(START)
+    expect(fake.projects.approveSlices.mock.calls.map(([ask]) => ask)).toEqual([
+      {
+        item: ID,
+        plan: 'p_1',
+        project: PROJECT,
+        slices: [{ most: { cpus: 4, gpus: 0, memoryMb: 16_384, minutes: 120 }, sha256: SHA, slice: 's_1' }]
+      }
+    ])
+    expect(fake.projects.approveSlices.mock.invocationCallOrder[0]!).toBeLessThan(small.api.allowSmallJobs.mock.invocationCallOrder[0]!)
+    expect(asked()).toHaveLength(1)
+  })
+
   test('while main is asked there is no form to press Submit on', async () => {
     let answer: (value: { status: 'asks'; why: 'at_once' }) => void = () => {}
     planned()

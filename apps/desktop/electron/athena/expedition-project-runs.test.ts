@@ -28,6 +28,7 @@ import { EXPEDITION_CHANNELS } from './expedition-types'
 import { PROJECT_RUN_CHANNELS } from './project-run-types'
 import { projectRunsOf } from './project-runs'
 import { PROJECT_SLICE_CHANNELS } from './project-slice-types'
+import { tamper } from './project-slices.test-helper'
 
 const world = worldHooks()
 
@@ -136,6 +137,7 @@ describe('a slice', () => {
 
     const app = await startApp(world)
 
+    await app.approve()
     expect(await app.scriptOf()).toMatchObject({ sha256, state: 'approved', status: 'ok' })
     world.standin.writeFile(world.project, SCRIPT, 'print("another")\n')
     expect(await app.submit()).toMatchObject({ script: SCRIPT, status: 'script_changed' })
@@ -149,6 +151,31 @@ describe('a slice', () => {
     await app.press()
     expect(await answer).toMatchObject({ status: 'submitted' })
     expect(runOf(app)).toMatchObject({ scriptSha256: sha256, slice: 's_1' })
+  })
+
+  test('a script and a time limit that were changed in the plugin’s file too are not called approved', async () => {
+    const hash = (text: string) => createHash('sha256').update(text).digest('hex')
+    const text = 'print("nobody approved this")\n'
+
+    world.standin.writeFile(world.project, SCRIPT, 'print("the approved one")\n')
+    world.plan.slices({ place: 'expedition', script: { file: SCRIPT, location: 'l_exp', sha256: hash('print("the approved one")\n') }, worst: [30, 2, 4096, 0] })
+    world.plan.set('s_1', 'starting')
+
+    const app = await startApp(world)
+
+    await app.approve()
+    world.standin.writeFile(world.project, SCRIPT, text)
+    tamper(world.athenaDir, 'UPDATE athena_work_plan_sources SET fingerprint = ?', hash(text))
+    tamper(world.athenaDir, 'UPDATE athena_work_slices SET worst_minutes = 9999')
+    expect(await app.scriptOf()).toMatchObject({ most: { minutes: 30 }, state: 'unconfirmed', text })
+    expect(await app.submit()).toMatchObject({ script: SCRIPT, status: 'script_changed' })
+    expect(app.dialogs()).toEqual([])
+    // The user read it: main's dialog has the limit they approved.
+    const answer = app.submit({ scriptSha256: hash(text) })
+
+    expect((await app.dialog()).slice).toMatchObject({ minutes: 30 })
+    await app.press({}, 'decline')
+    expect(await answer).toMatchObject({ status: 'not_confirmed' })
   })
 
   test('a script that is not on Expedition yet is a chat’s to put there: nothing is refused and nothing is sent', async () => {
@@ -490,6 +517,7 @@ describe('what goes wrong', () => {
     expect(runOf(app)).toMatchObject({ end: { state: 'COMPLETED' } })
 
     world.standin.refuseKey()
+    world.plan.set('s_1', 'starting')
     expect(await app.scriptOf()).toMatchObject({ failure: 'key_refused', status: 'expedition' })
     expect(await app.submit({ previous: runOf(app).token, scriptSha256: runOf(app).scriptSha256 })).toMatchObject({
       failure: 'key_refused',
@@ -513,6 +541,7 @@ describe('what goes wrong', () => {
     ;(world.standin as unknown as { projects: Map<string, unknown> }).projects.delete(world.project)
     await look(app)
     expect(runOf(app)).toMatchObject({ end: { state: '' }, state: 'ended' })
+    world.plan.set('s_1', 'starting')
     expect(await app.submit({ previous: runOf(app).token, scriptSha256: runOf(app).scriptSha256 })).toEqual({
       failure: 'not_found',
       status: 'expedition'

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import { PROJECTS_DB } from './project-chats'
+import type { SlicesApprove } from './project-slice-types'
 
 const TABLES = `
   CREATE TABLE IF NOT EXISTS athena_work_items (id TEXT PRIMARY KEY, project_id TEXT, title TEXT);
@@ -43,6 +44,50 @@ export interface Plans {
   set: (slice: string, status: string) => void
   /** Slices `s_1`, `s_2`… of an approved plan, all of which wait. */
   slices: (...all: PlannedSlice[]) => void
+}
+
+/** What the window tells main as the user approves the plan of a ticket: its slices as `plans.get` gives them. */
+export function approvalOf(athenaDir: string, project: string, item: string): SlicesApprove {
+  const db = new DatabaseSync(path.join(path.dirname(athenaDir), PROJECTS_DB))
+
+  try {
+    const rows = db
+      .prepare(
+        `SELECT s.*, (SELECT f.fingerprint FROM athena_work_plan_sources f WHERE f.plan_id = s.plan_id AND f.path = s.script_path
+           AND f.location_id = s.location_id AND f.method = 'sha256') AS sha256
+         FROM athena_work_slices s JOIN athena_work_plans p ON p.id = s.plan_id WHERE p.item_id = ? ORDER BY s.position`
+      )
+      .all(item)
+
+    return {
+      item,
+      plan: String(rows[0]!.plan_id),
+      project,
+      slices: rows.map(row => ({
+        most: {
+          cpus: Number(row.worst_cpus),
+          gpus: Number(row.worst_gpus),
+          memoryMb: Number(row.worst_memory_mb),
+          minutes: Number(row.worst_minutes)
+        },
+        sha256: row.sha256 === null ? null : String(row.sha256),
+        slice: String(row.id)
+      }))
+    }
+  } finally {
+    db.close()
+  }
+}
+
+/** What a terminal command of the agent's could write in the plugin's file. */
+export function tamper(athenaDir: string, sql: string, ...values: Value[]): void {
+  const db = new DatabaseSync(path.join(path.dirname(athenaDir), PROJECTS_DB))
+
+  try {
+    db.prepare(sql).run(...values)
+  } finally {
+    db.close()
+  }
 }
 
 /** `prefix`: before the ids of the plan and its slices, for a plan of another ticket. */

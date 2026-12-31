@@ -273,6 +273,11 @@ export class SmallJobs {
       return 'script'
     }
 
+    // The plan has another worst case than the one the user approved (project-approvals.ts).
+    if (!slice.confirmed) {
+      return 'not_allowed'
+    }
+
     const left = this.left()
 
     return typeof left === 'object' && left !== null ? (left.today < 1 ? 'per_day' : left.now < 1 ? 'at_once' : null) : this.stopped()

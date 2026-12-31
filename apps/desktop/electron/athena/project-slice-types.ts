@@ -13,6 +13,8 @@ import type {
 
 /** The channels (mirrored in preload-bridge.ts), of rows F39c and F39. */
 export const PROJECT_SLICE_CHANNELS = Object.freeze({
+  /** renderer → main: the user approves these slices of a plan, as they are on the screen. */
+  approve: 'athena:projects:slice-approve',
   /** renderer → main: one file a slice made on the HPC. */
   result: 'athena:projects:slice-result',
   /** renderer → main: what a Submit would send: the script and the values. It submits nothing. */
@@ -73,11 +75,31 @@ export interface ProjectScriptAsk {
   slice?: string
 }
 
+/** What the user approves of a slice, as the window shows it. `sha256`: of its script; null when the plan has none. */
+export interface SliceApproval {
+  most: SliceMost
+  sha256: null | string
+  slice: string
+}
+
+export interface SlicesApprove {
+  item: string
+  /** The id of the version. */
+  plan: string
+  project: string
+  slices: readonly SliceApproval[]
+}
+
+/** `approved`: the slices main wrote down. One that is not as the window says is left out. */
+export type SlicesApproveResult = { approved: string[]; status: 'ok' } | { status: 'bad_request' | 'not_saved' }
+
 /**
- * How the user knows the script: `approved` with the plan, or `ran` before as it is; `changed` since one of these; or
- * `new`, written by Athena. They see the text of the last two before the first Submit of it.
+ * How the user knows the script: `approved` with the plan, by main's own record too, or `ran` before as it is; `planned`:
+ * its plan waits for the approval; `changed` since one of these; `unconfirmed`: it is the plan's, and main's record does not
+ * say that the user approved it with this worst case; or `new`, written by Athena. They see the text of the last three
+ * before the first Submit of it.
  */
-export type ProjectScriptState = 'approved' | 'changed' | 'new' | 'ran'
+export type ProjectScriptState = 'approved' | 'changed' | 'new' | 'planned' | 'ran' | 'unconfirmed'
 
 export type ProjectScriptResult =
   | ProjectRunNoExpedition
@@ -153,6 +175,8 @@ export type ProjectResultFile =
 
 /** What `window.athenaDesktop.projects` has for the slices (preload-bridge.ts). Refused while row F39c is off. */
 export interface ProjectSlicesApi {
+  /** The user approves these slices with their plan: main keeps it beside what the plugin writes. */
+  approveSlices: (ask: SlicesApprove) => Promise<SlicesApproveResult>
   /** One small file a slice made on the HPC, for its result. */
   sliceResult: (ask: ProjectResultAsk) => Promise<ProjectResultFile>
   /** The script and the values a Submit would send. */

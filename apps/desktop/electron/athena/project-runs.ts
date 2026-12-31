@@ -96,6 +96,7 @@ import { statusOf } from './hpc-status'
 import { hpcViewJobCancel, type HpcViewJobOptions, hpcViewJobOutput } from './hpc-view-job'
 import { onMainPoliciesChanged } from './main-policy'
 import { policyRefusalMessage } from './policy-seams'
+import type { ProjectApprovals } from './project-approvals'
 import { proposedRun } from './project-proposals'
 import { findResults, readResult, type ResultPlaces } from './project-results'
 import { notConnected, settleOf, submitAnswer, tokenOf } from './project-run-asks'
@@ -123,7 +124,8 @@ import {
   PROJECT_SLICE_CHANNELS,
   type ProjectResultFile,
   type ProjectRunFile,
-  type ProjectScriptResult
+  type ProjectScriptResult,
+  type SlicesApproveResult
 } from './project-slice-types'
 import type { ProjectSlices } from './project-slices'
 import type { SmallJobWhy } from './project-small-job-types'
@@ -421,6 +423,8 @@ export interface ProjectRunsOptions {
   sessions: Pick<HpcAgentSessions, 'acceptedIn' | 'closeForTicket' | 'openForTicket'>
   /** The plans' slices (F39 slice 11). Default: none, and a ticket's job is repeated as it ran. */
   slices?: ProjectSlices
+  /** What the user approved of the plans' slices (F39 slice 11). Default: nothing is kept, and none is confirmed. */
+  approvals?: ProjectApprovals
   /** The small jobs (F39 slice 17). Default: there are none. */
   small?: Pick<SmallJobs, 'at' | 'showed'>
   timings?: Partial<ProjectRunTimings>
@@ -482,6 +486,11 @@ export class ProjectRuns implements HpcRunRecord {
   /** The slices of the projects' plans. */
   get slices(): null | ProjectSlices {
     return this.options.slices ?? null
+  }
+
+  /** What the user approved of them. */
+  get approvals(): null | ProjectApprovals {
+    return this.options.approvals ?? null
   }
 
   /** Whether what a window names, a run, a proposal or a slice, is a job on Expedition. */
@@ -1350,9 +1359,17 @@ export class ProjectRuns implements HpcRunRecord {
 
     if (shown.status === 'ok' && planned.slice) {
       this.options.small?.showed(planned.slice.id, shown.sha256)
+      this.options.approvals?.showed(planned.slice.id, shown.sha256)
     }
 
     return shown
+  }
+
+  /** The user approves the slices of a plan, as the window shows them. */
+  approve(input: unknown): SlicesApproveResult {
+    const { approvals, slices } = this.options
+
+    return approvals && slices ? approvals.approve(input, id => slices.of(id)) : { status: 'not_saved' }
   }
 
   /** The user started a slice, and its job is sent without asking when it is a small one (F39 slice 17). */
@@ -1645,7 +1662,8 @@ export class ProjectRuns implements HpcRunRecord {
     return this.sendIn(session, slices!.folderOf(run.project, sent.script) ?? session.workingDirectory, {
       run,
       script: sent.script,
-      scriptSha256: sent.expected,
+      // Whether the user approved it, project-small-jobs.ts says.
+      scriptSha256: slice.script?.sha256 ?? '',
       small: {
         accepted: () => !cluster.paused && sessions.acceptedIn(run.project).some(now => sameHpcSession(now, session)),
         session,
@@ -1871,6 +1889,13 @@ export function installAthenaProjectRuns(options: InstallProjectRunsOptions): Pr
   )
 
   // The slices of plans (F39 slice 11): with row F39c on too.
+  ipcMain.handle(
+    PROJECT_SLICE_CHANNELS.approve,
+    guarded(
+      PROJECT_SLICE_CHANNELS.approve,
+      behind(PLANS_FEATURE, PROJECT_SLICE_CHANNELS.approve, payload => runs.approve(payload))
+    )
+  )
   ipcMain.handle(
     PROJECT_SLICE_CHANNELS.script,
     placed(

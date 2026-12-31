@@ -71,7 +71,17 @@ import type {
 import { projectRunActive, type ProjectRuns, type ProjectRunsElsewhere, projectRunsOf, readProjectRuns } from './project-runs'
 import type { ProjectResultFile, ProjectScriptRefusal, ProjectScriptResult } from './project-slice-types'
 import { isOpen, type SliceWork } from './project-slices'
-import { askOf, isRecord as isRequest, newRunToken, type PlannedRun, plannedRun, submitOf, TOKEN } from './project-submit'
+import {
+  approvedHash,
+  askOf,
+  isRecord as isRequest,
+  newRunToken,
+  type PlannedRun,
+  plannedRun,
+  scriptState,
+  submitOf,
+  TOKEN
+} from './project-submit'
 
 export interface ExpeditionRunTimings {
   /** How often the workbench is asked about the runs that are not over. */
@@ -204,7 +214,7 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
     return 'refused' in work
       ? { refused: work.refused as ExpeditionRunRefusal }
       : {
-          approved: work.slice.script && (work.slice.script.sha256 ?? ''),
+          approved: work.slice.script && approvedHash(work.slice),
           slice: { minutes: work.slice.most.minutes, position: work.slice.position, title: work.slice.title }
         }
   }
@@ -737,9 +747,9 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
       return { status: 'chat' }
     }
 
-    const { file, folder, sha256 } = slice.script
+    const { file, folder } = slice.script
 
-    return { expected: sha256 ?? '', projectId: folder, script: file }
+    return { expected: approvedHash(slice), projectId: folder, script: file }
   }
 
   /** The script as it is there now, or why there is none to send. */
@@ -844,17 +854,22 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
     }
 
     const values = this.values(planned.previous?.values ?? {}, planned, this.nameOf({ item: asked.item, planned }), offered.options)
-    const same = target.expected === null || target.expected === script.sha256
 
-    return {
+    const shown: Extract<ProjectScriptResult, { status: 'ok' }> = {
       ...(planned.slice ? { most: planned.slice.most } : {}),
       script: target.script,
       sha256: script.sha256,
-      state: same ? (planned.previous ? 'ran' : 'approved') : target.expected === '' ? 'new' : 'changed',
+      state: scriptState(planned, target.expected, script.sha256),
       status: 'ok',
       text: script.text,
       values: 'values' in values ? { ...values.values } : (planned.previous?.values ?? {})
     }
+
+    if (planned.slice) {
+      record.approvals?.showed(planned.slice.id, shown.sha256)
+    }
+
+    return shown
   }
 
   readonly submit = async (input: unknown): Promise<ProjectRunSubmitResult> => {

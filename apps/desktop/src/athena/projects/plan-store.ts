@@ -10,7 +10,7 @@
 
 import { useEffect, useState } from 'react'
 
-import { askPlugin, keepOne, refreshWork } from './store'
+import { askPlugin, keepOne, projectsApi, refreshWork } from './store'
 import type { WorkItem } from './work-types'
 
 export const PLAN_RPC = {
@@ -101,6 +101,8 @@ export interface PlanSlice {
   position: number
   /** Its file in the project; null when it has to be written first. */
   script: null | string
+  /** The SHA-256 of that file when the plan was last checked; null when it was not compared by its content. */
+  script_sha256?: null | string
   shows: string
   status: SliceStatus
   test: string
@@ -301,8 +303,34 @@ export const setWorst = (item: WorkItem, plan: Plan, position: number, worst: Pa
 
 export const checkPlan = (item: WorkItem, plan: Plan): Promise<void> => changePlan(item, PLAN_RPC.check, { plan_id: plan.id })
 
+/**
+ * Main hears what the user approves, as it is on the screen, beside the plugin: the plugin's database is not enough for it
+ * (electron/athena/project-small-record.ts). Without an answer nothing is refused: main shows the script and says that it
+ * could not confirm the approval.
+ */
+export async function tellApproved({ id, project_id }: WorkItem, plan: Plan, slices = plan.slices): Promise<void> {
+  const withJobs = slices.filter(({ place }) => place !== 'laptop')
+
+  if (withJobs.length > 0) {
+    await projectsApi()
+      ?.approveSlices?.({
+        item: id,
+        plan: plan.id,
+        project: project_id,
+        slices: withJobs.map(({ id: slice, script_sha256, worst }) => ({
+          most: { cpus: worst.cpus ?? 0, gpus: worst.gpus ?? 0, memoryMb: worst.memory_mb ?? 0, minutes: worst.minutes ?? 0 },
+          sha256: script_sha256 ?? null,
+          slice
+        }))
+      })
+      .catch(() => undefined)
+  }
+}
+
 /** The version the user saw, by its hash. */
-export const approvePlan = (item: WorkItem, plan: Plan): Promise<void> =>
-  changePlan(item, PLAN_RPC.approve, { hash: plan.hash, plan_id: plan.id })
+export async function approvePlan(item: WorkItem, plan: Plan): Promise<void> {
+  await tellApproved(item, plan)
+  await changePlan(item, PLAN_RPC.approve, { hash: plan.hash, plan_id: plan.id })
+}
 
 export const rejectPlan = (item: WorkItem, plan: Plan): Promise<void> => changePlan(item, PLAN_RPC.reject, { plan_id: plan.id })
