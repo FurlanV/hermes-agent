@@ -1210,6 +1210,14 @@
       "config_keys": []
     },
     {
+      "id": "F39e",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: files over all places",
+      "config_keys": []
+    },
+    {
       "id": "F39f",
       "mark": "disable",
       "default": "off",

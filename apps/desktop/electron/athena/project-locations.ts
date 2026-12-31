@@ -91,7 +91,8 @@ const gitText = (value: string | undefined): string => {
   return text.length > MAX_GIT_TEXT || HAS_CONTROL.test(text) ? '' : text
 }
 
-function gitOf(answer: HpcFilesAnswer): null | ProjectLocationGit {
+/** The repository of a folder, from the answer of the script; null for a folder that has none. */
+export function gitOf(answer: HpcFilesAnswer): null | ProjectLocationGit {
   const git = lineValue(answer, 'git')
 
   if (git === undefined) {

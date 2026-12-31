@@ -121,6 +121,28 @@ function FileRow({ file, fresh, onRemove }: { file: FolderFileInfo; fresh: boole
   )
 }
 
+/** Where files are dropped or chosen. The section around it takes the drop (`useFolderFileDrop`) and is `group/drop`. */
+export function DropFiles({ className, projectId }: { className?: string; projectId: string }) {
+  return (
+    <p
+      className={cn(
+        'relative rounded-[9px] border border-dashed border-(--ui-text-tertiary) p-2.25 text-center text-label text-(--ui-text-tertiary)',
+        'group-data-[athena-file-drop=true]/drop:border-solid group-data-[athena-file-drop=true]/drop:border-primary group-data-[athena-file-drop=true]/drop:bg-(--status-info-soft) group-data-[athena-file-drop=true]/drop:text-foreground',
+        className
+      )}
+    >
+      {PROJECT_PAGE.drop} {/* The whole box is its target. */}
+      <button
+        className="cursor-pointer underline-offset-2 outline-none after:absolute after:inset-0 after:rounded-[8px] hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline focus-visible:after:outline-2 focus-visible:after:outline-ring"
+        onClick={() => void pickFilesForFolder(projectId)}
+        type="button"
+      >
+        {PROJECT_PAGE.browse}
+      </button>
+    </p>
+  )
+}
+
 export function Files({
   chats,
   onRemove,
@@ -176,22 +198,7 @@ export function Files({
         </>
       ) : null}
       {here ? (
-        <p
-          className={cn(
-            'relative rounded-[9px] border border-dashed border-(--ui-text-tertiary) p-2.25 text-center text-label text-(--ui-text-tertiary)',
-            'group-data-[athena-file-drop=true]/drop:border-solid group-data-[athena-file-drop=true]/drop:border-primary group-data-[athena-file-drop=true]/drop:bg-(--status-info-soft) group-data-[athena-file-drop=true]/drop:text-foreground',
-            files.length > 0 ? 'mt-1.75' : 'mt-2'
-          )}
-        >
-          {PROJECT_PAGE.drop} {/* The whole box is its target. */}
-          <button
-            className="cursor-pointer underline-offset-2 outline-none after:absolute after:inset-0 after:rounded-[8px] hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline focus-visible:after:outline-2 focus-visible:after:outline-ring"
-            onClick={() => void pickFilesForFolder(projectId)}
-            type="button"
-          >
-            {PROJECT_PAGE.browse}
-          </button>
-        </p>
+        <DropFiles className={files.length > 0 ? 'mt-1.75' : 'mt-2'} projectId={projectId} />
       ) : (
         <p className="break-all text-label text-(--ui-text-tertiary)" data-testid="athena-folder-path">
           {PROJECT_PAGE.onDisk}: {view.folder.path}

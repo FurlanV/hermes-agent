@@ -31,7 +31,7 @@
       "athena": "shared/athena_schemas/src/athena_schemas/data/features.json",
       "copy": "apps/desktop/electron/athena/features.json",
       "compare": "bytes",
-      "sha256": "e717458860d53e3a99eacfd6f6fbfc58b175e7463d04c65639262e925369316a"
+      "sha256": "b1dedc02669cacaa4685b0a026d638f74a3ae0da6e8bdbe23a3c2296cb433958"
     }
   ]
 }

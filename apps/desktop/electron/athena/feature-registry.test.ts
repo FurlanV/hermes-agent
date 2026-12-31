@@ -42,6 +42,7 @@ const LATER_ROWS = [
   'F24',
   'F39',
   'F39b',
+  'F39e',
   'F39f',
   'F39g',
   'P10',
@@ -140,6 +141,22 @@ describe('the feature registry', () => {
     expect(featureEntryFilter({})(keep)).toBe(false)
     expect(featureEntryFilter({ features: { F39: 'on' } })(keep)).toBe(false)
     expect(featureEntryFilter({ features: { F39: 'on', F39b: 'on' } })(keep)).toBe(true)
+  })
+
+  test('F39e, the files of all places: off by default, with only the listing of them', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39e')).toEqual({
+      area: 'Projects',
+      entries: ['ipc:athena:projects:files-*', 'rpc:plugin.athena_projects.files.*'],
+      id: 'F39e',
+      mark: 'disable',
+      title: 'The Project section: files over all places'
+    })
+
+    for (const entry of ['ipc:athena:projects:files-hpc', 'rpc:plugin.athena_projects.files.list']) {
+      expect(rowsForEntry(entry)).toEqual(['F39e'])
+      expect(featureEntryFilter({ features: { F39: 'on' } })(entry)).toBe(false)
+      expect(featureEntryFilter({ features: { F39: 'on', F39e: 'on' } })(entry)).toBe(true)
+    }
   })
 
   test('F39f, the board: off by default, with only the calls that answer a proposal', () => {

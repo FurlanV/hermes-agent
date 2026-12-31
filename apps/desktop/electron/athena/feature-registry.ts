@@ -770,6 +770,13 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   row('F39b', 'disable', 'Projects', 'The Project section: tasks picked up from chats', [
     ...rpc('plugin.athena_projects.suggestion.*')
   ]),
+  // F39e: the Files tab lists what is in all the project's places, with where its code stands in git (src/athena/
+  // projects/files.tsx). It needs F39, and F19 or F28 for a place there. The row gates main's listing of a folder on the
+  // HPC and on Expedition (project-files.ts) and the plugin's calls for the list. Off, the tab is the old list.
+  row('F39e', 'disable', 'Projects', 'The Project section: files over all places', [
+    ...ipc('athena:projects:files-*'),
+    ...rpc('plugin.athena_projects.files.*')
+  ]),
   // F39f: the project's Board tab, and what Athena may propose there (src/athena/projects/board.tsx). It needs F39. The
   // row gates the calls that answer a proposal; athena's applier reads the same row for the agent's tool that makes one.
   row('F39f', 'disable', 'Projects', 'The Project section: the board', [...rpc('plugin.athena_projects.proposal.*')]),

@@ -63,7 +63,7 @@ def test_the_context_file_says_where_the_project_is(plugin, conn, disk, tmp_path
     assert sync.rewrite_folder(conn, lab.project_id) is True
     text = _context(lab)
     assert f"- On this computer: `{lab.path}` (the project's main folder)" in text
-    assert (f"- On this computer: `{disk('pilot')}` (code; another copy of the repository in `/hpf/lab/pilot`, which is "
+    assert (f"- On this computer: `{disk('pilot')}` (code; another copy of the code in `/hpf/lab/pilot`, which is "
             "the main one)") in text
     assert "- On the HPC: `/hpf/lab/pilot` (code)" in text
     assert '- On Expedition: the project "Pilot results" (`proj-1`) (documents)' in text

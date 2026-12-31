@@ -94,8 +94,9 @@ function Row({ all, location, onGone }: { all: readonly Location[]; location: Lo
   )
 }
 
-/** The folders of a project that is there. */
-function Places({ projectId }: { projectId: string }) {
+/** The folders of a project that is there. `beside`: next to the project's files (files.tsx), under this title and without
+ *  the word on what chats are told. */
+export function Places({ beside, projectId }: { beside?: string; projectId: string }) {
   const { error, locations, reload } = useLocations(projectId)
   const [adding, setAdding] = useState<null | Place>(null)
   const section = useRef<HTMLElement>(null)
@@ -105,13 +106,13 @@ function Places({ projectId }: { projectId: string }) {
 
   return (
     <section
-      aria-label={LOCATION_TEXT.heading}
+      aria-label={beside ?? LOCATION_TEXT.heading}
       className="outline-none"
       data-testid="athena-project-places"
       ref={section}
       tabIndex={-1}
     >
-      <Heading title={LOCATION_TEXT.heading}>
+      <Heading title={beside ?? LOCATION_TEXT.heading}>
         {locations ? <AddMenu disabled={adding !== null} onChoose={setAdding} /> : null}
       </Heading>
       {error && !locations ? (
@@ -142,7 +143,7 @@ function Places({ projectId }: { projectId: string }) {
               projectId={projectId}
             />
           ) : null}
-          <p className="mt-3 text-label text-(--ui-text-tertiary)">{LOCATION_TEXT.told}</p>
+          {beside ? null : <p className="mt-3 text-label text-(--ui-text-tertiary)">{LOCATION_TEXT.told}</p>}
         </>
       ) : null}
     </section>

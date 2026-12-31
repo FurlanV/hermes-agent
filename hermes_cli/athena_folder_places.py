@@ -10,6 +10,7 @@ adds; its table :data:`LOCATIONS` is only read here.
   something there: what is allowed is decided where the command runs.
 - :func:`look` says what a folder on this computer is as a further folder of a project, before the user adds it. Only
   names are read, so a file that OneDrive keeps online stays there. Nothing is written.
+- :func:`git_now` says where a repository stands beside its other copies, for the project's list of files.
 - :func:`cluster_place` gives the folder a session on the HPC starts in when the chat did not name one.
 """
 
@@ -42,7 +43,7 @@ class Place:
     main_folder: bool = False
     """The project's own folder, where its files are."""
     copy_of: str = ""
-    """The path of the main copy, for another copy of the same repository."""
+    """The path of the main copy, for another copy of the same code."""
 
 
 def _rows(conn, project_id: str) -> list[Any]:
@@ -89,7 +90,7 @@ def _line(place: Place) -> str:
     where = f'the project "{place.label}" ({_code(place.path)})' if place.place == EXPEDITION else _code(place.path)
     notes = [note for note in ("the project's main folder" if place.main_folder else "",
                                place.holds if place.holds in ("code", "data", "documents") else "",
-                               f"another copy of the repository in {_code(place.copy_of)}, which is the main one"
+                               f"another copy of the code in {_code(place.copy_of)}, which is the main one"
                                if place.copy_of else "") if note]
     return f"- {_PLACE_WORDS[place.place]}: {where}" + (f" ({'; '.join(notes)})" if notes else "")
 
@@ -177,6 +178,54 @@ def git_of(path: str) -> Optional[dict[str, str]]:
     remote = run_git(path, "config", "--get", f"remote.{name}.url") if name else ""
     return {"remote": clean_remote(remote), "branch": run_git(path, "symbolic-ref", "--short", "-q", "HEAD"),
             "head": run_git(path, "rev-parse", "-q", "--verify", "HEAD")}
+
+
+def _ask(path: str, *args: str, env: Optional[dict[str, str]] = None, seconds: float = 3.0) -> Optional[tuple[int, str]]:
+    """What git answered, with its exit code. ``None`` when it did not in time, or is not here."""
+    from hermes_cli._subprocess_compat import NO_LAZY_FETCH_ENV, bounded_probe_run, noninteractive_git_env
+    done = bounded_probe_run(["git", "-C", path, *args], timeout=seconds,
+                             env={**(env or noninteractive_git_env()), **NO_LAZY_FETCH_ENV})
+    return None if done is None else (done.returncode, (done.stdout or "").strip())
+
+
+def _changed(path: str) -> Optional[int]:
+    """How many files of the repository changed since its last commit; ``None`` when that cannot be known. A repository
+    may name programs that git runs while it compares, so they are turned off, or the question is not asked."""
+    from hermes_cli._subprocess_compat import noninteractive_repo_git_env
+    env = noninteractive_repo_git_env(path)
+    told = _ask(path, "status", "--porcelain", "--no-renames", env=env, seconds=5.0) if env is not None else None
+    return len(told[1].splitlines()) if told is not None and told[0] == 0 else None
+
+
+def _beside(path: str, commit: str) -> Optional[dict[str, Optional[list[int]]]]:
+    """``commit`` beside the commit this copy is at: how many commits this copy has that it lacks, and how many it has
+    that this copy lacks. ``None`` for them when this copy does not have ``commit``; nothing when git did not answer."""
+    there = _ask(path, "cat-file", "-e", f"{commit}^{{commit}}")
+    if there is None:
+        return None
+    if there[0] != 0:
+        return {commit: None}
+    counted = _ask(path, "rev-list", "--left-right", "--count", f"HEAD...{commit}")
+    counts = counted[1].split() if counted is not None and counted[0] == 0 else []
+    return {commit: [int(count) for count in counts]} if len(counts) == 2 else None
+
+
+def git_now(path: str, commits: list[str]) -> Optional[dict[str, Any]]:
+    """The repository at ``path`` as it is now: what :func:`git_of` says, ``committed_at``, how many files ``changed``
+    since, whether it is ``shallow`` (it lacks old commits), and :func:`_beside` for each of ``commits``, the commits its
+    other copies are at. Nothing is fetched. ``None`` for a folder that is no repository."""
+    git = git_of(path)
+    if git is None:
+        return None
+    last = _ask(path, "rev-list", "-1", "--timestamp", "HEAD") if git["head"] else None
+    committed = last[1].partition(" ")[0] if last is not None and last[0] == 0 else ""
+    shallow = _ask(path, "rev-parse", "--is-shallow-repository")
+    beside: dict[str, Optional[list[int]]] = {}
+    for commit in commits if git["head"] else []:
+        if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit):
+            beside.update(_beside(path, commit) or {})
+    return {**git, "committed_at": int(committed) if committed.isdigit() else None, "changed": _changed(path),
+            "shallow": shallow is None or shallow[1] != "false", "beside": beside}
 
 
 def _names(path: str) -> list[str]:

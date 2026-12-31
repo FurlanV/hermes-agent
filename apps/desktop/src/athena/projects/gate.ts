@@ -10,6 +10,9 @@
  * `$suggestionsOn` is row F39b (slice 08): the tasks picked up from chats, on the Backlog tab and beside a chat. They are
  * shown on those tabs, so it needs them.
  *
+ * `$projectFilesOn` is row F39e (slice 12): the Files tab lists what is in all places of the project. Off, it has the list
+ * F37 made, of the project's own folder.
+ *
  * `$projectBoardOn` is row F39f (slice 14): the tab Board, and what other tabs have for it.
  *
  * `$projectInboxOn` is row F39g (slice 20): the Inbox of all projects, a page of its own with its row in the left panel.
@@ -30,6 +33,9 @@ const BOARD_FEATURE = 'F39f'
 /** The Inbox of all projects. It needs row F39. */
 const INBOX_FEATURE = 'F39g'
 
+/** The files of all places. It needs row F39. */
+const ALL_FILES_FEATURE = 'F39e'
+
 export const $projectWorkOn: ReadableAtom<boolean> = computed(
   [$clientConfig, $athenaFoldersOn],
   (snapshot, folders) => folders && rowIsOn(snapshot, PROJECTS_FEATURE)
@@ -40,6 +46,11 @@ export const $projectTabsOn: ReadableAtom<boolean> = computed([$projectWorkOn, $
 export const $suggestionsOn: ReadableAtom<boolean> = computed(
   [$clientConfig, $projectTabsOn],
   (snapshot, tabs) => tabs && rowIsOn(snapshot, PICKED_UP_FEATURE)
+)
+
+export const $projectFilesOn: ReadableAtom<boolean> = computed(
+  [$clientConfig, $projectTabsOn],
+  (snapshot, tabs) => tabs && rowIsOn(snapshot, ALL_FILES_FEATURE)
 )
 
 export const $projectBoardOn: ReadableAtom<boolean> = computed(

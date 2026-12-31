@@ -49,7 +49,7 @@ export const HPC_FILES_SCRIPT = String.raw`
 # The Athena HPC file script: one step of the file tool on the login node.
 #
 #   $1 mark   starts every line of the answer
-#   $2 step   resolve | look | list | read | write | put | get | delete | origin | restore | trash | size | empty
+#   $2 step   resolve | look | tree | list | read | write | put | get | delete | origin | restore | trash | size | empty
 #   $3...     the step's arguments, each "b" and then base64
 M=$1; S=$2; shift 2
 d() { printf %s "$1" | cut -c2- | base64 -d; }
@@ -117,10 +117,11 @@ resolve)
   done
   out done
   ;;
-look)
-  # $1 path as typed ("~": the home), $2 the most names, $3 how many denied folders, then these, then other folders:
-  # what the folder is. A path that is a denied folder, or in one, is not looked at. Reads names, and changes nothing.
-  p=$(d "$1"); max=$(d "$2"); n=$(d "$3"); shift 3
+look | tree)
+  # $1 path as typed ("~": the home), $2 the most names, $3 how many denied folders, then these, then other folders
+  # ("look") or commits ("tree"): what the folder is. A path that is a denied folder, or in one, is not looked at. Reads names, and
+  # changes nothing.
+  p=$(d "$1"); max=$(d "$2"); n=$(d "$3"); shift 3; denied=0
   case $p in '~') p=$HOME ;; '~/'*) p=$HOME/$(printf %s "$p" | cut -c3-) ;; esac
   r=$(phys "$p" follow) || { if [ -d "$p" ]; then out unreadable; else out unresolvable; fi; exit 0; }
   [ -n "$r" ] || r=/
@@ -131,18 +132,51 @@ look)
       [ -n "$x" ] || continue
       case $r/ in "$x"/*) out denied; exit 0 ;; esac
       case $p/ in "$x"/*) out denied; exit 0 ;; esac
+      [ "$S" = look ] || { set -- "$@" "$x"; denied=$((denied + 1)); }
     done
   done
   out "kind:$(kind "$r")"
   [ -d "$r" ] || exit 0
   { [ -r "$r" ] && [ -x "$r" ]; } || { out unreadable; exit 0; }
   [ -w "$r" ] && out writable
-  for f; do out "other:$(e "$(phys "$(d "$f")" follow)")"; done
+  [ "$S" = tree ] || for f; do out "other:$(e "$(phys "$(d "$f")" follow)")"; done
   if [ -e "$r/.git" ]; then
     # Only questions that run nothing of the repository's. A repository of a colleague's is one too.
-    g() { GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 git -c 'safe.directory=*' -C "$r" "$@" 2>/dev/null; }
+    # Each ends in time where "timeout" is there, and none fetches.
+    limit=; command -v timeout >/dev/null 2>&1 && limit='timeout 5'
+    g() {
+      GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 GIT_NO_LAZY_FETCH=1 \
+        $limit git -c 'safe.directory=*' -C "$r" "$@" 2>/dev/null </dev/null
+    }
     o=origin; g config --get remote.origin.url >/dev/null || o=$(g remote | head -n 1)
     out "git:$(e "$(g symbolic-ref --short -q HEAD)"):$(e "$(g rev-parse -q --verify HEAD)"):$(e "$(g config --get "remote.$o.url")")"
+    if [ "$S" = tree ]; then
+      # When its last commit was made, and how it stands beside each commit asked: "<it has more>:<it lacks>", or
+      # nothing when it does not have that commit.
+      out "commit:$(g rev-list -1 --timestamp HEAD | cut -d ' ' -f 1)"
+      [ "$(g rev-parse --is-shallow-repository)" = false ] || out shallow
+      left=$(($# - denied))
+      for f; do
+        [ "$left" -gt 0 ] || break
+        left=$((left - 1)); c=$(d "$f")
+        case $c in '' | *[!0-9a-f]*) continue ;; esac
+        g cat-file -e "$c^{commit}"
+        case $? in
+        0) out "beside:$c:$(g rev-list --left-right --count "HEAD...$c" | tr '\t' :)" ;;
+        124) ;;
+        *) out "beside:$c:" ;;
+        esac
+      done
+    fi
+  fi
+  if [ "$S" = tree ]; then
+    # The program that reads the names is the input (project-files.ts).
+    command -v perl >/dev/null 2>&1 || { out unsupported; exit 0; }
+    out payload
+    nice -n 19 perl - "$r" "$max" "$(($# - denied))" "$@" 2>/dev/null | base64
+    out end
+    out done
+    exit 0
   fi
   out payload
   LC_ALL=C ls -f -1 -p -- "$r" 2>/dev/null | head -n "$((max + 2))" | base64
@@ -308,7 +342,20 @@ esac
 `
 
 export type HpcFilesStep =
-  'delete' | 'empty' | 'get' | 'list' | 'look' | 'origin' | 'put' | 'read' | 'resolve' | 'restore' | 'size' | 'trash' | 'write'
+  | 'delete'
+  | 'empty'
+  | 'get'
+  | 'list'
+  | 'look'
+  | 'origin'
+  | 'put'
+  | 'read'
+  | 'resolve'
+  | 'restore'
+  | 'size'
+  | 'trash'
+  | 'tree'
+  | 'write'
 
 const WIRE_SCRIPT = Buffer.from(
   HPC_FILES_SCRIPT.split('\n')

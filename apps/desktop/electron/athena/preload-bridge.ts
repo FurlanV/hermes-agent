@@ -88,6 +88,9 @@ const PROJECT_LEVEL = 'athena:projects:level'
 const PROJECT_LEVEL_SET = 'athena:projects:level-set'
 const PROJECT_LEVEL_CHANGED = 'athena:projects:level-changed'
 const PROJECT_FOLDER_JOBS = 'athena:projects:folder-jobs'
+// Mirrors PROJECT_FILE_CHANNELS in project-file-types.ts (F39 slice 12: what is in a project's folders there).
+const PROJECT_FILES_HPC = 'athena:projects:files-hpc'
+const PROJECT_FILES_EXPEDITION = 'athena:projects:files-expedition'
 // Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
 const UPDATE_STATUS = 'athena:update:status'
 const UPDATE_CHECK = 'athena:update:check'
@@ -456,6 +459,15 @@ export function exposeAthenaBridge(): void {
           ipcRenderer.removeListener(PROJECT_LEVEL_CHANGED, listener)
         }
       },
+      // Slice 12: what is in a folder on the cluster or in a project on Expedition. Both only read.
+      listExpeditionFiles: (ask: { again?: boolean; path: string }) =>
+        ipcRenderer.invoke(PROJECT_FILES_EXPEDITION, { again: ask?.again === true, path: String(ask?.path) }),
+      listHpcFiles: (ask: { again?: boolean; commits?: string[]; path: string }) =>
+        ipcRenderer.invoke(PROJECT_FILES_HPC, {
+          again: ask?.again === true,
+          commits: Array.isArray(ask?.commits) ? ask.commits.map(String) : [],
+          path: String(ask?.path)
+        }),
       onChanged: (callback: () => void) => {
         const listener = () => callback()
         ipcRenderer.on(PROJECT_RUNS_CHANGED, listener)
