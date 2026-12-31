@@ -37,7 +37,9 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Chat:
     """``parts``: the ids it has had, a compressed chat's earlier ones too. ``places``: ``None`` while the marks cannot
-    be read, and then nobody may read it."""
+    be read, and then nobody may read it. It has the places of ``called`` too, whose call may have been refused: strict
+    when a model is chosen for the chat, and no permission to give the chat such data. For that, only the marks count
+    (:func:`hermes_cli.athena_chat_access.chat_places` of each of its ``sources_of``)."""
 
     session_id: str
     title: str

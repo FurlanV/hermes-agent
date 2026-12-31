@@ -81,6 +81,19 @@ def test_a_chat_with_data_of_a_place_needs_a_model_allowed_for_each_place(quiet,
     assert _Chosen.requests == []
 
 
+def test_a_call_that_was_refused_leaves_a_place_and_no_mark(quiet, store):
+    """What the plugin gives a chat goes by the marks alone, or a chat could open the HPC's tickets by a refused call."""
+    from hermes_cli.athena_chat_access import chat_places, sources_of
+    from persistence.conversation.messages import NewMessage
+    quiet("Look at the queue")
+    store.messages.append("s-1", NewMessage(role="tool", content="Refused", tool_name="hpc_run", tool_call_id="c-1"))
+    chat = reading.chat_of("s-1")
+    assert chat.places == chat.called == {"hpc"} and reading.route_for(chat, TASK) is None
+    assert [chat_places(source) for source in sources_of("s-1")] == [frozenset()]
+    _mark("hpc", "s-1")
+    assert [chat_places(source) for source in sources_of("s-1")] == [{"hpc"}]
+
+
 def test_marks_that_cannot_be_read_and_a_mark_made_meanwhile_stop_the_request(quiet):
     from hermes_constants import get_hermes_home
     quiet("Check the empty departments")
