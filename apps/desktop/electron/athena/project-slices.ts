@@ -7,6 +7,7 @@
 // - **A job of a slice** is submitted while the slice is `starting` in the approved plan (`isOpen`): the user started it,
 //   and no job of it was sent. The plugin sets that after its own checks (the version on the screen, the files of the
 //   plan, the slices before), and takes it away when the job is in the record, so a slice gets one job for each start.
+//   The plugin may be behind: main's own record is asked too whether a job of this start ended already (`isTaken`).
 // - **A chat that works on a slice** (`work`) can only submit that slice's job, one script and no workflow run, within its
 //   worst case. While its plan is not over it can submit no other: what comes next is started by the user.
 // - **A paused project** (project-rules.ts) sends nothing. That is asked before anything else, and again in the one step
@@ -30,6 +31,7 @@ import { hpcFilesStep, lineValue } from './hpc-files-node'
 import type { HpcSubmitResult, HpcTicketRun } from './hpc-jobs'
 import { CHATS_DB, type ProjectNamed, PROJECTS_DB, reading } from './project-chats'
 import type { ProjectRunPlace } from './project-run-types'
+import { readProjectRuns } from './project-runs'
 import type { ProjectScriptRefusal, SliceMost } from './project-slice-types'
 
 /** The longest script that is read. */
@@ -63,6 +65,8 @@ export interface SliceWork {
   project: string
   /** Null: it has none yet. `file` is its path in the place `location`; `sha256`: as the user approved it. */
   script: null | { file: string; folder: string; location: string; place: string; sha256: null | string }
+  /** When the user last started it, in seconds; 0: never. */
+  startedAt: number
   status: string
   title: string
 }
@@ -94,6 +98,7 @@ export interface ProjectSlicesOptions {
   /** Default: main has no way to copy a file there. */
   bring?: BringScript
   deniedPaths: () => readonly string[]
+  now?: () => number
   /** Whether rows F39 and F39c are on. */
   on: () => boolean
   /** The chat's project when the user paused it. */
@@ -130,7 +135,7 @@ const hasTables = (db: DatabaseSync): boolean =>
   db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'athena_work_slice_work'").get() !== undefined
 
 const SLICE = `
-  SELECT s.*, p.status AS plan_status, p.item_id, i.project_id, w.names, l.path AS folder, l.place AS script_place,
+  SELECT s.*, p.status AS plan_status, p.item_id, i.project_id, w.names, w.started_at, l.path AS folder, l.place AS script_place,
     (SELECT f.fingerprint FROM athena_work_plan_sources f WHERE f.plan_id = s.plan_id AND f.location_id = s.location_id
       AND f.path = s.script_path AND f.method = 'sha256') AS approved,
     NOT EXISTS (SELECT 1 FROM athena_work_slices o WHERE o.plan_id = s.plan_id AND o.status <> 'passed') AS plan_over
@@ -180,6 +185,7 @@ function sliceOf(row: Record<string, unknown>): SliceWork {
             sha256: SHA256.test(approved) ? approved : null
           }
         : null,
+    startedAt: count(row.started_at),
     status: text(row.status),
     title: text(row.title)
   }
@@ -310,7 +316,7 @@ export class ProjectSlices {
     }
 
     // A job of the other place is none of this slice's.
-    if (!isOpen(slice) || slice.place !== place) {
+    if (!isOpen(slice) || slice.place !== place || this.isTaken(slice)) {
       return { refused: { position: slice.position, status: 'slice_not_open' } }
     }
 
@@ -339,9 +345,22 @@ export class ProjectSlices {
       found = null
     }
 
-    return found && found.item === item && isOpen(found)
+    return found && found.item === item && isOpen(found) && !this.isTaken(found)
       ? null
       : { position: found?.position ?? 0, status: 'slice_not_open' }
+  }
+
+  /**
+   * Whether the job of this start ran already, by main's own record: the plugin takes an end in later, and says until then
+   * that the slice starts. One that is not over is told as that (`already_running`). The end is what tells it from the job
+   * of the start before, which was over then; the plugin writes a start down in whole seconds. An end that lies ahead is
+   * from before the clock was set back, and says nothing.
+   */
+  private isTaken({ id, startedAt }: SliceWork): boolean {
+    const now = this.options.now?.() ?? Date.now()
+    const ends = readProjectRuns(this.options.athenaDir).flatMap(run => (run.slice === id && run.end ? [Date.parse(run.end.at)] : []))
+
+    return ends.some(at => at >= (startedAt + 1) * 1000 && at <= now)
   }
 
   /** The script the user approved with the plan, where it is now. */

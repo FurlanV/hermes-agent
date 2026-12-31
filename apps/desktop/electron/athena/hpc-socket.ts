@@ -691,6 +691,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     // SHA-256 with the approved one before and after.
     bring: ask => bring.sendTo(ask),
     deniedPaths,
+    now: options.now,
     on: () => rules.pauses(),
     paused: project => rules.paused(project),
     pausedIn: chat => rules.pausedIn(chat)

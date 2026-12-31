@@ -25,11 +25,6 @@ export const SLICE_TEXT = {
   checkLast: 'Looks right, done',
   codeSays: 'Athena compared',
   copies: (folder: string) => `It is on this computer. Submit copies it to ${folder} on the HPC first.`,
-  doIt: (position: number, title: string) => `Do slice ${position} of the plan: ${title}`,
-  editDraft: (title: string, what: null | string) =>
-    `The job of the ticket “${title}” stopped${what ? `: ${what}` : ''}. Write a changed job script as a new file beside the old one, and offer it on the ticket. What to change: `,
-  editSlice: (position: number, title: string) =>
-    `Write a changed job script for slice ${position} of the plan, ${title}, as a new file beside the old one, and offer it on the ticket. What to change: `,
   editScript: 'Edit script',
   editScriptHint: 'Athena writes a changed script in a chat. You see what changed before you submit it.',
   empty: 'This file is empty.',

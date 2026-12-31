@@ -148,6 +148,13 @@ async function ready(more: Setup = {}, slices?: PlannedSlice[]): Promise<App> {
   return on
 }
 
+/** The user starts the slice again, after its job ended: each start is for one job. */
+async function again(its: Plans = plan): Promise<void> {
+  // The plugin writes a start down in whole seconds.
+  await new Promise(resolve => setTimeout(resolve, 1100))
+  its.set('s_1', 'starting')
+}
+
 /** The slice's chat asks: a dialog opens, with why. The user declines it. */
 async function asksIn(on: App, chat = 'chat-1', more: object = {}): Promise<HpcJobRequest> {
   const answer = ask(on, chat, more)
@@ -203,6 +210,7 @@ describe.skipIf(!posix)('a small job of a slice', () => {
     expect(await run(on)).toMatchObject({ jobId: '1001', status: 'already_running' })
     end(h, '1001', 'COMPLETED')
     await on.until('1001', 'ended')
+    await again()
     expect(await run(on)).toEqual({ status: 'asks', why: 'not_allowed' })
     expect(submissions(h)).toHaveLength(1)
   }, 60_000)
@@ -592,6 +600,7 @@ describe.skipIf(!posix)('a way around the user', () => {
     await next.chat('chat-1', { partition: 'short' })
     end(h, '1001', 'COMPLETED')
     await next.until('1001', 'ended')
+    await again(plans(next.athenaDir, PROJECT, ITEM))
     expect(await run(next)).toEqual({ status: 'asks', why: 'record' })
     expect(submissions(h)).toHaveLength(1)
   }, 60_000)

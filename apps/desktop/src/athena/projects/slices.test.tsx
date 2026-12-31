@@ -301,6 +301,33 @@ describe('the job of a slice', () => {
     expect(status()).toBe('Working on slice 1 of 2.')
   })
 
+  test('a script and numbers that both changed are each told once, and then it is sent', async () => {
+    await ready()
+
+    const NEW = 'b'.repeat(64)
+    const most = { cpus: 4, gpus: 0, memoryMb: 16_384, minutes: 120 }
+
+    // Main's own order: the numbers first, then the script.
+    fake.projects.submit.mockImplementation(async request =>
+      request.above !== true
+        ? { most, over: ['memory'], status: 'over_plan' }
+        : request.scriptSha256 !== NEW
+          ? { script: '/hpf/x/count.sh', sha256: NEW, status: 'script_changed' }
+          : { jobId: '4711', status: 'submitted', token: NEW_TOKEN }
+    )
+    fireEvent.change(job().getByRole('textbox', { name: /^Memory/ }), { target: { value: '64G' } })
+    fake.script = shownScript({ sha256: NEW, state: 'changed', text: 'echo changed\n' })
+    await press(TICKET_TEXT.submit)
+    await press(SLICE_TEXT.above)
+    // The new script is there to read, and the numbers the user typed are still there.
+    expect(job().getByRole('group', { name: SLICE_TEXT.script }).textContent).toBe('echo changed\n')
+    expect((job().getByRole('textbox', { name: /^Memory/ }) as HTMLInputElement).value).toBe('64G')
+    await press(TICKET_TEXT.submitChanged)
+    expect(submitted()).toHaveLength(3)
+    expect(submitted()[2]).toMatchObject({ above: true, scriptSha256: NEW, values: { memory: '64G' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   test('a script that changed since the approval is told and shown before the Submit', async () => {
     planned()
     fake.script = shownScript({ sha256: 'b'.repeat(64), state: 'changed', text: 'echo changed\n' })
@@ -618,6 +645,28 @@ describe('a slice Athena does in a chat', () => {
     expect(fake.projects.sliceResult).not.toHaveBeenCalled()
   })
 
+  test.each([
+    ['the plan', { places: ['hpc' as const] }, {}],
+    ['the ticket', {}, { places: ['expedition' as const] }],
+    ['a ticket of an older plugin', {}, { places: undefined }]
+  ])('the new chat is on the usual model: it gets no title when %s may hold data', async (_what, plan, item) => {
+    planned({ ...plan, slices: [sliceOf(1, { how: 'chat', place: 'laptop', script: null, title: 'Herons and otters' }), sliceOf(2)] }, item)
+    await openPlan()
+    await press(startLabel)
+    expect($startWorkSessionRequest.get()).toMatchObject({ draft: 'Do slice 1 of the plan.' })
+    $startWorkSessionRequest.set(null)
+    await press(SLICE_TEXT.openChat)
+    expect($startWorkSessionRequest.get()).toMatchObject({ draft: 'Do slice 1 of the plan.' })
+  })
+
+  test('nor does the chat that changes the script of a slice', async () => {
+    planned({ places: ['hpc'], slices: [sliceOf(1, { title: 'Herons and otters' }), sliceOf(2)] })
+    await openPlan()
+    await press(startLabel)
+    await press(SLICE_TEXT.editScript)
+    expect($startWorkSessionRequest.get()?.draft).toMatch(/^Write a changed job script for slice 1 of the plan, as a new file/)
+  })
+
   test('another chat that the user opens meanwhile is not the slice’s', async () => {
     here()
     await openPlan()
@@ -704,7 +753,13 @@ describe('the script Athena changed, on a ticket whose job stopped', () => {
   test('Edit script opens the ticket’s chat with what to ask', async () => {
     await setUp(outOfMemory())
     await press(SLICE_TEXT.editScript)
-    expect($startWorkSessionRequest.get()?.draft).toContain('Write a changed job script as a new file')
+    expect($startWorkSessionRequest.get()?.draft).toMatch(/^The job of the ticket “.+” stopped: .+ Write a changed job script as a new file/)
+    cleanup()
+
+    // A new chat is on the usual model, which may not be given what the ticket says.
+    await setUp(outOfMemory({ places: ['hpc'], title: 'Herons and otters' }))
+    await press(SLICE_TEXT.editScript)
+    expect($startWorkSessionRequest.get()?.draft).toMatch(/^The job of this ticket stopped\. Write a changed job script as a new file/)
     cleanup()
 
     await setUp(outOfMemory({ talk: { name: null, session_id: 'talk-1' } }))

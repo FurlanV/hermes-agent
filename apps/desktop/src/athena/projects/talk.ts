@@ -21,6 +21,7 @@ import { folderGone } from '../folders/folder-gone'
 import { $newChatPlace } from '../folders/new-chat-project'
 import { $managedFolders } from '../folders/store'
 
+import type { ChatText } from './chat-texts'
 import { TALK_TEXT } from './decision-words'
 import { $planningOn, $suggestionsOn } from './gate'
 import { askPlugin, keepOne, WORK_RPC } from './store'
@@ -48,7 +49,7 @@ export const $openTalk = computed(
 )
 
 /** Opens a stored chat, with `text` in its message box unless the user has something there. */
-export function openChatWith(chat: string, text?: string): void {
+export function openChatWith(chat: string, text?: ChatText): void {
   if (text && !takeSessionDraft(chat).text.trim()) {
     stashSessionDraft(chat, text, [])
   }
@@ -60,7 +61,7 @@ export function openChatWith(chat: string, text?: string): void {
  * Opens a new chat in the project's folder. `onDraft` gets the key of its draft; it is not called when the folder is gone,
  * which is told.
  */
-export async function openDraftIn(project: string, onDraft: (draft: string) => void, text?: string): Promise<void> {
+export async function openDraftIn(project: string, onDraft: (draft: string) => void, text?: ChatText): Promise<void> {
   const path = $managedFolders.get().get(project)?.path
 
   if (!path || (await folderGone(path))) {
@@ -87,7 +88,7 @@ export function isInProject(chat: string, project: string): boolean {
 }
 
 /** `text`: what the message box starts with. */
-export async function talkThrough({ id, project_id: project, talk, title }: WorkItem, text?: string): Promise<void> {
+export async function talkThrough({ id, project_id: project, talk, title }: WorkItem, text?: ChatText): Promise<void> {
   if (talk) {
     openChatWith(talk.session_id, text)
 

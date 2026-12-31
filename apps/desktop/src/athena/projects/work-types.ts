@@ -254,6 +254,11 @@ export interface WorkItem {
   origin: string
   /** The ticket a suggestion says the same as. */
   overlaps: null | WorkOther
+  /**
+   * Its label: the places (`hpc`, `expedition`) whose data its words, its title too, or its plan may hold. Only a chat that
+   * main marked for them may be given these. Absent, as from an older plugin: not known, so none may.
+   */
+  places?: readonly string[]
   /** Its plan (slice 09); null when nobody asked for one. */
   plan: null | WorkPlan
   project_id: string

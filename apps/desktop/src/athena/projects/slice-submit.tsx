@@ -86,7 +86,8 @@ export function ScriptPart({ look: { again, refusal, shown }, place = 'hpc' }: {
   if (shown) {
     return (
       <div className="grid gap-2">
-        <ScriptShown shown={shown} />
+        {/* Another script is another one to read: it opens as such. */}
+        <ScriptShown key={shown.sha256} shown={shown} />
         {place === 'hpc' && hpcScriptForeign(shown.text) ? (
           <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-script-lines">
             {SLICE_TEXT.linesIgnored}
@@ -121,13 +122,38 @@ export const offerFix = (offer: WorkOffer, run: WorkRun): WorkFix => ({
   values: run.asked_for
 })
 
-/** What a next Submit has to say about what main told of the last one. */
-export const afterRefusal = (refusal: null | SubmitRefusal): Partial<ProjectRunSubmit> =>
-  refusal?.status === 'script_changed'
-    ? { scriptSha256: refusal.sha256 }
-    : refusal?.status === 'over_plan'
-      ? { above: true }
-      : {}
+/**
+ * What main told of the last Submits of one form, and the next press says yes to: that the script is another one, and that
+ * the numbers are more than the plan's. Main tells one of them at a time, so both are kept. `forget`: the user changed a
+ * number or their choice, and what was told is not of this one.
+ */
+export function useTold(look: ScriptLook): {
+  forget: () => void
+  hear: (refusal: SubmitRefusal) => void
+  /** For the next Submit. A script that is shown is the one it sends, and no other. */
+  said: () => Partial<ProjectRunSubmit>
+} {
+  const told = useRef<Partial<ProjectRunSubmit>>({})
+
+  return {
+    forget: () => {
+      told.current = {}
+    },
+    hear: refusal => {
+      if (refusal.status === 'over_plan') {
+        told.current = { ...told.current, above: true }
+      } else if (refusal.status === 'script_changed') {
+        told.current = { ...told.current, scriptSha256: refusal.sha256 }
+
+        // The user reads the new one before they press again.
+        if (look.shown) {
+          look.again()
+        }
+      }
+    },
+    said: () => ({ ...told.current, ...(look.shown ? { scriptSha256: look.shown.sha256 } : {}) })
+  }
+}
 
 export const submitLabel = (refusal: null | SubmitRefusal, place: JobPlaceName = 'hpc'): string =>
   refusal?.status === 'script_changed'
@@ -190,6 +216,7 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
   // The script of a fix is that of the job that stopped: main says so when it is another one by now.
   const look = useShownScript(chosen === OWN || chosen === OFFER ? ask : null)
   const { shown } = look
+  const told = useTold(look)
 
   useEffect(() => {
     if (state === 'connected') {
@@ -228,16 +255,15 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
         return
       }
 
-      const told = afterRefusal(refusal)
-
       setRefusal(null)
       putSmallStart(slice.id, null)
 
-      const result = await submitRun({ ...ask, ...(shown ? { scriptSha256: shown.sha256 } : {}), ...told, values })
+      const result = await submitRun({ ...ask, ...told.said(), values })
 
       if (result.status === 'submitted') {
         setSent(result.jobId)
       } else {
+        told.hear(result)
         setRefusal(result)
       }
     } catch (error) {
@@ -281,9 +307,11 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
           }
           fixes={fixes}
           job={shown ? { folder: null, script: shown.script, token: '' } : undefined}
-          key={ways.length > 0 ? 'ways' : shown?.sha256}
           legend={ways.length > 0 ? undefined : null}
-          onChange={() => setRefusal(null)}
+          onChange={() => {
+            told.forget()
+            setRefusal(null)
+          }}
           onChoose={setChosen}
           onSubmit={submit}
           refusal={
@@ -305,7 +333,7 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
           {/* Its changed script would be a new file on the HPC: one on Expedition is changed there, in a chat. */}
           {place === 'hpc' ? (
             <Button
-              onClick={() => void editSliceScript(itemNow(item), slice)}
+              onClick={() => void editSliceScript(itemNow(item), plan, slice)}
               title={SLICE_TEXT.editScriptHint}
               type="button"
               variant="outline"

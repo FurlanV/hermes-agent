@@ -37,6 +37,7 @@ import { JobStateMark } from '../managed/job-state-mark'
 import { FIRST_TAB, INBOX_PAGE_ROUTE, isFromInbox, pageParams, PLAN_PARAM } from './address'
 import { type TicketText, useTicketText } from './backlog-store'
 import { CancelJob } from './cancel-job'
+import { editScriptText } from './chat-texts'
 import { ConnectedTo } from './connected'
 import { Decide } from './decide'
 import { EXPEDITION_TEXT, jobPlace, logProblem } from './expedition-job'
@@ -50,7 +51,7 @@ import { NextRunForm, RunRows, runValues, usableFixes } from './next-run'
 import { PlanPage } from './plan'
 import { hasPlanPart, PlanPart } from './plan-part'
 import { Refusal } from './refusal'
-import { afterRefusal, OFFER, offerFix, ScriptPart, submitLabel, useShownScript } from './slice-submit'
+import { OFFER, offerFix, ScriptPart, submitLabel, useShownScript, useTold } from './slice-submit'
 import { asksOfPlan, SLICE_TEXT } from './slice-words'
 import { NotAsked } from './small-jobs'
 import {
@@ -191,6 +192,7 @@ function StoppedRun({
   const offered = offer !== null && (chosen ?? fixes[0]!.id) === OFFER
   const ask = { item: item.id, previous: run.token, project: item.project_id, ...(offered ? { offer: offer.id } : {}) }
   const look = useShownScript(offered ? ask : null)
+  const told = useTold(look)
   const asksToMove = useProjectLevel(item.project_id).view?.level === 'suggests'
 
   // Once connected there is nothing left to do about "not connected" but to submit.
@@ -204,17 +206,15 @@ function StoppedRun({
   useEffect(() => () => onRefusal(null), [onRefusal])
 
   const submit = async (values: ProjectRunValues) => {
-    // The script the user was told of, or shown; main tells again when it is another one by then.
-    const seen = { ...(look.shown ? { scriptSha256: look.shown.sha256 } : {}), ...afterRefusal(refusal) }
-
     onRefusal(null)
     onSending(true)
 
-    const result = await submitRun({ ...ask, ...seen, values })
+    const result = await submitRun({ ...ask, ...told.said(), values })
 
     if (result.status === 'submitted') {
       onSent({ jobId: result.jobId, token: result.token, values })
     } else {
+      told.hear(result)
       onRefusal(result)
     }
 
@@ -253,7 +253,10 @@ function StoppedRun({
       fixes={fixes}
       job={item.proposal ?? (look.shown ? { folder: null, script: look.shown.script, token: '' } : undefined)}
       legend={item.proposal ? TICKET_TEXT.proposedLegend : undefined}
-      onChange={() => onRefusal(null)}
+      onChange={() => {
+        told.forget()
+        onRefusal(null)
+      }}
       onChoose={setChosen}
       onSubmit={submit}
       refusal={refusal ? <Refusal item={item} onSettled={() => onRefusal(null)} refusal={refusal} run={run} /> : null}
@@ -274,7 +277,7 @@ function EditScript({ item, run }: { item: WorkItem; run: WorkRun }) {
   // Its changed script would be a new file on the HPC.
   return useStore($planningOn) && !item.proposal && run.state === 'ended' && jobPlace(run) === 'hpc' ? (
     <Button
-      onClick={() => void talkThrough(item, SLICE_TEXT.editDraft(item.title, item.happened?.words ?? null))}
+      onClick={() => void talkThrough(item, editScriptText(item))}
       title={SLICE_TEXT.editScriptHint}
       type="button"
       variant="outline"

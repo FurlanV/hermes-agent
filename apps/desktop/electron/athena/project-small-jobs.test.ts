@@ -315,6 +315,7 @@ beforeEach(() => {
     position: 1,
     project: 'p_1',
     script: { file: 'one.sh', folder: '/p', location: 'l_1', place: 'hpc', sha256: SHA },
+    startedAt: 0,
     status: 'starting',
     title: 'Align'
   }

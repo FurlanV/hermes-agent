@@ -39,7 +39,7 @@ export interface Plans {
   /** A script that waits for the user on the ticket. */
   offer: (id: string, script: string, more?: { item?: string; previous?: string; slice?: string }) => void
   place: (id: string, place: 'expedition' | 'hpc' | 'laptop', folder: string) => void
-  /** What the plugin does to a slice. */
+  /** What the plugin does to a slice. A start is written down with its time. */
   set: (slice: string, status: string) => void
   /** Slices `s_1`, `s_2`… of an approved plan, all of which wait. */
   slices: (...all: PlannedSlice[]) => void
@@ -73,11 +73,17 @@ export function plans(athenaDir: string, project: string, item: string, prefix =
   return {
     approve: status => put('plans', { id: `${prefix}n_1`, item_id: item, status }),
     link: (slice, chat) =>
-      write('UPDATE athena_work_slice_work SET session_id = ?, started_at = ? WHERE slice_id = ?', chat, (started += 1), slice),
+      write('UPDATE athena_work_slice_work SET session_id = ?, started_at = started_at + ? WHERE slice_id = ?', chat, (started += 1), slice),
     offer: (id, script, more = {}) =>
       put('offers', { id, item_id: more.item ?? item, previous: more.previous ?? null, script, slice_id: more.slice ?? null, state: 'open' }),
     place: (id, place, folder) => put('locations', { id, is_main: 1, path: folder, place, project_id: project }),
-    set: (slice, status) => write('UPDATE athena_work_slices SET status = ? WHERE id = ?', status, slice),
+    set: (slice, status) => {
+      write('UPDATE athena_work_slices SET status = ? WHERE id = ?', status, slice)
+
+      if (status === 'starting') {
+        write('UPDATE athena_work_slice_work SET started_at = ? WHERE slice_id = ?', Math.floor(Date.now() / 1000), slice)
+      }
+    },
     slices: (...all) => {
       put('plans', { id: `${prefix}n_1`, item_id: item, status: 'approved' })
 

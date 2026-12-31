@@ -159,7 +159,7 @@ function StartPlan({ item }: { item: WorkItem }) {
       open(item.id)
 
       if (started?.status === 'started' && started.how === 'chat') {
-        await openSliceChat(item, started.plan.slices.find(({ position }) => position === next?.position)!)
+        await openSliceChat(item, started.plan, started.plan.slices.find(({ position }) => position === next?.position)!)
       }
     })
 

@@ -3,7 +3,7 @@
 // slice's test.
 //
 // - Only the files the slice names are looked for, by their exact names, in the folder the job ran in and in the project's
-//   folders. A name with `..` in it is none, and a file that leads out of these folders, or into one of
+//   folders. Of two with one name the newest is taken. A name with `..` in it is none, and a file that leads out of these folders, or into one of
 //   `hpc.denied_paths`, is not there.
 // - A small text or picture is shown when the user opens the result. It is read then, and no copy of it is kept here.
 
@@ -89,7 +89,11 @@ export async function findResults(
     .filter(({ path }) => resolved.write.some(folder => insideFolder(path, folder)) && !deniedFolderOf(path, resolved.denied))
 
   return names.map(name => {
-    const file = found.find(({ at }) => asked[at]?.name === name)
+    // An old one can lie in the job's folder, and the new one in another of the project's.
+    const file = found.filter(({ at }) => asked[at]?.name === name).reduce<(typeof found)[number] | undefined>(
+      (newest, one) => (newest && newest.time >= one.time ? newest : one),
+      undefined
+    )
 
     return {
       lines: file?.lines ?? null,
@@ -103,8 +107,13 @@ export async function findResults(
 
 const has = (answer: HpcFilesAnswer, ...words: string[]) => words.some(word => answer.lines.includes(word))
 
-/** One of the found files, small enough to be shown. */
-export async function readResult(client: Client, file: string, { denied, folders, timeoutMs }: ResultPlaces): Promise<ProjectResultFile> {
+/** One of the found files, small enough to be shown. `clean`: what a text goes through before it leaves main. */
+export async function readResult(
+  client: Client,
+  file: string,
+  { denied, folders, timeoutMs }: ResultPlaces,
+  clean: (text: string) => string
+): Promise<ProjectResultFile> {
   const resolved = await hpcResolve(client, 'follow', file, { workingDirectory: '/', write: [...folders] }, timeoutMs, denied)
 
   if ('failure' in resolved) {
@@ -146,5 +155,5 @@ export async function readResult(client: Client, file: string, { denied, folders
 
   const whole = answer.payload.includes(0) ? null : wholeText(answer.payload, false, false)
 
-  return whole ? { status: 'ok', text: whole.text } : { status: 'not_shown' }
+  return whole ? { status: 'ok', text: clean(whole.text) } : { status: 'not_shown' }
 }

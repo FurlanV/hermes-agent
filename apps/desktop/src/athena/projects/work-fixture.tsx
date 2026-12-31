@@ -111,6 +111,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   offer: null,
   origin: 'job',
   overlaps: null,
+  places: [],
   plan: null,
   project_id: PROJECT,
   proposal: null,

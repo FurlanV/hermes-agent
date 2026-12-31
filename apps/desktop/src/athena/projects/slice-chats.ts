@@ -15,18 +15,20 @@ import { notifyError } from '@/store/notifications'
 import { requestRoute } from '@/store/recovery-requests'
 import { $selectedStoredSessionId } from '@/store/session'
 
+import { type ChatText, doSlice, editSliceText } from './chat-texts'
 import { $planningOn } from './gate'
-import type { PlanSlice } from './plan-store'
+import type { Plan, PlanSlice } from './plan-store'
 import { SLICE_RPC } from './slice-store'
 import { SLICE_TEXT } from './slice-words'
-import { askPlugin, keepOne } from './store'
+import { askPlugin, itemNow, keepOne } from './store'
 import { isChatOf, isInProject, openChatWith, openDraftIn, talkThrough } from './talk'
 import type { WorkItem } from './work-types'
 
 export const $sliceDraft = atom<null | { draft: string; project: string; slice: string }>(null)
 
 /** Opens the chat of a slice that was started, or a new one. `text`: what its message box starts with. */
-export async function openSliceChat({ project_id: project }: WorkItem, slice: PlanSlice, text?: string): Promise<void> {
+export async function openSliceChat(item: WorkItem, plan: Plan, slice: PlanSlice, text?: ChatText): Promise<void> {
+  const { project_id: project } = item
   const chat = slice.work?.chat
 
   if (chat) {
@@ -47,15 +49,15 @@ export async function openSliceChat({ project_id: project }: WorkItem, slice: Pl
   await openDraftIn(
     project,
     draft => $sliceDraft.set({ draft, project, slice: slice.id }),
-    text ?? SLICE_TEXT.doIt(slice.position, slice.title)
+    text ?? doSlice(itemNow(item), plan, slice)
   )
 }
 
 /** "Edit script": the slice's chat, or the ticket's for one that does not run, with what to ask there. */
-export function editSliceScript(item: WorkItem, slice: PlanSlice): Promise<void> {
-  const text = SLICE_TEXT.editSlice(slice.position, slice.title)
+export function editSliceScript(item: WorkItem, plan: Plan, slice: PlanSlice): Promise<void> {
+  const text = editSliceText(item, plan, slice)
 
-  return slice.work?.chat || slice.status === 'starting' ? openSliceChat(item, slice, text) : talkThrough(item, text)
+  return slice.work?.chat || slice.status === 'starting' ? openSliceChat(item, plan, slice, text) : talkThrough(item, text)
 }
 
 export function installSliceChats(): () => void {

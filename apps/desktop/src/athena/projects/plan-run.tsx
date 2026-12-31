@@ -83,7 +83,7 @@ export function useStart(item: WorkItem): {
       setAnswer(started)
 
       if (started.status === 'started' && started.how === 'chat') {
-        await openSliceChat(item, started.plan.slices.find(({ id }) => id === slice.id) ?? slice)
+        await openSliceChat(item, started.plan, started.plan.slices.find(({ id }) => id === slice.id) ?? slice)
       }
     })
   }
@@ -255,7 +255,7 @@ function Choices({ item, onChange, paused, plan, slice }: Running & { onChange: 
 }
 
 /** While Athena works on it. */
-function AtWork({ item, slice }: { item: WorkItem; slice: PlanSlice }) {
+function AtWork({ item, plan, slice }: { item: WorkItem; plan: Plan; slice: PlanSlice }) {
   const { busy, failure, run } = useAct()
   const { work } = slice
   const job = work?.run && work.run.state !== 'ended' && work.run.state !== 'not_submitted' ? work.run : null
@@ -286,7 +286,7 @@ function AtWork({ item, slice }: { item: WorkItem; slice: PlanSlice }) {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {!job || work?.chat ? (
-          <Button onClick={() => void openSliceChat(item, slice)} type="button" variant="outline">
+          <Button onClick={() => void openSliceChat(item, plan, slice)} type="button" variant="outline">
             {SLICE_TEXT.openChat}
           </Button>
         ) : null}
@@ -347,7 +347,7 @@ export function SlicePart({
         </p>
       ) : null}
       {running && !waitsForSubmit(slice) && (slice.status === 'starting' || slice.status === 'running') ? (
-        <AtWork item={running.item} slice={slice} />
+        <AtWork item={running.item} plan={running.plan} slice={slice} />
       ) : null}
     </div>
   )

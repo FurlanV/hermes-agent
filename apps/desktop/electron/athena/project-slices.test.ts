@@ -8,7 +8,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { HPC_JOB_CHANNELS, type HpcJobRequest, hpcJobTexts } from './hpc-job-types'
-import type { ShellHarness } from './hpc-shell.test-helper'
+import { SHELL_PASSWORD, type ShellHarness } from './hpc-shell.test-helper'
 import { readPointer, request } from './hpc-socket.test-helper'
 import { PROJECT_NOTE_FILE } from './project-note'
 import { readProjectProposals } from './project-proposals'
@@ -175,6 +175,27 @@ describe.skipIf(!posix)('the first job of a slice with an approved script', () =
 
     expect(both.map(({ status }) => status).sort()).toEqual(['already_running', 'submitted'])
     expect(submissions(h)).toHaveLength(1)
+  }, 60_000)
+
+  test('a start is for one job, also when that ended before the plugin took it in', async () => {
+    const on = await app()
+
+    plan.set('s_1', 'starting')
+
+    const { token } = (await submit(on, { slice: 's_1' })) as { token: string }
+
+    // No slice starts and ends in one second on a real cluster.
+    await new Promise(resolve => setTimeout(resolve, 1100))
+    end(h, '1001', 'COMPLETED')
+    await on.until('1001', 'ended')
+    expect(await submit(on, { slice: 's_1' })).toEqual({ status: 'slice_not_open' })
+    expect(await submit(on, { previous: token })).toEqual({ status: 'slice_not_open' })
+    expect(submissions(h)).toHaveLength(1)
+
+    // The user starts it again.
+    await new Promise(resolve => setTimeout(resolve, 1100))
+    plan.set('s_1', 'starting')
+    expect(await submit(on, { previous: token })).toMatchObject({ jobId: '1002', status: 'submitted' })
   }, 60_000)
 
   test.each([
@@ -646,6 +667,33 @@ describe.skipIf(!posix)('what a slice made', () => {
     expect(await read('/etc/passwd')).toEqual({ status: 'unknown_run' })
     // It was put behind a link since.
     appendFileSync(path.join(folder, 'out', 'more.csv'), '')
+  }, 60_000)
+
+  test('of two files of one name the newest is taken, and the password is in no text that is shown', async () => {
+    const on = await app()
+    const before = path.join(folder, 'before')
+
+    // The job runs in the first folder; an old result of the same name is there.
+    plan.place('l_before', 'hpc', before)
+    mkdirSync(before, { recursive: true })
+    plan.slices({ names: ['times.csv'], script: { file: 'one.sh', location: 'l_hpc', sha256: hash(TEXT) } })
+    plan.set('s_1', 'starting')
+
+    const { token } = (await submit(on, { slice: 's_1' })) as { token: string }
+
+    writeFileSync(path.join(folder, 'times.csv'), 'old\n')
+    utimesSync(path.join(folder, 'times.csv'), new Date(0), new Date(Date.now() - 86_400_000))
+    writeFileSync(path.join(before, 'times.csv'), `new\nthe password is ${SHELL_PASSWORD}\n`)
+    end(h, '1001', 'COMPLETED')
+    expect(await results(on, token)).toEqual([
+      expect.objectContaining({ lines: 2, old: false, path: path.join(before, 'times.csv') })
+    ])
+
+    const shown = (await on.invoke(PROJECT_SLICE_CHANNELS.result, { name: 'times.csv', token })) as { status: string; text: string }
+
+    expect(shown.status).toBe('ok')
+    expect(shown.text).toContain('the password is')
+    expect(shown.text).not.toContain(SHELL_PASSWORD)
   }, 60_000)
 
   test('the app was closed while the job ended: they are found at the next start', async () => {

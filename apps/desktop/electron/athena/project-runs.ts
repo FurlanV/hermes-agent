@@ -864,7 +864,9 @@ export class ProjectRuns implements HpcRunRecord {
 
     const connection = await this.connection()
 
-    return 'status' in connection ? connection : readResult(connection.client, file.path, this.resultPlaces(slices, run))
+    return 'status' in connection
+      ? connection
+      : readResult(connection.client, file.path, this.resultPlaces(slices, run), text => this.options.cluster.scrubber().text(text))
   }
 
   /**
