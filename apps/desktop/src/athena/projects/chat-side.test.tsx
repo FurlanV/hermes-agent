@@ -15,6 +15,8 @@ import { $managedFolders } from '../folders/store'
 
 import { type FakeBacklog, sent } from './backlog-fixture'
 import { ChatSide } from './chat-side'
+import { SENT_TEXT } from './plan-words'
+import { $planningModel, $planningUses } from './store'
 import { fakeSuggestions, quoteOf, suggestion } from './suggestion-fixture'
 import { SUGGESTION_TEXT } from './suggestion-words'
 import { PROJECT, settle, setUpProject } from './work-fixture'
@@ -39,6 +41,7 @@ const { activeGateway } = await import('@/store/gateway')
 const ON = { F19: 'on', F20: 'on', F39: 'on', F39b: 'on' } as const
 
 let restore = () => {}
+
 let tidy = () => {}
 
 beforeAll(() => {
@@ -128,6 +131,19 @@ describe('beside a chat of a project', () => {
     expect(side()!.textContent).toContain(SUGGESTION_TEXT.later)
     // What was said is in the chat itself.
     expect(side()!.textContent).not.toContain('You said')
+  })
+
+  test('Keep says that it starts a plan, and which model gets the files, where one is chosen', async () => {
+    await show('chat-1')
+    expect(screen.queryByTestId('athena-keep-sends')).toBeNull()
+
+    restore()
+    restore = applyFoldersConfig({ ...ON, F39c: 'on' })
+    await act(async () => {
+      $planningModel.set(true)
+      $planningUses.set('gpt-6-sol')
+    })
+    expect(side()!.textContent).toContain(SENT_TEXT.keep('gpt-6-sol'))
   })
 
   test('an answered one says what became of it, and an undo makes it a suggestion again', async () => {

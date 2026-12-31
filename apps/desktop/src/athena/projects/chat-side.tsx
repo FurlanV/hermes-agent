@@ -26,6 +26,7 @@ import { CHATS_TAB_ID, projectPagePath } from './address'
 import { useProjectChatList } from './chat-list'
 import { useChatCount } from './chats'
 import { $suggestionsOn } from './gate'
+import { KeepSendsNote } from './plan-sent'
 import { useProjectWork } from './store'
 import { useSorting } from './suggestion-store'
 import { SUGGESTION_TEXT } from './suggestion-words'
@@ -55,6 +56,9 @@ function PickedUp({ chat, projectId }: { chat: string; projectId: string }) {
   return on && items ? (
     <section aria-labelledby={id} data-testid="athena-picked-up">
       <Heading id={id}>{SUGGESTION_TEXT.beside}</Heading>
+      <div className="pt-3 empty:hidden">
+        <KeepSendsNote waiting={sorting.waiting} />
+      </div>
       <SuggestionRows label={id} sorting={sorting} />
       <p className="pt-3 text-label text-(--ui-text-tertiary)">
         {sorting.rows.length > 0 ? SUGGESTION_TEXT.later : SUGGESTION_TEXT.none}

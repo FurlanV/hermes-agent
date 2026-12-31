@@ -30,8 +30,13 @@ def put(tmp_path):
     return write
 
 
+def _is_env(name):
+    """The rule for a secret, as athena's plugin gives one."""
+    return name == ".env"
+
+
 def _kinds(path, **limits):
-    found, more = listing.list_place(path, **limits)
+    found, more = listing.list_place(path, looks_secret=_is_env, **limits)
     return {entry.path: (entry.kind, entry.more) for entry in found}, more
 
 
@@ -39,7 +44,7 @@ def test_names_sizes_and_dates_come_nearest_the_top_first(put):
     put("raw/2024/counts.csv", "a,b\n")
     root = put("notes.md", "four")
     os.utime(os.path.join(root, "notes.md"), (1_700_000_000, 1_700_000_000))
-    found, more = listing.list_place(root)
+    found, more = listing.list_place(root, looks_secret=_is_env)
     assert more == ""
     assert [entry.path for entry in found] == ["notes.md", "raw", "raw/2024", "raw/2024/counts.csv"]
     assert found[0].to_dict() == {"path": "notes.md", "kind": "file", "size": 4, "modified": 1_700_000_000,
@@ -97,7 +102,7 @@ def test_a_folder_that_may_not_be_opened_does_not_stop_the_rest(put):
         os.chmod(os.path.join(root, "closed"), 0o700)
     assert kinds == {"closed": ("folder", True), "open": ("folder", False), "open/y.txt": ("file", False)}
     with pytest.raises(OSError):
-        listing.list_place(os.path.join(root, "gone"))
+        listing.list_place(os.path.join(root, "gone"), looks_secret=_is_env)
 
 
 @posix
@@ -107,22 +112,11 @@ def test_any_name_a_disk_can_hold_is_text(put):
         open(os.fsencode(root) + b"/caf\xe9.txt", "w").close()
     except OSError:
         pass  # macOS keeps no such name
-    found, _ = listing.list_place(root)
+    found, _ = listing.list_place(root, looks_secret=_is_env)
     for entry in found:
         entry.path.encode()
     assert "two\nlines 'and' \"quotes\".txt" in {entry.path for entry in found if entry.exact}
     assert listing._shown("caf\udce9.txt") == ("caf\\udce9.txt", False)
-
-
-@pytest.mark.parametrize("path", [".env", ".ENV", "app/.env.local", "x\\.env.prod", "prod.env", ".envrc", "id_rsa",
-                                  "keys/id_ed25519.old", "server.pem", "a.kdbx", ".netrc", ".ssh/config"])
-def test_a_name_that_likely_holds_a_secret(path):
-    assert listing.looks_secret(path)
-
-
-@pytest.mark.parametrize("path", [".env.example", "id_rsa.pub", "environment.yml", "env", "id_table.csv", "notes.md"])
-def test_a_name_that_only_looks_near_one(path):
-    assert not listing.looks_secret(path)
 
 
 # ── two copies of one repository ─────────────────────────────────────────────

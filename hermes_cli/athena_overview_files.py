@@ -11,8 +11,10 @@ At most :data:`MAX_CHARS` characters in all. Never:
   either;
 - a plan in ``backlog/plans``: Athena wrote it itself, with another model;
 - a hidden file, a file in a hidden folder, a link, or anything outside the folder;
-- a file whose path the caller's rule for secrets refuses (``never_read``: athena's plugin has it, and a plan of a
-  ticket goes by the same one). Keys and passwords inside a file that is read are masked;
+- a file whose path athena's plugin refuses, because it looks like it holds a secret (:class:`FileRules`). Keys and
+  passwords inside a file that is read are masked;
+- a table that somebody wrote in one of these files, or a file that is a table whatever its name says. The plugin's
+  rule cuts it, and leaves a line in its place. A plan of a ticket goes by the same two rules;
 - a file that may hold data of the HPC or Expedition (:func:`~hermes_cli.athena_file_origins.from_elsewhere`). While
   that is not known, no file is read at all.
 
@@ -30,7 +32,7 @@ import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from hermes_cli import athena_folder_files as aff
 from hermes_cli.athena_file_origins import from_elsewhere  # a plan of a ticket asks it here
@@ -54,8 +56,18 @@ _INDEX = re.compile(r"(?:readme|index)\.(?:md|markdown)")
 _NOT_THEIRS = frozenset({"node_modules", "site-packages", "vendor", "renv", "venv", "__pycache__"})
 """Folders of packages: their READMEs are about something else."""
 
-NeverRead = Callable[[str], bool]
-"""Whether a path, from the project's folder, looks like it holds a secret."""
+READ_BYTES = 200_000
+"""Most of one file that is read. More than is sent, because what is left out of a file is not sent."""
+
+
+class FileRules(NamedTuple):
+    """What athena's plugin lends: hermes has no such rule of its own, and without one no file is read. Paths are from
+    the project's folder."""
+
+    never_read: Callable[[str], bool] = lambda _path: True
+    """Whether a path looks like it holds a secret."""
+    words: Callable[[str, str, bool], str] = lambda _path, _text, _whole: ""
+    """What may be sent of the text of a file, before keys and passwords are masked. ``whole``: that is all of it."""
 
 
 @dataclass(frozen=True)
@@ -87,24 +99,25 @@ def _rank(path: str) -> Optional[tuple[int, int, str]]:
     return None
 
 
-def _beginning(full: str, chars: int) -> str:
-    """The first ``chars`` characters of a text file, without keys and passwords; ``""`` for one that cannot be read or
-    is no text. A pipe with a file's name does not hold it up, and a link that appeared meanwhile is not followed."""
+def _beginning(full: str, chars: int, words: Callable[[str, bool], str]) -> str:
+    """The first ``chars`` characters of what ``words`` gives of a text file, without keys and passwords; ``""`` for one
+    that cannot be read or is no text. A pipe with a file's name does not hold it up, and a link that appeared meanwhile is not followed."""
     from agent.redact import redact_sensitive_text
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     try:
         with open(os.open(full, flags), "rb") as opened:
-            data = opened.read(chars * 4)
+            data = opened.read(READ_BYTES + 1)
     except OSError:
         return ""
     if b"\0" in data:
         return ""
-    text = visible_block(data.decode("utf-8-sig", errors="ignore"))
+    text = words(data[:READ_BYTES].decode("utf-8-sig", errors="ignore"), len(data) <= READ_BYTES)
     # Masked before it is cut: half of a key is not known as one.
+    text = visible_block(text[:chars * 4])
     return str(redact_sensitive_text(text, force=True, redact_url_credentials=True))[:chars].strip()
 
 
-def read_documents(root: str, never_read: NeverRead, elsewhere: Callable[[str], bool],
+def read_documents(root: str, rules: FileRules, elsewhere: Callable[[str], bool],
                    only: Optional[Iterable[str]] = None) -> list[Document]:
     """What is sent of the files under ``root``, in their order. ``elsewhere``: as :func:`from_elsewhere` gives it.
     ``only``: the paths the user agreed to, and no other."""
@@ -117,9 +130,10 @@ def read_documents(root: str, never_read: NeverRead, elsewhere: Callable[[str], 
         if room < MIN_QUOTE or len(found) == MAX_FILES:
             break
         full = os.path.join(root, *path.split("/"))
-        if (agreed is not None and path not in agreed) or os.path.islink(full) or never_read(path) or elsewhere(path):
+        if (agreed is not None and path not in agreed) or os.path.islink(full) or rules.never_read(path) or elsewhere(path):
             continue
-        if text := _beginning(full, min(room, MAX_TICKET_CHARS if kind == 3 else MAX_FILE_CHARS)):
+        most = min(room, MAX_TICKET_CHARS if kind == 3 else MAX_FILE_CHARS)
+        if text := _beginning(full, most, lambda said, whole, path=path: rules.words(path, said, whole)):
             found.append(Document(path, text))
             room -= len(text)
     return found

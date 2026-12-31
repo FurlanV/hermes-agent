@@ -2,7 +2,7 @@
 
 import { timeWords } from '../managed/job-time'
 
-import type { Plan, PlanSlice, PlanVersion, SlicePlace, WorstFrom } from './plan-store'
+import type { Plan, PlanSlice, PlanVersion, SentKind, SlicePlace, WorstFrom } from './plan-store'
 import { limitWords, memoryWords } from './words'
 import type { WorkItem, WorkPlan } from './work-types'
 
@@ -14,12 +14,14 @@ export const PLACES: Readonly<Record<SlicePlace, string>> = {
 
 const slices = (count: number): string => `${count} slice${count === 1 ? '' : 's'}`
 
+const count = (number: number, one: string): string => `${number.toLocaleString('en-US')} ${one}${number === 1 ? '' : 's'}`
+
 /** "a", "a and b", "a, b and c" */
 const listed = (names: readonly string[]): string =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '')
 
 export const PLAN_TEXT = {
-  alsoRead: 'Athena also read',
+  alsoSent: 'Also sent',
   approve: 'Approve',
   approved: 'Approved. Nothing has run yet.',
   assumes: (option: string) => `Athena assumes “${option}”, unless you change it.`,
@@ -40,9 +42,7 @@ export const PLAN_TEXT = {
   fileOk: (path: string) => `This version is also in ${path}.`,
   found: 'What the checks found',
   ifChange: 'If these files change before you start, Athena checks the plan again first.',
-  isOnlyRead: 'Athena read it.',
-  isRead: 'Athena read it. A slice uses it.',
-  isUsed: 'A slice uses it. Athena did not read it.',
+  isUsed: 'A slice uses it.',
   gone: 'This file is not there any more',
   goal: 'Goal',
   /** What a button says aloud where there are many. */
@@ -54,7 +54,7 @@ export const PLAN_TEXT = {
   noSources: 'It rests on no file of the project.',
   none: 'There is no plan for this ticket yet.',
   notRead: (places: readonly SlicePlace[]) =>
-    `Not read: ${listed(places.map(place => PLACES[place]))}. Athena reads only the files on this computer for a plan.`,
+    `Not read or sent: files on ${listed(places.map(place => PLACES[place]))}. Athena uses only files on this computer for a plan.`,
   notStarted: 'Not started',
   nothingRuns: 'Nothing runs before you approve the plan.',
   open: 'Open plan',
@@ -66,6 +66,8 @@ export const PLAN_TEXT = {
   rejected: 'Rejected. The plan is kept, and you can change it.',
   review: 'Review the plan',
   revise: 'Revise',
+  sentFiles: 'Files that were sent',
+  sentTo: (model: string) => `What was sent for this plan went to ${model}. The ticket and names of files went too.`,
   settle: 'One thing to settle',
   settled: 'Settled',
   slices: 'Slices',
@@ -80,10 +82,40 @@ export const PLAN_TEXT = {
   unknown: 'Athena cannot look at it now',
   version: (version: number) => `Version ${version}. Earlier versions are kept.`,
   versions: 'Versions',
-  what: 'Athena reads files of this project on this computer and cuts the ticket into slices, each with a result you can check.',
+  what: 'You get the ticket cut into slices, each with a result you can check.',
   writes: (version: number) => `This is version ${version}. Athena writes the next one.`,
   writeYourself: 'Write it yourself'
 } as const
+
+const SENDS = 'this ticket, names of files, and the text of files of this project on this computer'
+
+const AS_IT_IS =
+  'Of a table only the columns and the number of rows are sent, never a value. A document or a note is sent as it is, also when it names a patient.'
+
+/** Of what is sent, and to which model. `model`: its name and where it runs. */
+export const SENT_TEXT = {
+  before: (model: string) => `Before it ended, the ticket, names of files and these files were sent to ${model}:`,
+  keep: (model: string) =>
+    `Keep also starts a plan: Athena reads files of this project on this computer and sends them, with the task, to ${model}. ${AS_IT_IS} A task or a file from a chat that used the HPC or Expedition is not sent.`,
+  next: (model: string) => `For another version, this plan, your words and files of this project are sent to ${model}.`,
+  nothing: 'Nothing was sent.',
+  onlyTicket: (model: string) => `Before it ended, the ticket and names of files were sent to ${model}. No text of a file was.`,
+  someModel: 'the model your administrator chose',
+  plan: (model: string) => `Athena sends ${SENDS}, to ${model}. ${AS_IT_IS}`,
+  planThis: (model: string) => `“${PLAN_TEXT.planThis}” sends the ticket and files of this project on this computer to ${model}. ${AS_IT_IS}`
+} as const
+
+const SENT: Readonly<Record<SentKind, string>> = {
+  keys: 'names of its settings, no value',
+  table: 'columns and number of rows, no value',
+  text: 'its text'
+}
+
+/** What of a file was sent: "columns and number of rows, no value". */
+export const sentWords = (what: SentKind): string => SENT[what]
+
+/** The same as a sentence, for a file on a plan. */
+export const sentLine = (what: null | SentKind): string => (what ? `Sent: ${sentWords(what)}.` : 'Not sent.')
 
 export const COLUMNS = {
   data: 'Data',
@@ -145,8 +177,8 @@ export const nowWords = ({ files, step }: NonNullable<WorkPlan['now']>): string 
   step === 'waiting'
     ? 'Planning. Waiting for its turn.'
     : files.length > 0
-      ? `Planning. Athena is reading ${files.at(-1)}`
-      : 'Planning. Athena is looking at the names of the files.'
+      ? `Planning. Athena sent ${files.at(-1)}${files.length > 1 ? ` and ${count(files.length - 1, 'other file')}` : ''}`
+      : 'Planning. Athena sent the ticket and names of files.'
 
 /** The line under a ticket's title in the Backlog tab; null when its plan has nothing to say. */
 export function planLine({ plan }: WorkItem): null | string {
@@ -197,8 +229,6 @@ export function statusWords(plan: Plan, newest: number, writing: boolean): strin
       return PLAN_TEXT.ready
   }
 }
-
-const count = (number: number, one: string): string => `${number.toLocaleString('en-US')} ${one}${number === 1 ? '' : 's'}`
 
 /** "HPC, 2 hours, 4 CPUs, 16 GB, no GPU"; on this computer only the time. Null while something of it is not known. */
 export function worstWords({ place, worst: { cpus, gpus, memory_mb, minutes } }: Pick<PlanSlice, 'place' | 'worst'>): null | string {

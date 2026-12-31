@@ -6,12 +6,19 @@ is what is checked.
 
 from __future__ import annotations
 
+import json
+import logging
+import os
+
 import pytest
 
+from hermes_constants import get_hermes_home
 from hermes_cli import athena_planning as planning
 from hermes_cli.athena_overview_writer import only_chosen_model
+from hermes_cli.athena_private_errors import private_errors
 from tests.hermes_cli.test_athena_overview_reader import (
     _Chosen,
+    _mark,
     athena,
     athena_on,
     chosen,
@@ -19,6 +26,7 @@ from tests.hermes_cli.test_athena_overview_reader import (
     model_url,
     store,
 )
+from tests.hermes_cli.test_athena_overview_start import _called
 
 FORMAT = {"type": "json_schema", "json_schema": {"name": "plan_step", "schema": {"type": "object"}}}
 MESSAGES = [{"role": "system", "content": "Plan it."}, {"role": "user", "content": "{}"},
@@ -81,6 +89,60 @@ def test_a_request_without_the_route_or_without_the_check_is_not_sent(scope):
     with pytest.raises(planning.NotRead):
         planning.ask(planning.route(), MESSAGES, FORMAT, 20.0)
     assert _Chosen.requests == []
+
+
+@pytest.mark.parametrize("status", [400, 401, 402, 404, 429, 500, 503])
+def test_an_error_that_repeats_the_request_is_logged_by_its_kind_only(scope, monkeypatch, caplog, status):
+    said = "JANE-DOE-7654321"
+
+    def repeat(self):
+        length = int(self.headers.get("Content-Length", 0))
+        body = json.dumps({"error": {"message": self.rfile.read(length).decode(), "code": "x"}}).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        type(self).requests.append({"failed": True})
+    monkeypatch.setattr(_Chosen, "do_POST", repeat)
+    for name in ("agent", "hermes_cli"):
+        caplog.set_level(logging.DEBUG, logger=name)
+    with pytest.raises(planning.NotRead) as caught:
+        planning.ask(planning.route(), [{"role": "user", "content": said}], FORMAT, 20.0)
+    assert _Chosen.requests and said not in str(caught.value) and said not in caplog.text
+
+
+def test_the_errors_of_every_other_request_are_logged_as_before():
+    def line():
+        record = logging.LogRecord("x", logging.INFO, "x", 1, "%s", (ValueError("why"),), None)
+        assert logging.getLogger("agent.auxiliary_client").filter(record)
+        return record.getMessage()
+    with private_errors():
+        assert line() == "ValueError"
+    assert line() == "why"
+
+
+def test_the_route_is_known_by_the_administrators_name(scope):
+    scope(planning={"models": [{"id": "vendor/small", "provider": "custom:gateway", "model": "small"}]})
+    route = planning.route()
+    assert (route.model, planning.id_of(route)) == ("small", "vendor/small")
+    scope("other")
+    assert planning.id_of(route) == "small"
+
+
+def test_a_file_of_a_chat_with_marks_is_from_elsewhere(scope, athena, tmp_path):
+    folder = athena.project()
+    file = os.path.join(folder["path"], "from_there.md")
+    with open(file, "w") as out:
+        out.write("x")
+    assert not planning.elsewhere(folder["path"])("from_there.md")
+    _mark("hpc", "s-hpc")
+    athena.say("get it", "s-hpc", folder=folder, read=False)
+    _called(athena, "s-hpc", folder,
+            ("hpc_transfer", {"direction": "download", "local_path": "from_there.md", "cluster_path": "/hpf/x/a.md"}))
+    known = planning.elsewhere(folder["path"])
+    assert known("from_there.md") and known.places("from_there.md") == {"hpc"} and not known("other.md")
+    (get_hermes_home() / "athena" / "hpc-cluster-chats.json").write_text("{")
+    assert planning.elsewhere(folder["path"]) is None
 
 
 def test_an_empty_answer_is_no_answer(scope, monkeypatch):

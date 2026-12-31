@@ -45,7 +45,7 @@ import { $lastPage } from './address'
 import { $dayTime } from './day-head'
 import { $projectLevels } from './level'
 import { forgetStarts } from './start-store'
-import { $planningModel, $projectBoards, $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
+import { $planningModel, $planningUses, $projectBoards, $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
 import { $inboxOpened, $openQuestions, $summaryError, $workSummary, type WorkSummary } from './summary'
 import { forgetVisits } from './visit'
 import type { DayRow, ForeignJob, WorkDecision, WorkItem, WorkRun, WorkUndo } from './work-types'
@@ -800,6 +800,7 @@ export function setUpProject(): () => void {
     $projectRuns.set(new Map())
     $projectBoards.set({})
     $planningModel.set(false)
+    $planningUses.set(null)
     $projectDays.set({})
     $dayTime.set(0)
     forgetStarts()

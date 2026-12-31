@@ -69,6 +69,8 @@ export const $projectDays = atom<Readonly<Record<string, ProjectDay>>>({})
 export const $projectBoards = atom<Readonly<Record<string, ProjectBoard>>>({})
 /** Whether an administrator chose a model for plans (slice 09), as the plugin last said. */
 export const $planningModel = atom(false)
+/** The id of the model a plan would be sent to now; null when none is chosen. */
+export const $planningUses = atom<null | string>(null)
 export const $workMissing = atom(false)
 /** Main's runs by token: the folder and the script of a job. */
 export const $projectRuns = atom<ReadonlyMap<string, ProjectRunView>>(new Map())
@@ -167,7 +169,7 @@ interface WorkAnswer {
   items?: WorkItem[]
   moves?: ProjectBoard['moves']
   news?: null | string[]
-  planning?: { model?: boolean }
+  planning?: { model?: boolean; uses?: null | string }
   proposal?: ProjectBoard['proposal']
   you?: Pick<ProjectDay, 'rows' | 'times'>
 }
@@ -211,6 +213,7 @@ export function refreshWork(projectId: string): Promise<void> {
       keepDay(projectId, answer)
       keepBoard(projectId, answer)
       $planningModel.set(answer.planning?.model === true)
+      $planningUses.set(answer.planning?.uses ?? null)
     }
   })
 

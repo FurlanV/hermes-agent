@@ -46,7 +46,7 @@ from hermes_cli.athena_overview import (
     remember_refused,
     touch,
 )
-from hermes_cli.athena_overview_files import Document, NeverRead, ask, from_elsewhere, read_documents
+from hermes_cli.athena_overview_files import Document, FileRules, ask, from_elsewhere, read_documents
 from hermes_cli.athena_overview_lines import apply
 from hermes_cli.athena_overview_writer import PROJECT_TASKS, NotRead, Route, TextRefused, turnless
 from hermes_cli.sqlite_util import write_txn
@@ -64,7 +64,7 @@ FILES = "files"
 class _Draft(reader._Key):
     """The draft of a project from its chats, or from its :data:`FILES`, as the queue knows it."""
 
-    never_read: NeverRead = field(compare=False, default=lambda _path: True)
+    rules: FileRules = field(compare=False, default=FileRules())
 
 
 class _Stopped(Exception):
@@ -141,7 +141,7 @@ def _save(conn, project_id: str, **changed: Any) -> None:
 # ── what the page asks ───────────────────────────────────────────────────────
 
 
-def view(conn, project_id: str, never_read: NeverRead) -> dict[str, Any]:
+def view(conn, project_id: str, rules: FileRules) -> dict[str, Any]:
     """The draft now: ``on`` (the row of the overview), ``model`` (:func:`_model`), ``state`` (``none`` before one was
     begun), ``why``, how many ``chats`` it was made from, ``models`` (the ids of those that were asked about them, or the
     one that will be) and ``files`` (which were read). ``file_draft``: whether an administrator lets a model read files
@@ -149,8 +149,8 @@ def view(conn, project_id: str, never_read: NeverRead) -> dict[str, Any]:
     ensure_schema(conn)
     model = _model(conn, project_id)
     row = _row(conn, project_id)
-    state, why = _now(conn, project_id, never_read, model, "")
-    file_state, file_why = _now(conn, project_id, never_read, model, FILES)
+    state, why = _now(conn, project_id, rules, model, "")
+    file_state, file_why = _now(conn, project_id, rules, model, FILES)
     chosen = reader.writer_models() or ()
     first = reader._model_for(chosen, frozenset())
     return {"on": overview_on(), "model": model, "state": state, "why": why, "chats": row.chats,
@@ -159,7 +159,7 @@ def view(conn, project_id: str, never_read: NeverRead) -> dict[str, Any]:
                            "model": row.file_model, "asked": len(row.agreed)}}
 
 
-def _now(conn, project_id: str, never_read: NeverRead, model: str, part: str) -> tuple[str, str]:
+def _now(conn, project_id: str, rules: FileRules, model: str, part: str) -> tuple[str, str]:
     """The state of a part of the draft and why; one that was cut off goes on, when it can."""
     def stored() -> tuple[str, str]:
         row = _row(conn, project_id)
@@ -169,26 +169,26 @@ def _now(conn, project_id: str, never_read: NeverRead, model: str, part: str) ->
         return state, why
     if model != "on":  # it goes on when it can
         return FAILED, "model"
-    key = _plan(project_id, never_read, part)
+    key = _plan(project_id, rules, part)
     if not _queue.has(key):  # it ended this moment, or fails each time
         state, why = stored()
         return (state, why) if state != READING else (FAILED, "error")
     return state, why
 
 
-def begin(conn, project_id: str, never_read: NeverRead, again: bool = False) -> dict[str, Any]:
-    """Begin the draft from the chats, unless there is one; ``again``: also when it failed. ``never_read``: which paths
-    hold secrets."""
+def begin(conn, project_id: str, rules: FileRules, again: bool = False) -> dict[str, Any]:
+    """Begin the draft from the chats, unless there is one; ``again``: also when it failed. ``rules``: what of
+    a file may be sent."""
     ensure_schema(conn)
     if _model(conn, project_id) == "on":
         with write_txn(conn):
             row = _row(conn, project_id)
             if not row.confirmed and (row.state == NONE or (again and row.state == FAILED)):
                 _save(conn, project_id, state=READING, why="", chats=0, models=[])
-    return view(conn, project_id, never_read)
+    return view(conn, project_id, rules)
 
 
-def offer(conn, project_id: str, never_read: NeverRead) -> Optional[dict[str, Any]]:
+def offer(conn, project_id: str, rules: FileRules) -> Optional[dict[str, Any]]:
     """What one click would send: the ``files``, and the id of the ``model`` that would get their text; ``why`` when
     they cannot be told (``places``, ``folder``). ``None`` when nothing is offered. Nothing is sent here."""
     ensure_schema(conn)
@@ -196,13 +196,13 @@ def offer(conn, project_id: str, never_read: NeverRead) -> Optional[dict[str, An
     if model is None or row.confirmed or row.file_state in (READING, DONE) or reader.is_paused(conn, project_id):
         return None
     try:
-        files, why = [document.path for document in _documents(conn, project_id, never_read)], ""
+        files, why = [document.path for document in _documents(conn, project_id, rules)], ""
     except _Stopped as stopped:
         files, why = [], stopped.why
     return {"model": model.id, "files": files, "why": why} if files or why else None
 
 
-def read_files(conn, project_id: str, never_read: NeverRead, model: str, files: Sequence[str]) -> dict[str, Any]:
+def read_files(conn, project_id: str, rules: FileRules, model: str, files: Sequence[str]) -> dict[str, Any]:
     """The user agreed that ``model`` gets the text of ``files``, as :func:`offer` said them. No other file is sent, and
     no other model is asked."""
     ensure_schema(conn)
@@ -213,7 +213,7 @@ def read_files(conn, project_id: str, never_read: NeverRead, model: str, files: 
             same = now is not None and now.id == model and not reader.is_paused(conn, project_id)
             _save(conn, project_id, file_state=READING if same else FAILED, file_why="" if same else "changed",
                   file_model=model, agreed=list(files), files=[])
-    return view(conn, project_id, never_read)
+    return view(conn, project_id, rules)
 
 
 def finish(conn, project_id: str, empty: bool) -> None:
@@ -243,8 +243,8 @@ def _save_confirmed(conn, project_id: str) -> None:
 # ── making it ────────────────────────────────────────────────────────────────
 
 
-def _plan(project_id: str, never_read: NeverRead, part: str) -> _Draft:
-    key = _Draft(reader._db(), project_id, part, never_read)
+def _plan(project_id: str, rules: FileRules, part: str) -> _Draft:
+    key = _Draft(reader._db(), project_id, part, rules)
     _queue.plan(key, time.monotonic(), only_new=True)
     return key
 
@@ -341,7 +341,7 @@ def _route(key: _Draft, model: reader.Model) -> Route:
     return Route(model.provider, model.model, reader._base_url(model.provider), may_read, TASK)
 
 
-def _documents(conn, project_id: str, never_read: NeverRead, only: Optional[Sequence[str]] = None) -> list[Document]:
+def _documents(conn, project_id: str, rules: FileRules, only: Optional[Sequence[str]] = None) -> list[Document]:
     from hermes_cli import athena_folders as af
     folder = af.project_folder(conn, project_id)
     if folder is None:
@@ -351,7 +351,7 @@ def _documents(conn, project_id: str, never_read: NeverRead, only: Optional[Sequ
     if elsewhere is None:
         raise _Stopped("places")
     try:
-        return read_documents(folder.path, never_read, elsewhere, only)
+        return read_documents(folder.path, rules, elsewhere, only)
     except ValueError as error:  # it is gone
         raise _Stopped("folder") from error
 
@@ -362,7 +362,7 @@ def _read_files(conn, key: _Draft, made: dict[str, Any]) -> None:
     row, project, model = _row(conn, key.project_id), pdb.get_project(conn, key.project_id), _file_model()
     if model is None or model.id != row.file_model:
         raise _Stopped("changed")
-    documents = _documents(conn, key.project_id, key.never_read, row.agreed)
+    documents = _documents(conn, key.project_id, key.rules, row.agreed)
     if project is None or not documents:
         raise _Stopped("changed")
     if not _wanted(conn, key.project_id, FILES):

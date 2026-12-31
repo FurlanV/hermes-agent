@@ -40,7 +40,13 @@ export const COPIES = [
     compare: 'json',
     export: 'BUNDLED_DEFAULT_CONFIG'
   },
-  { athena: `${DATA}/features.json`, copy: 'apps/desktop/electron/athena/features.json', compare: 'bytes' }
+  { athena: `${DATA}/features.json`, copy: 'apps/desktop/electron/athena/features.json', compare: 'bytes' },
+  {
+    athena: 'client/athena_projects/src/athena_projects/secret-names.json',
+    copy: 'apps/desktop/electron/athena/secret-names-data.ts',
+    compare: 'json',
+    export: 'SECRET_NAMES'
+  }
 ]
 
 const sha256 = data => createHash('sha256').update(data).digest('hex')

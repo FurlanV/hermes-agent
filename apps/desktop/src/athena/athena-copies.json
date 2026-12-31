@@ -2,7 +2,7 @@
   "about": "sha256 of each athena file the Desktop bundles, and of its canonical JSON where the copy is embedded in TypeScript. Written by `node apps/desktop/src/athena/scripts/athena-copies.mjs --write`; `--check` (and the Windows build workflow) fail when a fork copy differs, athena CI when an athena file does.",
   "schema_version": 1,
   "athena_repo": "FurlanV/athena",
-  "athena_commit": "80a4274cb44a78f9211a4a525267689bcf3f7512",
+  "athena_commit": "a46e610c56ee288629c55abeacd05e7281574f12",
   "canonical_json": "json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False), UTF-8",
   "files": [
     {
@@ -32,6 +32,14 @@
       "copy": "apps/desktop/electron/athena/features.json",
       "compare": "bytes",
       "sha256": "bf1774d8e985b09b2d5c064dfb3898ddaa67deb4e27affae7866f4924fa46f33"
+    },
+    {
+      "athena": "client/athena_projects/src/athena_projects/secret-names.json",
+      "copy": "apps/desktop/electron/athena/secret-names-data.ts",
+      "compare": "json",
+      "export": "SECRET_NAMES",
+      "sha256": "8c6524edf594aa2b3ed58a13283b108054c7abb939307c61c818d081c834b171",
+      "json_sha256": "528fc1ac180dd5493ea2a64fe141579f8b0fb1f9d89211114daa7c9f98ce3d71"
     }
   ]
 }

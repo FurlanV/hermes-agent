@@ -14,9 +14,9 @@ import { Button } from '@/components/ui/button'
 import { PLAN_WRITE, planParams } from './address'
 import { refusalWords } from './backlog-words'
 import { $planningOn } from './gate'
+import { SentBefore, usePlanModel } from './plan-sent'
 import { startPlan, stopPlan } from './plan-store'
-import { nowWords, PLAN_TEXT, planLine } from './plan-words'
-import { $planningModel } from './store'
+import { nowWords, PLAN_TEXT, planLine, SENT_TEXT } from './plan-words'
 import type { WorkItem } from './work-types'
 
 /** One change on its way, and why the last one did not happen. */
@@ -61,14 +61,18 @@ export function useOpenPlan(): (ticket: string, plan?: number | string) => void 
 const canPlan = ({ kind, plan, status }: WorkItem): boolean =>
   kind === 'ticket' && (status === 'backlog' || status === 'later') && !plan?.version
 
-/** "Plan this" in a list. Null for a ticket that has a plan, that is being planned, or that is not there to be planned. */
-export function PlanThis({ item }: { item: WorkItem }) {
+/** Whether a list has a "Plan this", so that it says where that sends (`SendsNote`). */
+export const somePlan = (items: readonly WorkItem[]): boolean => items.some(canPlan)
+
+/** "Plan this" in a list. `note`: the id of the words that say where it sends. Null for a ticket that has a plan, that is being planned, or that is not there to be planned. */
+export function PlanThis({ item, note }: { item: WorkItem; note?: string }) {
   const on = useStore($planningOn)
   const { busy, failure, run } = useAct()
 
   return on && canPlan(item) ? (
     <>
       <Button
+        aria-describedby={note}
         aria-label={PLAN_TEXT.planThisOf(item.title)}
         disabled={busy}
         onClick={() => void run(() => startPlan(item))}
@@ -123,11 +127,11 @@ function OpenPlan({ item, main = false }: { item: WorkItem; main?: boolean }) {
 }
 
 /** What a row of the Backlog tab has for the ticket's plan. */
-export const PlanActions = ({ item }: { item: WorkItem }) => (
+export const PlanActions = ({ item, note }: { item: WorkItem; note?: string }) => (
   <>
     <StopPlan item={item} />
     <OpenPlan item={item} />
-    {item.group === 'ready' ? <PlanThis item={item} /> : null}
+    {item.group === 'ready' ? <PlanThis item={item} note={note} /> : null}
   </>
 )
 
@@ -153,7 +157,7 @@ export const hasPlanPart = (item: WorkItem, on: boolean): boolean =>
 export function PlanPart({ item }: { item: WorkItem }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const on = useStore($planningOn)
-  const model = useStore($planningModel)
+  const model = usePlanModel()
   const open = useOpenPlan()
   const { busy, failure, run } = useAct()
   const { plan } = item
@@ -181,6 +185,7 @@ export function PlanPart({ item }: { item: WorkItem }) {
           {line}
         </p>
       ) : null}
+      {plan?.failed && !writing ? <SentBefore failed={plan.failed} /> : null}
       <Planning item={item} />
       {plan?.version ? (
         <>
@@ -196,9 +201,19 @@ export function PlanPart({ item }: { item: WorkItem }) {
       ) : canPlan(item) ? (
         <>
           <p className="text-body text-(--ui-text-secondary)">{model ? PLAN_TEXT.what : `${PLAN_TEXT.noModel}.`}</p>
+          {model ? (
+            <p className="text-body break-words text-(--ui-text-secondary)" id="athena-ticket-plan-sends">
+              {SENT_TEXT.plan(model)}
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
             {model ? (
-              <Button disabled={busy} onClick={() => void run(() => startPlan(item))} type="button">
+              <Button
+                aria-describedby="athena-ticket-plan-sends"
+                disabled={busy}
+                onClick={() => void run(() => startPlan(item))}
+                type="button"
+              >
                 {plan?.failed ? PLAN_TEXT.tryAgain : PLAN_TEXT.planThis}
               </Button>
             ) : null}

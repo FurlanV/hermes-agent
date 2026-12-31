@@ -23,13 +23,17 @@ import { type BacklogImported, useBacklogFolder } from './backlog-store'
 import { BACKLOG_GROUPS, BACKLOG_TEXT, GROUP_NAMES, GROUP_NOTES, groupLine } from './backlog-words'
 import { $planningOn, $projectBoardOn, $suggestionsOn } from './gate'
 import type { LeftTicket } from './needs-you'
-import { PlanActions } from './plan-part'
+import { PlanActions, somePlan } from './plan-part'
+import { SendsNote } from './plan-sent'
 import { PLAN_TEXT, planLine } from './plan-words'
 import { useProjectWork } from './store'
 import { WithSuggestions } from './suggestions'
 import type { ProjectTabProps } from './tabs'
 import { ticketState } from './words'
 import type { WorkItem } from './work-types'
+
+/** The id of the words that say where "Plan this" sends. */
+const SENDS_NOTE = 'athena-backlog-sends'
 
 function TicketRow({
   action,
@@ -106,7 +110,7 @@ function TicketRow({
         ) : null}
       </button>
       <div className="my-1.5 flex max-w-full flex-wrap items-center gap-2 empty:hidden">
-        <PlanActions item={item} />
+        <PlanActions item={item} note={SENDS_NOTE} />
         {action}
       </div>
       {slices && parts.length > 0 ? (
@@ -254,6 +258,11 @@ function Groups({
           <Group
             action={board && group === 'ready' && found.length > 1 && path ? <AskToRank path={path} /> : undefined}
             closed={group === 'done'} count={found.length} key={group} name={GROUP_NAMES[group]} note={GROUP_NOTES[group]}>
+            {group === 'ready' && somePlan(found) ? (
+              <div className="pt-2.5 empty:hidden">
+                <SendsNote id={SENDS_NOTE} />
+              </div>
+            ) : null}
             {found.length > 0 ? (
               list(found)
             ) : (

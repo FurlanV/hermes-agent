@@ -36,6 +36,7 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
 from hermes_cli.athena_folder_context import visible_block
 from hermes_cli.athena_overview import SECTIONS, Line, Source
 from hermes_cli.athena_overview_lines import MAX_CHARS, Change, norm
+from hermes_cli.athena_private_errors import private_errors
 
 logger = logging.getLogger(__name__)
 
@@ -282,18 +283,20 @@ def _checked() -> bool:
 
 def answer(route: Route, messages: list[dict[str, str]], response_format: dict[str, Any], **limits: Any) -> Any:
     """The response of the route's model, or :class:`NotRead`. ``limits``: ``timeout``, ``max_tokens`` and what else
-    :func:`agent.auxiliary_client.call_llm` takes. No other model is ever asked."""
+    :func:`agent.auxiliary_client.call_llm` takes. No other model is ever asked, and no text of an error is logged: it
+    may repeat the request."""
     from agent.auxiliary_client import call_llm
     from agent.auxiliary_hooks import AuxiliaryCallBlocked
     if not _checked():
         raise NotRead("the check of the model is not in place")
     token = _CHOSEN.set(route)
     try:
-        return call_llm(
-            task=route.task, provider=route.provider, model=route.model,
-            # Hermes's last resort is the chat's main model: here that is the chosen one, so there is none.
-            main_runtime={"provider": route.provider, "model": route.model, "base_url": route.base_url},
-            messages=messages, extra_body={"response_format": response_format}, **limits)
+        with private_errors():
+            return call_llm(
+                task=route.task, provider=route.provider, model=route.model,
+                # Hermes's last resort is the chat's main model: here that is the chosen one, so there is none.
+                main_runtime={"provider": route.provider, "model": route.model, "base_url": route.base_url},
+                messages=messages, extra_body={"response_format": response_format}, **limits)
     except AuxiliaryCallBlocked as exc:
         raise NotRead(str(exc)) from exc
     except Exception as exc:

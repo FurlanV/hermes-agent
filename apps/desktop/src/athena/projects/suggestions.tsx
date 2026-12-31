@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { isEditableTarget, OVERLAY_SURFACE } from '@/lib/keybinds/combo'
 
 import { $suggestionsOn } from './gate'
+import { KeepSendsNote } from './plan-sent'
 import { useProjectWork } from './store'
 import { type Answer, isWaiting, openQuote, type Sorting, useSorting } from './suggestion-store'
 import { answeredWords, chatName, overlapWords, saidWords, SUGGESTION_TEXT, toSortWords } from './suggestion-words'
@@ -176,6 +177,9 @@ function Suggested({ sorting }: { sorting: Sorting }) {
       {waiting.length === 0 ? (
         <p className="pt-3.5 text-body text-(--ui-text-secondary)">{SUGGESTION_TEXT.allSorted}</p>
       ) : null}
+      <div className="pt-3 empty:hidden">
+        <KeepSendsNote waiting={waiting} />
+      </div>
       <SuggestionRows label={id} sorting={sorting} words />
       {waiting.length > 0 ? (
         <p className="pt-3 text-label text-(--ui-text-tertiary)">{SUGGESTION_TEXT.hint}</p>

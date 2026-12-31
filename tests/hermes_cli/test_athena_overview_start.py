@@ -18,7 +18,7 @@ from hermes_cli import athena_overview_files as files
 from hermes_cli import athena_overview_reader as reader
 from hermes_cli import athena_overview_start as start
 from hermes_cli import projects_db as pdb
-from hermes_cli.athena_overview_files import Document
+from hermes_cli.athena_overview_files import Document, FileRules
 from hermes_cli.athena_overview_lines import norm
 from hermes_constants import get_hermes_home
 from tests.hermes_cli.first_draft_projects import NEVER, PLANTED, PROJECTS
@@ -43,9 +43,17 @@ ROUTE_TASKS: list[str] = []
 
 
 def secret(path):
-    """What athena's plugin passes, in short (its ``planning.never_read``)."""
+    """What athena's plugin passes, in short (its ``secret_names.never_read``)."""
     name = path.rsplit("/", 1)[-1]
     return name.endswith(".env") or name.startswith(("secrets", "credentials", "id_"))
+
+
+def words(_path, text, _whole):
+    """What the plugin passes for a table inside a text, in short (its ``shown.words``, which has its own tests)."""
+    return "".join(line for line in text.splitlines(keepends=True) if not line.startswith("|"))
+
+
+RULES = FileRules(secret, words)
 
 
 def _line(given, number=0, section="now", **changed):
@@ -105,23 +113,23 @@ class _Drafts:
 
     def open(self, folder, again=False):
         with pdb.connect_closing() as conn:
-            start.begin(conn, folder["project_id"], secret, again)
+            start.begin(conn, folder["project_id"], RULES, again)
         assert start.wait_idle(20)
         return self.view(folder)
 
     def offer(self, folder):
         with pdb.connect_closing() as conn:
-            return start.offer(conn, folder["project_id"], secret)
+            return start.offer(conn, folder["project_id"], RULES)
 
     def click(self, folder, offer):
         with pdb.connect_closing() as conn:
-            start.read_files(conn, folder["project_id"], secret, offer["model"], offer["files"])
+            start.read_files(conn, folder["project_id"], RULES, offer["model"], offer["files"])
         assert start.wait_idle(20)
         return self.view(folder)
 
     def view(self, folder):
         with pdb.connect_closing() as conn:
-            return start.view(conn, folder["project_id"], secret)
+            return start.view(conn, folder["project_id"], RULES)
 
     def finish(self, folder, empty=False):
         with pdb.connect_closing() as conn:
@@ -170,6 +178,35 @@ def test_only_readme_and_markdown_are_ever_sent_also_when_there_is_a_text_copy(d
         "cohort.csv": NEVER, "old.rst": NEVER, "notes.txt": NEVER})
     assert draft(folder)["files"] == ["README.md", "notes.md"]
     assert NEVER not in json.dumps(_Chosen.requests)
+
+
+def test_a_table_inside_a_file_goes_by_the_plugins_rule_before_the_text_is_cut(draft):
+    rows = "".join(f"| {NEVER}-{n} | made up |\n" for n in range(900))
+    folder = draft.project({
+        "README.md": f"Owls in the mill.\n\n{rows}\n14 owls came back.", "only-a-table.md": rows,
+        "backlog/P1.md": f"# Count the owls\n\n{rows}\nStatus: ready"})
+    assert draft.offer(folder)["files"] == ["README.md", "backlog/P1.md"]
+    assert draft(folder)["files"] == ["README.md", "backlog/P1.md"]
+    assert NEVER not in json.dumps(_Chosen.requests)
+    said = [file["text"] for file in _asked()[0]["files"]]
+    assert said[0].endswith("14 owls came back.") and said[1].endswith("Status: ready")  # what stands under it is there
+
+
+def test_the_rule_is_asked_about_the_path_and_told_whether_that_is_the_whole_file(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "long.md").write_text("The herons came back.\n" * 20_000)
+    (tmp_path / "README.md").write_text("Owls.")
+    asked = []
+    rules = FileRules(lambda _path: False, lambda path, text, whole: asked.append((path, len(text), whole)) or text)
+    assert len(files.read_documents(str(tmp_path), rules, lambda _path: False)) == 2
+    assert asked == [("README.md", 5, True), ("docs/long.md", files.READ_BYTES, False)]
+
+
+def test_without_the_plugins_rules_no_file_is_read(tmp_path):
+    (tmp_path / "README.md").write_text("Owls in the mill.")
+    nobody = lambda _path: False
+    assert files.read_documents(str(tmp_path), FileRules(), nobody) == []
+    assert files.read_documents(str(tmp_path), FileRules(never_read=nobody), nobody) == []
 
 
 def test_the_plans_athena_wrote_are_not_read(draft):
@@ -461,7 +498,7 @@ def test_looks_right_leaves_nothing_to_undo_and_an_answer_that_comes_later_is_no
         return [_line(given)]
     draft.lines = slow
     with pdb.connect_closing() as conn:
-        assert start.read_files(conn, folder["project_id"], secret, "small", ["README.md"])["file_draft"]["state"] == "reading"
+        assert start.read_files(conn, folder["project_id"], RULES, "small", ["README.md"])["file_draft"]["state"] == "reading"
     assert asked.wait(20)
     draft.finish(folder)
     go_on.set()

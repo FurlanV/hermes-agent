@@ -35,7 +35,8 @@ const MANIFEST = 'apps/desktop/src/athena/athena-copies.json'
 const COPIES = [
   'apps/desktop/src/athena/catalog/catalog.json',
   'apps/desktop/electron/athena/bundled-config-data.ts',
-  'apps/desktop/electron/athena/features.json'
+  'apps/desktop/electron/athena/features.json',
+  'apps/desktop/electron/athena/secret-names-data.ts'
 ]
 
 const temps: string[] = []

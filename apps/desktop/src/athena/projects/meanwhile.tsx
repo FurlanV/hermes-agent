@@ -10,8 +10,12 @@ import { $hpcJobsView } from '../managed/hpc-jobs-view'
 
 import { DAY_TEXT } from './day-words'
 import { type Doing, doingNow } from './doing'
-import { PlanThis } from './plan-part'
+import { PlanThis, somePlan } from './plan-part'
+import { SendsNote } from './plan-sent'
 import type { WorkItem } from './work-types'
+
+/** The id of the words that say where "Plan this" sends. */
+const SENDS_NOTE = 'athena-meanwhile-sends'
 
 function DoingRow({ doing, onOpen }: { doing: Doing; onOpen: (ticket: string) => void }) {
   const { job, plan, runs, ticket, title, words } = doing
@@ -40,7 +44,7 @@ function DoingRow({ doing, onOpen }: { doing: Doing; onOpen: (ticket: string) =>
       </button>
       {plan ? (
         <div className="flex flex-wrap items-center gap-2 pb-3 pl-4.5 empty:hidden">
-          <PlanThis item={plan} />
+          <PlanThis item={plan} note={SENDS_NOTE} />
         </div>
       ) : null}
     </li>
@@ -81,6 +85,11 @@ export function Meanwhile({
           {blind ? PROJECT_RUNNING.unseen : DAY_TEXT.nothingRuns}
         </p>
       )}
+      {somePlan(doing.flatMap(({ plan }) => plan ?? [])) ? (
+        <div className="pt-2.5 empty:hidden">
+          <SendsNote id={SENDS_NOTE} />
+        </div>
+      ) : null}
       {hint ? (
         <p className={cn('text-label text-(--ui-text-tertiary)', doing.length > 0 ? 'pt-2.5' : 'pt-0.5')}>{hint}</p>
       ) : null}

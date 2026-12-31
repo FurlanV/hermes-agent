@@ -5,19 +5,16 @@ there. It has the limits a listing on the HPC has (``apps/desktop/electron/athen
 the same wherever it is: four levels, 5,000 names, and those nearest the top first. A link is named and not followed.
 Hidden entries and what a tool makes again by itself (:data:`REMADE`) are left out, but a file that looks like it holds
 a secret is named, so the user sees that it is there.
-
-:func:`looks_secret` is the rule for such a file, on every computer: it is named, and has no size and no **Open**. It
-adds the names of keys to the env files :mod:`agent.file_safety` keeps from chats, as ``sensitiveFileBlockReason`` of
-the Desktop does (``apps/desktop/electron/hardening.ts``).
+The rule for such a file is the caller's: athena's plugin has one for all its parts (``secret_names.py``).
 """
 
 from __future__ import annotations
 
 import os
-import re
 import stat
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import islice
 from typing import Any
@@ -28,11 +25,6 @@ MAX_SECONDS = 10.0
 FILE, FOLDER, LINK, REPOSITORY = "file", "folder", "link", "repository"
 REMADE = frozenset({"node_modules", "__pycache__", "venv"})
 """Folders that are left out: packages and compiled code, thousands of files no one put there."""
-
-_SHOWN_ENV = frozenset({"dist", "example", "sample", "template"})
-_SECRET_NAME = re.compile(r"\.envrc|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|\.(?:npmrc|netrc|pypirc|pgpass)|_netrc|"
-                          r".+\.(?:env|pem|pfx|p12|kdbx|ppk)")
-_SECRET_FOLDER = re.compile(r"(?:^|/)(?:\.ssh|\.gnupg)/|(?:^|/)\.aws/credentials$")
 
 
 @dataclass
@@ -52,18 +44,6 @@ class Entry:
                 "exact": self.exact}
 
 
-def looks_secret(path: str) -> bool:
-    """Whether a file with this path or name likely holds a password or a key."""
-    from agent.file_safety import is_project_env_basename
-    path = path.replace("\\", "/").casefold()
-    name = path.rpartition("/")[2]
-    if is_project_env_basename(name) or _SECRET_FOLDER.search(path):
-        return True
-    if name.startswith(".env."):
-        return name.removeprefix(".env.") not in _SHOWN_ENV
-    return bool(_SECRET_NAME.fullmatch(name)) and not name.endswith(".pub")
-
-
 def _shown(name: str) -> tuple[str, bool]:
     try:
         name.encode()
@@ -72,7 +52,7 @@ def _shown(name: str) -> tuple[str, bool]:
     return name, True
 
 
-def _left_out(entry: os.DirEntry[str], st: os.stat_result, folder: bool) -> bool:
+def _left_out(entry: os.DirEntry[str], st: os.stat_result, folder: bool, looks_secret: Callable[[str], bool]) -> bool:
     from hermes_cli.athena_folder_files import _hidden_stat
     from hermes_cli.athena_folder_place import SYSTEM_LITTER
     if folder:
@@ -81,7 +61,8 @@ def _left_out(entry: os.DirEntry[str], st: os.stat_result, folder: bool) -> bool
     return hidden and not looks_secret(entry.name)
 
 
-def _entry(entry: os.DirEntry[str], above: str, exact_above: bool) -> tuple[Entry | None, bool]:
+def _entry(entry: os.DirEntry[str], above: str, exact_above: bool,
+           looks_secret: Callable[[str], bool]) -> tuple[Entry | None, bool]:
     """The entry as listed, ``None`` for one that is left out, and whether it is ``.git``."""
     try:
         st = entry.stat(follow_symlinks=False)
@@ -89,7 +70,7 @@ def _entry(entry: os.DirEntry[str], above: str, exact_above: bool) -> tuple[Entr
         return None, False
     link = entry.is_symlink() or entry.is_junction()
     folder = stat.S_ISDIR(st.st_mode) and not link
-    if entry.name == ".git" or _left_out(entry, st, folder) or not (link or folder or stat.S_ISREG(st.st_mode)):
+    if entry.name == ".git" or _left_out(entry, st, folder, looks_secret) or not (link or folder or stat.S_ISREG(st.st_mode)):
         return None, entry.name == ".git"
     name, exact = _shown(entry.name)
     kind = LINK if link else FOLDER if folder else FILE
@@ -97,10 +78,11 @@ def _entry(entry: os.DirEntry[str], above: str, exact_above: bool) -> tuple[Entr
                  exact and exact_above), False
 
 
-def list_place(path: str, *, names: int = MAX_NAMES, seconds: float = MAX_SECONDS) -> tuple[list[Entry], str]:
+def list_place(path: str, *, looks_secret: Callable[[str], bool], names: int = MAX_NAMES,
+               seconds: float = MAX_SECONDS) -> tuple[list[Entry], str]:
     """What is in the folder ``path``, nearest the top first, and why it is not all: ``names``, ``time`` or ``""``. A
-    folder below the fourth level, or that may not be opened, is listed with ``more``. Raises ``OSError`` when ``path``
-    itself cannot be read."""
+    folder below the fourth level, or that may not be opened, is listed with ``more``. ``looks_secret``: whether a file
+    of this name, though hidden, is named. Raises ``OSError`` when ``path`` itself cannot be read."""
     end = time.monotonic() + seconds
     found: list[Entry] = []
     waiting: deque[tuple[str, Entry | None, int]] = deque([(path, None, 1)])
@@ -116,7 +98,8 @@ def list_place(path: str, *, names: int = MAX_NAMES, seconds: float = MAX_SECOND
         for entry in here:
             if len(found) >= names or time.monotonic() > end:
                 return found, "names" if len(found) >= names else "time"
-            one, is_git = _entry(entry, f"{folder.path}/" if folder else "", folder.exact if folder else True)
+            one, is_git = _entry(entry, f"{folder.path}/" if folder else "", folder.exact if folder else True,
+                                 looks_secret)
             if is_git and folder is not None:
                 folder.kind = REPOSITORY
             if one is None:

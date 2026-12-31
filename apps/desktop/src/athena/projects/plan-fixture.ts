@@ -32,8 +32,8 @@ export const sourceOf = (path: string, over: Partial<PlanSource> = {}): PlanSour
   means: null,
   path,
   place: 'laptop',
+  sent: 'text',
   state: 'same',
-  was_read: true,
   ...over
 })
 
@@ -47,13 +47,14 @@ export const planOf = (over: Partial<Plan> = {}): Plan => ({
   goal: 'Know how many visits each site had.',
   hash: `hash of ${over.version ?? 1}`,
   id: `p_${over.version ?? 1}`,
+  model: 'gpt-6-sol',
   places_not_read: ['hpc'],
   problems: [],
   question: { default: 'Count them once', options: ['Count them once', 'Leave them out'], text: 'What about visits with two dates?' },
   settled: null,
   slices: [sliceOf(1), sliceOf(2)],
   sources: [
-    sourceOf('data/visits.csv', { means: 'It has a site and a date for each visit.' }),
+    sourceOf('data/visits.csv', { means: 'It has a site and a date for each visit.', sent: 'table' }),
     sourceOf('scripts/count.R'),
     sourceOf('README.md')
   ],
@@ -62,12 +63,17 @@ export const planOf = (over: Partial<Plan> = {}): Plan => ({
   ...over
 })
 
+type Failed = NonNullable<WorkPlan['failed']>
+
 const COUNTS = ['in_review', 'approved', 'rejected'] as const
 
 export interface FakePlans extends FakeBacklog {
-  fail: (id: string, why: string, words: string) => void
+  /** `sent`: what had gone to the model by then; null when nothing was. */
+  fail: (id: string, why: string, words: string, sent?: Failed['sent'] | null) => void
   /** An administrator chose a model. */
   model: boolean
+  /** The one a plan would be sent to. */
+  uses: string
   /** Of each ticket, the newest first. */
   plans: Map<string, Plan[]>
   read: (id: string, files: string[]) => void
@@ -75,7 +81,7 @@ export interface FakePlans extends FakeBacklog {
 }
 
 export function fakePlans(activeGateway: unknown, items: WorkItem[], plans: Record<string, Plan[]> = {}): FakePlans {
-  const fake = Object.assign(fakeBacklog(activeGateway, items), { model: true, plans: new Map(Object.entries(plans)) }) as FakePlans
+  const fake = Object.assign(fakeBacklog(activeGateway, items), { model: true, uses: 'gpt-6-sol', plans: new Map(Object.entries(plans)) }) as FakePlans
   const others = fake.request.getMockImplementation()!
   /** Where each ticket was before the planning began, and what was asked. */
   const began = new Map<string, { asked: null | string; from: string; settled: null | string }>()
@@ -127,7 +133,8 @@ export function fakePlans(activeGateway: unknown, items: WorkItem[], plans: Reco
 
   fake.read = (id, files) => void change(id, {}, { now: { files, step: 'reading' } })
 
-  fake.fail = (id, why, words) => void change(id, { status: began.get(id)?.from ?? 'backlog' }, { failed: { why, words } })
+  fake.fail = (id, why, words, sent = null) =>
+    void change(id, { status: began.get(id)?.from ?? 'backlog' }, { failed: { model: sent ? fake.uses : null, sent: sent ?? [], why, words } })
 
   fake.write = (id, over = {}) => {
     const { asked = null, settled = null } = began.get(id) ?? {}
@@ -178,6 +185,7 @@ export function fakePlans(activeGateway: unknown, items: WorkItem[], plans: Reco
           worst: { ...NO_WORST, ...worst },
           worst_from: worst ? { kind: 'user' } : { kind: 'none' }
         })),
+        model: null,
         sources: [],
         version
       })
@@ -270,7 +278,7 @@ export function fakePlans(activeGateway: unknown, items: WorkItem[], plans: Reco
       }
 
       case 'work.get':
-        return { ...((await others(method, params)) as object), planning: { model: fake.model, on: true } }
+        return { ...((await others(method, params)) as object), planning: { model: fake.model, on: true, uses: fake.model ? fake.uses : null } }
 
       default:
         return others(method, params)

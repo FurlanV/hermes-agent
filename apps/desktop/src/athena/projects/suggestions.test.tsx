@@ -8,10 +8,12 @@ import { $routeRequest } from '@/store/recovery-requests'
 import { $messages, $selectedStoredSessionId } from '@/store/session'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
+import type { ProjectLevel } from '../../../electron/athena/project-rule-types'
 import { applyFoldersConfig } from '../folders/folders-fixture'
 
 import { BACKLOG_TAB, projectPagePath } from './address'
 import { type FakeBacklog, sent, tickets } from './backlog-fixture'
+import { SENT_TEXT } from './plan-words'
 import { fakeSuggestions, quoteOf, suggestion, threeSuggestions } from './suggestion-fixture'
 import { openQuote } from './suggestion-store'
 import { SUGGESTION_TEXT } from './suggestion-words'
@@ -83,6 +85,52 @@ async function key(name: string, at: Element = document.activeElement ?? documen
   await act(async () => void fireEvent.keyDown(at, { key: name, ...more }))
   await settle()
 }
+
+/** An administrator chose a model that plans, and the plugin says so with the tickets. */
+const plansWith = (fake: FakeBacklog, uses: null | string): void => {
+  const answer = fake.request.getMockImplementation()!
+
+  fake.request.mockImplementation(async (method, params) => {
+    const said = await answer(method, params)
+
+    return method.endsWith('work.get') ? { ...(said as object), planning: { model: uses !== null, on: true, uses } } : said
+  })
+}
+
+describe('what Keep starts', () => {
+  const KEEPS = SENT_TEXT.keep('gpt-6-sol')
+
+  async function openWith(items: WorkItem[], uses: null | string, level: ProjectLevel = 'asks'): Promise<void> {
+    restore()
+    restore = applyFoldersConfig({ ...ON, F39c: 'on' })
+    const fake = fakeSuggestions(activeGateway, items)
+    fake.level = { level, off: {} }
+    plansWith(fake, uses)
+    renderProject(undefined, projectPagePath(PROJECT, BACKLOG_TAB))
+    await settle()
+  }
+
+  const note = () => screen.queryByTestId('athena-keep-sends')?.textContent ?? null
+
+  test('is said before the user keeps one: a plan, the files that are sent, and to which model', async () => {
+    await openWith(threeSuggestions(), 'gpt-6-sol')
+    expect(note()).toBe(KEEPS)
+    expect(KEEPS).toMatch(/^Keep also starts a plan: .+sends them, with the task, to gpt-6-sol/)
+  })
+
+  test('is not said where Keep starts none', async () => {
+    await openWith(threeSuggestions(), null)
+    expect(note()).toBeNull()
+    cleanup()
+    await openWith(threeSuggestions(), 'gpt-6-sol', 'suggests')
+    expect(note()).toBeNull()
+    cleanup()
+    // Merge starts none.
+    await openWith([...tickets(), threeSuggestions()[2]!], 'gpt-6-sol')
+    expect(list()).toBeTruthy()
+    expect(note()).toBeNull()
+  })
+})
 
 describe('the suggestions on the Backlog tab', () => {
   test('show what was said, where, and what it overlaps with', async () => {

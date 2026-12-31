@@ -22,6 +22,7 @@ import { $planningOn } from './gate'
 import { PlanChecked } from './plan-checked'
 import { PlanForm } from './plan-form'
 import { Failure, Planning, PlanPart, useAct, useOpenPlan } from './plan-part'
+import { NextSendsNote, SentBefore } from './plan-sent'
 import { PlanSlices } from './plan-slices'
 import { approvePlan, type Plan, type PlanVersion, rejectPlan, revisePlan, usePlan } from './plan-store'
 import { PLAN_TEXT, statusWords, versionWhy, versionWords } from './plan-words'
@@ -134,6 +135,7 @@ function Settle({ change, item, plan }: { change: boolean; item: WorkItem; plan:
         })}
       </div>
       <p className="text-label break-words text-(--ui-text-tertiary)">{PLAN_TEXT.assumes(question.default)}</p>
+      {change ? <NextSendsNote /> : null}
       {failure ? <Failure>{failure}</Failure> : null}
     </Section>
   )
@@ -167,6 +169,7 @@ function Change({ item, onText, plan, text }: { item: WorkItem; onText: (text: s
               {PLAN_TEXT.revise}
             </Button>
           </div>
+          <NextSendsNote />
         </form>
       ) : (
         <div className="text-body">
@@ -314,9 +317,12 @@ function Version({ item, plan, versions }: { item: WorkItem; plan: Plan; version
         ) : null}
       </Head>
       {failed ? (
-        <p className="mt-2 text-body break-words text-(--status-warning)" role="status">
-          {PLAN_TEXT.noNext(failed.words)}
-        </p>
+        <div className="mt-2 grid gap-1">
+          <p className="text-body break-words text-(--status-warning)" role="status">
+            {PLAN_TEXT.noNext(failed.words)}
+          </p>
+          <SentBefore failed={failed} />
+        </div>
       ) : null}
       {counts ? <LastAnswer item={item} /> : null}
       <div className={item.plan?.now && counts ? 'mt-3' : undefined}>{counts ? <Planning item={item} /> : null}</div>

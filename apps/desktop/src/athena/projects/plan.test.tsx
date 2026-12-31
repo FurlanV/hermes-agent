@@ -10,6 +10,8 @@ import { notifyProjectsChanged } from '@/store/live-sync'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
 import { applyFoldersConfig } from '../folders/folders-fixture'
+import { $clientConfig } from '../managed/client-config'
+import { LUNA, SOL } from '../managed/managed-models-fixture'
 
 import { BACKLOG_TAB, inboxTicketPath, projectPagePath } from './address'
 import { backlogTicket, sent, tickets } from './backlog-fixture'
@@ -17,7 +19,7 @@ import { BOARD_TEXT } from './board-words'
 import { UNDO_TEXT } from './day-words'
 import { type FakePlans, fakePlans, planOf, sliceOf, sourceOf } from './plan-fixture'
 import { NO_WORST, type Plan } from './plan-store'
-import { COLUMNS, PLAN_TEXT, WORST_TEXT, WRITE_TEXT } from './plan-words'
+import { COLUMNS, PLAN_TEXT, SENT_TEXT, WORST_TEXT, WRITE_TEXT } from './plan-words'
 import { TICKET_TEXT } from './words'
 import { PROJECT, renderProject, settle, setUpProject, undoOf } from './work-fixture'
 import type { WorkItem } from './work-types'
@@ -52,7 +54,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
-  restore = applyFoldersConfig(ON)
+  rowsAre(ON)
   tidy = setUpProject()
 })
 
@@ -66,6 +68,9 @@ afterEach(() => {
 const rowsAre = (rows: Parameters<typeof applyFoldersConfig>[0]) => {
   restore()
   restore = applyFoldersConfig(rows)
+  // The models of the role: the plans go to the first.
+  const now = $clientConfig.get()!
+  $clientConfig.set({ ...now, config: { ...(now.config as object), models: { allowed: [SOL, LUNA] } } })
 }
 
 const button = (name: RegExp | string) => screen.getByRole('button', { name })
@@ -157,12 +162,14 @@ describe('the page of a plan', () => {
     const sources = screen.getAllByTestId('athena-plan-source').map(({ textContent }) => textContent)
 
     expect(sources).toEqual([
-      'data/visits.csvThis computerIt has a site and a date for each visit.',
-      `scripts/count.RThis computer${PLAN_TEXT.isRead}`
+      'data/visits.csvThis computerIt has a site and a date for each visit.Sent: columns and number of rows, no value.',
+      `scripts/count.RThis computer${PLAN_TEXT.isUsed}Sent: its text.`
     ])
     const checked = screen.getByTestId('athena-plan-checked').textContent
-    expect(checked).toContain(`${PLAN_TEXT.alsoRead}: README.md`)
-    expect(checked).toContain('Not read: HPC.')
+    expect(checked).toContain(`${PLAN_TEXT.alsoSent}:README.md: its text`)
+    expect(checked).toContain('Not read or sent: files on HPC.')
+    // And to which model, by the administrator's name for it.
+    expect(screen.getByTestId('athena-plan-model').textContent).toBe(PLAN_TEXT.sentTo('GPT-6 Sol, through Athena’s server'))
     expect(checked).toContain('Written against commit 0123456.')
   })
 
@@ -285,7 +292,7 @@ describe('a change in words', () => {
     noButton(PLAN_TEXT.revise)
 
     await changed(() => fake.read(ID, ['data/visits.csv', 'scripts/count.R']))
-    expect(screen.getByTestId('athena-plan-now').textContent).toBe('Planning. Athena is reading scripts/count.R')
+    expect(screen.getByTestId('athena-plan-now').textContent).toBe('Planning. Athena sent scripts/count.R and 1 other file')
 
     await changed(() => fake.write(ID, { slices: [sliceOf(1, { id: 's_new', title: 'Only one site' })] }))
     expect(status()).toBe(PLAN_TEXT.ready)
@@ -354,8 +361,8 @@ describe('a file that changed', () => {
 
     expect(status()).toBe(PLAN_TEXT.stale)
     expect(screen.getAllByTestId('athena-plan-source').map(({ textContent }) => textContent)).toEqual([
-      `data/visits.csvThis computer${PLAN_TEXT.isOnlyRead}${PLAN_TEXT.changed}`,
-      `notes.mdThis computer${PLAN_TEXT.isOnlyRead}${PLAN_TEXT.gone}`
+      `data/visits.csvThis computerSent: its text.${PLAN_TEXT.changed}`,
+      `notes.mdThis computerSent: its text.${PLAN_TEXT.gone}`
     ])
 
     await press(PLAN_TEXT.check)
@@ -509,6 +516,87 @@ describe('a plan by hand', () => {
   })
 })
 
+/** What a reader hears with the button. */
+const saysOf = (name: string) =>
+  document.getElementById(button(name).getAttribute('aria-describedby') ?? '')?.textContent ?? null
+
+describe('what is sent, and to which model', () => {
+  const TO = 'GPT-6 Sol, through Athena’s server'
+
+  test('is said on the ticket, in the Backlog tab and on the Overview before the user asks for a plan', async () => {
+    fakePlans(activeGateway, [it({ unblocked: { at: Math.floor(Date.now() / 1000) + 60, why: 'it is decided' } })])
+    await openTicket()
+    expect(saysOf(PLAN_TEXT.planThis)).toBe(SENT_TEXT.plan(TO))
+    expect(SENT_TEXT.plan(TO)).toMatch(/^Athena sends this ticket.+never a value.+sent as it is/)
+    cleanup()
+    await openBacklog()
+    expect(saysOf(PLAN_TEXT.planThisOf(TITLE))).toBe(SENT_TEXT.planThis(TO))
+    cleanup()
+    renderProject()
+    await settle()
+    expect(saysOf(PLAN_TEXT.planThisOf(TITLE))).toBe(SENT_TEXT.planThis(TO))
+  })
+
+  test('names another model as soon as the plugin says so, and nothing is said without one', async () => {
+    const fake = fakePlans(activeGateway, [it()])
+    fake.uses = LUNA.id
+    await openTicket()
+    expect(saysOf(PLAN_TEXT.planThis)).toContain('GPT-6 Luna')
+    cleanup()
+    fake.model = false
+    await openBacklog()
+    expect(screen.queryByTestId('athena-plan-sends')).toBeNull()
+  })
+
+  test('is said beside a change of a plan', async () => {
+    reviewed()
+    await openPlan()
+    expect(part('change').getByText(SENT_TEXT.next(TO))).toBeTruthy()
+    expect(part('settle').getByText(SENT_TEXT.next(TO))).toBeTruthy()
+  })
+
+  const files = [{ path: 'README.md', what: 'text' }, { path: 'data/visits.csv', what: 'table' }] as const
+  const said = `${SENT_TEXT.before(TO)}README.md: its textdata/visits.csv: columns and number of rows, no value`
+
+  test('is listed on the ticket for a plan that failed', async () => {
+    const fake = fakePlans(activeGateway, [it()])
+    await openTicket()
+    await press(PLAN_TEXT.planThis)
+    await changed(() => fake.fail(ID, 'no_answer', 'The model did not answer', files))
+    expect(screen.getByTestId('athena-plan-sent').textContent).toBe(said)
+    // It is about to be sent again: that is said too.
+    expect(saysOf(PLAN_TEXT.tryAgain)).toBe(SENT_TEXT.plan(TO))
+
+    await changed(() => fake.fail(ID, 'stopped', 'You stopped this', []))
+    expect(screen.getByTestId('athena-plan-sent').textContent).toBe(SENT_TEXT.onlyTicket(TO))
+    await changed(() => fake.fail(ID, 'marked', 'It may not go'))
+    expect(screen.getByTestId('athena-plan-sent').textContent).toBe(SENT_TEXT.nothing)
+  })
+
+  test('is listed on the page of a plan whose next version failed', async () => {
+    const fake = reviewed()
+    await openPlan()
+    await changed(() => fake.fail(ID, 'no_answer', 'The model did not answer', files))
+    expect(screen.getByTestId('athena-plan-sent').textContent).toBe(said)
+  })
+
+  test('says of each file what of it was sent, and of a plan by hand no model', async () => {
+    reviewed({
+      model: null,
+      sources: [
+        sourceOf('params.yaml', { means: 'It has the sites.', sent: 'keys' }),
+        sourceOf('scripts/count.R', { sent: null })
+      ]
+    })
+    await openPlan()
+    expect(screen.getAllByTestId('athena-plan-source').map(({ textContent }) => textContent)).toEqual([
+      'params.yamlThis computerIt has the sites.Sent: names of its settings, no value.',
+      `scripts/count.RThis computer${PLAN_TEXT.isUsed}Not sent.`
+    ])
+    expect(screen.queryByTestId('athena-plan-model')).toBeNull()
+  })
+})
+
 describe('on the ticket', () => {
   test('Plan this, what is read, Stop, and the ticket is back with the reason', async () => {
     const fake = fakePlans(activeGateway, [it()])
@@ -520,7 +608,7 @@ describe('on the ticket', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: PLAN_TEXT.title }))
 
     await changed(() => fake.read(ID, ['data/visits.csv']))
-    expect(screen.getByTestId('athena-plan-now').textContent).toBe('Planning. Athena is reading data/visits.csv')
+    expect(screen.getByTestId('athena-plan-now').textContent).toBe('Planning. Athena sent data/visits.csv')
 
     await press(PLAN_TEXT.stopOf(TITLE))
     expect(screen.getByTestId('athena-ticket-plan').textContent).toContain('You stopped this')
@@ -575,7 +663,7 @@ describe('in the Backlog tab', () => {
     expect(screen.getAllByRole('button', { name: /^Plan this/ })).toHaveLength(1)
     await press(PLAN_TEXT.planThisOf(TITLE))
     await changed(() => fake.read(ID, ['data/visits.csv']))
-    expect(rowOf(ID).textContent).toContain('Planning. Athena is reading data/visits.csv')
+    expect(rowOf(ID).textContent).toContain('Planning. Athena sent data/visits.csv')
     expect(document.activeElement).toBe(document.querySelector(`[data-ticket="${ID}"]`))
     // The board waits until the plan is there.
     noButton(BOARD_TEXT.addToBoardOf(TITLE))

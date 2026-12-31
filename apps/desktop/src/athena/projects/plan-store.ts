@@ -59,6 +59,9 @@ export interface PlanSlice {
   worst_from: WorstFrom
 }
 
+/** What of a file went to the model: its text, a table's columns and number of rows, or the names of its settings. */
+export type SentKind = 'keys' | 'table' | 'text'
+
 /** A file the plan rests on. */
 export interface PlanSource {
   /** What the last look found different, in words. */
@@ -67,9 +70,9 @@ export interface PlanSource {
   means: null | string
   path: string
   place: SlicePlace
+  /** Null for one that was not sent. */
+  sent: null | SentKind
   state: 'changed' | 'gone' | 'same' | 'unknown'
-  /** The model got its text. */
-  was_read: boolean
 }
 
 export interface Plan {
@@ -84,6 +87,8 @@ export interface Plan {
   goal: string
   hash: null | string
   id: string
+  /** The id of the model that wrote it; null for one the user wrote. */
+  model: null | string
   places_not_read: readonly SlicePlace[]
   /** What the checks found. */
   problems: readonly { code: string; slice: null | number; words: string }[]
