@@ -184,7 +184,9 @@ test('an answer that is refused says so, and the card stays as it was', async ()
 test('where Athena may not save by itself, the card asks first and nothing is saved', async () => {
   const fake = await show([asked(), ...behind()], call(false))
 
-  expect(words()).toBe('Is this decided: keep a copy?Nothing is saved yet. The ticket is still open.')
+  expect(words()).toBe(
+    'Is this decided: keep a copy?Athena took this from what you wrote. Nothing is saved until you press “Save as decided”. If it is wrong, leave it and write on.'
+  )
   expect(sent(fake, 'ask.answer')).toEqual([])
 })
 

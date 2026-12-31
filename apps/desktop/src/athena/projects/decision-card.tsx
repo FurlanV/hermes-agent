@@ -1,10 +1,11 @@
 /**
- * The card of a decision made in a chat (F39 slice 16), under the message in which Athena saved it: what was saved, what
- * that changed, and Undo. After an Undo the card stays, says what waits again, and has "Save as decided".
+ * The card of a decision made in a chat (F39 slice 16), under the message in which Athena handed it over. It asks first:
+ * nothing is saved until the user presses "Save as decided". Then it says what was saved and what that changed, and has
+ * Undo. After an Undo the card stays, says what waits again, and has "Save as decided" again.
  *
  * The card shows the ticket as it is now and not as it was then, so it says the same in every window and next to the
- * Overview: an Undo made elsewhere reopens this card too. When Athena may not save a decision by itself, the card asks
- * first: it has "Save as decided" from the start.
+ * Overview: an Undo made elsewhere reopens this card too. Athena saves by itself only where the managed key
+ * `decisions_ask_first` is false.
  */
 
 import { useAuiState } from '@assistant-ui/react'

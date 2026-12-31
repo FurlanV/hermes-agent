@@ -19,7 +19,7 @@ export const TALK_TEXT = {
 
 export const DECISION_TEXT = {
   asks: (label: string) => `Is this decided: ${asSaid(label)}?`,
-  asksWhy: 'Nothing is saved yet. The ticket is still open.',
+  asksWhy: 'Athena took this from what you wrote. Nothing is saved until you press “Save as decided”. If it is wrong, leave it and write on.',
   brief: 'Open the brief',
   gone: 'The ticket of this decision is not there any more.',
   open: 'The question is open again.',
