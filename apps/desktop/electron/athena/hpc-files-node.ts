@@ -49,7 +49,7 @@ export const HPC_FILES_SCRIPT = String.raw`
 # The Athena HPC file script: one step of the file tool on the login node.
 #
 #   $1 mark   starts every line of the answer
-#   $2 step   resolve | list | read | write | put | get | delete | origin | restore | trash | size | empty
+#   $2 step   resolve | look | list | read | write | put | get | delete | origin | restore | trash | size | empty
 #   $3...     the step's arguments, each "b" and then base64
 M=$1; S=$2; shift 2
 d() { printf %s "$1" | cut -c2- | base64 -d; }
@@ -115,6 +115,38 @@ resolve)
   for f; do
     if r=$(phys "$(d "$f")" follow) && [ -n "$r" ]; then out "folder:$(e "$r")"; else out folder:; fi
   done
+  out done
+  ;;
+look)
+  # $1 path as typed ("~": the home), $2 the most names, $3 how many denied folders, then these, then other folders:
+  # what the folder is. A path that is a denied folder, or in one, is not looked at. Reads names, and changes nothing.
+  p=$(d "$1"); max=$(d "$2"); n=$(d "$3"); shift 3
+  case $p in '~') p=$HOME ;; '~/'*) p=$HOME/$(printf %s "$p" | cut -c3-) ;; esac
+  r=$(phys "$p" follow) || { if [ -d "$p" ]; then out unreadable; else out unresolvable; fi; exit 0; }
+  [ -n "$r" ] || r=/
+  out "asked:$(e "$p")"; out "path:$(e "$r")"
+  while [ "$n" -gt 0 ]; do
+    f=$(d "$1"); shift; n=$((n - 1)); g=$(phys "$f" follow) || g=
+    for x in "$f" "$g"; do
+      [ -n "$x" ] || continue
+      case $r/ in "$x"/*) out denied; exit 0 ;; esac
+      case $p/ in "$x"/*) out denied; exit 0 ;; esac
+    done
+  done
+  out "kind:$(kind "$r")"
+  [ -d "$r" ] || exit 0
+  { [ -r "$r" ] && [ -x "$r" ]; } || { out unreadable; exit 0; }
+  [ -w "$r" ] && out writable
+  for f; do out "other:$(e "$(phys "$(d "$f")" follow)")"; done
+  if [ -e "$r/.git" ]; then
+    # Only questions that run nothing of the repository's. A repository of a colleague's is one too.
+    g() { GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 git -c 'safe.directory=*' -C "$r" "$@" 2>/dev/null; }
+    o=origin; g config --get remote.origin.url >/dev/null || o=$(g remote | head -n 1)
+    out "git:$(e "$(g symbolic-ref --short -q HEAD)"):$(e "$(g rev-parse -q --verify HEAD)"):$(e "$(g config --get "remote.$o.url")")"
+  fi
+  out payload
+  LC_ALL=C ls -f -1 -p -- "$r" 2>/dev/null | head -n "$((max + 2))" | base64
+  out end
   out done
   ;;
 list)
@@ -276,7 +308,7 @@ esac
 `
 
 export type HpcFilesStep =
-  'delete' | 'empty' | 'get' | 'list' | 'origin' | 'put' | 'read' | 'resolve' | 'restore' | 'size' | 'trash' | 'write'
+  'delete' | 'empty' | 'get' | 'list' | 'look' | 'origin' | 'put' | 'read' | 'resolve' | 'restore' | 'size' | 'trash' | 'write'
 
 const WIRE_SCRIPT = Buffer.from(
   HPC_FILES_SCRIPT.split('\n')

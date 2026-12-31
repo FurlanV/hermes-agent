@@ -69,8 +69,9 @@ def context_files_on() -> bool:
 
 def project_prompt(cwd: Any) -> str:
     """What a chat in a project whose folder had files is told of the project: the name and the user's instructions
-    from the store (:func:`hermes_cli.athena_folder_context.build_own_context`). ``""`` for a project without
-    instructions, for any other working folder, unless :func:`context_files_on`, and where hermes loads no context
+    from the store (:func:`hermes_cli.athena_folder_context.build_own_context`). With the Project section on also its
+    folders, and a chat that works in one of the project's other folders is told the same. ``""`` for a project with
+    nothing to say, for any other working folder, unless :func:`context_files_on`, and where hermes loads no context
     files (a hosted or a safe worker). Never raises."""
     try:
         if not cwd or not context_files_on():
@@ -82,7 +83,7 @@ def project_prompt(cwd: Any) -> str:
             return ""
         with pdb.connect_closing() as conn:
             folder = folder_at(conn, str(cwd))
-            built = folder_context(conn, folder) if folder is not None and folder.had_files else None
+            built = _prompt_context(conn, folder, str(cwd)) if folder is not None else None
         return built.text if built is not None else ""
     except Exception:  # health: allow BLE001 -- fail-open: a chat never fails on its project's instructions
         logger.warning("Athena project instructions not added to the prompt for %s", cwd, exc_info=True)
@@ -95,18 +96,48 @@ def _instructions(conn, project_id: str) -> str:
     return get_instructions(conn, project_id)
 
 
+def _prompt_context(conn, folder, cwd: str):
+    """What the prompt of a chat in ``cwd`` gets beside the context files hermes finds from there."""
+    if not folder.had_files:
+        if same_folder(cwd, folder.path):
+            return None
+        from agent.prompt_builder import _find_hermes_md
+        from hermes_cli.athena_folder_context import context_path
+        found = _find_hermes_md(Path(cwd))
+        if found is not None and same_folder(str(found), context_path(folder.path)):
+            return None
+    return context_for(conn, folder, cwd)
+
+
+def context_for(conn, folder, cwd: str):
+    """What a chat in ``cwd`` is told of the project of ``folder``: :func:`folder_context` in the project's main folder,
+    else the project's name, instructions and folders. ``None`` when there is nothing to say."""
+    if same_folder(cwd, folder.path):
+        return folder_context(conn, folder)
+    from hermes_cli import athena_folder_context as afc
+    from hermes_cli import projects_db as pdb
+    from hermes_cli.athena_folder_places import context_lines
+    project = pdb.get_project(conn, folder.project_id)
+    if project is None:
+        return None
+    return afc.build_own_context(project.name, _instructions(conn, folder.project_id),
+                                 context_lines(conn, folder.project_id), main=folder.path)
+
+
 def folder_context(conn, folder):
     """The :class:`~hermes_cli.athena_folder_context.ContextText` for a
     :class:`~hermes_cli.athena_folders.ManagedFolder`; ``None`` when its project or its disk folder is gone, or
-    when its folder had files and it has no instructions."""
+    when its folder had files and there is nothing to say."""
     from hermes_cli import athena_folder_context as afc
     from hermes_cli import athena_folder_files as aff
     from hermes_cli import projects_db as pdb
+    from hermes_cli.athena_folder_places import context_lines
     project = pdb.get_project(conn, folder.project_id)
     if project is None or not aff.disk_folder_present(folder.path):
         return None
+    places = context_lines(conn, folder.project_id)
     if folder.had_files:
-        return afc.build_own_context(project.name, _instructions(conn, folder.project_id))
+        return afc.build_own_context(project.name, _instructions(conn, folder.project_id), places)
     try:
         files = aff.list_files(folder.path)
     except ValueError as exc:  # FolderMissing / FolderFileError: gone or unusable between the checks
@@ -114,7 +145,7 @@ def folder_context(conn, folder):
         return None
     from hermes_cli.athena_folder_texts import context_entries
     return afc.build_context(project.name, _instructions(conn, folder.project_id),
-                             context_entries(conn, folder, files))
+                             context_entries(conn, folder, files), places=places)
 
 
 def _db_path(conn) -> Path:
@@ -177,15 +208,30 @@ def _key(path: str) -> str:
     return os.path.normcase(os.path.realpath(path))
 
 
-def folder_at(conn, path: str):
-    """The project's folder that is ``path`` (the same directory, links resolved), or ``None``."""
+def same_folder(a: str, b: str) -> bool:
+    return _key(a) == _key(b)
+
+
+def main_folder_at(conn, path: str):
+    """The project's main folder that is ``path`` itself (the same directory, links resolved), or ``None``."""
     from hermes_cli import athena_folders as af
     key = _key(path)
     return next((f for f in af.project_folders(conn) if _key(f.path) == key), None)
 
 
+def folder_at(conn, path: str):
+    """The main folder of the project a chat that works in ``path`` is in, or ``None``. With the Project section off,
+    only :func:`main_folder_at`."""
+    from hermes_cli import athena_folders as af
+    from hermes_cli.athena_chat_project import project_of, section_on
+    if section_on():
+        project_id = project_of(conn, path)
+        return af.project_folder(conn, project_id) if project_id is not None else None
+    return main_folder_at(conn, path)
+
+
 def scan_and_rewrite_for_path(path: Optional[str]) -> bool:
-    """Before a new chat in the managed folder whose disk folder is ``path``: :func:`scan` its ``files/``, then write
+    """Before a new chat in ``path``, for the managed folder it belongs to: :func:`scan` its ``files/``, then write
     its context file. Files still converting are listed without a markdown path; ``True`` when the file changed."""
     if not path or not context_files_on() or not os.path.isdir(path):
         return False
@@ -201,8 +247,7 @@ def scan_and_rewrite_for_path(path: Optional[str]) -> bool:
 
 
 def rewrite_for_path(path: Optional[str], *, force: bool = False) -> bool:
-    """Write the context file of the managed folder whose disk folder is ``path`` (a chat's working folder).
-    Only that exact folder: hermes reads ``.hermes.md`` from the working folder itself, not from a parent.
+    """Write the context file of the managed folder a chat in ``path`` belongs to (:func:`folder_at`).
     Never makes ``projects.db``; ``True`` when the file changed."""
     if not path or not (force or context_files_on()) or not os.path.isdir(path):
         return False

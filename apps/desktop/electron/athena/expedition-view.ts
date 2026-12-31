@@ -45,6 +45,7 @@ import {
   type ExpeditionViewStopResult
 } from './expedition-view-types'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
+import { installExpeditionLocationList } from './project-locations'
 
 type Window = Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
 
@@ -199,6 +200,9 @@ export function installAthenaExpeditionView(options: InstallExpeditionViewOption
   options.ipcMain.handle(EXPEDITION_VIEW_CHANNELS.output, guarded(EXPEDITION_VIEW_CHANNELS.output, output))
   // The user's own act in the window, at level `full`: no card, and still only the user's own runs.
   options.ipcMain.handle(EXPEDITION_VIEW_CHANNELS.stop, guarded(EXPEDITION_VIEW_CHANNELS.stop, stop))
+
+  // F39 slice 04: the projects there, for the user to put one in an Athena project.
+  installExpeditionLocationList(options)
 
   if (options.sessions) {
     // The user's own act, at level `read`: it changes nothing on the workbench.

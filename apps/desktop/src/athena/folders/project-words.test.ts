@@ -17,6 +17,9 @@ const athena = path.resolve(import.meta.dirname, '..')
 /** Their "folder" is one on the cluster, on the workbench or of a skill, never a project. */
 const ELSEWHERE = new Set(['catalog', 'managed', 'scripts'])
 
+/** The words for the places a project has on disks (F39 slice 04): each "folder" in it is one on a disk. */
+const PLACES = 'projects/location-words.ts'
+
 /** What "folder" may mean: the folder on disk. */
 const DISK_FOLDER: readonly RegExp[] = [
   /\bproject[’']s folder\b/gi, // the project's folder
@@ -70,7 +73,7 @@ function sources(dir: string): string[] {
 
 describe('the word for a project', () => {
   test('no text of Athena’s says "folder" for one', () => {
-    const files = sources(athena)
+    const files = sources(athena).filter(file => path.relative(athena, file) !== path.normalize(PLACES))
 
     const wrong = files.flatMap(file =>
       shownText(ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true))

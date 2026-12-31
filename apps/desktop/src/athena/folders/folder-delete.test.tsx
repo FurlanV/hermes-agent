@@ -103,6 +103,32 @@ describe('row F18 on, Athena build', () => {
     expect(listed()).toEqual(['home-chat'])
   })
 
+  test('a project with more folders (F39 slice 04): only the chats of its own folder go, and the question says so', async () => {
+    restore()
+    restore = applyFoldersConfig({ F39: 'on' })
+    const request = answerFolderRpcs(activeGateway)
+    const answer = request.getMockImplementation()!
+
+    const sessions = [
+      { cwd: `${LAB_PATH}/files`, id: 'chat-1' },
+      { cwd: '/Users/someone/code/lab', id: 'chat-2' }
+    ]
+
+    request.mockImplementation(async (method, params) =>
+      method === 'projects.project_sessions'
+        ? { project: { ...lab, repos: [{ groups: [{ id: 'g', sessions }], id: LAB_PATH, path: LAB_PATH }] } }
+        : answer(method, params)
+    )
+    $projects.set([{ folders: [{ path: LAB_PATH }, { path: '/Users/someone/code/lab' }], id: LAB_ID, name: 'Lab' }] as never)
+
+    const dialog = await openDelete()
+
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: DELETE_TEXT.also }))
+    expect(dialog.textContent).toContain(DELETE_TEXT.alsoHintMore(LAB_PATH))
+    fireEvent.click(within(dialog).getByRole('button', { name: DELETE_TEXT.confirm }))
+    await waitFor(() => expect(listed()).toEqual(['chat-2', 'home-chat']))
+  })
+
   test('a refused delete (say, a link in place of the disk folder) leaves every chat and the folder, and says why', async () => {
     const request = answerFolderRpcs(activeGateway)
     const answer = request.getMockImplementation()!

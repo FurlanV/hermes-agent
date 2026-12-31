@@ -7,8 +7,10 @@ Expedition is read only by a model the administrator also allows there (:func:`c
 slice 16 and F28 slice 44, and the tools the chat called). No such model: the chat is left out.
 
 **Which chats.** A project's chats as the panel lists them: made by a person in the app or a terminal, not hidden, not
-archived, not a subagent's, not a scheduled run's. Only what was said while Athena kept this overview: messages from
-before, or from while the user had paused it, are read only when the user asks (:func:`read_earlier`).
+archived, not a subagent's, not a scheduled run's. With the Project section on, those in any of its folders
+(``hermes_cli/athena_chat_project.py``); else those in its main folder itself. Only what was said while Athena kept this
+overview: messages from before, or from while the user had paused it, are read only when the user asks
+(:func:`read_earlier`).
 
 **When.** No reading starts while the chat answers. A chat is read when it was quiet for :data:`QUIET_SECONDS`, or
 after :data:`MAX_TURNS` turns without such a pause; each message once. One background thread of the gateway process
@@ -397,8 +399,11 @@ def resume(conn, project_id: Optional[str], session_id: str = "") -> None:
 def _project_chats(conn, project_id: str) -> list[tuple[str, float]]:
     """The project's chats as the panel lists them, each with when something was last said in it."""
     from hermes_cli import athena_folders as af
+    from hermes_cli.athena_chat_project import section_on
     from hermes_cli.athena_folder_sync import _key
     from persistence.conversation.sessions import SessionQuery, SessionWindow
+    if section_on():
+        return _chats_by_the_rule(conn, project_id)
     folder = af.project_folder(conn, project_id)
     if folder is None:
         return []
@@ -407,6 +412,23 @@ def _project_chats(conn, project_id: str) -> list[tuple[str, float]]:
                                             SessionWindow(limit=None, offset=0), compact_rows=True)
     return [(str(row.session.session_id), float(row.last_active or 0)) for row in rows
             if row.session.source in _PEOPLE and row.session.cwd and _key(row.session.cwd) == _key(folder.path)]
+
+
+def _chats_by_the_rule(conn, project_id: str) -> list[tuple[str, float]]:
+    """:func:`_project_chats` with the Project section on: the chats that :mod:`hermes_cli.athena_chat_project` puts in
+    the project, wherever in it they work."""
+    from hermes_cli.athena_chat_project import chat_projects
+    from persistence.conversation.sessions import SessionQuery, SessionWindow
+    from tui_gateway import git_probe
+    with _chat_store() as store:
+        rows = store.sessions.list_sessions(SessionQuery(min_message_count=1),
+                                            SessionWindow(limit=None, offset=0), compact_rows=True)
+    chats = [(row.session, float(row.last_active or 0)) for row in rows
+             if row.session.source in _PEOPLE and row.session.cwd]
+    git_probe.warm_roots(str(chat.cwd) for chat, _last in chats)
+    projects = chat_projects(conn)
+    return [(str(chat.session_id), last) for chat, last in chats
+            if projects.of(str(chat.cwd), str(chat.git_repo_root or "")) == project_id]
 
 
 def _earlier(conn, project_id: str, models: Sequence[Model]) -> list[str]:

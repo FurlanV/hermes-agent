@@ -81,6 +81,7 @@ import { hpcTransferOp } from './hpc-transfer'
 import { hpcViewChannel, hpcViewOn, installAthenaHpcView } from './hpc-view'
 import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 import { onMainPoliciesChanged } from './main-policy'
+import { installHpcLocationCheck } from './project-locations'
 import { type RunStop, runStopFromEnv } from './project-run-dev'
 import { installAthenaProjectRuns, type ProjectRunTimings } from './project-runs'
 
@@ -779,6 +780,15 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     },
     sessions,
     timings: options.runTimings
+  })
+
+  // What a folder on the cluster is, before the user puts it in a project (F39 slice 04).
+  installHpcLocationCheck({
+    allWindows: options.allWindows,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    deniedPaths,
+    ipcMain: options.ipcMain
   })
 
   // Each time the connection is up (F39 slice 02): what became of a run whose answer was lost, and of the jobs that went

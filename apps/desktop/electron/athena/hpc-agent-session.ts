@@ -105,6 +105,7 @@ import type { HpcShell } from './hpc-shell'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { type HpcStatusWord, statusOf } from './hpc-status'
 import { policyRefusalMessage } from './policy-seams'
+import { PROJECTS_FEATURE } from './project-run-types'
 
 export interface HpcAgentSessionTimings {
   /** How long the operation waits, after an Accept, for the chat's shell to be started from the session. */
@@ -169,8 +170,14 @@ export interface HpcSessionFolders {
  */
 const RETIRED_ARGUMENTS: readonly string[] = ['read_folders']
 
-/** Everything a `session` request may carry: a proposal and the chat. Nothing here says "accepted". */
-const ARGUMENTS: readonly string[] = ['chat', ...Object.values(WIRE), ...RETIRED_ARGUMENTS]
+/**
+ * Everything a `session` request may carry: a proposal, the chat, and the name of the project the working directory
+ * was taken from (F39 slice 04). Nothing here says "accepted".
+ */
+const ARGUMENTS: readonly string[] = ['chat', 'project', ...Object.values(WIRE), ...RETIRED_ARGUMENTS]
+
+/** The longest name of a project a dialog shows. */
+const MAX_PROJECT_LENGTH = 256
 
 /** A session on the socket. */
 export interface HpcWireSession {
@@ -252,6 +259,8 @@ interface Open {
   /** With `edit`: whether the session's box "Let the agent go on when a job ends" is ticked now. */
   jobNotices: boolean
   key: string
+  /** The name of the project whose folder the working directory is, when the plugin took it from there. */
+  project: null | string
   sameAsLast: boolean
   /** Resolves with the user's answer, or when the dialog is closed for them. */
   settled: Promise<Settled>
@@ -275,6 +284,8 @@ export interface HpcAgentSessionsOptions {
   onChange?: (requests: HpcSessionRequest[]) => void
   /** Whether the user has paused the agent's cluster access (default: never). */
   paused?: () => boolean
+  /** Whether row F39 is on (default: off): the dialog then names the project the working directory was taken from. */
+  projectsOn?: () => boolean
   /**
    * Whether main refuses to run these commands on the cluster (default: it refuses none). Asked of a setup, with
    * the write folders of the session it is the setup of.
@@ -387,10 +398,11 @@ export class HpcAgentSessions implements HpcRunSessions {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcSessionRequest[] {
-    return [...this.open.values()].map(({ edit, id, jobNotices, sameAsLast, values }) => ({
+    return [...this.open.values()].map(({ edit, id, jobNotices, project, sameAsLast, values }) => ({
       id,
       sameAsLast,
       values,
+      ...(project ? { project } : {}),
       // Only a request the user made in the window says these: the dialog opens with the session as it is.
       ...(edit ? { edit: true, jobNotices } : {})
     }))
@@ -493,6 +505,7 @@ export class HpcAgentSessions implements HpcRunSessions {
       id: randomBytes(16).toString('hex'),
       jobNotices: session.jobNotices,
       key,
+      project: null,
       sameAsLast: false,
       settle,
       settled,
@@ -899,13 +912,19 @@ export class HpcAgentSessions implements HpcRunSessions {
   }
 
   /** What a request proposes, or the refusal of arguments that are not a proposal. */
-  private readArgs(args: Record<string, unknown>): { chat: null | string; proposed: Proposed } {
+  private readArgs(args: Record<string, unknown>): {
+    chat: null | string
+    project: null | string
+    proposed: Proposed
+  } {
     const chat = args.chat ?? null
+    const project = args.project ?? null
     const proposed: Proposed = {}
 
     let usable =
       Object.keys(args).every(name => ARGUMENTS.includes(name)) &&
-      (chat === null || (typeof chat === 'string' && chat.length <= MAX_CHAT_LENGTH))
+      (chat === null || (typeof chat === 'string' && chat.length <= MAX_CHAT_LENGTH)) &&
+      (project === null || (typeof project === 'string' && project.length <= MAX_PROJECT_LENGTH))
 
     for (const field of HPC_SESSION_FIELDS) {
       const value = args[WIRE[field]]
@@ -932,11 +951,15 @@ export class HpcAgentSessions implements HpcRunSessions {
       throw new HpcSocketError('bad_request')
     }
 
-    return { chat: typeof chat === 'string' && chat !== '' ? chat : null, proposed }
+    return {
+      chat: typeof chat === 'string' && chat !== '' ? chat : null,
+      project: (this.options.projectsOn?.() && typeof project === 'string' && project.trim()) || null,
+      proposed
+    }
   }
 
   private async propose(args: Record<string, unknown>, signal: AbortSignal): Promise<HpcSessionResult> {
-    const { chat, proposed } = this.readArgs(args)
+    const { chat, project, proposed } = this.readArgs(args)
     const until = Date.now() + this.timings.waitMs
     const failure = await this.options.cluster.signInQuietly()
 
@@ -955,7 +978,7 @@ export class HpcAgentSessions implements HpcRunSessions {
     }
 
     const key = hpcChatKey(this.options.athenaDir, chat)
-    const request = this.open.get(key) ?? this.ask(key, chat, proposed)
+    const request = this.open.get(key) ?? this.ask(key, chat, proposed, project)
 
     if ('status' in request) {
       return request
@@ -999,7 +1022,12 @@ export class HpcAgentSessions implements HpcRunSessions {
    * Open a request for the user: the proposal, with what it leaves out taken from the session last accepted in its
    * working directory, else from the saved settings.
    */
-  private ask(key: string, chat: null | string, proposed: Proposed): HpcSessionResult | Open {
+  private ask(
+    key: string,
+    chat: null | string,
+    proposed: Proposed,
+    project: null | string
+  ): HpcSessionResult | Open {
     const { settings } = this.options.cluster.state()
     const workingDirectory = proposed.workingDirectory?.trim() || settings.projectFolder
     // Looked up by the folder as it would be kept (no doubled or trailing `/`).
@@ -1046,6 +1074,7 @@ export class HpcAgentSessions implements HpcRunSessions {
       id: randomBytes(16).toString('hex'),
       jobNotices: false,
       key,
+      project,
       // "Same as last time" is for a chat's first session, when nothing proposed differs from what was accepted.
       sameAsLast: lastFolders !== null && this.of(key) === null && sameHpcSession(checked.values, lastFolders),
       settle,
@@ -1184,6 +1213,11 @@ export function installAthenaHpcAgentSessions(options: InstallHpcAgentSessionsOp
     deniedPaths: options.deniedPaths,
     hasWindow: () => live().length > 0,
     log: options.log,
+    projectsOn: () => {
+      const current = options.clientConfig()?.snapshot() ?? null
+
+      return Boolean(current && featureStates(current.config).flag(PROJECTS_FEATURE))
+    },
     onChange: requests => {
       for (const win of live()) {
         win.webContents.send(HPC_SESSION_CHANNELS.changed, requests)

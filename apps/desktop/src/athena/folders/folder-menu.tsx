@@ -4,7 +4,8 @@
  *
  * - `useFolderMenu(project, onDeleted)`: for a project with a page (`isManagedFolder`), "Add files…" first in its menu (kebab and right-click,
  *   `project-menu.tsx`), and its delete asks whether its files and chats go too (`FolderDeleteDialog`). Any other
- *   project, and every project while Athena's folders are off, keeps upstream's menu.
+ *   project, and every project while Athena's folders are off, keeps upstream's menu. With row F39 on, "Settings" opens
+ *   the project's settings (projects/project-settings.tsx).
  */
 
 import { useStore } from '@nanostores/react'
@@ -13,6 +14,10 @@ import { useState } from 'react'
 
 import type { SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import type { ActionItemSpec } from '@/components/ui/actions-menu'
+
+import { $projectWorkOn } from '../projects/gate'
+import { LOCATION_TEXT } from '../projects/location-words'
+import { openProjectSettings } from '../projects/locations'
 
 import { canAddFiles, FILES_TEXT, pickFilesForFolder } from './files'
 import { FolderDeleteDialog } from './folder-delete-dialog'
@@ -47,6 +52,7 @@ export function useFolderMenu(project: SidebarProjectTree, onDeleted?: () => voi
   const managed = useManagedFolder(project.id)
   const [deleting, setDeleting] = useState(false)
   const overview = useOverviewMenu(project.id)
+  const work = useStore($projectWorkOn)
 
   if (!managed) {
     return { dialog: null, items: [], onDelete: null }
@@ -64,7 +70,17 @@ export function useFolderMenu(project: SidebarProjectTree, onDeleted?: () => voi
         label: FOLDER_MENU_TEXT.addFiles,
         onSelect: () => void pickFilesForFolder(project.id)
       },
-      ...overview
+      ...overview,
+      ...(work
+        ? [
+            {
+              icon: 'settings-gear',
+              key: 'athena-project-settings',
+              label: LOCATION_TEXT.settings,
+              onSelect: () => openProjectSettings(project.id)
+            }
+          ]
+        : [])
     ],
     onDelete: () => setDeleting(true)
   }

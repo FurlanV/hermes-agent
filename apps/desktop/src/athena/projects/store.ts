@@ -79,7 +79,7 @@ function refusal(error: unknown): unknown {
 export const noSuchCall = (error: unknown): boolean =>
   error instanceof JsonRpcGatewayError && error.code === JSON_RPC_METHOD_NOT_FOUND
 
-/** One call of the plugin. */
+/** A call of the plugin. It rejects with a `WorkRefusal` when the plugin refused. */
 export async function askPlugin<T>(method: string, params: Record<string, unknown>): Promise<T> {
   try {
     return await foldersRequest<T>(method, params)

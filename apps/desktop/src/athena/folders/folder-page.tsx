@@ -20,7 +20,8 @@
  *   box first, and at the right what runs now, the files and the instructions. With row F39 on it has tabs instead
  *   (projects/page.tsx), and the address names the open one.
  * - **Tickets (F39 slice 01).** With row F39 on, the page begins with the tickets that wait for the user, and
- *   `&item=<id>` shows one of them in the page's place (projects/ticket.tsx).
+ *   `&item=<id>` shows one of them in the page's place (projects/ticket.tsx). `&settings=1` shows the project's settings
+ *   there (projects/project-settings.tsx, slice 04).
  * - **Managed folders cache.** `installFolderPages` also keeps `$managedFolders` in step with the project list.
  */
 
@@ -41,8 +42,10 @@ import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-type
 import { $athenaLook, useAthenaLook } from '../look/look'
 import { useLastPage } from '../projects/address'
 import { $projectTabsOn, $projectWorkOn } from '../projects/gate'
+import { SETTINGS_PARAM } from '../projects/locations'
 import { NeedsYou } from '../projects/needs-you'
 import { ProjectPage } from '../projects/page'
+import { ProjectSettingsPage } from '../projects/project-settings'
 import { TicketPage } from '../projects/ticket'
 
 import { formatFileDate, formatFileSize } from './file-details'
@@ -291,6 +294,14 @@ export function FolderPage() {
     return (
       <PageSearchShell data-testid="athena-folder-page" searchHidden>
         <TicketPage itemId={itemId} key={itemId} name={name} projectId={projectId} />
+      </PageSearchShell>
+    )
+  }
+
+  if (work && projectId && params.has(SETTINGS_PARAM)) {
+    return (
+      <PageSearchShell data-testid="athena-folder-page" searchHidden>
+        <ProjectSettingsPage key={projectId} name={name} projectId={projectId} />
       </PageSearchShell>
     )
   }

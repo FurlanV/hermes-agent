@@ -73,6 +73,11 @@ export interface HpcSessionRequest {
   /** Made by main for this request; an answer names it. */
   id: string
   /**
+   * The project whose folder on the cluster the working directory was proposed from (F39 slice 04): the chat works in
+   * that project and named no folder. Only with row F39 on. It is shown, and permits nothing.
+   */
+  project?: string
+  /**
    * Whether these are the values last accepted in this working directory, proposed again in a chat that has no
    * session yet (slice 20): the dialog then opens as one line, "Same as last time", with Use and Edit.
    */

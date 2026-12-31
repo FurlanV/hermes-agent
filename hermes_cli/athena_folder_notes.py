@@ -36,7 +36,7 @@ import hashlib
 import logging
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterable, Optional
 
 from hermes_cli.sqlite_util import write_txn
@@ -142,21 +142,31 @@ def _folder_name(conn, project_id: str) -> str:
     return shown or "Folder"
 
 
-def _added_text(conn, folder, paths: list[str]) -> str:
+def _from_elsewhere(entry, folder):
+    """The entry with full paths, for a chat that does not work in the project's main folder."""
+    markdown = entry.markdown and os.path.join(folder.path, entry.markdown)
+    return replace(entry, root=os.path.join(folder.path, entry.root), markdown=markdown)
+
+
+def _added_text(conn, folder, paths: list[str], cwd: str) -> str:
     """The note for files uploaded since the chat's last message; ``""`` when none of them is on disk now."""
     from hermes_cli import athena_folder_files as aff
     from hermes_cli.athena_folder_context import ContextEntry, entry_lines
+    from hermes_cli.athena_folder_sync import same_folder
     from hermes_cli.athena_folder_texts import context_entries
     files = [f for f in (aff.find_file(folder.path, p, folder.had_files) for p in paths) if f is not None]
     if not files:
         return ""
     entries = ([ContextEntry(f.path, int(f.size), root="") for f in files] if folder.had_files
                else context_entries(conn, folder, files))
+    in_main = same_folder(cwd, folder.path)
+    if not in_main:
+        entries = [_from_elsewhere(entry, folder) for entry in entries]
     lines, left_out = entry_lines(entries, NOTE_LIMIT - 400)
     if len(files) == 1 and lines:
         body = f"File added to this folder: {lines[0][2:]}. Read it with your file tools when a question needs it."
     else:
-        where = "the working folder" if folder.had_files else "`files/`"
+        where = ("the working folder" if folder.had_files else "`files/`") if in_main else "the project's main folder"
         more = f"\n{left_out} more files were added. List {where} to see every file." if left_out else ""
         body = ("Files added to this folder:\n" + "\n".join(lines) + more
                 + "\nRead them with your file tools when a question needs them.")
@@ -171,8 +181,8 @@ def _moved_text(conn, left: Optional[str], folder, cwd: str) -> str:
                      "apply, and files added to it are not announced here.")
     if folder is not None:
         from hermes_cli.athena_folder_context import without_front_matter
-        from hermes_cli.athena_folder_sync import folder_context
-        built = folder_context(conn, folder)
+        from hermes_cli.athena_folder_sync import context_for
+        built = context_for(conn, folder, cwd)
         if built is not None:
             text = without_front_matter(built.text).strip()
             parts.append(f"This chat moved into a folder; its working folder is now {cwd}. Use what follows "
@@ -204,7 +214,7 @@ def turn_note(conn, session_id: str, cwd: Optional[str], prompt: Optional[str], 
     note = ""
     if record is not None and record.project_id == now:
         if aff.disk_folder_present(folder.path):
-            note = _added_text(conn, folder, _uploads_since(conn, now, record.seen_upload, last))
+            note = _added_text(conn, folder, _uploads_since(conn, now, record.seen_upload, last), cwd)
     elif record is not None:  # moved since the last turn: told only when the prompt was kept
         note = _moved_text(conn, record.project_id, folder, cwd) if record.prompt_hash == digest else ""
     elif prompt_elsewhere:  # first turn seen in this folder, with a prompt built in another working folder

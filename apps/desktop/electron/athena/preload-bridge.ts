@@ -80,6 +80,9 @@ const PROJECT_RUN_CANDIDATES = 'athena:projects:run-candidates'
 const PROJECT_RUN_SETTLE = 'athena:projects:run-settle'
 const PROJECT_RUNS = 'athena:projects:runs'
 const PROJECT_RUNS_CHANGED = 'athena:projects:changed'
+// Mirrors PROJECT_LOCATION_CHANNELS in project-location-types.ts (F39 slice 04: the folders of a project).
+const PROJECT_LOCATION_CHECK = 'athena:projects:location-check'
+const PROJECT_LOCATION_EXPEDITION = 'athena:projects:location-expedition'
 // Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
 const UPDATE_STATUS = 'athena:update:status'
 const UPDATE_CHECK = 'athena:update:check'
@@ -426,6 +429,14 @@ export function exposeAthenaBridge(): void {
             : { jobId: String(answer?.jobId), token: String(answer?.token) }
         ),
       runs: () => ipcRenderer.invoke(PROJECT_RUNS),
+      // Slice 04: what a folder on the cluster is, and the projects on Expedition. Both only read.
+      checkLocation: (location: { others?: string[]; path: string }) =>
+        ipcRenderer.invoke(PROJECT_LOCATION_CHECK, {
+          others: Array.isArray(location?.others) ? location.others.map(String) : [],
+          path: String(location?.path)
+        }),
+      expeditionProjects: (ask?: { search?: string }) =>
+        ipcRenderer.invoke(PROJECT_LOCATION_EXPEDITION, { search: String(ask?.search ?? '') }),
       onChanged: (callback: () => void) => {
         const listener = () => callback()
         ipcRenderer.on(PROJECT_RUNS_CHANGED, listener)
