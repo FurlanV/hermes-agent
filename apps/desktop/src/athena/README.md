@@ -4133,6 +4133,12 @@ chat may read (`chat_access`). A later rule about who reads which chat goes ther
 - **Search (slice 10).** `session_search` asks it before it looks: a marked chat is found, listed, read and scrolled
   only from a chat with the same mark. The search itself gets the list of chats it may look in. The answer says that
   chats were left out, without a name or a number. Another profile's chats are refused. With no mark, nothing changes.
+- **Reviews and side tasks (slice 26).** The models a marked chat may use are the rule of Athena's plugins
+  (`cluster_chats.py` in athena). Hermes gives them what they need to apply it to every start: `subagent_start` names
+  the child's profile, model and address and may answer `{"action": "block", "message": ...}`, which closes the child
+  before anything is sent. An auxiliary call outside a turn names its chat (`side_task_of`). An agent that is not
+  stored names the chat it works for (`starts_from`). A hook that answers nothing changes nothing.
+  `tests/hermes_cli/test_athena_cluster_chat_ways.py` walks every way with the plugins of `ATHENA_REPO`.
 
 ### Upstream files touched (F38)
 
@@ -4140,6 +4146,13 @@ chat may read (`chat_access`). A later rule about who reads which chat goes ther
 |---|---|
 | `tools/session_search_tool.py` (repo root) | Every shape takes `access` and asks `_may_read`; `_with_note` adds `left_out`; another profile is refused (slice 10) |
 | `persistence/sqlite/conversation/_store/search.py` (repo root) | A scope of more than 1,000 chats is bound as one JSON value, so that a big store stays under SQLite's limit (slice 10) |
+| `agent/subagents/spawn.py` (repo root) | `subagent_start` fires before `subagent.spawn_requested`, carries `child_profile_home`, `child_model`, `child_provider` and `child_base_url`, and may refuse the child (`_refuse_blocked_child`) (slice 26) |
+| `agent/auxiliary_hooks.py` (repo root) | `side_task_of`; an auxiliary call outside a turn has the `session_id` of its chat; `block_message` is public (slice 26) |
+| `agent/aux_accounting.py` (repo root) | `accounted_session_id` (slice 26) |
+| `agent/context_compressor.py`, `agent/micro_compaction.py` (repo root) | The summary call names its chat (slice 26) |
+| `hermes_cli/goals.py`, `hermes_cli/loops.py`, `hermes_cli/cli_single_query.py` (repo root) | The judge of `/goal`, `/loop --until` and a Kanban card names the chat it reads (`session_id_fn` for the card) (slice 26) |
+| `gateway/session_llm_oneshot.py` (repo root) | `llm.oneshot` names its chat (slice 26) |
+| `gateway/session_tui_side.py`, `tui_gateway/methods_prompt.py` (repo root) | The hidden agent that restarts a preview names the chat whose text it gets (slice 26) |
 
 ## The Project section (F39)
 

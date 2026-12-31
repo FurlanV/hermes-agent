@@ -387,18 +387,34 @@ def _build_child_agent(
         child._credential_pool = child_pool
 
     _attach_child(parent_agent, child)  # interrupt propagation
-    # spawn_requested now — the child may queue for seconds when the pool is
-    # saturated — then the subagent_start lifecycle hook.
-    _safe_progress(child_progress_cb, "subagent.spawn_requested", preview=goal)
+    # The subagent_start lifecycle hook, which may refuse the child; then spawn_requested — the child may
+    # queue for seconds when the pool is saturated.
+    from hermes_cli.athena_chat_access import starts_from
+    starts_from(getattr(child, "session_id", None), parent_sid)
+    started: list[Any] = []
     with _quiet("subagent_start hook invocation failed", exc_info=True):
         from hermes_cli.lifecycle import invoke_hook as _invoke_hook
-        _invoke_hook(
+        started = _invoke_hook(
             "subagent_start", parent_session_id=parent_sid,
             parent_turn_id=getattr(parent_agent, "_current_turn_id", "") or "", parent_subagent_id=parent_subagent_id,
             child_session_id=getattr(child, "session_id", None), child_subagent_id=subagent_id,
-            child_role=effective_role, child_goal=goal,
+            child_role=effective_role, child_goal=goal, child_profile_home=str(profile_home or ""),
+            **{f"child_{name}": str(getattr(child, name, "") or "") for name in ("model", "provider", "base_url")},
         )
+    _refuse_blocked_child(parent_agent, child, started)
+    _safe_progress(child_progress_cb, "subagent.spawn_requested", preview=goal)
     return child
+
+def _refuse_blocked_child(parent_agent: Any, child: Any, answers: Any) -> None:
+    """A ``subagent_start`` hook that answered ``{"action": "block", "message": ...}`` refuses the child before
+    anything is sent: it is closed, and the message goes to the caller as a ``ValueError``."""
+    from agent.auxiliary_hooks import block_message
+    message = block_message(answers if isinstance(answers, list) else [])
+    if message is not None:
+        _detach_child(parent_agent, child)
+        _close_child(child, "Failed to close child after a hook refused it")
+        raise ValueError(message)
+
 
 def _run_single_child(
     task_index: int, goal: str, child=None, parent_agent=None, *, owner_session_id: Optional[str] = None,

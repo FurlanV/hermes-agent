@@ -64,6 +64,12 @@ def set_accounting_context(session_db: Any, session_id: Optional[str], *, persis
     return _accounting.set((session_db, writer_interface(persistence, session_db), session_id))
 
 
+def accounted_session_id() -> str:
+    """The session the current context records its auxiliary usage on, or an empty string."""
+    context = _accounting.get()
+    return str(context[2]) if context else ""
+
+
 def reset_accounting_context(token) -> None:
     """Restore the previous accounting context (pair with ``set_...``)."""
     try:

@@ -12,9 +12,11 @@ callback is logged and the auxiliary call proceeds untouched.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
-from typing import Any, Awaitable, Callable, Dict, Optional
+from contextvars import ContextVar
+from typing import Any, Awaitable, Callable, Dict, Iterator, Optional
 
 from agent.codex_responses_adapter import extract_developer_prompt
 
@@ -33,10 +35,33 @@ PRE_AUXILIARY_CALL = "pre_auxiliary_call"
 POST_AUXILIARY_CALL = "post_auxiliary_call"
 
 
+_side_task_session: ContextVar[str] = ContextVar("auxiliary_side_task_session", default="")
+
+
+@contextlib.contextmanager
+def side_task_of(session_id: Optional[str]) -> Iterator[None]:
+    """Name the chat whose text an auxiliary call made outside a turn carries (a goal's judge, a manual
+    compression), so that a ``pre_auxiliary_call`` hook can tell. A call inside a turn keeps the turn's own."""
+    token = _side_task_session.set(str(session_id or ""))
+    try:
+        yield
+    finally:
+        _side_task_session.reset(token)
+
+
+def _side_task_session_id() -> str:
+    """The chat a turn-less auxiliary call belongs to: the named one, else the one its usage or its runtime names."""
+    from agent.aux_accounting import accounted_session_id
+    from agent.auxiliary_client import _runtime_main_value
+
+    return _side_task_session.get() or str(_runtime_main_value("session_id") or accounted_session_id())
+
+
 def _parent_turn_identity() -> dict[str, str]:
     """``session_id`` / ``task_id`` / ``turn_id`` / ``platform`` of the main turn this auxiliary
-    call runs under, or empty strings for turn-less callers (cron, gateway idle work)."""
-    ident = {"session_id": "", "task_id": "", "turn_id": "", "platform": ""}
+    call runs under. A turn-less caller has only the ``session_id`` of the chat it works for, or
+    empty strings when there is none (cron, gateway idle work)."""
+    ident = {"session_id": _side_task_session_id(), "task_id": "", "turn_id": "", "platform": ""}
     try:
         from agent.relay_runtime import current_turn
 
@@ -153,7 +178,7 @@ class _AuxCallHooks:
             max_tokens=kwargs.get("max_tokens") or kwargs.get("max_completion_tokens"),
             request=_Sanitize._sanitize_hook_payload({"method": "POST", "body": body}),
         )
-        if (message := _block_message(results)) is not None:
+        if (message := block_message(results)) is not None:
             raise AuxiliaryCallBlocked(message)
 
     def post(
@@ -223,7 +248,7 @@ def _fire(name: str, **payload: Any) -> list[Any]:
         return []
 
 
-def _block_message(results: list[Any]) -> Optional[str]:
+def block_message(results: list[Any]) -> Optional[str]:
     """The message of the first ``{"action": "block", "message": ...}`` among hook answers, or None."""
     for result in results:
         if isinstance(result, dict) and result.get("action") == "block":

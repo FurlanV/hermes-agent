@@ -130,18 +130,14 @@ def starts_from(session_id: object, source: object) -> None:
 def sources_of(session_id: str, store: Any = None) -> tuple[str, ...]:
     """The chat and every chat whose text it may hold: the earlier parts of a compressed chat, what a branch was made
     of, the chat a subagent or a side agent works for, and theirs. A mark on any of them holds for this chat.
-    ``store`` is an open store of the active profile; without one it is opened to read."""
+    ``store`` is an open store of the active profile; without one it is opened to read. Raises when it cannot be read."""
     if (known := _known.get(_key(session_id))) is not None:
         return known
-    if store is not None:
+    if store is not None or not (get_hermes_home() / "state.db").exists():
         return _walk(session_id, store)
     from persistence_assembly import open_persistence_reader
-    try:
-        with open_persistence_reader(get_hermes_home()) as opened:
-            opened.ready()
-            return _walk(session_id, opened)
-    except Exception:  # health: allow BLE001 -- no store yet: what this process started is still known
-        return _walk(session_id, None)
+    with open_persistence_reader(get_hermes_home()) as opened:
+        return _walk(session_id, opened)
 
 
 def _walk(session_id: str, store: Any) -> tuple[str, ...]:

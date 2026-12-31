@@ -1496,10 +1496,12 @@ class GoalManager:
                 return self._budget_pause(state, "gate_failed", gate_decision.get("reason", ""), note=" (a quality gate is still failing)")
             return gate_decision
 
-        verdict, reason, parse_failed, wait_directive, transport_failed = judge_goal(
-            state.goal, last_response, subgoals=state.subgoals or None, background_processes=background_processes,
-            contract=state.contract if state.has_contract() else None, active_delegations=active_delegations,
-        )
+        from agent.auxiliary_hooks import side_task_of
+        with side_task_of(self.session_id):
+            verdict, reason, parse_failed, wait_directive, transport_failed = judge_goal(
+                state.goal, last_response, subgoals=state.subgoals or None, background_processes=background_processes,
+                contract=state.contract if state.has_contract() else None, active_delegations=active_delegations,
+            )
         state.last_verdict = verdict
         state.last_reason = reason
         # Parse failures reset on any usable reply INCLUDING transport errors, so a flaky network
@@ -1625,13 +1627,15 @@ def run_kanban_goal_loop(
     max_turns: int = DEFAULT_MAX_TURNS,
     first_response: str = "",
     log=None,
+    session_id_fn=lambda: "",
 ) -> dict[str, Any]:
     """Drive a kanban worker through a Ralph-style goal loop.
 
     Each iteration: stop if the worker already terminated the task (``kanban_complete`` /
     ``kanban_block`` / review hand-off); otherwise judge the latest response against ``goal_text``
     (the card's title + body) and feed a continuation or finalize nudge. A WAIT verdict is treated
-    as CONTINUE (workers finish via kanban tools, not by parking).
+    as CONTINUE (workers finish via kanban tools, not by parking). ``session_id_fn`` names the
+    worker's chat, whose text the judge gets.
     """
 
     def _log(msg: str) -> None:
@@ -1649,6 +1653,8 @@ def run_kanban_goal_loop(
 
     def _result(outcome: str, reason: str) -> dict[str, Any]:
         return {"outcome": outcome, "turns_used": turns_used, "reason": reason}
+
+    from agent.auxiliary_hooks import side_task_of
 
     max_turns = int(max_turns or DEFAULT_MAX_TURNS)
     if max_turns < 1:
@@ -1678,7 +1684,8 @@ def run_kanban_goal_loop(
         from agent.portal_tags import get_affinity_scope, reset_affinity_scope, set_affinity_scope
         affinity_token = None if get_affinity_scope() else set_affinity_scope(f"kanban:{task_id}")
         try:
-            verdict, reason, _parse_failed, _wait, _transport_failed = judge_goal(goal_text, last_response)
+            with side_task_of(session_id_fn()):
+                verdict, reason, _parse_failed, _wait, _transport_failed = judge_goal(goal_text, last_response)
         finally:
             if affinity_token is not None:
                 reset_affinity_scope(affinity_token)

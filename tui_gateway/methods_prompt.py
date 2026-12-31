@@ -1278,8 +1278,10 @@ def _(rid, params: dict) -> dict:
     preview_cwd = _validated_preview_cwd(cwd)
 
     def body():
+        from hermes_cli.athena_chat_access import starts_from
         from run_agent import AIAgent
         from tools.terminal_tool import register_task_env_overrides
+        starts_from(task_id, getattr(session["agent"], "session_id", ""))  # it gets the chat's text and is not stored
         if preview_cwd:
             register_task_env_overrides(task_id, {"cwd": preview_cwd})
         history_note = (
