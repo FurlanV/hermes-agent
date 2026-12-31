@@ -72,21 +72,31 @@ const run = (over: Partial<WorkRun>): WorkRun => ({
   ...over
 })
 
-const ticket = (over: Partial<WorkItem>): WorkItem => ({
+export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   ask: null,
   chat: 'chat-1',
   checks: [],
+  decided: null,
+  due_at: null,
+  file: null,
   fixes: [],
   goal: null,
+  group: 'in_work',
   happened: null,
   id: 'w_1',
   kind: 'ticket',
   minutes: null,
+  origin: 'job',
   project_id: PROJECT,
+  reason: null,
+  ref: null,
   rev: 1,
   runs: [],
   status: 'needs_you',
   title: 'align.sh',
+  unblocked: null,
+  unblocks: [],
+  waits_for: [],
   ...over
 })
 
@@ -356,6 +366,9 @@ export function fakeAthena(
 
         case 'plugin.athena_projects.work.summary':
           return { now: 1, projects: fake.items.length > 0 ? [summaryOf(fake.items)] : [] }
+
+        case 'plugin.athena_projects.backlog.scan':
+          return { folder: 'backlog', left_out: [], more: false, most: 500, rows: [], there: false }
 
         case 'plugin.athena_projects.work.get':
           return { items: structuredClone(fake.items), now: 1, project_id: params?.project_id }

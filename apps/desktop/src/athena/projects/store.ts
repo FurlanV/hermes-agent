@@ -74,7 +74,8 @@ function refusal(error: unknown): unknown {
 export const noSuchCall = (error: unknown): boolean =>
   error instanceof JsonRpcGatewayError && error.code === JSON_RPC_METHOD_NOT_FOUND
 
-async function ask<T>(method: string, params: Record<string, unknown>): Promise<T> {
+/** One call of the plugin. */
+export async function askPlugin<T>(method: string, params: Record<string, unknown>): Promise<T> {
   try {
     return await foldersRequest<T>(method, params)
   } catch (error) {
@@ -88,13 +89,23 @@ async function ask<T>(method: string, params: Record<string, unknown>): Promise<
 
 const list = <T>(value: readonly T[] | undefined): readonly T[] => (Array.isArray(value) ? value : [])
 
+/** The parts of a ticket that a gateway older than this app does not send are empty. */
 const readItem = (item: WorkItem): WorkItem => ({
   ...item,
   ask: item.ask ? { ...item.ask, options: list(item.ask.options) } : null,
   checks: list(item.checks),
+  decided: item.decided ?? null,
+  due_at: item.due_at ?? null,
+  file: item.file ?? null,
   fixes: list(item.fixes),
+  group: item.group ?? null,
   happened: item.happened ?? null,
-  runs: list(item.runs)
+  reason: item.reason ?? null,
+  ref: item.ref ?? null,
+  runs: list(item.runs),
+  unblocked: item.unblocked ?? null,
+  unblocks: list(item.unblocks),
+  waits_for: list(item.waits_for)
 })
 
 /** Keeps the object of a ticket that did not change, and a ticket that a later answer has already moved on. */
@@ -113,7 +124,7 @@ function keep(projectId: string, answer: readonly WorkItem[]): void {
   }
 }
 
-function keepOne(item: WorkItem): void {
+export function keepOne(item: WorkItem): void {
   const others = $projectWork.get()[item.project_id] ?? []
 
   keep(item.project_id, others.some(other => other.id === item.id) ? others.map(old => (old.id === item.id ? item : old)) : [...others, item])
@@ -133,7 +144,7 @@ export function refreshWork(projectId: string): Promise<void> {
     waiting.delete(projectId)
 
     if ($projectWorkOn.get() && !$workMissing.get()) {
-      keep(projectId, list((await ask<{ items?: WorkItem[] }>(WORK_RPC.get, { project_id: projectId })).items))
+      keep(projectId, list((await askPlugin<{ items?: WorkItem[] }>(WORK_RPC.get, { project_id: projectId })).items))
     }
   })
 
@@ -144,9 +155,9 @@ export function refreshWork(projectId: string): Promise<void> {
 }
 
 /** Move a ticket. A refused one is read again: the page may have shown an older state. */
-async function change(item: WorkItem, method: string, params: Record<string, unknown>): Promise<void> {
+export async function change(item: WorkItem, method: string, params: Record<string, unknown>): Promise<void> {
   try {
-    keepOne(await ask<WorkItem>(method, params))
+    keepOne(await askPlugin<WorkItem>(method, params))
   } catch (error) {
     await refreshWork(item.project_id).catch(() => undefined)
 

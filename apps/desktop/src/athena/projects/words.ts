@@ -86,6 +86,7 @@ export const TICKET_TEXT = {
 
 export const NEEDS_YOU_TEXT = {
   check: 'Check the result',
+  decide: 'Decide',
   label: (action: string, title: string) => `${action}: ${title}`,
   minutes: (count: number) => `${count} min`,
   see: 'See what happened',
@@ -125,7 +126,7 @@ export const worstCaseWords = (values: HpcJobValues): string =>
   `${limitWords(values.timeSeconds)}${values.array === null ? '' : ' each'}, ${plural(hpcJobTotals(values).cpuHours, 'CPU hour')}`
 
 const STATUS: Readonly<Record<string, string>> = {
-  backlog: 'Backlog',
+  backlog: 'Ready to start',
   decided_against: 'Decided against',
   done: 'Done',
   dropped: 'Dropped',
@@ -134,7 +135,7 @@ const STATUS: Readonly<Record<string, string>> = {
   needs_you: 'Needs you',
   plan_review: 'Plan to review',
   planning: 'Planning',
-  ready: 'Ready',
+  ready: 'Ready to start',
   suggested: 'Suggested',
   todo: 'To do',
   working: 'Working'
@@ -147,7 +148,8 @@ export const unsettledWords = (run: null | WorkRun): string =>
 /** The state beside the title: its words, and the job mark that goes with them. */
 export function ticketState(item: WorkItem): { look: JobLook | null; text: string } {
   const run = activeRun(item)
-  const text = STATUS[item.status] ?? item.status
+  // Blocked is no status: the plugin works it out from what the ticket waits for.
+  const text = item.group === 'blocked' ? 'Blocked' : (STATUS[item.status] ?? item.status)
 
   if (isUnsettledRun(run)) {
     return { look: 'waiting', text: unsettledWords(run) }

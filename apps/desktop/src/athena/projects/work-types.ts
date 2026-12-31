@@ -69,25 +69,57 @@ export interface WorkFix {
   values: ProjectRunValues
 }
 
+/** The groups of the Backlog tab. The plugin says which one a ticket is in: blocked is never stored. */
+export type BacklogGroup = 'blocked' | 'decided_against' | 'done' | 'later' | 'ready'
+
+/** Something a ticket still waits for: another ticket, or something outside in words. */
+export interface WorkWait {
+  /** The link's, for "it is not in the way any more". */
+  id: string
+  item_id: null | string
+  ref: null | string
+  text: string
+}
+
 export interface WorkItem {
   /** The question that is open. */
   ask: null | WorkAsk
   /** The chat whose job made the ticket, while it is there. */
   chat: null | string
   checks: readonly { done: boolean; id: string; text: string }[]
+  /** The answer the user chose, of a question to decide. */
+  decided: null | string
+  due_at: null | number
+  /** The ticket's file in the project's folder, such as "backlog/P3-dashboard.md". */
+  file: null | string
   fixes: readonly WorkFix[]
+  /** What was written on the ticket. The text of its file comes with `item.get`. */
   goal: null | string
+  /** Null for one that is not in the backlog, such as a suggestion. */
+  group: 'in_work' | BacklogGroup | null
   happened: { raw: null | string; words: string } | null
   id: string
   kind: 'suggestion' | 'ticket'
   minutes: null | number
+  /** Where it came from: a `job`, the backlog folder (`import`) or the `user`. */
+  origin: string
   project_id: string
+  /** Why it is decided against, or for later. */
+  reason: null | string
+  /** The user's own ID of it, such as "P3". */
+  ref: null | string
   /** Goes up with each change. A change names the one it saw. */
   rev: number
   /** Newest first. */
   runs: readonly WorkRun[]
   status: string
   title: string
+  /** The last time that nothing was in its way any more. */
+  unblocked: { at: number; why: string } | null
+  /** The tickets that wait for this one. */
+  unblocks: readonly { item_id: string; ref: null | string; title: string }[]
+  /** Only what it still waits for. */
+  waits_for: readonly WorkWait[]
 }
 
 /** Main did not answer at all: whether it did anything is not known. */

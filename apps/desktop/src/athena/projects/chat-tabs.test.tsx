@@ -99,7 +99,7 @@ describe('above an open chat', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Lab')
     const own = within(tabs()!)
     expect(own.getByRole('tab', { selected: true }).textContent).toContain('Chats')
-    expect(own.getAllByRole('tab', { selected: false }).map(tab => tab.textContent)).toEqual(['Overview', 'Files'])
+    expect(own.getAllByRole('tab', { selected: false }).map(tab => tab.textContent)).toEqual(['Overview', 'Backlog', 'Files'])
     // The project is said once: the chat's own row has the chat's name alone.
     expect(header().textContent).toBe('Annotate both cohorts')
   })
@@ -110,6 +110,7 @@ describe('above an open chat', () => {
 
     for (const [name, tab] of [
       ['Overview', 'overview'],
+      ['Backlog', 'backlog'],
       ['Chats', 'chats'],
       ['Files', 'files']
     ] as const) {

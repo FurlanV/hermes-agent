@@ -4156,7 +4156,7 @@ chat may read (`chat_access`). A later rule about who reads which chat goes ther
 
 ## The Project section (F39)
 
-A project's own work on its page, its stopped jobs first (okf plan `2026-12-30-project-section`; slices 01, 02 and 03 are built). Row F39 is off by default. Off, or with a gateway that has no `athena_projects`, the page is the one F18 and F37 have and nothing is asked. The window's code is in `src/athena/projects/`.
+A project's own work on its page, its stopped jobs first (okf plan `2026-12-30-project-section`; the number at each paragraph is its slice). Row F39 is off by default. Off, or with a gateway that has no `athena_projects`, the page is the one F18 and F37 have and nothing is asked. The window's code is in `src/athena/projects/`.
 
 **Who decides.** The plugin `athena_projects` of the athena repo keeps the tickets, their questions and the fixes. Main keeps the record of the runs, and submits, cancels and reads logs (`electron/athena/project-run-types.ts`). The window shows both and asks. The user's Submit is the approval, so it sends the values the page showed.
 
@@ -4175,6 +4175,8 @@ Tests use the tickets in `projects/work-fixture.tsx`, which have the shape of th
 **Tabs (03).** With row F39 and the look on (`$projectTabsOn`), the page is tabs (`page.tsx`). The tabs are one list, `PROJECT_TABS` in `tabs.tsx`: a new tab is one entry there and a file of its own. The address is `/folder?id=<project>&tab=<tab>`, made by `projectPagePath` (`address.ts`), which also keeps the open page for a restart. `ProjectHeader` is the name and the tabs, on the page and above an open chat of the project (`useChatTabs` in `folders/chat-project.tsx`, drawn by `managed/chat-header.tsx`). A chat in no project, or beside another chat, has the header it had.
 
 **One row for a project (03).** `useProjectRow` in `panel/project-row.tsx` turns the row in the left panel from a tree into one row with one line. The words and their order are in `row-line.ts`. The line joins `work.summary` of the plugin (`summary.ts`, one call for all projects) with the chats and jobs the window knows. A project without a page keeps its tree, because its chats have no other place. The chats of a project are on the Chats tab (`chats.tsx`, `chat-list.ts`). The tree stays in the code, for the row off.
+
+**The backlog and a ticket's text (07).** `backlog.tsx` is the Backlog tab: the tickets in the groups the plugin puts them in, and the files of the project's `backlog` folder that can become tickets. `backlog-review.tsx` shows each file with its group and the words that decided before anything is imported. The plugin reads the files and never writes them; their text stays there, and a ticket's page reads the goal with `item.get` (`useTicketText` in `backlog-store.ts`). When a file changed later, `file-news.tsx` says what differs and the user takes it over or not. Blocked is never stored: it follows from what a ticket waits for, so a ticket moves up by itself. The parts of a ticket's page have files of their own: `story.tsx` (goal, checks, what was decided), `connected.tsx`, `decide.tsx` (a question with answers), `ticket-actions.tsx` (the menu beside the title). `&tab=` in a ticket's address is the tab it was opened from, where the way back leads.
 
 ### Upstream files touched (F39)
 

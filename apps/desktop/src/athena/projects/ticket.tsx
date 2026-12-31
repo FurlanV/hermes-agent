@@ -1,7 +1,10 @@
 /**
- * A ticket's page (F39 slice 01), at `/folder?id=<project>&item=<ticket>`: what happened to its job, and beside it the
- * next run. The plugin decides what state a ticket is in and which fixes there are; main submits, cancels and reads the
- * log. Only what Slurm said is told as a fact.
+ * A ticket's page (F39 slice 01), at `/folder?id=<project>&item=<ticket>`: its text (story.tsx), what happened to its
+ * job, what it is connected to (connected.tsx), and beside it the next run or the question to decide (decide.tsx).
+ * `&tab=<tab>` is the tab it was opened from, where the way back leads.
+ *
+ * The plugin decides what state a ticket is in and which fixes there are; main submits, cancels and reads the log. Only
+ * what Slurm said is told as a fact.
  *
  * The part at the right follows the ticket: a job that is not over has Cancel job; a result that waits for the user has
  * Done; a stopped job has its fixes (next-run.tsx), or its chat when code knows none. A page that opens has the focus on
@@ -12,11 +15,10 @@
  */
 
 import { useStore } from '@nanostores/react'
-import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useRef, useState } from 'react'
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { LogView } from '@/components/ui/log-view'
 import { CheckCircle2, ChevronLeft } from '@/lib/icons'
@@ -28,6 +30,11 @@ import { $hpcConnection, connectToHpc, type HpcConnection } from '../managed/hpc
 import { HPC_JOB_OUTPUT_FAILURES, HPC_JOBS, HpcJobOutputDialog, openHpcJobChat } from '../managed/hpc-jobs-section'
 import { JobStateMark } from '../managed/job-state-mark'
 
+import { FIRST_TAB, pageParams } from './address'
+import { type TicketText, useTicketText } from './backlog-store'
+import { ConnectedTo } from './connected'
+import { Decide } from './decide'
+import { FileNews } from './file-news'
 import type { LeftTicket } from './needs-you'
 import { NextRunForm, RunRows, runValues, usableFixes } from './next-run'
 import {
@@ -41,6 +48,9 @@ import {
   useProjectWork,
   WorkRefusal
 } from './store'
+import { Decided, DoneWhen, Goal, Part } from './story'
+import { projectTab } from './tabs'
+import { TicketActions } from './ticket-actions'
 import { cannotAsk, UnsettledRun } from './unsettled'
 import { cancelRefusal, checkHint, submitRefusal, TICKET_TEXT, ticketState } from './words'
 import { activeRun, endedRun, isUnsettledRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
@@ -84,40 +94,15 @@ function FullLog({ run }: { run: WorkRun }) {
   )
 }
 
-function Part({ children, title }: { children: ReactNode; title: string }) {
-  return (
-    <section className="grid gap-2">
-      <h2 className="text-section text-foreground">{title}</h2>
-      {children}
-    </section>
-  )
-}
-
-/** What the ticket is about, and what happened. */
-function Story({ item }: { item: WorkItem }) {
+/** What the ticket is about, what happened, and what it is connected to. */
+function Story({ item, items, text }: { item: WorkItem; items: readonly WorkItem[]; text: null | TicketText }) {
   const run = endedRun(item)
 
   return (
     <div className="grid min-w-0 content-start gap-6">
-      {item.goal ? (
-        <Part title={TICKET_TEXT.goal}>
-          <p className="text-body break-words whitespace-pre-wrap text-(--ui-text-secondary)">{item.goal}</p>
-        </Part>
-      ) : null}
-      {item.checks.length > 0 ? (
-        <Part title={TICKET_TEXT.doneWhen}>
-          <ul className="grid gap-1.5">
-            {item.checks.map(check => (
-              <li key={check.id}>
-                <label className="flex items-start gap-2.5 text-body text-(--ui-text-secondary)">
-                  <Checkbox checked={check.done} disabled />
-                  {check.text}
-                </label>
-              </li>
-            ))}
-          </ul>
-        </Part>
-      ) : null}
+      <Decided item={item} />
+      <Goal item={item} text={text} />
+      <DoneWhen item={item} />
       {item.happened ? (
         <Part title={TICKET_TEXT.happened}>
           <p className="text-body break-words text-(--ui-text-secondary)">{item.happened.words}</p>
@@ -125,6 +110,7 @@ function Story({ item }: { item: WorkItem }) {
           {run ? <FullLog run={run} /> : null}
         </Part>
       ) : null}
+      <ConnectedTo item={item} items={items} text={text} />
     </div>
   )
 }
@@ -516,22 +502,25 @@ function withoutChecks(item: WorkItem, sending: boolean, sent: null | SentRun): 
   return { ...item, runs }
 }
 
-function Ticket({ item: stored }: { item: WorkItem }) {
+function Ticket({ item: stored, items }: { item: WorkItem; items: readonly WorkItem[] }) {
   /** A Submit of this page is on its way. */
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState<null | SentRun>(null)
   const item = withoutChecks(stored, sending, sent)
   const state = ticketState(item)
+  const text = useTicketText(item)
+  /** Why a move of the menu did not happen. */
+  const [failure, setFailure] = useState<null | string>(null)
   const title = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => title.current?.focus(), [])
 
-  // An answer takes its button away: the focus goes to the title, where the new state is.
+  // An answer takes its button away: the focus goes to the title, where the new state is. The page stays where it is.
   useEffect(() => {
     if (document.activeElement === document.body) {
-      title.current?.focus()
+      title.current?.focus({ preventScroll: true })
     }
-  }, [item.status])
+  }, [item.rev, text])
 
   return (
     <>
@@ -542,10 +531,22 @@ function Ticket({ item: stored }: { item: WorkItem }) {
         <span className="text-label" data-testid="athena-ticket-state" role="status">
           <JobStateMark look={state.look} text={state.text} />
         </span>
+        {item.ref ? <span className="text-label text-(--ui-text-tertiary)">{item.ref}</span> : null}
+        <TicketActions item={item} onFailure={setFailure} text={text} />
       </header>
+      {failure ? (
+        <p className="mt-2 text-label break-words text-(--status-danger)" role="alert">
+          {failure}
+        </p>
+      ) : null}
+      <FileNews item={item} text={text} />
       <div className="mt-6 grid items-start gap-x-12 gap-y-8 @min-[52rem]/ticket:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <Story item={item} />
-        <Side item={item} onSending={setSending} onSent={setSent} sending={sending} sent={sent} />
+        <Story item={item} items={items} text={text} />
+        {item.ask?.kind === 'decide' ? (
+          <Decide ask={item.ask} item={item} key={item.ask.id} />
+        ) : (
+          <Side item={item} onSending={setSending} onSent={setSent} sending={sending} sent={sent} />
+        )}
       </div>
     </>
   )
@@ -569,9 +570,12 @@ function NoTicket({ work }: { work: ProjectWork }) {
 
 /** The page. `name`: the project's, for the way back. */
 export function TicketPage({ itemId, name, projectId }: { itemId: string; name: string; projectId: string }) {
-  const [, setParams] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const work = useProjectWork(projectId)
   const item = work.items?.find(({ id }) => id === itemId)
+  // The page knows the tab it was opened from; without one, the way back is the project.
+  const tab = projectTab(params.get('tab'))
+  const from = tab.id === FIRST_TAB ? name : tab.label
 
   return (
     <div
@@ -580,17 +584,17 @@ export function TicketPage({ itemId, name, projectId }: { itemId: string; name: 
     >
       <div className="ps-8 pe-6 pt-[calc(var(--titlebar-height)+0.125rem)] pb-7">
         <Button
-          aria-label={TICKET_TEXT.back(name)}
+          aria-label={TICKET_TEXT.back(from)}
           className={`${LINK} mb-1.5 max-w-full`}
-          onClick={() => setParams({ id: projectId }, { state: { ticket: itemId } satisfies LeftTicket })}
+          onClick={() => setParams(pageParams(projectId, tab.id), { state: { ticket: itemId } satisfies LeftTicket })}
           size="xs"
           type="button"
           variant="ghost"
         >
           <ChevronLeft aria-hidden />
-          <span className="truncate">{name}</span>
+          <span className="truncate">{from}</span>
         </Button>
-        {item ? <Ticket item={item} key={item.id} /> : <NoTicket work={work} />}
+        {item ? <Ticket item={item} items={work.items ?? []} key={item.id} /> : <NoTicket work={work} />}
       </div>
     </div>
   )

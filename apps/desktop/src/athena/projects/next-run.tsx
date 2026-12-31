@@ -85,7 +85,7 @@ export function RunRows({ run, values }: { run: WorkRun; values: HpcJobValues | 
   )
 }
 
-/** One of several, each with a line under its name. */
+/** One of several, each with its name and maybe a line under it. */
 export function Choices({
   choices,
   chosen,
@@ -93,7 +93,7 @@ export function Choices({
   legend,
   onChoose
 }: {
-  choices: readonly { id: string; text: string; title: string }[]
+  choices: readonly { id: string; text?: string; title: string }[]
   chosen: null | string
   disabled: boolean
   legend: string
@@ -113,7 +113,7 @@ export function Choices({
           key={choice.id}
         >
           <input
-            aria-describedby={`${name}-${choice.id}`}
+            aria-describedby={choice.text ? `${name}-${choice.id}` : undefined}
             aria-label={choice.title}
             checked={choice.id === chosen}
             className="mt-0.75 size-3.5 shrink-0 appearance-none rounded-full border border-(--ui-text-tertiary) outline-none checked:border-4 checked:border-primary"
@@ -123,9 +123,11 @@ export function Choices({
           />
           <span className="grid min-w-0">
             <span className="font-medium text-foreground">{choice.title}</span>
-            <span className="text-label text-(--ui-text-secondary)" id={`${name}-${choice.id}`}>
-              {choice.text}
-            </span>
+            {choice.text ? (
+              <span className="text-label text-(--ui-text-secondary)" id={`${name}-${choice.id}`}>
+                {choice.text}
+              </span>
+            ) : null}
           </span>
         </label>
       ))}

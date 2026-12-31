@@ -71,7 +71,7 @@ describe('the tabs', () => {
     renderProject()
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(PROJECT_NAME)
-    expect(tabs().map(element => element.textContent)).toEqual(['Overview', 'Chats', 'Files'])
+    expect(tabs().map(element => element.textContent)).toEqual(['Overview', 'Backlog', 'Chats', 'Files'])
     expect(open()).toBe('Overview')
 
     const panel = within(screen.getByRole('tabpanel', { name: 'Overview' }))
@@ -111,7 +111,7 @@ describe('the tabs', () => {
     await settle()
 
     // One stop for the Tab key: the open one.
-    expect(tabs().map(element => element.tabIndex)).toEqual([-1, -1, 0])
+    expect(tabs().map(element => element.tabIndex)).toEqual([-1, -1, -1, 0])
     act(() => tab('Files').focus())
 
     const press = (key: string, over: object = {}) => {
@@ -130,7 +130,7 @@ describe('the tabs', () => {
     expect(press('ArrowLeft')).toBe('Chats')
     // Nothing opened on the way.
     expect(open()).toBe('Files')
-    expect(tabs().map(element => element.tabIndex)).toEqual([-1, 0, -1])
+    expect(tabs().map(element => element.tabIndex)).toEqual([-1, -1, 0, -1])
 
     // The browser makes a click of Enter and of Space on a button.
     fireEvent.click(globalThis.document.activeElement!, { detail: 0 })
@@ -185,7 +185,7 @@ describe('the project', () => {
     }))
     renderProject()
 
-    for (const name of ['Overview', 'Chats', 'Files']) {
+    for (const name of ['Overview', 'Backlog', 'Chats', 'Files']) {
       fireEvent.click(tab(name))
       expect(await screen.findByTestId('athena-folder-missing')).toBeTruthy()
     }

@@ -1,6 +1,6 @@
 /**
  * The address of a project's page (F39 slice 03): `/folder?id=<project>&tab=<tab>`. Without `tab` it is the Overview.
- * `&item=<ticket>` is a ticket's page (slice 01).
+ * `&item=<ticket>` is a ticket's page (slice 01); `tab` is then the tab it was opened from.
  *
  * The app remembers which page was open without what is after the "?", so the page itself keeps the project and the
  * tab, and a start on `/folder` opens them again.
@@ -15,11 +15,12 @@ import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-type
 
 /** The tab that has no name in the address. */
 export const FIRST_TAB = 'overview'
+export const BACKLOG_TAB = 'backlog'
 
 export const projectPagePath = (projectId: string, tab: string = FIRST_TAB): string =>
   `${FOLDER_PAGE_ROUTE}?${new URLSearchParams(pageParams(projectId, tab))}`
 
-const pageParams = (id: string, tab: string): Record<string, string> => (tab === FIRST_TAB ? { id } : { id, tab })
+export const pageParams = (id: string, tab: string): Record<string, string> => (tab === FIRST_TAB ? { id } : { id, tab })
 
 interface OpenPage {
   id: string
