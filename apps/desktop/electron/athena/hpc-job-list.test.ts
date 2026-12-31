@@ -23,7 +23,7 @@ import { hpcAthenaJobs, hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job
 import type { HpcJobNoticeOutcome } from './hpc-job-types'
 import { hpcEndState, HpcJobWatch } from './hpc-job-watch'
 import { HPC_JOBS_FILE, hpcJobTag, type HpcKeptJob, keepHpcJob, readHpcKeptJobs } from './hpc-jobs'
-import { type HpcAccountedJob, hpcJobOutputFile, readHpcJobs } from './hpc-queue'
+import { type HpcAccountedJob, hpcJobPlaces, readHpcJobs } from './hpc-queue'
 import { hpcRefusalRecorder } from './hpc-refusal-record'
 import { realHomeTouched, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
@@ -672,14 +672,16 @@ describe.skipIf(!posix)('the watch: the chat is told when a job ends (slice 31)'
   })
 })
 
-describe.skipIf(!posix)('the cluster`s words for a job`s output file', () => {
-  test('`scontrol` names it, a space in the path kept', async () => {
+describe.skipIf(!posix)('the cluster`s words for a job`s output file and folder', () => {
+  test('`scontrol` names both, a space in the path kept', async () => {
     const h = await node()
+    const home = realpathSync(h.clusterHome)
 
-    expect(await hpcJobOutputFile(h.cluster.client!, '1001', 10_000)).toBe(
-      `${realpathSync(h.clusterHome)}/my out/slurm-1001.out`
-    )
-    expect(await hpcJobOutputFile(h.cluster.client!, '1001; id', 10_000)).toBeNull()
+    expect(await hpcJobPlaces(h.cluster.client!, '1001', 10_000)).toEqual({
+      folder: `${home}/project`,
+      output: `${home}/my out/slurm-1001.out`
+    })
+    expect(await hpcJobPlaces(h.cluster.client!, '1001; id', 10_000)).toEqual({ folder: null, output: null })
   })
 
   test('reading the queue asks for no more than 500 ids at once', async () => {

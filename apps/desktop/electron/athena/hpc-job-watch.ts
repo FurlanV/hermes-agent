@@ -67,6 +67,11 @@ export interface HpcJobWatchOptions {
   /** A notification of the system's, for each end. */
   notify?: (job: { jobId: string; state: string }) => void
   now?: () => number
+  /**
+   * Told what each read of the queue and the accounting said, once the ends in it are kept: the record of the
+   * projects' runs follows from it (F39, project-runs.ts), with no read of its own.
+   */
+  onRead?: (read: HpcJobsRead) => void
   paceMs?: number
   readTimeoutMs?: number
 }
@@ -216,6 +221,8 @@ export class HpcJobWatch {
 
       return ended.length > 0 ? next : null
     })
+
+    this.options.onRead?.(read)
 
     for (const job of ended) {
       this.options.log?.(`[athena] hpc jobs: ${job.id} ended`)

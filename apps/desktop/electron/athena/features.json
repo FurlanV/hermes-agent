@@ -1194,6 +1194,14 @@
       "config_keys": []
     },
     {
+      "id": "F39",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section",
+      "config_keys": []
+    },
+    {
       "id": "P10",
       "mark": "disable",
       "default": "off",

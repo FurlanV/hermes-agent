@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.12.29",
+  "catalog_version": "2026.12.30",
   "entries": {
     "browser": {
       "category": "built-in",
@@ -1380,6 +1380,47 @@
       "title": "Memory",
       "user_toggle": true,
       "version": "1.1.1"
+    },
+    "project-work": {
+      "category": "built-in",
+      "default_on": false,
+      "group": "Workspace",
+      "icon": "list-checks",
+      "id": "project-work",
+      "kind": "plugin",
+      "owner": "athena-team",
+      "permissions": {
+        "data": [],
+        "executes_code": false,
+        "filesystem": "write",
+        "network": []
+      },
+      "provides": {
+        "tools": [],
+        "toolsets": []
+      },
+      "requires_hermes": ">=5dd2a3a334",
+      "review": {
+        "at": "2026-12-30",
+        "by": "claude-code/implement-plan",
+        "notes": "Keeps its tickets on this computer. It cannot submit or stop a job; only you can, in the Athena window."
+      },
+      "roles": [
+        "researcher",
+        "clinician",
+        "trainee",
+        "admin"
+      ],
+      "sha256": "d095c92fcaf104d9f9d1e55805602110d480554c1d43517daf35b8d4fc9a241d",
+      "source": {
+        "package": "athena_projects",
+        "version": "0.1.0"
+      },
+      "status": "experimental",
+      "summary": "Keeps the tickets of a project and shows which of its stopped jobs need you.",
+      "title": "Project work",
+      "user_toggle": false,
+      "version": "0.1.0"
     },
     "python": {
       "category": "built-in",

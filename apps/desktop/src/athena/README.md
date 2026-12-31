@@ -4124,6 +4124,22 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `agent/system_prompt.py` (repo root) | `_context_files_part` adds `project_prompt(cwd)` (slice 32) |
 | `apps/shared/src/gateway-contract.generated.ts`, `apps/shared/src/gateway-contract.openrpc.json`, `tests/hermes_cli/serve_handler_ledger.json`, `website/docs/developer-guide/programmatic-integration.md` (repo root) | Generated again for `folders.check` and the new parameters (slice 32), and for `overview.*` (slice 28) |
 
+## The Project section (F39)
+
+A project's own work on its page, its stopped jobs first (okf plan `2026-12-30-project-section`; slice 01 is built). Row F39 is off by default. Off, or with a gateway that has no `athena_projects`, the page is the one F18 and F37 have and nothing is asked. The window's code is in `src/athena/projects/`.
+
+**Who decides.** The plugin `athena_projects` of the athena repo keeps the tickets, their questions and the fixes. Main keeps the record of the runs, and submits, cancels and reads logs (`electron/athena/project-run-types.ts`). The window shows both and asks. The user's Submit is the approval, so it sends the values the page showed.
+
+**Staying up to date (01).** `useProjectWork` in `store.ts` asks `work.get` when a page opens, when the window gets the focus, on `projects.changed` and when main's record changed. `work.get` takes over main's record by itself, so `work.sync` is not called. One call is under way at a time.
+
+**Needs you (01).** `needs-you.tsx`, first on the project's page and not there when nothing waits. Its buttons open a ticket; none of them submits.
+
+**A ticket (01).** `ticket.tsx`, at `/folder?id=<project>&item=<ticket>`. `next-run.tsx` has the fixes and the values, with the fields and the rules of the job dialog (`managed/hpc-field.tsx`, `checkHpcJobValues`). What the job reads and writes is "Not known": nothing says which files a job uses. After a Submit that main took, Submit does not come back even while the plugin does not know the job yet. When main gave no answer, the page says that it does not know whether the job was taken, and never that nothing was submitted. Every refusal has its sentence in `words.ts`.
+
+Tests use the tickets in `projects/work-fixture.tsx`, which have the shape of the plugin's own answers.
+
+Slice 01 touches no upstream file.
+
 ## Upstream fixes ahead of their release (P23)
 
 The upgrade to `v0.23.6` carries security fixes that upstream made later, some on its main branch only. They are not

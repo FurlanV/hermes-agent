@@ -18,6 +18,8 @@
  *   again without a restart. Nothing is ever made at the old path.
  * - **In the Athena look (F37 slice 23)** the same page is laid out by `ProjectLayout` (project-layout.tsx): a message
  *   box first, and at the right what runs now, the files and the instructions.
+ * - **Tickets (F39 slice 01).** With row F39 on, the page begins with the tickets that wait for the user, and
+ *   `&item=<id>` shows one of them in the page's place (projects/ticket.tsx).
  * - **Managed folders cache.** `installFolderPages` also keeps `$managedFolders` in step with the project list.
  */
 
@@ -36,6 +38,9 @@ import { requestRoute } from '@/store/recovery-requests'
 
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
 import { $athenaLook, useAthenaLook } from '../look/look'
+import { $projectWorkOn } from '../projects/gate'
+import { NeedsYou } from '../projects/needs-you'
+import { TicketPage } from '../projects/ticket'
 
 import { formatFileDate, formatFileSize } from './file-details'
 import { FileTextMark, useTextCopyRefresh } from './file-text'
@@ -240,6 +245,8 @@ export function FolderPage() {
   const [params] = useSearchParams()
   const projectId = params.get('id') ?? ''
   const view = useStore($folderFiles)[projectId]
+  const work = useStore($projectWorkOn)
+  const itemId = params.get('item')
   const project = useStore($projects).find(item => item.id === projectId)
   const [error, setError] = useState<null | string>(null)
 
@@ -274,6 +281,14 @@ export function FolderPage() {
   const path = view?.folder.path ?? project?.primary_path ?? ''
   const name = project?.name ?? path.split(/[\\/]/).pop() ?? ''
   const missing = view?.status === 'missing'
+
+  if (work && itemId) {
+    return (
+      <PageSearchShell data-testid="athena-folder-page" searchHidden>
+        <TicketPage itemId={itemId} key={itemId} name={name} projectId={projectId} />
+      </PageSearchShell>
+    )
+  }
 
   if (look) {
     return (
@@ -343,6 +358,7 @@ export function FolderPage() {
           {view && missing ? (
             <MissingNotice name={name} onCheck={load} path={view.folder.path} projectId={projectId} />
           ) : null}
+          {view && !missing ? <NeedsYou projectId={projectId} /> : null}
           {view && !missing ? <FileList projectId={projectId} view={view} /> : null}
           {view && !missing ? <FolderInstructions projectId={projectId} /> : null}
           {!view && error ? (

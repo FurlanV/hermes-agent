@@ -755,6 +755,15 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // F24: the left panel as three sections, Pinned, Projects and Chats (src/athena/panel). It needs Athena's folders
   // (F18); off, the panel is the one F18 has. No entries: the window asks the row's own flag, as for F37.
   row('F24', 'keep', 'Projects', 'Left panel: Pinned, Projects and Chats'),
+  // F39: a project's own work, its stopped jobs first (src/athena/projects). The row gates the record of the projects'
+  // runs that main keeps, its channels (`athena:projects:*`, project-runs.ts) and the calls of the plugin that has the
+  // tickets (`athena_projects` in athena); submitting needs row F19 too. Off by
+  // default while it is built: with it off no channel answers and no record is written. It sits before P10 so that
+  // P10, F28, F27, F23, F19 and F20 stay the last rows.
+  row('F39', 'disable', 'Projects', 'The Project section', [
+    ...ipc('athena:projects:*'),
+    ...rpc('plugin.athena_projects.*')
+  ]),
   // P10 (v0.23.4 upgrade, 80e7764720): Settings › Backup & Transfer. "Back up this agent" downloads a zip of the whole
   // profile: every conversation (state.db) and its credentials (.env, auth.json). Off by default; an admin turns it
   // on per role. Its transfer half is S84's. Command Center › Maintenance has its own backup (POST /api/ops/backup),

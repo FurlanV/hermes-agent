@@ -192,10 +192,15 @@ export const openHpcJobChat = (chat: string): void => requestRoute(sessionRoute(
  */
 export function HpcJobOutputDialog({
   job,
-  onClose
+  onClose,
+  read: readOutput = () => readHpcJobOutput(job.id),
+  title = HPC_JOBS.outputTitle(job.id)
 }: {
   job: Pick<HpcViewJob, 'id' | 'name'> & Partial<Pick<HpcViewJob, 'state'>>
   onClose: () => void
+  /** Asks main for the text another way than by the job's id: a project's run has a token (F39 slice 01). */
+  read?: () => Promise<HpcViewJobOutputResult>
+  title?: string
 }) {
   const look = useAthenaLook()
   const [result, setResult] = useState<HpcViewJobOutputResult | null>(null)
@@ -209,7 +214,7 @@ export function HpcJobOutputDialog({
 
     setReading(true)
 
-    const answer = await readHpcJobOutput(job.id)
+    const answer = await readOutput()
 
     if (mine === asked.current) {
       setResult(answer)
@@ -233,7 +238,7 @@ export function HpcJobOutputDialog({
     <Dialog onOpenChange={open => !open && onClose()} open>
       <DialogContent className="flex max-h-[85vh] max-w-3xl flex-col gap-3" data-testid="athena-hpc-job-output">
         <DialogHeader>
-          <DialogTitle>{HPC_JOBS.outputTitle(job.id)}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {look && job.state ? `${job.name} · ${slurmWord(job.state)}` : job.name}
           </DialogDescription>

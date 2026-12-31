@@ -1,0 +1,250 @@
+/**
+ * F39 slice 01: a project's tickets in the window. The plugin `athena_projects` keeps them and decides every move; main
+ * submits and cancels the jobs. This file asks and caches.
+ *
+ * - `$projectWork`: the tickets by project, from `work.get`. That call first takes over main's record of runs, so it is
+ *   the only one needed to stay up to date.
+ * - `refreshWork(id)`: asks again. One call is under way at a time; calls made meanwhile become one more.
+ * - `useProjectWork(id)`: what a page shows, asked when it opens, when the window gets the focus, when `projects.db`
+ *   changed (hermes's `projects.changed`) and when main's record of runs changed.
+ * - `$workMissing`: the gateway has no such plugin (an older one, or it is off). The page is then as it was, and nothing
+ *   is asked until a page opens again.
+ * - `submitRun`, `cancelRun` and `readRunLog` ask main. They never reject: no answer is the refusal `no_answer`.
+ */
+
+import { JSON_RPC_METHOD_NOT_FOUND, JsonRpcGatewayError } from '@hermes/shared'
+import { useStore } from '@nanostores/react'
+import { atom } from 'nanostores'
+import { useEffect, useState } from 'react'
+
+import { $projectsChangeTick } from '@/store/live-sync'
+
+import type {
+  AthenaProjectsApi,
+  ProjectRunCancelResult,
+  ProjectRunLogResult,
+  ProjectRunSubmit,
+  ProjectRunSubmitResult,
+  ProjectRunView
+} from '../../../electron/athena/project-run-types'
+import { foldersRequest } from '../folders/store'
+
+import { $projectWorkOn } from './gate'
+import type { NoAnswer, WorkItem } from './work-types'
+
+export const WORK_RPC = {
+  answer: 'plugin.athena_projects.ask.answer',
+  get: 'plugin.athena_projects.work.get'
+} as const
+
+/** A change the plugin refused, by its code. */
+export class WorkRefusal extends Error {
+  constructor(
+    readonly code: 'bad_input' | 'not_allowed' | 'not_found' | 'stale',
+    message: string
+  ) {
+    super(message)
+    this.name = 'WorkRefusal'
+  }
+}
+
+export const $projectWork = atom<Readonly<Record<string, readonly WorkItem[]>>>({})
+export const $workMissing = atom(false)
+/** Main's runs by token: the folder and the script of a job. */
+export const $projectRuns = atom<ReadonlyMap<string, ProjectRunView>>(new Map())
+
+const projectsApi = (): AthenaProjectsApi | undefined =>
+  (window as { athenaDesktop?: { projects?: AthenaProjectsApi } }).athenaDesktop?.projects
+
+/** The plugin's `ValueError("<code>: <words>")`, which the gateway sends as the detail of `plugin_rpc_failed`. */
+function refusal(error: unknown): unknown {
+  const detail = error instanceof JsonRpcGatewayError ? (error.data as { detail?: unknown } | undefined)?.detail : null
+  const match = typeof detail === 'string' ? /\b(bad_input|not_allowed|not_found|stale): (.*)$/.exec(detail) : null
+
+  return match ? new WorkRefusal(match[1] as WorkRefusal['code'], match[2]!) : error
+}
+
+async function ask<T>(method: string, params: Record<string, unknown>): Promise<T> {
+  try {
+    return await foldersRequest<T>(method, params)
+  } catch (error) {
+    if (error instanceof JsonRpcGatewayError && error.code === JSON_RPC_METHOD_NOT_FOUND) {
+      $workMissing.set(true)
+    }
+
+    throw refusal(error)
+  }
+}
+
+const list = <T>(value: readonly T[] | undefined): readonly T[] => (Array.isArray(value) ? value : [])
+
+const readItem = (item: WorkItem): WorkItem => ({
+  ...item,
+  ask: item.ask ? { ...item.ask, options: list(item.ask.options) } : null,
+  checks: list(item.checks),
+  fixes: list(item.fixes),
+  happened: item.happened ?? null,
+  runs: list(item.runs)
+})
+
+/** Keeps the object of a ticket that did not change, and a ticket that a later answer has already moved on. */
+function keep(projectId: string, answer: readonly WorkItem[]): void {
+  const last = $projectWork.get()[projectId]
+  const known = new Map(last?.map(item => [item.id, item]))
+
+  const next = answer.map(readItem).map(item => {
+    const old = known.get(item.id)
+
+    return old && (old.rev > item.rev || JSON.stringify(old) === JSON.stringify(item)) ? old : item
+  })
+
+  if (!last || last.length !== next.length || last.some((item, at) => item !== next[at])) {
+    $projectWork.set({ ...$projectWork.get(), [projectId]: next })
+  }
+}
+
+function keepOne(item: WorkItem): void {
+  const others = $projectWork.get()[item.project_id] ?? []
+
+  keep(item.project_id, others.some(other => other.id === item.id) ? others.map(old => (old.id === item.id ? item : old)) : [...others, item])
+}
+
+let last: Promise<unknown> = Promise.resolve()
+const waiting = new Map<string, Promise<void>>()
+
+export function refreshWork(projectId: string): Promise<void> {
+  const queued = waiting.get(projectId)
+
+  if (queued) {
+    return queued
+  }
+
+  const mine = last.then(async () => {
+    waiting.delete(projectId)
+
+    if ($projectWorkOn.get() && !$workMissing.get()) {
+      keep(projectId, list((await ask<{ items?: WorkItem[] }>(WORK_RPC.get, { project_id: projectId })).items))
+    }
+  })
+
+  waiting.set(projectId, mine)
+  last = mine.catch(() => undefined)
+
+  return mine
+}
+
+/** Move a ticket. A refused one is read again: the page may have shown an older state. */
+async function change(item: WorkItem, method: string, params: Record<string, unknown>): Promise<void> {
+  try {
+    keepOne(await ask<WorkItem>(method, params))
+  } catch (error) {
+    await refreshWork(item.project_id).catch(() => undefined)
+
+    throw error
+  }
+}
+
+export const answerAsk = (item: WorkItem, askId: string, answer: string): Promise<void> =>
+  change(item, WORK_RPC.answer, { answer, ask_id: askId, rev: item.rev })
+
+// ── Main ────────────────────────────────────────────────────────────────────
+
+const NO_ANSWER: NoAnswer = { status: 'no_answer' }
+
+async function askMain<T extends { status: string }>(
+  call: (api: AthenaProjectsApi) => Promise<T>
+): Promise<NoAnswer | T> {
+  const api = projectsApi()
+
+  try {
+    const answer = api ? await call(api) : null
+
+    return typeof answer?.status === 'string' ? answer : NO_ANSWER
+  } catch {
+    return NO_ANSWER
+  }
+}
+
+export const submitRun = (request: ProjectRunSubmit): Promise<NoAnswer | ProjectRunSubmitResult> =>
+  askMain(api => api.submit(request))
+
+export const cancelRun = (token: string): Promise<NoAnswer | ProjectRunCancelResult> =>
+  askMain(api => api.cancel({ token }))
+
+export const readRunLog = (token: string): Promise<NoAnswer | ProjectRunLogResult> =>
+  askMain(api => api.log({ token }))
+
+async function refreshRuns(): Promise<void> {
+  const runs = await projectsApi()
+    ?.runs()
+    .catch(() => undefined)
+
+  if (Array.isArray(runs)) {
+    $projectRuns.set(new Map(runs.map(run => [run.token, run])))
+  }
+}
+
+// ── The page ────────────────────────────────────────────────────────────────
+
+export interface ProjectWork {
+  /** Why the last call gave nothing. */
+  error: null | string
+  /** Null until the first answer. */
+  items: null | readonly WorkItem[]
+  /** Row F39 on, and a gateway that has the plugin. */
+  on: boolean
+  reload: () => void
+}
+
+/** The tickets of a project, kept up to date while the page is there. */
+export function useProjectWork(projectId: string): ProjectWork {
+  const rowOn = useStore($projectWorkOn)
+  const missing = useStore($workMissing)
+  const items = useStore($projectWork)[projectId] ?? null
+  const [error, setError] = useState<null | string>(null)
+  const [asked, setAsked] = useState(0)
+  const on = rowOn && !missing && projectId !== ''
+
+  // A gateway that gained the plugin is found when the next page opens.
+  useEffect(() => $workMissing.set(false), [projectId])
+
+  useEffect(() => {
+    if (!on) {
+      return
+    }
+
+    let there = true
+
+    const load = () => {
+      refreshWork(projectId).then(
+        () => there && setError(null),
+        (failure: unknown) => there && setError(failure instanceof Error ? failure.message : String(failure))
+      )
+    }
+
+    const loadAll = () => {
+      load()
+      void refreshRuns()
+    }
+
+    loadAll()
+
+    const offDatabase = $projectsChangeTick.listen(load)
+    const offMain = projectsApi()?.onChanged(loadAll)
+
+    window.addEventListener('focus', load)
+
+    return () => {
+      there = false
+      offDatabase()
+      offMain?.()
+      window.removeEventListener('focus', load)
+    }
+  }, [asked, on, projectId])
+
+  return { error, items: on ? items : null, on, reload: () => setAsked(count => count + 1) }
+}
+
+/** The tickets that wait for the user, in the plugin's order. */
+export const needsYou = (items: null | readonly WorkItem[]): readonly WorkItem[] =>
+  (items ?? []).filter(item => item.kind === 'ticket' && item.status === 'needs_you')

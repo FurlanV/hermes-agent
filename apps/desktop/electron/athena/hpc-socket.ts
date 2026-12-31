@@ -81,6 +81,7 @@ import { hpcTransferOp } from './hpc-transfer'
 import { hpcViewChannel, hpcViewOn, installAthenaHpcView } from './hpc-view'
 import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 import { onMainPoliciesChanged } from './main-policy'
+import { installAthenaProjectRuns } from './project-runs'
 
 export interface HpcSocketTimings {
   /** How long a connection has to send a request that proves itself. */
@@ -681,6 +682,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     deniedPaths,
     ipcMain: options.ipcMain,
     log: options.log,
+    // Every job is in the record of the projects' runs too, while row F39 is on (project-runs.ts).
+    onSubmitted: submitted => runs.submitted(submitted),
     sessions,
     // A workflow run's command (slice 28) passes the deny list as an hpc_run command does, with the workflow
     // managers let through; a refusal is recorded the same way.
@@ -720,13 +723,14 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     enabled,
     log: options.log,
     notify: options.notify,
+    onRead: read => runs.seen(read),
     ...options.watchTimings
   })
 
   // What the windows are shown of the cluster (F20, hpc-view.ts): the user's jobs, one job's output and its cancel,
   // and the agent's sessions with the user's acts on one (stop its command, end it, change it).
   // The user's own, so not behind the socket and not stopped by the pause; each call asks rows F19 and F20.
-  installAthenaHpcView({
+  const view = installAthenaHpcView({
     allWindows: options.allWindows,
     athenaDir: options.athenaDir,
     clientConfig: options.clientConfig,
@@ -735,6 +739,27 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     log: options.log,
     sessions,
     shell
+  })
+
+  // The runs of the projects' work (F39): their record, and the user's Submit, cancel and log on a ticket.
+  const runs = installAthenaProjectRuns({
+    allWindows: options.allWindows,
+    athenaDir: options.athenaDir,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    deniedPaths,
+    ipcMain: options.ipcMain,
+    jobs,
+    log: options.log,
+    onQueueChanged: how => {
+      // The HPC page's next list is read from the cluster.
+      view.jobs.forget()
+
+      if (how === 'cancelled') {
+        void watch.tick()
+      }
+    },
+    sessions
   })
 
   // A session the user ended in the window (F20 slice 08): the chat's next request that needs one says so, once.
@@ -918,6 +943,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // A config that arrives while the app is quitting must not open the socket again.
   const quit = () => {
     unsubscribe()
+    runs.close()
     unpause()
     server.stop()
     watch.stop()

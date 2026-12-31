@@ -40,6 +40,7 @@ const LATER_ROWS = [
   'F18p',
   'F18',
   'F24',
+  'F39',
   'P10',
   'F28',
   'F27',
@@ -47,6 +48,7 @@ const LATER_ROWS = [
   'F19',
   'F20'
 ]
+
 const AUDIT_ROWS = FEATURE_ROWS.filter(row => !LATER_ROWS.includes(row.id))
 
 const exported = () => `${JSON.stringify(exportedFeatureRegistry(), null, 2)}\n`
@@ -98,6 +100,26 @@ describe('the feature registry', () => {
       false,
       true
     ])
+  })
+
+  test('F39, the Project section: off by default, on by its flag, with its channels and the calls of its plugin', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39')).toEqual({
+      area: 'Projects',
+      entries: ['ipc:athena:projects:*', 'rpc:plugin.athena_projects.*'],
+      id: 'F39',
+      mark: 'disable',
+      title: 'The Project section'
+    })
+    expect(rowsForEntry('ipc:athena:projects:run-submit')).toEqual(['F39'])
+    expect(featureStates({}).flag('F39')).toBe(false)
+    expect(featureEntryFilter({})('ipc:athena:projects:runs')).toBe(false)
+    expect(featureEntryFilter({})('rpc:plugin.athena_projects.work.get')).toBe(false)
+
+    const on = { features: { F39: 'on' } }
+
+    expect(featureStates(on).flag('F39')).toBe(true)
+    expect(featureEntryFilter(on)('ipc:athena:projects:runs')).toBe(true)
+    expect(featureEntryFilter(on)('rpc:plugin.athena_projects.work.get')).toBe(true)
   })
 
   test('P10, Backup & Transfer: backup off by default, on by its flag; the transfer to Hermes Cloud stays S84', () => {

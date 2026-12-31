@@ -1,0 +1,248 @@
+/**
+ * "Next run" on a ticket (F39 slice 01): the fixes that code found, as choices, and what the chosen one asks the cluster
+ * for. Memory, time and CPUs can be changed, with the fields and the rules of the job dialog (hpc-job-dialog.tsx). Main
+ * checks the values again and submits; it takes the script and the folder from the job that is repeated, never from here.
+ *
+ * What a job reads and writes is "Not known": it runs with all the rights of the user's account, and nothing says which
+ * files it uses.
+ */
+
+import { useStore } from '@nanostores/react'
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+
+import {
+  checkHpcJobValues,
+  type HpcJobField,
+  type HpcJobProblems,
+  hpcJobTexts,
+  type HpcJobValues
+} from '../../../electron/athena/hpc-job-types'
+import type { ProjectRunValues } from '../../../electron/athena/project-run-types'
+import { $hpcConnection } from '../managed/hpc-connection'
+import { HpcField } from '../managed/hpc-field'
+import { HPC_JOB_DIALOG, HPC_JOB_PROBLEMS } from '../managed/hpc-job-dialog'
+
+import { $projectRuns } from './store'
+import { asksForWords, TICKET_TEXT, worstCaseWords } from './words'
+import { jobValues, wireName, type WorkFix, type WorkRun } from './work-types'
+
+/** The values the user may change here. The others are the fix's. */
+const EDITABLE = ['memory', 'time', 'cpusPerTask'] as const satisfies readonly HpcJobField[]
+
+const FIELDS: Readonly<Record<(typeof EDITABLE)[number], { hint?: string; label: string; mono?: boolean }>> = {
+  cpusPerTask: { label: TICKET_TEXT.cpus },
+  memory: { hint: TICKET_TEXT.memoryHint, label: TICKET_TEXT.memory },
+  time: { hint: TICKET_TEXT.timeHint, label: TICKET_TEXT.time, mono: true }
+}
+
+function Row({ children, hint, label, mono }: { children: ReactNode; hint?: string; label: string; mono?: boolean }) {
+  return (
+    <div className="flex justify-between gap-4 border-b border-(--ui-stroke-tertiary) py-2 text-label">
+      <dt className="shrink-0 text-(--ui-text-tertiary)">{label}</dt>
+      <dd className={cn('m-0 min-w-0 text-right text-foreground', mono && 'font-mono break-all')}>
+        {children}
+        {hint ? <span className="block text-(--ui-text-tertiary)">{hint}</span> : null}
+      </dd>
+    </div>
+  )
+}
+
+/** What a job asks for and where it runs. `values` null: a number is not one the cluster takes. */
+export function RunRows({ run, values }: { run: WorkRun; values: HpcJobValues | null }) {
+  const { username } = useStore($hpcConnection)
+  const runs = useStore($projectRuns)
+  // A run has the script and the folder of the one it repeats.
+  const kept = runs.get(run.token) ?? runs.get(run.previous ?? '')
+  const { account, partition } = values ?? run.asked_for
+
+  return (
+    <dl className="m-0 border-t border-(--ui-stroke-tertiary)">
+      <Row label={TICKET_TEXT.runsOn}>{TICKET_TEXT.runsOnAs(username)}</Row>
+      {kept?.folder ? (
+        <Row label={TICKET_TEXT.folder} mono>
+          {kept.folder}
+        </Row>
+      ) : null}
+      {kept ? (
+        <Row label={TICKET_TEXT.script} mono>
+          {kept.script}
+        </Row>
+      ) : null}
+      {account ? <Row label={TICKET_TEXT.account}>{account}</Row> : null}
+      {partition ? <Row label={TICKET_TEXT.partition}>{partition}</Row> : null}
+      <Row label={TICKET_TEXT.asksFor}>{values ? asksForWords(values) : HPC_JOB_DIALOG.totalsUnknown}</Row>
+      {values ? <Row label={TICKET_TEXT.worst}>{worstCaseWords(values)}</Row> : null}
+      <Row hint={TICKET_TEXT.readsHint} label={TICKET_TEXT.reads}>
+        {TICKET_TEXT.notKnown}
+      </Row>
+      <Row hint={TICKET_TEXT.writesHint} label={TICKET_TEXT.writes}>
+        {TICKET_TEXT.notKnown}
+      </Row>
+    </dl>
+  )
+}
+
+function Fixes({ chosen, disabled, fixes, onChoose }: {
+  chosen: string
+  disabled: boolean
+  fixes: readonly WorkFix[]
+  onChoose: (fix: WorkFix) => void
+}) {
+  const name = useId()
+
+  return (
+    <fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0" disabled={disabled}>
+      <legend className="p-0 pb-2 text-label text-(--ui-text-tertiary)">{TICKET_TEXT.ways(fixes.length)}</legend>
+      {fixes.map(fix => (
+        <label
+          className={cn(
+            'flex cursor-pointer gap-3 rounded-lg p-3 text-body has-focus-visible:outline-2 has-focus-visible:outline-ring',
+            fix.id === chosen ? 'bg-(--ui-row-active-background)' : 'hover:bg-(--ui-row-hover-background)'
+          )}
+          key={fix.id}
+        >
+          <input
+            aria-describedby={`${name}-${fix.id}`}
+            aria-label={fix.title}
+            checked={fix.id === chosen}
+            className="mt-0.75 size-3.5 shrink-0 appearance-none rounded-full border border-(--ui-text-tertiary) outline-none checked:border-4 checked:border-primary"
+            name={name}
+            onChange={() => onChoose(fix)}
+            type="radio"
+          />
+          <span className="grid min-w-0">
+            <span className="font-medium text-foreground">{fix.title}</span>
+            <span className="text-label text-(--ui-text-secondary)" id={`${name}-${fix.id}`}>
+              {fix.text}
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+/** The fixes whose values the job dialog's rules know. */
+export const usableFixes = (fixes: readonly WorkFix[]): readonly WorkFix[] => fixes.filter(fix => jobValues(fix.values))
+
+const textsOf = (fix: WorkFix): Record<HpcJobField, string> => hpcJobTexts(jobValues(fix.values)!)
+
+export function NextRunForm({
+  children,
+  fixes,
+  onSubmit,
+  refusal,
+  refused,
+  run
+}: {
+  /** Beside Submit. */
+  children?: ReactNode
+  fixes: readonly WorkFix[]
+  /** Hands the values to main; resolves when it answered. */
+  onSubmit: (values: ProjectRunValues) => Promise<void>
+  /** What main said of the last Submit. */
+  refusal: ReactNode
+  /** What main said is wrong with each value, by its name there. */
+  refused: null | Readonly<Record<string, string>>
+  /** The job that is repeated. */
+  run: WorkRun
+}) {
+  const [chosen, setChosen] = useState(fixes[0]!.id)
+  const fix = fixes.find(({ id }) => id === chosen) ?? fixes[0]!
+  const [values, setValues] = useState(() => textsOf(fix))
+  const [problems, setProblems] = useState<HpcJobProblems>({})
+  const [busy, setBusy] = useState(false)
+  /** How many times a Submit came back. */
+  const [back, setBack] = useState(0)
+  const form = useRef<HTMLFormElement>(null)
+  const submitButton = useRef<HTMLButtonElement>(null)
+  const checked = checkHpcJobValues(values)
+
+  // Main's own checks come back by the names it uses.
+  useEffect(() => {
+    const found = EDITABLE.filter(field => refused?.[wireName(field)])
+
+    if (found.length > 0) {
+      setProblems(Object.fromEntries(found.map(field => [field, 'invalid'])))
+    }
+  }, [refused])
+
+  // To the first number to correct, else to Submit, which lost the focus while it was busy.
+  useEffect(() => {
+    if (back > 0) {
+      const wrong = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+
+      ;(wrong ?? submitButton.current)?.focus()
+    }
+  }, [back])
+
+  const choose = (next: WorkFix) => {
+    setChosen(next.id)
+    setValues(textsOf(next))
+    setProblems({})
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+
+    if (busy) {
+      return
+    }
+
+    if ('problems' in checked) {
+      setProblems(checked.problems)
+      setBack(count => count + 1)
+
+      return
+    }
+
+    const texts = hpcJobTexts(checked.values)
+
+    setBusy(true)
+    await onSubmit({
+      ...fix.values,
+      cpus_per_task: checked.values.cpusPerTask,
+      memory: texts.memory,
+      time: texts.time
+    })
+    setBusy(false)
+    setBack(count => count + 1)
+  }
+
+  return (
+    <form className="grid min-w-0 gap-4" noValidate onSubmit={event => void submit(event)} ref={form}>
+      <Fixes chosen={fix.id} disabled={busy} fixes={fixes} onChoose={choose} />
+      <div className="grid gap-x-4 gap-y-3 @min-[26rem]/run:grid-cols-3">
+        {EDITABLE.map(field => (
+          <HpcField
+            {...FIELDS[field]}
+            disabled={busy}
+            key={field}
+            name={`athena-ticket-${field}`}
+            onChange={value => {
+              setValues(current => ({ ...current, [field]: value }))
+              setProblems(current => ({ ...current, [field]: undefined }))
+            }}
+            problem={problems[field] && HPC_JOB_PROBLEMS[problems[field]]}
+            value={values[field]}
+          />
+        ))}
+      </div>
+      <RunRows run={run} values={'values' in checked ? checked.values : null} />
+      {refusal}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button disabled={busy} ref={submitButton} type="submit">
+          {busy ? TICKET_TEXT.submitting : TICKET_TEXT.submit}
+        </Button>
+        {children}
+      </div>
+      <p className="text-label text-(--ui-text-tertiary)">{TICKET_TEXT.then}</p>
+    </form>
+  )
+}
+
+/** What a run that was submitted asked for. */
+export const runValues = (run: WorkRun): HpcJobValues | null => jobValues(run.asked_for)

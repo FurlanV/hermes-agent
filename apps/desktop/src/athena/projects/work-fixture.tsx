@@ -1,0 +1,381 @@
+/**
+ * Test fixture for F39 slice 01: a project's page with tickets as `athena_projects` answers them, and a stand-in for the
+ * plugin and for main that moves a ticket as they do.
+ *
+ * `fakeAthena(items)` puts both in place and returns what they were asked. The tests mock `@/store/gateway` themselves,
+ * because `vi.mock` is of the file it is written in, and hand its `activeGateway` over.
+ */
+
+import { JSON_RPC_METHOD_NOT_FOUND, JsonRpcGatewayError } from '@hermes/shared'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render } from '@testing-library/react'
+import type { WritableAtom } from 'nanostores'
+import { MemoryRouter, useLocation } from 'react-router'
+import { type Mock, vi } from 'vitest'
+
+import { I18nProvider } from '@/i18n'
+import { $projects, $projectTree } from '@/store/projects'
+import { $routeRequest } from '@/store/recovery-requests'
+import { $gatewayState } from '@/store/session'
+
+import type {
+  AthenaProjectsApi,
+  ProjectRunCancelResult,
+  ProjectRunLogResult,
+  ProjectRunSubmit,
+  ProjectRunSubmitResult,
+  ProjectRunValues
+} from '../../../electron/athena/project-run-types'
+import { FolderPage } from '../folders/folder-page'
+import { $managedFolders } from '../folders/store'
+import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
+
+import { $projectRuns, $projectWork, $workMissing } from './store'
+import type { WorkItem, WorkRun } from './work-types'
+
+export const PROJECT = 'p_0a1b2c3d'
+export const PROJECT_NAME = 'Cohort study'
+export const RUN_FOLDER = '/hpf/projects/lab/cohort'
+export const NEW_TOKEN = 'ffff000000000001'
+const PATH = '/Users/someone/Documents/Athena/Cohort study'
+
+const values = (over: ProjectRunValues = {}): ProjectRunValues => ({
+  account: 'lab',
+  array: null,
+  array_parallel: null,
+  cpus_per_task: 4,
+  gpus: 0,
+  memory: '1G',
+  partition: null,
+  tasks: 1,
+  time: '02:00:00',
+  ...over
+})
+
+const run = (over: Partial<WorkRun>): WorkRun => ({
+  asked_for: values(),
+  end_state: null,
+  ended_at: null,
+  job_id: '4101',
+  place: 'hpc',
+  previous: null,
+  slice_id: null,
+  state: 'ended',
+  submitted_at: 1_798_624_860,
+  token: '0000000000000001',
+  ...over
+})
+
+const ticket = (over: Partial<WorkItem>): WorkItem => ({
+  ask: null,
+  chat: 'chat-1',
+  checks: [],
+  fixes: [],
+  goal: null,
+  happened: null,
+  id: 'w_1',
+  kind: 'ticket',
+  minutes: null,
+  project_id: PROJECT,
+  rev: 1,
+  runs: [],
+  status: 'needs_you',
+  title: 'align.sh',
+  ...over
+})
+
+const CLOSE = { id: 'done', label: 'Close without a rerun' }
+
+/** A job that ran out of memory: one fix. */
+export const outOfMemory = (over: Partial<WorkItem> = {}): WorkItem =>
+  ticket({
+    ask: {
+      id: 'a_memory',
+      kind: 'fix',
+      minutes: null,
+      options: [{ id: 'memory', label: 'More memory' }, CLOSE],
+      question: 'Rerun align.sh with more memory?',
+      state: 'open'
+    },
+    fixes: [
+      {
+        id: 'memory',
+        text: '2 GB instead of 1 GB. It may wait longer for a node.',
+        title: 'More memory',
+        values: values({ memory: '2G' })
+      }
+    ],
+    happened: { raw: 'OUT_OF_MEMORY (exit code 0:125)', words: 'Ran out of memory at 1 GB after 4 min' },
+    id: 'w_memory',
+    runs: [run({ end_state: 'OUT_OF_MEMORY' })],
+    ...over
+  })
+
+/** Some jobs of an array ran out of memory and one out of time: two fixes, with a goal and checks. */
+export const twoFixes = (): WorkItem => {
+  const big = values({ array: '0-10', cpus_per_task: 16, memory: '64G', time: '08:00:00' })
+
+  return ticket({
+    ask: {
+      id: 'a_two',
+      kind: 'fix',
+      minutes: 5,
+      options: [{ id: 'memory', label: 'More memory' }, { id: 'time', label: 'More time' }, CLOSE],
+      question: 'Rerun match.sh?',
+      state: 'open'
+    },
+    checks: [
+      { done: true, id: 'c_1', text: 'Sample names are cleaned' },
+      { done: false, id: 'c_2', text: 'Every batch is matched' }
+    ],
+    fixes: [
+      { id: 'memory', text: '128 GB instead of 64 GB.', title: 'More memory', values: { ...big, memory: '128G' } },
+      { id: 'time', text: '16 h instead of 8 h.', title: 'More time', values: { ...big, time: '16:00:00' } }
+    ],
+    goal: 'Match each sample to one batch.',
+    happened: {
+      raw: '8 COMPLETED, 2 OUT_OF_MEMORY, 1 TIMEOUT',
+      words: '2 of 11 jobs ran out of memory at 64 GB, 1 reached its time limit of 8 h'
+    },
+    id: 'w_two',
+    runs: [run({ asked_for: big, end_state: '8 COMPLETED, 2 OUT_OF_MEMORY, 1 TIMEOUT', job_id: '4102' })],
+    title: 'Match the samples'
+  })
+}
+
+/** A job that failed by itself: code knows no fix. */
+export const noFix = (): WorkItem =>
+  ticket({
+    ask: {
+      id: 'a_none',
+      kind: 'fix',
+      minutes: null,
+      options: [CLOSE],
+      question: 'report.sh stopped. What now?',
+      state: 'open'
+    },
+    happened: { raw: 'FAILED (exit code 1:0)', words: 'Failed with exit code 1 after 1 min' },
+    id: 'w_none',
+    runs: [run({ end_state: 'FAILED', job_id: '4103', token: '0000000000000003' })],
+    title: 'report.sh'
+  })
+
+/** A job that was submitted again and waits in the queue. */
+export const working = (): WorkItem =>
+  ticket({
+    happened: { raw: 'TIMEOUT (exit code 0:0)', words: 'Reached its time limit of 8 h' },
+    id: 'w_working',
+    runs: [
+      run({
+        asked_for: values({ cpus_per_task: 16, memory: '64G', time: '08:00:00' }),
+        job_id: '4104',
+        previous: '0000000000000002',
+        state: 'submitted',
+        token: '0000000000000004'
+      }),
+      run({ end_state: 'TIMEOUT', job_id: '4102', token: '0000000000000002' })
+    ],
+    status: 'working',
+    title: 'count.sh'
+  })
+
+/** A job that ended without an error; `endState` null: Slurm no longer knows. */
+export const toCheck = (endState: null | string = 'COMPLETED'): WorkItem =>
+  ticket({
+    ask: {
+      id: 'a_check',
+      kind: 'check',
+      minutes: null,
+      options: [{ id: 'done', label: 'Done' }],
+      question: 'Check the result of plot.sh',
+      state: 'open'
+    },
+    happened: { raw: endState, words: endState ? 'Finished after 41 min' : 'Ended, result not known' },
+    id: 'w_check',
+    runs: [run({ end_state: endState, job_id: '4105', token: '0000000000000005' })],
+    title: 'plot.sh'
+  })
+
+const folder = { created_at: 1, location: '~/Documents/Athena', path: PATH, project_id: PROJECT }
+
+export interface FakeAthena {
+  /** The tickets, as the plugin has them now. */
+  items: WorkItem[]
+  /** Main says that its record changed. */
+  mainChanged: () => void
+  projects: {
+    cancel: Mock<(run: { token: string }) => Promise<ProjectRunCancelResult>>
+    log: Mock<(run: { token: string }) => Promise<ProjectRunLogResult>>
+    onChanged: Mock<AthenaProjectsApi['onChanged']>
+    runs: Mock<AthenaProjectsApi['runs']>
+    submit: Mock<(request: ProjectRunSubmit) => Promise<ProjectRunSubmitResult>>
+  }
+  request: Mock<(method: string, params?: Record<string, unknown>) => Promise<unknown>>
+}
+
+export const refusedBy = (detail: string): JsonRpcGatewayError =>
+  new JsonRpcGatewayError('plugin method failed', {
+    code: 5000,
+    data: { detail: `ValueError: ${detail}`, reason: 'plugin_rpc_failed' }
+  })
+
+/** `plugin: false`: a gateway that has no `athena_projects`. */
+export function fakeAthena(
+  activeGateway: unknown,
+  items: WorkItem[],
+  { plugin = true }: { plugin?: boolean } = {}
+): FakeAthena {
+  const listeners = new Set<() => void>()
+
+  const fake: FakeAthena = {
+    items,
+    mainChanged: () => listeners.forEach(listener => listener()),
+    projects: {
+      cancel: vi.fn(async () => ({ status: 'cancelled' as const })),
+      log: vi.fn(async () => ({ status: 'ok' as const, text: 'the end of the log', truncated: false })),
+      onChanged: vi.fn(listener => {
+        listeners.add(listener)
+
+        return () => void listeners.delete(listener)
+      }),
+      runs: vi.fn(async () =>
+        fake.items.flatMap(item =>
+          item.runs.map(({ previous, token }) => ({
+            folder: RUN_FOLDER,
+            previous,
+            script: `${RUN_FOLDER}/align.sh`,
+            token
+          }))
+        ) as never
+      ),
+      submit: vi.fn(async request => {
+        fake.items = fake.items.map(item =>
+          item.id === request.item
+            ? {
+                ...item,
+                ask: null,
+                fixes: [],
+                rev: item.rev + 1,
+                runs: [
+                  run({
+                    asked_for: request.values,
+                    job_id: '4210',
+                    previous: request.previous,
+                    state: 'submitted',
+                    token: NEW_TOKEN
+                  }),
+                  ...item.runs
+                ],
+                status: 'working'
+              }
+            : item
+        )
+
+        return { jobId: '4210', status: 'submitted' as const, token: NEW_TOKEN }
+      })
+    },
+    request: vi.fn(async (method, params) => {
+      if (method.startsWith('plugin.athena_projects.') && !plugin) {
+        throw new JsonRpcGatewayError(`unknown method: ${method}`, { code: JSON_RPC_METHOD_NOT_FOUND })
+      }
+
+      switch (method) {
+        case 'folders.files.list':
+          return { files: [], folder, status: 'ok' }
+
+        case 'folders.instructions.get':
+          return { folder, instructions: '', refused: [] }
+
+        case 'folders.list':
+          return { folders: [folder] }
+        case 'plugin.athena_projects.ask.answer': {
+          const item = fake.items.find(({ ask }) => ask?.id === params?.ask_id)
+
+          if (!item || item.rev !== params?.rev) {
+            throw refusedBy('stale: the ticket changed')
+          }
+
+          const done = { ...item, ask: null, fixes: [], rev: item.rev + 1, status: 'done' }
+          fake.items = fake.items.map(old => (old === item ? done : old))
+
+          return done
+        }
+
+        case 'plugin.athena_projects.work.get':
+          return { items: structuredClone(fake.items), now: 1, project_id: params?.project_id }
+
+        default:
+          return {}
+      }
+    })
+  }
+
+  vi.mocked(activeGateway as () => unknown).mockReturnValue({ connectionState: 'open', request: fake.request })
+  Object.assign(window, { athenaDesktop: { projects: fake.projects } })
+
+  return fake
+}
+
+/** How often the plugin was asked `name`. */
+export const asked = (fake: FakeAthena, name: string): unknown[] =>
+  fake.request.mock.calls.filter(([method]) => method === `plugin.athena_projects.${name}`).map(([, params]) => params)
+
+const connection = $hpcConnection as WritableAtom<HpcConnection>
+const noConnection = $hpcConnection.get()
+
+export const connectionIs = (over: Partial<HpcConnection>): void => connection.set({ ...$hpcConnection.get(), ...over })
+
+/** The app's state around the page. Returns the cleanup. */
+export function setUpProject(): () => void {
+  $gatewayState.set('open')
+  $projects.set([
+    {
+      archived: false,
+      board_slug: null,
+      color: null,
+      created_at: 1,
+      description: null,
+      folders: [{ added_at: 1, is_primary: true, label: null, path: PATH }],
+      icon: null,
+      id: PROJECT,
+      name: PROJECT_NAME,
+      primary_path: PATH,
+      slug: PROJECT
+    }
+  ])
+  $projectTree.set([
+    { id: PROJECT, label: PROJECT_NAME, lastActive: 1, path: PATH, repos: [], sessionCount: 0, sessionIds: [] }
+  ])
+  $managedFolders.set(new Map([[PROJECT, folder]]))
+  $routeRequest.set(null)
+  connectionIs({ cluster: true, state: 'connected', username: 'researcher1' })
+
+  return () => {
+    connection.set(noConnection)
+    $projectRuns.set(new Map())
+    $projectWork.set({})
+    $workMissing.set(false)
+    delete (window as { athenaDesktop?: unknown }).athenaDesktop
+  }
+}
+
+function Address() {
+  const { search } = useLocation()
+
+  return <output data-testid="address">{search}</output>
+}
+
+/** The project's page, or with `item` the page of that ticket. */
+export const renderProject = (item?: string) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[`/folder?id=${PROJECT}${item ? `&item=${item}` : ''}`]}>
+        <I18nProvider configClient={null} initialLocale="en">
+          <Address />
+          <FolderPage />
+        </I18nProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+
+export const settle = (): Promise<void> => act(async () => await new Promise(resolve => setTimeout(resolve, 30)))

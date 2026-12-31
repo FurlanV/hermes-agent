@@ -147,7 +147,7 @@ export type HpcRunResult =
 const allowEveryCommand: HpcCommandCheck = () => ({ allow: true })
 
 /** The name of a chat's shell on the cluster: a hash, so the chat's id is not written there. */
-export const hpcShellKey = (kind: 'chat' | 'profile', name: string): string =>
+export const hpcShellKey = (kind: 'chat' | 'profile' | 'ticket', name: string): string =>
   createHash('sha256').update(`athena-hpc-shell:${kind}:${name}`).digest('hex').slice(0, 32)
 
 /**

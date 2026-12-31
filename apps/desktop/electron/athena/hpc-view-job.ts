@@ -35,8 +35,12 @@ export interface HpcViewJobOptions {
   athenaDir: string
   /** `hpc.denied_paths` as the signed client config says now: read for every request (default: none). */
   deniedPaths?: () => readonly string[]
+  /** Where a cancel was asked, for the log (default: the HPC page). */
+  from?: string
   log?: (line: string) => void
   now?: () => number
+  /** The job's output file as main kept it elsewhere (project-runs.ts), for one `hpc-jobs.json` no longer has. */
+  output?: null | string
   /** How long each step on the login node may take, in ms. */
   stepTimeoutMs?: number
 }
@@ -103,7 +107,7 @@ export async function hpcViewJobOutput(
 
   // What main kept at the submission, else Slurm's word. A task of an array is kept under the array's id.
   const kept = readHpcKeptJobs(options.athenaDir).find(job => job.id === id.split('_')[0])?.output
-  const named = (typeof kept === 'string' && kept !== '' ? kept : null) ?? owner.output
+  const named = (typeof kept === 'string' && kept !== '' ? kept : null) ?? options.output ?? owner.output
   const asked = named === null ? null : hpcFilePath(named, '/')
 
   if (asked === null || !named?.startsWith('/')) {
@@ -223,7 +227,7 @@ export async function hpcViewJobCancel(
 
   switch (outcome.outcome) {
     case 'cancelled':
-      options.log?.(`[athena] hpc jobs: cancelled ${id} from the HPC page`)
+      options.log?.(`[athena] hpc jobs: cancelled ${id} from ${options.from ?? 'the HPC page'}`)
 
       return { ok: true }
 

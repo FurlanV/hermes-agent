@@ -64,6 +64,10 @@
 //   - The user can change a chat's session there (`edit`): the dialog opens with the session's values, as a request
 //     main made itself, so no tool call waits on it. Accept replaces the session as an accepted proposal does;
 //     Decline leaves it. It is the user's own request: the pause neither closes it nor refuses its answer.
+// - A ticket of a project (F39, project-runs.ts) has no chat, and so no session of its own. When the user presses Submit
+//   on one, main takes the session they last accepted for the script's folder and opens it under a key made for the
+//   ticket (`openForTicket`), checked again with the rules above, until the Submit is answered (`closeForTicket`). No
+//   agent can name that key, and the windows' list of sessions does not show it.
 // - The log names that a session was proposed, accepted or cancelled; never a value of one.
 
 import { randomBytes } from 'node:crypto'
@@ -224,6 +228,8 @@ type SetupState =
 interface Accepted {
   /** The start of the chat's shell from this session that is under way. */
   applying: null | Promise<void>
+  /** Opened for one Submit on a ticket (`openForTicket`), with the folder its shell starts in. Absent for a chat's. */
+  ticket?: { startFolder: string }
   /** Hermes's id of the chat; null for the Profile's shell. In memory only: it is written to no file. */
   chat: null | string
   /** Whether the user ticked "Let the agent go on when a job ends" (slice 31). */
@@ -349,6 +355,9 @@ const pause = (ms: number, signal: AbortSignal): Promise<boolean> =>
     }
   })
 
+/** The folder a session's shell starts in. */
+const startFolder = (session: Accepted): string => session.ticket?.startFolder ?? session.values.workingDirectory
+
 export class HpcAgentSessions implements HpcRunSessions {
   private readonly log: (line: string) => void
   private readonly timings: HpcAgentSessionTimings
@@ -399,7 +408,8 @@ export class HpcAgentSessions implements HpcRunSessions {
       const session = this.of(key)
       const open = this.open.get(key)
 
-      if (session || open) {
+      // The session of a ticket's Submit is no chat's.
+      if (!session?.ticket && (session || open)) {
         views.push({
           chat: session ? session.chat : open!.chat,
           dialogOpen: Boolean(open),
@@ -569,6 +579,41 @@ export class HpcAgentSessions implements HpcRunSessions {
     return { ok: true }
   }
 
+  /**
+   * Open a session the user accepted before, for one Submit of theirs on a ticket: `values` as they were saved, and the
+   * folder the job starts in. Answers what is wrong with it now (a folder denied since, a setup main refuses), or null.
+   * The caller closes it once the Submit is answered.
+   */
+  openForTicket(key: string, saved: HpcSessionValues, folder: string): HpcSessionProblems | null {
+    const checked = this.check(saved)
+
+    if ('problems' in checked) {
+      return checked.problems
+    }
+
+    if (deniedFolderOf(folder, this.options.deniedPaths?.() ?? [])) {
+      return { workingDirectory: 'denied_path' }
+    }
+
+    this.sessions.set(key, {
+      applying: null,
+      chat: null,
+      jobNotices: false,
+      setup: { state: 'pending', why: 'not_signed_in' },
+      shell: 'profile',
+      ticket: { startFolder: folder },
+      username: this.options.cluster.state().settings.username,
+      values: checked.values
+    })
+
+    return null
+  }
+
+  /** The Submit is answered: its session is over. */
+  closeForTicket(key: string): void {
+    this.sessions.delete(key)
+  }
+
   /** Whether the chat has an accepted session (`HpcRunSessions`). */
   accepted(key: string): boolean {
     return this.of(key) !== null
@@ -631,11 +676,11 @@ export class HpcAgentSessions implements HpcRunSessions {
       await this.apply(key, session, client)
     }
 
-    const { setup, values } = session
+    const { setup } = session
 
     if (setup.state === 'pending') {
       return setup.why === 'start_folder_missing'
-        ? { status: 'start_folder_missing', working_directory: values.workingDirectory }
+        ? { status: 'start_folder_missing', working_directory: startFolder(session) }
         : { status: setup.why === 'not_signed_in' ? 'connection_lost' : setup.why }
     }
 
@@ -646,7 +691,7 @@ export class HpcAgentSessions implements HpcRunSessions {
       return { exit_code: setup.exitCode, output: setup.output, status: 'session_setup_failed' }
     }
 
-    return { start: { folder: values.workingDirectory } }
+    return { start: { folder: startFolder(session) } }
   }
 
   /** What `status` says of the chat. Telling of a failed setup here counts as having told the agent. */
@@ -798,14 +843,15 @@ export class HpcAgentSessions implements HpcRunSessions {
     const signal = new AbortController().signal
 
     const outcome = await this.options.shell.run({
-      chat: session.chat,
+      // Without a chat's id the windows do not list the command: a ticket's is no chat's.
+      ...(session.ticket ? {} : { chat: session.chat }),
       client,
       command: hpcSessionStartCommand(session.values),
       cpuSeconds: 0,
       key,
       nice: false,
       signal,
-      start: { folder: session.values.workingDirectory },
+      start: { folder: startFolder(session) },
       waitMs: this.timings.setupMs
     })
 
@@ -1074,11 +1120,13 @@ export function hpcSessionAttention(
 /**
  * A handler for one of the channels a window answers a dialog on (a session here, a job in hpc-jobs.ts). The
  * channels are row F19's (`ipc:athena:hpc:*`): the IPC guard registers them only while the row lets it, and each
- * call asks the row again. And each call must come from the main frame of one of the app's own windows.
+ * call asks the row again. And each call must come from the main frame of one of the app's own windows. `feature`:
+ * the row, for channels of another one (F39, project-runs.ts).
  */
 export function hpcWindowChannel(
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>,
-  live: () => readonly Window[]
+  live: () => readonly Window[],
+  feature: string = HPC_CLUSTER_FEATURE
 ) {
   return <T>(channel: string, run: (payload: unknown) => T) =>
     (event?: unknown, payload?: unknown): T => {
@@ -1089,7 +1137,7 @@ export function hpcWindowChannel(
       if (
         !current ||
         current.variant === 'stock' ||
-        !featureStates(current.config).flag(HPC_CLUSTER_FEATURE) ||
+        !featureStates(current.config).flag(feature) ||
         !window ||
         !from?.senderFrame ||
         from.senderFrame !== from.sender?.mainFrame

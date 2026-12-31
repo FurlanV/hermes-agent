@@ -314,6 +314,8 @@ export interface HpcResolved {
   kind: string
   /** Null: the node could not work it out. */
   path: null | string
+  /** Each of the given write folders as it really is, in their order; null for one that could not be resolved. */
+  placed: (null | string)[]
   /** The session's write folders that could be resolved. */
   write: string[]
 }
@@ -356,6 +358,7 @@ export async function hpcResolve(
     denied: [...new Set([...denied, ...resolved.slice(folders.write.length).filter(known)])],
     kind: lineValue(answer, 'kind') ?? 'missing',
     path: answer.lines.includes('unresolvable') ? null : physical(lineValue(answer, 'path')),
+    placed: resolved.slice(0, folders.write.length),
     write: resolved.slice(0, folders.write.length).filter(known)
   }
 }

@@ -4,6 +4,7 @@
  * - The name, and how many chats and files there are. The chats themselves are in the left panel.
  * - The message box: what is sent starts a chat in the project (project-chat-box.tsx). Under it the overview
  *   (project-overview.tsx).
+ * - Over the message box, with row F39 on: the tickets that wait for the user (projects/needs-you.tsx).
  * - At the right, or below when the page itself is under 768px wide: what runs now (project-running.tsx), the files
  *   with a place to drop more, and the instructions. A part with nothing in it says so, and what comes there: the page
  *   has the same shape from the first day.
@@ -24,6 +25,8 @@ import { Tip } from '@/components/ui/tooltip'
 import { FileText, X } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { revealPath } from '@/store/projects'
+
+import { NeedsYou } from '../projects/needs-you'
 
 import { formatFileDate, formatFileSize } from './file-details'
 import { FileTextMark } from './file-text'
@@ -284,6 +287,7 @@ export function ProjectLayout({ name, notice, onRemove, projectId, view }: Proje
       {ready ? (
         <div className="grid items-start gap-x-9 gap-y-6 ps-8 pe-6 pb-7 @min-[48rem]/project:grid-cols-[minmax(0,1fr)_16.75rem]">
           <div className="grid min-w-0 gap-6">
+            <NeedsYou projectId={projectId} />
             <ProjectChatBox path={view.folder.path} projectId={projectId} />
             <ProjectOverviewSection projectId={projectId} />
           </div>

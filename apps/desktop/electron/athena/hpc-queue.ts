@@ -152,8 +152,8 @@ const ACCOUNTING_BASE = 'JobID,User,State,ExitCode,Elapsed,Timelimit,ReqCPUS,Req
 const ACCOUNTING_FIELDS = `${ACCOUNTING_BASE},JobName`
 const ACCOUNTING_FIELDS_DETAIL = `${ACCOUNTING_BASE},Account,NNodes,JobName`
 
-/** `1.5G` and the like, in bytes, to compare; 0 when it is not one. */
-function memoryBytes(text: string): number {
+/** `1.5G` and the like, in bytes; 0 when it is not one. */
+export function hpcMemoryBytes(text: string): number {
   const match = /^(\d+(?:\.\d+)?)([KMGTP]?)/i.exec(text.trim())
 
   if (!match) {
@@ -256,7 +256,7 @@ function accountingLines(lines: readonly string[], user: string, detail: boolean
   for (const [id, used] of steps) {
     const job = jobs.get(id)
 
-    if (job && memoryBytes(used) > memoryBytes(job.maxMemory)) {
+    if (job && hpcMemoryBytes(used) > hpcMemoryBytes(job.maxMemory)) {
       job.maxMemory = used
     }
   }
@@ -476,26 +476,36 @@ export async function cancelHpcJobs(
   return { cancelled, failed: ids.filter(id => !cancelled.includes(id)) }
 }
 
-/** `StdOut=` of one line of `scontrol show job -o`; null when it names no full path. */
-function stdOutOf(line: string | undefined): null | string {
-  // `StdOut=` runs to the next ` Name=` of the one-line form, so a path with a space is read whole.
-  const match = line ? / StdOut=(.+?)(?= [A-Za-z]+=|$)/.exec(` ${line}`) : null
-  const output = match?.[1]?.trim() ?? ''
+/** The path one line of `scontrol show job -o` gives a name (`StdOut`); null when it gives no full path. */
+function pathOf(line: string | undefined, name: 'StdOut' | 'WorkDir'): null | string {
+  // The value runs to the next ` Name=` of the one-line form, so a path with a space is read whole.
+  const match = line ? new RegExp(` ${name}=(.+?)(?= [A-Za-z]+=|$)`).exec(` ${line}`) : null
+  const value = match?.[1]?.trim() ?? ''
 
-  return output.startsWith('/') && output.length <= 4096 ? output : null
+  return value.startsWith('/') && value.length <= 4096 ? value : null
 }
 
-/** The file a job writes its output to, as Slurm says it (`scontrol show job`); null when it did not say. */
-export async function hpcJobOutputFile(client: Client, jobId: string, timeoutMs: number): Promise<null | string> {
+/** Where a job works, as Slurm says it; null for what it did not say. */
+export interface HpcJobPlaces {
+  /** The folder the job runs in (`WorkDir`): the one `sbatch` was run from, unless the script names another. */
+  folder: null | string
+  /** The file it writes its output to (`StdOut`). */
+  output: null | string
+}
+
+/** The folder a job runs in and the file it writes to, in one step (`scontrol show job`). */
+export async function hpcJobPlaces(client: Client, jobId: string, timeoutMs: number): Promise<HpcJobPlaces> {
   if (!HPC_JOB_ID.test(jobId)) {
-    return null
+    return { folder: null, output: null }
   }
 
   const mark = `athena-${randomBytes(8).toString('hex')}`
   const script = `o=$(scontrol show job -o "$1" 2>/dev/null) && printf '%s\\n' "$o" | sed 's/^/${mark}:/'`
   const result = await runScript(client, script, [jobId], timeoutMs)
 
-  return stdOutOf(result ? marked(result, mark)[0] : undefined)
+  const line = result ? marked(result, mark)[0] : undefined
+
+  return { folder: pathOf(line, 'WorkDir'), output: pathOf(line, 'StdOut') }
 }
 
 /** Whose a job is, as the cluster says it. */
@@ -563,7 +573,7 @@ export async function hpcJobOwner(
   }
 
   if (lines.includes('mine')) {
-    return { output: stdOutOf(lines.find(line => line.startsWith('job:'))?.slice(4)), owner: 'user' }
+    return { output: pathOf(lines.find(line => line.startsWith('job:'))?.slice(4), 'StdOut'), owner: 'user' }
   }
 
   return lines.includes('unknown') ? { owner: 'not_found' } : 'failed'

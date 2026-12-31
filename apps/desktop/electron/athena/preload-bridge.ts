@@ -72,6 +72,12 @@ const HPC_CLUSTER_CHATS_CHANGED = 'athena:hpc:view:cluster-chats-changed'
 const HPC_VIEW_INTERRUPT = 'athena:hpc:view:interrupt'
 const HPC_VIEW_END = 'athena:hpc:view:end'
 const HPC_VIEW_EDIT = 'athena:hpc:view:edit'
+// Mirrors PROJECT_RUN_CHANNELS in project-run-types.ts (F39: the runs of the projects' work).
+const PROJECT_RUN_SUBMIT = 'athena:projects:run-submit'
+const PROJECT_RUN_CANCEL = 'athena:projects:run-cancel'
+const PROJECT_RUN_LOG = 'athena:projects:run-log'
+const PROJECT_RUNS = 'athena:projects:runs'
+const PROJECT_RUNS_CHANGED = 'athena:projects:changed'
 // Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
 const UPDATE_STATUS = 'athena:update:status'
 const UPDATE_CHECK = 'athena:update:check'
@@ -394,6 +400,28 @@ export function exposeAthenaBridge(): void {
       // Slice 36: end a chat's session. It carries the chat's id (null: the Profile's session) and nothing else.
       end: (chat: null | string) =>
         ipcRenderer.invoke(EXPEDITION_VIEW_END, { chat: typeof chat === 'string' ? chat : null })
+    },
+    // F39 slice 01: the runs of the projects' work. `submit` is the user's Submit on a ticket: it names the run to
+    // repeat, and never a script or a folder. The calls reject while feature row F39 is off.
+    projects: {
+      submit: (request: { item: string; previous: string; project: string; values: unknown }) =>
+        ipcRenderer.invoke(PROJECT_RUN_SUBMIT, {
+          item: String(request?.item),
+          previous: String(request?.previous),
+          project: String(request?.project),
+          values: request?.values
+        }),
+      cancel: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_CANCEL, { token: String(run?.token) }),
+      log: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_LOG, { token: String(run?.token) }),
+      runs: () => ipcRenderer.invoke(PROJECT_RUNS),
+      onChanged: (callback: () => void) => {
+        const listener = () => callback()
+        ipcRenderer.on(PROJECT_RUNS_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_RUNS_CHANGED, listener)
+        }
+      }
     },
     // F27: update Athena while it runs. `check` is the user's "Check for updates". The calls reject while feature
     // row F27 is off.
