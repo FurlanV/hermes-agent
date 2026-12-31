@@ -9,7 +9,8 @@
  *   changed (hermes's `projects.changed`) and when main's record of runs changed.
  * - `$workMissing`: the gateway has no such plugin (an older one, or it is off). The page is then as it was, and nothing
  *   is asked until a page opens again.
- * - `submitRun`, `cancelRun` and `readRunLog` ask main. They never reject: no answer is the refusal `no_answer`.
+ * - `submitRun`, `cancelRun`, `readRunLog` and, for a run nobody has confirmed (slice 02), `readCandidates` and
+ *   `settleRun` ask main. They never reject: no answer is the refusal `no_answer`.
  */
 
 import { JSON_RPC_METHOD_NOT_FOUND, JsonRpcGatewayError } from '@hermes/shared'
@@ -22,7 +23,10 @@ import { $projectsChangeTick } from '@/store/live-sync'
 import type {
   AthenaProjectsApi,
   ProjectRunCancelResult,
+  ProjectRunCandidatesResult,
   ProjectRunLogResult,
+  ProjectRunSettle,
+  ProjectRunSettleResult,
   ProjectRunSubmit,
   ProjectRunSubmitResult,
   ProjectRunView
@@ -173,6 +177,14 @@ export const cancelRun = (token: string): Promise<NoAnswer | ProjectRunCancelRes
 
 export const readRunLog = (token: string): Promise<NoAnswer | ProjectRunLogResult> =>
   askMain(api => api.log({ token }))
+
+/** The user's jobs that may be a run whose submission is not known. */
+export const readCandidates = (token: string): Promise<NoAnswer | ProjectRunCandidatesResult> =>
+  askMain(api => api.candidates({ token }))
+
+/** The user's word for a run whose submission is not known. */
+export const settleRun = (answer: ProjectRunSettle): Promise<NoAnswer | ProjectRunSettleResult> =>
+  askMain(api => api.settle(answer))
 
 async function refreshRuns(): Promise<void> {
   const runs = await projectsApi()

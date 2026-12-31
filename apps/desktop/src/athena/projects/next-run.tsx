@@ -85,38 +85,46 @@ export function RunRows({ run, values }: { run: WorkRun; values: HpcJobValues | 
   )
 }
 
-function Fixes({ chosen, disabled, fixes, onChoose }: {
-  chosen: string
+/** One of several, each with a line under its name. */
+export function Choices({
+  choices,
+  chosen,
+  disabled,
+  legend,
+  onChoose
+}: {
+  choices: readonly { id: string; text: string; title: string }[]
+  chosen: null | string
   disabled: boolean
-  fixes: readonly WorkFix[]
-  onChoose: (fix: WorkFix) => void
+  legend: string
+  onChoose: (id: string) => void
 }) {
   const name = useId()
 
   return (
     <fieldset className="m-0 grid min-w-0 gap-1.5 border-0 p-0" disabled={disabled}>
-      <legend className="p-0 pb-2 text-label text-(--ui-text-tertiary)">{TICKET_TEXT.ways(fixes.length)}</legend>
-      {fixes.map(fix => (
+      <legend className="p-0 pb-2 text-label text-(--ui-text-tertiary)">{legend}</legend>
+      {choices.map(choice => (
         <label
           className={cn(
             'flex cursor-pointer gap-3 rounded-lg p-3 text-body has-focus-visible:outline-2 has-focus-visible:outline-ring',
-            fix.id === chosen ? 'bg-(--ui-row-active-background)' : 'hover:bg-(--ui-row-hover-background)'
+            choice.id === chosen ? 'bg-(--ui-row-active-background)' : 'hover:bg-(--ui-row-hover-background)'
           )}
-          key={fix.id}
+          key={choice.id}
         >
           <input
-            aria-describedby={`${name}-${fix.id}`}
-            aria-label={fix.title}
-            checked={fix.id === chosen}
+            aria-describedby={`${name}-${choice.id}`}
+            aria-label={choice.title}
+            checked={choice.id === chosen}
             className="mt-0.75 size-3.5 shrink-0 appearance-none rounded-full border border-(--ui-text-tertiary) outline-none checked:border-4 checked:border-primary"
             name={name}
-            onChange={() => onChoose(fix)}
+            onChange={() => onChoose(choice.id)}
             type="radio"
           />
           <span className="grid min-w-0">
-            <span className="font-medium text-foreground">{fix.title}</span>
-            <span className="text-label text-(--ui-text-secondary)" id={`${name}-${fix.id}`}>
-              {fix.text}
+            <span className="font-medium text-foreground">{choice.title}</span>
+            <span className="text-label text-(--ui-text-secondary)" id={`${name}-${choice.id}`}>
+              {choice.text}
             </span>
           </span>
         </label>
@@ -179,7 +187,9 @@ export function NextRunForm({
     }
   }, [back])
 
-  const choose = (next: WorkFix) => {
+  const choose = (id: string) => {
+    const next = fixes.find(other => other.id === id) ?? fix
+
     setChosen(next.id)
     setValues(textsOf(next))
     setProblems({})
@@ -214,7 +224,7 @@ export function NextRunForm({
 
   return (
     <form className="grid min-w-0 gap-4" noValidate onSubmit={event => void submit(event)} ref={form}>
-      <Fixes chosen={fix.id} disabled={busy} fixes={fixes} onChoose={choose} />
+      <Choices choices={fixes} chosen={fix.id} disabled={busy} legend={TICKET_TEXT.ways(fixes.length)} onChoose={choose} />
       <div className="grid gap-x-4 gap-y-3 @min-[26rem]/run:grid-cols-3">
         {EDITABLE.map(field => (
           <HpcField

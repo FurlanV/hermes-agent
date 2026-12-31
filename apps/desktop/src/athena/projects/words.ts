@@ -1,11 +1,16 @@
 /** F39 slice 01: what the ticket page and "Needs you" say. Pure. */
 
 import { hpcJobTotals, type HpcJobValues } from '../../../electron/athena/hpc-job-types'
-import type { ProjectRunCancelResult, ProjectRunNotConnected } from '../../../electron/athena/project-run-types'
+import type {
+  ProjectRunCancelResult,
+  ProjectRunCandidate,
+  ProjectRunNotConnected,
+  ProjectRunSettleResult
+} from '../../../electron/athena/project-run-types'
 import { type JobLook, slurmJobLook, slurmJobWord } from '../managed/job-state-mark'
-import { timeWords } from '../managed/job-time'
+import { slurmSeconds, timeWords } from '../managed/job-time'
 
-import { activeRun, type NoAnswer, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
+import { activeRun, isUnsettledRun, type NoAnswer, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
 export const TICKET_TEXT = {
   account: 'Slurm account',
@@ -18,6 +23,12 @@ export const TICKET_TEXT = {
   changed: 'This ticket changed meanwhile. It is up to date now: look again, then answer.',
   check: 'Check the result',
   checkHint: 'The job ended without an error. Look at its output before you call it done.',
+  checking: 'Checking whether this was submitted',
+  checkingOffline:
+    'The HPC is not connected. Once it is, Athena checks whether this job was submitted. Submit is off until then.',
+  checkingPaused:
+    'You paused Athena’s access to the HPC. Once you resume it, Athena checks whether this job was submitted. Submit is off until then.',
+  checkingWhy: 'Athena asks the HPC whether it took this job. Submit is off until it knows.',
   checkUnknown: 'Slurm no longer knows how this job ended. Look at its output before you call it done.',
   connect: 'Connect',
   connecting: 'Connecting…',
@@ -29,12 +40,18 @@ export const TICKET_TEXT = {
   goal: 'Goal',
   gone: 'This ticket is not here any more.',
   happened: 'What happened',
+  isThisJob: 'It is this job',
+  job: (id: string) => `Job ${id}`,
+  lastNotSubmitted: 'The last run was not submitted. You can submit it again.',
   logTitle: (job: null | string) => (job ? `Log of job ${job}` : 'Log of the job'),
+  lookingForJobs: 'Looking for your jobs…',
   memory: 'Memory per node',
   memoryHint: 'Such as 16G or 500M.',
   nextRun: 'Next run',
   noFix: 'No fix that Athena knows',
   noFixHint: 'In the job’s chat you can ask why it stopped, and for a new job.',
+  noJobList: 'Athena could not read your jobs on the HPC.',
+  noJobs: 'None of your jobs on the HPC could be this one.',
   notKnown: 'Not known',
   openChat: 'Open the chat',
   openHpc: 'Open the HPC page',
@@ -55,8 +72,13 @@ export const TICKET_TEXT = {
   time: 'Time limit',
   timeHint: 'Such as 8:00:00, for 8 hours.',
   tryAgain: 'Try again',
-  unsettled: 'Athena does not know yet whether the HPC took this job. Look at the HPC page before you submit it again.',
+  unknown: 'Not known whether this was submitted',
+  unknownOffline: 'The HPC is not connected. Connect, so that Athena can look for this job. Submit is off until then.',
+  unknownWhy: 'The HPC does not say whether it took this job. Look at your jobs, then tell Athena. Submit is off until you do.',
+  wasNotSubmitted: 'It was not submitted',
+  wasNotSubmittedHint: 'If the HPC did take it, another Submit runs the same job a second time.',
   ways: (count: number) => (count === 1 ? 'One way to fix it' : `${count === 2 ? 'Two' : count} ways to fix it`),
+  whichJob: 'Is it one of these jobs?',
   worst: 'Worst case',
   writes: 'Writes',
   writesHint: 'It can write wherever your account can.'
@@ -118,10 +140,18 @@ const STATUS: Readonly<Record<string, string>> = {
   working: 'Working'
 }
 
+/** What is said of a run whose submission nobody has confirmed. */
+export const unsettledWords = (run: null | WorkRun): string =>
+  run?.state === 'unknown' ? TICKET_TEXT.unknown : TICKET_TEXT.checking
+
 /** The state beside the title: its words, and the job mark that goes with them. */
 export function ticketState(item: WorkItem): { look: JobLook | null; text: string } {
   const run = activeRun(item)
   const text = STATUS[item.status] ?? item.status
+
+  if (isUnsettledRun(run)) {
+    return { look: 'waiting', text: unsettledWords(run) }
+  }
 
   switch (item.status) {
     case 'done':
@@ -210,6 +240,9 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
         text: `Already running since ${clock(refusal.since)}${refusal.jobId ? `, as job ${refusal.jobId}` : ''}. Nothing more was submitted.`
       }
 
+    case 'checking':
+      return { text: 'Athena still checks whether the last run was submitted. Nothing more was submitted.' }
+
     case 'invalid':
       return { text: 'The HPC does not take these numbers. Nothing was submitted. Change them, then submit again.' }
 
@@ -221,6 +254,16 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
 
     case 'not_connected':
       return OFFLINE[refusal.reason] ?? OFFLINE.not_signed_in
+    case 'not_recorded': {
+      const why = withoutStop(refusal.message)
+
+      return {
+        text:
+          refusal.where === 'cluster'
+            ? `Athena could not write in your home on the HPC${why ? `: ${why}` : ''}. Nothing was submitted. Make room there, then submit again.`
+            : `Athena could not write this run down on this computer${why ? `: ${why}` : ''}. Nothing was submitted. Make room, then submit again.`
+      }
+    }
 
     case 'paused':
       return {
@@ -313,6 +356,31 @@ export function cancelRefusal(refusal: NoAnswer | ProjectRunCancelResult): null 
     default:
       return CANCEL_REFUSALS[refusal.status]
   }
+}
+
+const SETTLE_REFUSALS = {
+  bad_request: 'That did not work, and nothing changed. Try again.',
+  failed: 'Athena could not write this down on this computer, and nothing changed. Make room, then answer again.',
+  known_job: 'Athena knows this job as another run. Choose another job.',
+  no_answer: 'Athena did not get an answer. Look at this ticket again in a moment.',
+  not_connected: 'The HPC is not connected, so Athena could not look for the job. Connect, then answer again.',
+  not_found: 'Slurm does not know this job. Choose another job.',
+  other_user: 'This job is another user’s. Choose one of yours.',
+  slurm_unavailable: 'Slurm did not answer, and nothing changed. Try again in a moment.',
+  unknown_run: 'Athena no longer has the record of this run. Look for the job on the HPC page.'
+} as const
+
+/** Why the user's word for a run was not taken; null when the run is settled. */
+export const settleRefusal = (result: NoAnswer | ProjectRunSettleResult): null | string =>
+  result.status === 'submitted' || result.status === 'not_submitted' || result.status === 'not_unknown'
+    ? null
+    : SETTLE_REFUSALS[result.status]
+
+/** "align.sh, running, 12 min" */
+export function candidateWords({ elapsed, name, partition, state }: ProjectRunCandidate): string {
+  const seconds = slurmSeconds(elapsed)
+
+  return [name, slurmJobWord(state).toLowerCase(), seconds ? timeWords(seconds) : '', partition].filter(Boolean).join(', ')
 }
 
 /** What the user should look at before "Done". Only a job that Slurm says ended well is said to have. */

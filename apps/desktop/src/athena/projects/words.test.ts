@@ -1,8 +1,8 @@
 // F39 slice 01: the words of a ticket. Every refusal of main has a sentence of its own that says what to do.
 import { describe, expect, test } from 'vitest'
 
-import { asksForWords, cancelRefusal, memoryWords, NEEDS_YOU_TEXT, submitRefusal, TICKET_TEXT, ticketState, worstCaseWords } from './words'
-import { outOfMemory, toCheck, working } from './work-fixture'
+import { asksForWords, cancelRefusal, candidateWords, memoryWords, NEEDS_YOU_TEXT, settleRefusal, submitRefusal, TICKET_TEXT, ticketState, worstCaseWords } from './words'
+import { lastRun, outOfMemory, toCheck, working } from './work-fixture'
 import { jobValues, type SubmitRefusal } from './work-types'
 
 const job = (over: Record<string, null | number | string> = {}) =>
@@ -32,6 +32,41 @@ test('the state of a ticket has words and a mark', () => {
   expect(ticketState({ ...toCheck(), status: 'a_later_word' })).toEqual({ look: null, text: 'a_later_word' })
 })
 
+test('a run that nobody has confirmed is told before the state of the ticket', () => {
+  expect(ticketState(lastRun('intended'))).toEqual({ look: 'waiting', text: 'Checking whether this was submitted' })
+  expect(ticketState(lastRun('unknown'))).toEqual({ look: 'waiting', text: 'Not known whether this was submitted' })
+  expect(ticketState(lastRun('not_submitted')).text).toBe('Needs you')
+})
+
+test('a job that it could be, in words; what is not known is left out', () => {
+  const job = { elapsed: '4:10', jobId: '4211', name: 'align.sh', partition: 'short', state: 'RUNNING' }
+
+  expect(candidateWords(job)).toBe('align.sh, running, 4 min, short')
+  expect(candidateWords({ ...job, elapsed: '0:00', partition: '', state: 'PENDING' })).toBe('align.sh, waiting')
+})
+
+test('the user’s word for a run that was not taken says why; one that settled it says nothing here', () => {
+  for (const status of ['not_submitted', 'not_unknown'] as const) {
+    expect(settleRefusal({ status })).toBeNull()
+  }
+
+  expect(settleRefusal({ jobId: '1', status: 'submitted' })).toBeNull()
+  expect(settleRefusal({ reason: 'not_signed_in', status: 'not_connected' })).toMatch(/Connect/)
+
+  for (const status of [
+    'bad_request',
+    'failed',
+    'known_job',
+    'no_answer',
+    'not_found',
+    'other_user',
+    'slurm_unavailable',
+    'unknown_run'
+  ] as const) {
+    expect(settleRefusal({ status })).toMatch(/\.$/)
+  }
+})
+
 test('the time that "Needs you" takes', () => {
   expect([5, 60, 95].map(NEEDS_YOU_TEXT.total)).toEqual(['About 5 min', 'About 1 h', 'About 1 h 35 min'])
 })
@@ -45,6 +80,9 @@ describe('a refused Submit', () => {
 
   const REFUSALS: readonly (readonly [SubmitRefusal, RegExp, ReturnType<typeof submitRefusal>['action']])[] = [
     [{ jobId: '7', since: new Date().toISOString(), status: 'already_running' }, /^Already running since .*, as job 7\./, undefined],
+    [{ since: new Date().toISOString(), status: 'checking' }, /still checks .* Nothing more was submitted/, undefined],
+    [{ message: 'No space left on device.', status: 'not_recorded', where: 'cluster' }, /home on the HPC: No space left on device\. Nothing/, undefined],
+    [{ message: '', status: 'not_recorded', where: 'computer' }, /on this computer\. Nothing was submitted/, undefined],
     [{ problems: { memory: 'invalid' }, status: 'invalid' }, /does not take these numbers/, undefined],
     [{ status: 'no_folder' }, /have not let Athena work in/, 'chat'],
     [{ reason: 'not_signed_in', status: 'not_connected' }, /is not connected/, 'connect'],

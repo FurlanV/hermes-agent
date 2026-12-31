@@ -21,7 +21,10 @@ import { $gatewayState } from '@/store/session'
 import type {
   AthenaProjectsApi,
   ProjectRunCancelResult,
+  ProjectRunCandidatesResult,
   ProjectRunLogResult,
+  ProjectRunSettle,
+  ProjectRunSettleResult,
   ProjectRunSubmit,
   ProjectRunSubmitResult,
   ProjectRunValues
@@ -37,6 +40,7 @@ export const PROJECT = 'p_0a1b2c3d'
 export const PROJECT_NAME = 'Cohort study'
 export const RUN_FOLDER = '/hpf/projects/lab/cohort'
 export const NEW_TOKEN = 'ffff000000000001'
+export const UNSETTLED_TOKEN = 'ffff000000000002'
 const PATH = '/Users/someone/Documents/Athena/Cohort study'
 
 const values = (over: ProjectRunValues = {}): ProjectRunValues => ({
@@ -196,6 +200,25 @@ export const toCheck = (endState: null | string = 'COMPLETED'): WorkItem =>
     title: 'plot.sh'
   })
 
+/** A stopped job whose next run nobody has confirmed (slice 02), or that was not submitted. */
+export const lastRun = (state: 'intended' | 'not_submitted' | 'unknown'): WorkItem => {
+  const item = outOfMemory({ rev: 2 })
+
+  return {
+    ...item,
+    runs: [
+      run({
+        asked_for: values({ memory: '2G' }),
+        job_id: null,
+        previous: item.runs[0]!.token,
+        state,
+        token: UNSETTLED_TOKEN
+      }),
+      ...item.runs
+    ]
+  }
+}
+
 const folder = { created_at: 1, location: '~/Documents/Athena', path: PATH, project_id: PROJECT }
 
 export interface FakeAthena {
@@ -205,9 +228,11 @@ export interface FakeAthena {
   mainChanged: () => void
   projects: {
     cancel: Mock<(run: { token: string }) => Promise<ProjectRunCancelResult>>
+    candidates: Mock<(run: { token: string }) => Promise<ProjectRunCandidatesResult>>
     log: Mock<(run: { token: string }) => Promise<ProjectRunLogResult>>
     onChanged: Mock<AthenaProjectsApi['onChanged']>
     runs: Mock<AthenaProjectsApi['runs']>
+    settle: Mock<(answer: ProjectRunSettle) => Promise<ProjectRunSettleResult>>
     submit: Mock<(request: ProjectRunSubmit) => Promise<ProjectRunSubmitResult>>
   }
   request: Mock<(method: string, params?: Record<string, unknown>) => Promise<unknown>>
@@ -232,6 +257,7 @@ export function fakeAthena(
     mainChanged: () => listeners.forEach(listener => listener()),
     projects: {
       cancel: vi.fn(async () => ({ status: 'cancelled' as const })),
+      candidates: vi.fn(async () => ({ jobs: [], status: 'ok' as const })),
       log: vi.fn(async () => ({ status: 'ok' as const, text: 'the end of the log', truncated: false })),
       onChanged: vi.fn(listener => {
         listeners.add(listener)
@@ -248,6 +274,20 @@ export function fakeAthena(
           }))
         ) as never
       ),
+      settle: vi.fn(async answer => {
+        const jobId = 'jobId' in answer ? answer.jobId : null
+
+        fake.items = fake.items.map(item => ({
+          ...item,
+          ...(jobId ? { ask: null, fixes: [], status: 'working' } : {}),
+          rev: item.rev + 1,
+          runs: item.runs.map(old =>
+            old.token === answer.token ? { ...old, job_id: jobId, state: jobId ? 'submitted' : 'not_submitted' } : old
+          )
+        }))
+
+        return jobId ? { jobId, status: 'submitted' as const } : { status: 'not_submitted' as const }
+      }),
       submit: vi.fn(async request => {
         fake.items = fake.items.map(item =>
           item.id === request.item

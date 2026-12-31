@@ -46,7 +46,9 @@ const READ_TIMEOUT_MS = 30_000
 const CANCEL_TIMEOUT_MS = 30_000
 const MAX_CHAT_LENGTH = 256
 
-/** The Athena tag's start: a job's comment that begins so was submitted by Athena (hpc-jobs.ts `hpcJobTag`). */
+/**
+ * The Athena tag's start: a job's comment that begins so was submitted by Athena (hpc-jobs.ts `hpcJobTag`), with a run's
+ * token or, before F39 slice 02 and with row F39 off, without. */
 const TAG = 'athena:'
 
 type Cluster = Pick<HpcCluster, 'client' | 'scrubber' | 'signInQuietly'>

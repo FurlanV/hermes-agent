@@ -6,10 +6,13 @@
  * The part at the right follows the ticket: a job that is not over has Cancel job; a result that waits for the user has
  * Done; a stopped job has its fixes (next-run.tsx), or its chat when code knows none. A page that opens has the focus on
  * the title, and what the user did is said aloud.
+ *
+ * While nobody has confirmed whether the last run was submitted (slice 02), the page says so and has no Submit
+ * (unsettled.tsx). The run that is sent from this page is not such a run: its form stays until main answered.
  */
 
 import { useStore } from '@nanostores/react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
@@ -21,7 +24,7 @@ import { requestRoute } from '@/store/recovery-requests'
 
 import { HPC_PAGE_ROUTE, type HpcViewJobOutputFailure, type HpcViewJobOutputResult } from '../../../electron/athena/hpc-view-types'
 import type { ProjectRunValues } from '../../../electron/athena/project-run-types'
-import { $hpcConnection, connectToHpc } from '../managed/hpc-connection'
+import { $hpcConnection, connectToHpc, type HpcConnection } from '../managed/hpc-connection'
 import { HPC_JOB_OUTPUT_FAILURES, HPC_JOBS, HpcJobOutputDialog, openHpcJobChat } from '../managed/hpc-jobs-section'
 import { JobStateMark } from '../managed/job-state-mark'
 
@@ -38,8 +41,9 @@ import {
   useProjectWork,
   WorkRefusal
 } from './store'
+import { cannotAsk, UnsettledRun } from './unsettled'
 import { cancelRefusal, checkHint, submitRefusal, TICKET_TEXT, ticketState } from './words'
-import { activeRun, endedRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
+import { activeRun, endedRun, isUnsettledRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
 const LINK = '-ml-2 text-label text-primary hover:text-primary'
 
@@ -158,31 +162,60 @@ interface SentRun {
   values: ProjectRunValues
 }
 
-function StoppedRun({ item, onSent, run }: { item: WorkItem; onSent: (run: SentRun) => void; run: WorkRun }) {
-  const [refusal, setRefusal] = useState<null | SubmitRefusal>(null)
+type AlreadyRunning = Extract<SubmitRefusal, { status: 'already_running' }>
+
+function StoppedRun({
+  item,
+  onAlready,
+  onRefusal,
+  onSending,
+  onSent,
+  refusal,
+  run
+}: {
+  item: WorkItem
+  /** Another run is not over: the page shows that one. */
+  onAlready: (refusal: AlreadyRunning) => void
+  onRefusal: Dispatch<SetStateAction<null | SubmitRefusal>>
+  /** Until main answered, and the page has the ticket as it is then. */
+  onSending: (sending: boolean) => void
+  onSent: (run: SentRun) => void
+  /** What main said of the last Submit. */
+  refusal: null | SubmitRefusal
+  run: WorkRun
+}) {
   const { state } = useStore($hpcConnection)
   const fixes = usableFixes(item.fixes)
 
   // Once connected there is nothing left to do about "not connected" but to submit.
   useEffect(() => {
     if (state === 'connected') {
-      setRefusal(last => (last && submitRefusal(last).action === 'connect' ? null : last))
+      onRefusal(last => (last && submitRefusal(last).action === 'connect' ? null : last))
     }
-  }, [state])
+  }, [onRefusal, state])
+
+  // It is about this form.
+  useEffect(() => () => onRefusal(null), [onRefusal])
 
   const submit = async (values: ProjectRunValues) => {
-    setRefusal(null)
+    onRefusal(null)
+    onSending(true)
 
     const result = await submitRun({ item: item.id, previous: run.token, project: item.project_id, values })
 
     if (result.status === 'submitted') {
       onSent({ jobId: result.jobId, token: result.token, values })
     } else {
-      setRefusal(result)
+      onRefusal(result)
+    }
+
+    if (result.status === 'already_running') {
+      onAlready(result)
     }
 
     // Refused too: "already running" means that the page is behind.
     await refreshWork(item.project_id).catch(() => undefined)
+    onSending(false)
   }
 
   if (fixes.length === 0) {
@@ -313,27 +346,55 @@ function CancelJob({ onCancelled, run }: { onCancelled: () => void; run: WorkRun
   )
 }
 
+/** Why there is no Submit while nobody has confirmed the run. */
+function unsettledWhy(run: WorkRun, connection: HpcConnection): string {
+  const blocked = cannotAsk(connection)
+
+  return run.state === 'unknown'
+    ? blocked === 'offline'
+      ? TICKET_TEXT.unknownOffline
+      : TICKET_TEXT.unknownWhy
+    : blocked === 'offline'
+      ? TICKET_TEXT.checkingOffline
+      : blocked === 'paused'
+        ? TICKET_TEXT.checkingPaused
+        : TICKET_TEXT.checkingWhy
+}
+
 /** The words over a job that is not over. */
 function runWords(item: WorkItem, run: WorkRun, sent: boolean): string {
-  return run.state === 'unknown' || run.state === 'intended'
-    ? TICKET_TEXT.unsettled
-    : sent
-      ? item.status === 'working'
-        ? TICKET_TEXT.submitted
-        : TICKET_TEXT.submittedOnly
-      : run.state === 'running'
-        ? TICKET_TEXT.runningNow
-        : TICKET_TEXT.queued
+  return sent
+    ? item.status === 'working'
+      ? TICKET_TEXT.submitted
+      : TICKET_TEXT.submittedOnly
+    : run.state === 'running'
+      ? TICKET_TEXT.runningNow
+      : TICKET_TEXT.queued
 }
 
 /** The part at the right. Null when the ticket asks for nothing and nothing runs. */
-function Side({ item }: { item: WorkItem }) {
+function Side({
+  item,
+  onSending,
+  onSent,
+  sending,
+  sent
+}: {
+  item: WorkItem
+  onSending: (sending: boolean) => void
+  onSent: (run: SentRun) => void
+  sending: boolean
+  sent: null | SentRun
+}) {
   const heading = useRef<HTMLHeadingElement>(null)
-  const [sent, setSent] = useState<null | SentRun>(null)
   /** The job that was cancelled on this page: it is not over until Slurm says so. */
   const [cancelled, setCancelled] = useState<null | string>(null)
-  const active = activeRun(item)
+  const [refusal, setRefusal] = useState<null | SubmitRefusal>(null)
+  /** The last Submit was refused for a run that is not over. */
+  const [already, setAlready] = useState<AlreadyRunning | null>(null)
+  const connection = useStore($hpcConnection)
   const ended = endedRun(item)
+  const active = activeRun(item)
 
   // The plugin may be behind main: the job is submitted all the same, and Submit must not come back.
   const ahead: null | WorkRun =
@@ -350,19 +411,43 @@ function Side({ item }: { item: WorkItem }) {
 
   const run = active ?? ahead
   const isSent = run !== null && run.token === sent?.token
+  const unsettled = isUnsettledRun(run)
   const check = !run && item.status === 'needs_you' && item.ask?.kind === 'check'
   const stopped = !run && !check && item.status === 'needs_you' ? ended : null
 
   // The button that had the focus is gone.
   useEffect(() => {
-    if (sent || cancelled) {
+    if (sent || cancelled || already) {
       heading.current?.focus()
     }
-  }, [cancelled, sent])
+  }, [already, cancelled, sent])
+
+  // So is the button of an answer that settled the run.
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      heading.current?.focus()
+    }
+  }, [unsettled])
 
   if (!run && !check && !stopped) {
     return null
   }
+
+  const refusedFor = already && run && !unsettled && already.jobId === run.job_id ? already : null
+  // The last thing that was tried: main found that nothing had been submitted.
+  const notSubmitted = Boolean(stopped) && !sending && !refusal && item.runs[0]?.state === 'not_submitted'
+
+  const words = run
+    ? run.token === cancelled
+      ? TICKET_TEXT.cancelled
+      : unsettled
+        ? unsettledWhy(run, connection)
+        : refusedFor
+          ? submitRefusal(refusedFor).text
+          : runWords(item, run, isSent)
+    : notSubmitted
+      ? TICKET_TEXT.lastNotSubmitted
+      : null
 
   return (
     <section
@@ -374,6 +459,22 @@ function Side({ item }: { item: WorkItem }) {
         {run ? TICKET_TEXT.thisRun : check ? TICKET_TEXT.check : TICKET_TEXT.nextRun}
       </h2>
       {run ? <RunRows run={run} values={runValues(run)} /> : null}
+      {/* Always there, so that what appears in it is read aloud. */}
+      <div className={words ? 'flex flex-wrap items-center justify-between gap-3' : 'sr-only'}>
+        <p className="min-w-0 text-body font-medium" data-testid="athena-ticket-sent" role="status">
+          {words ? (
+            <span className={isSent && run.token !== cancelled ? 'text-(--status-success)' : 'text-(--ui-text-secondary)'}>
+              {isSent && run.token !== cancelled ? (
+                <CheckCircle2 aria-hidden className="mr-1.5 inline size-4 align-text-bottom" />
+              ) : null}
+              {words}
+            </span>
+          ) : null}
+        </p>
+        {run && cancelled !== run.token && (run.state === 'submitted' || run.state === 'running') ? (
+          <CancelJob onCancelled={() => setCancelled(run.token)} run={run} />
+        ) : null}
+      </div>
       {check ? (
         <>
           <p className="text-body text-(--ui-text-secondary)">{checkHint(ended)}</p>
@@ -382,28 +483,44 @@ function Side({ item }: { item: WorkItem }) {
           </div>
         </>
       ) : null}
-      {stopped ? <StoppedRun item={item} key={stopped.token} onSent={setSent} run={stopped} /> : null}
-      {/* Always there, so that what appears in it is read aloud. */}
-      <div className={run ? 'flex flex-wrap items-center justify-between gap-3' : 'sr-only'}>
-        <p className="min-w-0 text-body font-medium" data-testid="athena-ticket-sent" role="status">
-          {run ? (
-            <span className={isSent && run.token !== cancelled ? 'text-(--status-success)' : 'text-(--ui-text-secondary)'}>
-              {isSent && run.token !== cancelled ? (
-                <CheckCircle2 aria-hidden className="mr-1.5 inline size-4 align-text-bottom" />
-              ) : null}
-              {run.token === cancelled ? TICKET_TEXT.cancelled : runWords(item, run, isSent)}
-            </span>
-          ) : null}
-        </p>
-        {run && cancelled !== run.token && (run.state === 'submitted' || run.state === 'running') ? (
-          <CancelJob onCancelled={() => setCancelled(run.token)} run={run} />
-        ) : null}
-      </div>
+      {stopped ? (
+        <StoppedRun
+          item={item}
+          key={stopped.token}
+          onAlready={setAlready}
+          onRefusal={setRefusal}
+          onSending={onSending}
+          onSent={onSent}
+          refusal={refusal}
+          run={stopped}
+        />
+      ) : null}
+      {run && unsettled ? <UnsettledRun onSettled={() => refreshWork(item.project_id).catch(() => undefined)} run={run} /> : null}
     </section>
   )
 }
 
-function Ticket({ item }: { item: WorkItem }) {
+/**
+ * A run is written down before it is sent. The one this page sends is nothing to check: it is not there until main
+ * answered, and then it is as main said.
+ */
+function withoutChecks(item: WorkItem, sending: boolean, sent: null | SentRun): WorkItem {
+  const runs = item.runs.flatMap((run): WorkRun[] =>
+    run.state !== 'intended'
+      ? [run]
+      : sending
+        ? []
+        : [run.token === sent?.token ? { ...run, job_id: sent.jobId, state: 'submitted' } : run]
+  )
+
+  return { ...item, runs }
+}
+
+function Ticket({ item: stored }: { item: WorkItem }) {
+  /** A Submit of this page is on its way. */
+  const [sending, setSending] = useState(false)
+  const [sent, setSent] = useState<null | SentRun>(null)
+  const item = withoutChecks(stored, sending, sent)
   const state = ticketState(item)
   const title = useRef<HTMLHeadingElement>(null)
 
@@ -428,7 +545,7 @@ function Ticket({ item }: { item: WorkItem }) {
       </header>
       <div className="mt-6 grid items-start gap-x-12 gap-y-8 @min-[52rem]/ticket:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <Story item={item} />
-        <Side item={item} />
+        <Side item={item} onSending={setSending} onSent={setSent} sending={sending} sent={sent} />
       </div>
     </>
   )

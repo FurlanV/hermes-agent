@@ -8,7 +8,7 @@
 // - **Ended.** A kept job whose id is no longer in the queue has ended. Its state is the accounting's: one word for
 //   a job, the count of its tasks by state for an array. A job the accounting does not know after a second look is
 //   kept as ended with no state, so it is not looked for again and again. Jobs older than `HPC_WATCH_DAYS` are not
-//   looked for.
+//   looked for, except those of a run that is not over (`active`, F39 slice 02): a ticket waits for how it ended.
 // - **Told.** The end is kept in `hpc-jobs.json` (hpc-jobs.ts), with whether it was told. **Only for a job whose
 //   session had "Let the agent go on when a job ends" ticked** (the session dialog; off by default, kept with the job
 //   as `notify` when it was submitted; a turn nobody asked for costs tokens and is captured), main asks the primary
@@ -57,6 +57,8 @@ export function hpcJobNoticeText(job: Pick<HpcKeptJob, 'ended' | 'id' | 'output'
 }
 
 export interface HpcJobWatchOptions {
+  /** The ids of the jobs of runs that are not over (project-runs.ts): looked for however old they are. */
+  active?: () => ReadonlySet<string>
   athenaDir: string
   cluster: { readonly client: Client | null; readonly paused: boolean }
   /** Whether row F19 is on. */
@@ -140,11 +142,19 @@ export class HpcJobWatch {
     return this.ticking
   }
 
-  /** The kept jobs not known to have ended, submitted in the last `HPC_WATCH_DAYS` days. */
-  private running(): HpcKeptJob[] {
+  /** Whether a job is looked for: one of the last `HPC_WATCH_DAYS` days, or of a run that is not over. */
+  private watched(): (job: HpcKeptJob) => boolean {
     const since = this.now() - HPC_WATCH_DAYS * 86_400_000
+    const active = this.options.active?.()
 
-    return readHpcKeptJobs(this.options.athenaDir).filter(job => !job.ended && Date.parse(job.submittedAt) >= since)
+    return job => Date.parse(job.submittedAt) >= since || active?.has(job.id) === true
+  }
+
+  /** The kept jobs that are looked for and not known to have ended. */
+  private running(): HpcKeptJob[] {
+    const watched = this.watched()
+
+    return readHpcKeptJobs(this.options.athenaDir).filter(job => !job.ended && watched(job))
   }
 
   private async look(): Promise<void> {
@@ -184,10 +194,10 @@ export class HpcJobWatch {
     const at = new Date(this.now()).toISOString()
 
     updateHpcKeptJobs(this.options.athenaDir, jobs => {
-      const since = this.now() - HPC_WATCH_DAYS * 86_400_000
+      const watched = this.watched()
 
       const next = jobs.map(job => {
-        if (job.ended || queued.has(job.id) || Date.parse(job.submittedAt) < since) {
+        if (job.ended || queued.has(job.id) || !watched(job)) {
           return job
         }
 

@@ -4156,7 +4156,7 @@ chat may read (`chat_access`). A later rule about who reads which chat goes ther
 
 ## The Project section (F39)
 
-A project's own work on its page, its stopped jobs first (okf plan `2026-12-30-project-section`; slice 01 is built). Row F39 is off by default. Off, or with a gateway that has no `athena_projects`, the page is the one F18 and F37 have and nothing is asked. The window's code is in `src/athena/projects/`.
+A project's own work on its page, its stopped jobs first (okf plan `2026-12-30-project-section`; slices 01 and 02 are built). Row F39 is off by default. Off, or with a gateway that has no `athena_projects`, the page is the one F18 and F37 have and nothing is asked. The window's code is in `src/athena/projects/`.
 
 **Who decides.** The plugin `athena_projects` of the athena repo keeps the tickets, their questions and the fixes. Main keeps the record of the runs, and submits, cancels and reads logs (`electron/athena/project-run-types.ts`). The window shows both and asks. The user's Submit is the approval, so it sends the values the page showed.
 
@@ -4166,9 +4166,13 @@ A project's own work on its page, its stopped jobs first (okf plan `2026-12-30-p
 
 **A ticket (01).** `ticket.tsx`, at `/folder?id=<project>&item=<ticket>`. `next-run.tsx` has the fixes and the values, with the fields and the rules of the job dialog (`managed/hpc-field.tsx`, `checkHpcJobValues`). What the job reads and writes is "Not known": nothing says which files a job uses. After a Submit that main took, Submit does not come back even while the plugin does not know the job yet. When main gave no answer, the page says that it does not know whether the job was taken, and never that nothing was submitted. Every refusal has its sentence in `words.ts`.
 
+**Never twice (02).** Main writes each submission down as `intended` before anything reaches the HPC, and the one command that runs `sbatch` there leaves a receipt in `~/.athena/runs/<token>` (`electron/athena/hpc-receipt.ts`). When the answer is lost, main looks for the job by its receipt, by the token in its comment and in the accounting (`project-run-lost.ts`): at start, at each connection, and again later. Until it knows, the ticket says "Checking whether this was submitted" and has no Submit. When the HPC cannot say, the run is `unknown` and the user answers in `unsettled.tsx`: it is one of their jobs, or it was not submitted. A run that is over never comes back. A chat's `hpc_submit` uses the same record. The run that a page sends itself is not shown as one to check: `withoutChecks` in `ticket.tsx`.
+
+To see it by hand, start a development build with its overrides file, `ATHENA_DEV_OVERRIDES=1` and `ATHENA_RUN_STOP=before_write`, `after_write`, `before_id` or `after_sbatch`: a submission waits 20 s at that step, which is the time to kill the app (`project-run-dev.ts`). A managed release ignores it. `project-run-drill.test.ts` cuts 200 submits at random moments.
+
 Tests use the tickets in `projects/work-fixture.tsx`, which have the shape of the plugin's own answers.
 
-Slice 01 touches no upstream file.
+Slices 01 and 02 touch no upstream file.
 
 ## Upstream fixes ahead of their release (P23)
 

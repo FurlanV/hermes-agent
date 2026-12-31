@@ -100,6 +100,9 @@ export type SubmitRefusal = Exclude<ProjectRunSubmitResult, Submitted> | NoAnswe
 
 export const isActiveRun = (run: WorkRun): boolean => run.state !== 'ended' && run.state !== 'not_submitted'
 
+/** Whether the HPC took the job is not known (yet): there is no Submit meanwhile. */
+export const isUnsettledRun = (run: null | WorkRun): boolean => run?.state === 'intended' || run?.state === 'unknown'
+
 /** The job that is not over; null when there is none. */
 export const activeRun = (item: WorkItem): null | WorkRun => item.runs.find(isActiveRun) ?? null
 

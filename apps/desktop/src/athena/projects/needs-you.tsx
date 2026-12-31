@@ -10,8 +10,8 @@ import { useLocation, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 
 import { needsYou, useProjectWork } from './store'
-import { NEEDS_YOU_TEXT } from './words'
-import type { WorkItem } from './work-types'
+import { NEEDS_YOU_TEXT, unsettledWords } from './words'
+import { activeRun, isUnsettledRun, type WorkItem } from './work-types'
 
 /** What a ticket's page leaves in the history on the way back: its button here takes the focus. */
 export interface LeftTicket {
@@ -22,6 +22,9 @@ const minutesOf = (item: WorkItem): null | number => item.ask?.minutes ?? item.m
 
 function NeedsYouRow({ item, onOpen }: { item: WorkItem; onOpen: () => void }) {
   const minutes = minutesOf(item)
+  const run = activeRun(item)
+  // Whether its new run was submitted is what the user needs to hear first (slice 02).
+  const words = isUnsettledRun(run) ? unsettledWords(run) : item.happened?.words
   const action = item.ask?.kind === 'check' ? NEEDS_YOU_TEXT.check : NEEDS_YOU_TEXT.see
 
   return (
@@ -32,9 +35,7 @@ function NeedsYouRow({ item, onOpen }: { item: WorkItem; onOpen: () => void }) {
           <span className="shrink-0 text-label text-(--ui-text-tertiary)">{NEEDS_YOU_TEXT.minutes(minutes)}</span>
         ) : null}
       </div>
-      {item.happened ? (
-        <p className="text-body break-words text-(--ui-text-secondary)">{item.happened.words}</p>
-      ) : null}
+      {words ? <p className="text-body break-words text-(--ui-text-secondary)">{words}</p> : null}
       <div className="mt-1">
         <Button
           aria-label={NEEDS_YOU_TEXT.label(action, item.title)}

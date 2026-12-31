@@ -484,7 +484,8 @@ describe('a refused Submit', () => {
 
     await waitFor(() => expect(state().textContent).toContain('Working'))
     expect(button(TICKET_TEXT.cancelJob)).toBeTruthy()
-    expect(said().textContent).toBe(TICKET_TEXT.queued)
+    expect(said().textContent).toMatch(/^Already running since .*\d:\d\d.*, as job 4104\. Nothing more was submitted\.$/)
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: TICKET_TEXT.thisRun }))
   })
 
   test('no answer from main: it does not say that nothing was submitted', async () => {

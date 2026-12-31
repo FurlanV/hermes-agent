@@ -1,0 +1,472 @@
+// Test helper (F39 slices 01 and 02): the whole of main's HPC side as it is installed (hpc-socket.ts), on a login node that
+// runs real commands in a throwaway home (hpc-shell.test-helper.ts) with a small stand-in Slurm on its PATH:
+//
+// - `sbatch` puts a job in the queue with its comment, `scancel` takes it out, and the test says how one ends (`end`);
+// - `restart` kills the app and starts the next one on the same node: the one that was killed reaches nothing more, and
+//   the next one finds its files as they were at that moment.
+//
+// Nothing here leaves 127.0.0.1. POSIX only.
+
+import {
+  appendFileSync,
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
+import { userInfo } from 'node:os'
+import path from 'node:path'
+
+import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest'
+
+import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
+import { AthenaClientConfig } from './client-config'
+import type { HpcSessionField } from './hpc-agent-session-types'
+import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper'
+import type { HpcCluster } from './hpc-cluster'
+import { HPC_JOB_CHANNELS, type HpcJobRequest, hpcJobTexts } from './hpc-job-types'
+import { type HpcJobsTimings, type HpcKeptJob, keepHpcJob } from './hpc-jobs'
+import { saveHpcSession } from './hpc-saved-sessions'
+import {
+  launchShellCluster,
+  realHomeTouched,
+  SHELL_PASSWORD,
+  SHELL_USER,
+  type ShellHarness,
+  startShellHarness
+} from './hpc-shell.test-helper'
+import { installAthenaHpcSocket } from './hpc-socket'
+import { everyModel, readPointer, request } from './hpc-socket.test-helper'
+import { applyMainPolicies } from './main-policy'
+import { setMainPolicySeams } from './policy-seams'
+import type { RunStop } from './project-run-dev'
+import {
+  PROJECT_RUN_CHANNELS,
+  type ProjectRun,
+  type ProjectRunCancelResult,
+  type ProjectRunCandidatesResult,
+  type ProjectRunLogResult,
+  type ProjectRunSettle,
+  type ProjectRunSettleResult,
+  type ProjectRunSubmitResult,
+  type ProjectRunView
+} from './project-run-types'
+import { type ProjectRunTimings, readProjectRuns } from './project-runs'
+
+export const posix = process.platform !== 'win32'
+export const ME = userInfo().username
+export const S = '\u001f'
+export const DAY = 86_400_000
+export const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
+
+/**
+ * `sbatch`: each call is a block of `sbatch.log`, the folder it ran in and its arguments. A job of 999 GB is refused by
+ * `--test-only`; `sbatch.fail` makes the real one fail, `sbatch.odd` makes it say no id, and `sbatch.slow` makes it slow.
+ * `sbatch.timeout`: the job is in the queue, and `sbatch` says that Slurm did not answer in time. `sbatch.dies` ends the
+ * shell that called it, with nothing it could write down any more, once the job is in the queue; with `before` in the
+ * file, before that.
+ */
+export const SBATCH = String.raw`#!/bin/bash
+{ echo "--- $PWD"; printf '%s\n' "$@"; } >> "$HOME/sbatch.log"
+comment='(null)'
+for a in "$@"; do case $a in --test-only) test=1 ;; --mem=999G) big=1 ;; --comment=*) comment=${"$"}{a#--comment=} ;; esac; done
+if [ -n "$big" ]; then echo "sbatch: error: Memory specification can not be satisfied" >&2; exit 1; fi
+[ -n "$test" ] && exit 0
+[ -e "$HOME/sbatch.slow" ] && sleep 1
+if [ -e "$HOME/sbatch.fail" ]; then echo "sbatch: error: Invalid account" >&2; exit 1; fi
+if [ -e "$HOME/sbatch.odd" ]; then echo "submitted, I think"; exit 0; fi
+if grep -qs before "$HOME/sbatch.dies"; then kill -9 "$PPID"; exit 1; fi
+until mkdir "$HOME/sbatch.lock" 2>/dev/null; do sleep 0.01; done
+n=$(( $(cat "$HOME/sbatch.n" 2>/dev/null || echo 1000) + 1 ))
+echo "$n" > "$HOME/sbatch.n"; rmdir "$HOME/sbatch.lock"; pwd -P > "$HOME/workdir.$n"
+S=$(printf '\037')
+echo "$n$S$n$S$(id -un)$S""PENDING$S""short$S""0:00$S""1:00:00$S""1$S""1G$S(None)$S$comment$S""lab_a$S""1$S""job" >> "$HOME/squeue.txt"
+if [ -e "$HOME/sbatch.dies" ]; then kill -9 "$PPID"; exit 1; fi
+if [ -e "$HOME/sbatch.timeout" ]; then
+  echo "sbatch: error: Batch job submission failed: Socket timed out on send/recv operation" >&2; exit 1
+fi
+echo "$n"
+`
+
+/**
+ * `squeue`: the lines of `squeue.txt`, filtered by `-u` and `-j`; without the account and the nodes unless asked; the id
+ * and the comment alone when only they are. It does not answer while `squeue.down` is there.
+ */
+export const SQUEUE = String.raw`#!/bin/bash
+echo "squeue $*" >> "$HOME/slurm.log"
+[ -e "$HOME/squeue.down" ] && exit 1
+u=; j=; f=
+while [ $# -gt 0 ]; do case $1 in -u) u=$2; shift ;; -j) j=$2; shift ;; -o) f=$2; shift ;; esac; shift; done
+[ -f "$HOME/squeue.txt" ] || exit 0
+awk -F "$(printf '\037')" -v OFS="$(printf '\037')" -v u="$u" -v j="$j" -v f="$f" '
+  (u != "" && $3 != u) || (j != "" && $1 != j) { next }
+  f == "%u" { print $3; next }
+  f ~ /^%i.%k$/ { print $2, $11; next }
+  f !~ /%a/ { print $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $14; next }
+  { print }' "$HOME/squeue.txt"
+`
+
+/**
+ * `sacct`: the lines of `sacct.txt`, a job's steps with it, as `squeue` above. `--helpformat` says the fields of
+ * `sacct.fields`; the comments and the submit lines are the file `sacct.lines`. It does not answer while `sacct.down` is
+ * there.
+ */
+export const SACCT = String.raw`#!/bin/bash
+echo "sacct $*" >> "$HOME/slurm.log"
+[ -e "$HOME/sacct.down" ] && exit 1
+if [ "$1" = --helpformat ]; then echo "JobID User State"; cat "$HOME/sacct.fields" 2>/dev/null; exit 0; fi
+j=; o=
+while [ $# -gt 0 ]; do case $1 in -u|-S) shift ;; -j) j=$2; shift ;; -o) o=$2; shift ;; esac; shift; done
+case $o in JobID | JobID,Comment* | JobID,SubmitLine) cat "$HOME/sacct.lines" 2>/dev/null; exit 0 ;; esac
+[ -f "$HOME/sacct.txt" ] || exit 0
+awk -F "$(printf '\037')" -v OFS="$(printf '\037')" -v j=",$j," -v o="$o" '
+  { id = $1; sub(/[._].*/, "", id) }
+  j != ",," && index(j, "," id ",") == 0 { next }
+  o == "User,State" { print $2, $3; next }
+  o !~ /Account/ { print $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $16; next }
+  { print }' "$HOME/sacct.txt"
+`
+
+export const SCANCEL = String.raw`#!/bin/bash
+echo "scancel $*" >> "$HOME/slurm.log"
+for id; do :; done
+grep -v "^$id$(printf '\037')" "$HOME/squeue.txt" > "$HOME/squeue.new"; mv "$HOME/squeue.new" "$HOME/squeue.txt"
+`
+
+/** `scontrol show job -o <id>`: where the job runs, which `sbatch` wrote down, and its output there. */
+export const SCONTROL = String.raw`#!/bin/bash
+d=$(cat "$HOME/workdir.$4") || exit 1
+echo "JobId=$4 JobName=job WorkDir=$d StdErr=$d/slurm-$4.out StdIn=/dev/null StdOut=$d/slurm-$4.out Power="
+`
+
+const closers: (() => unknown)[] = []
+
+/** Closes what a test started, and checks that no test wrote into the real home. */
+export function runsHooks(): void {
+  let touchedBefore = false
+
+  beforeAll(() => {
+    touchedBefore = realHomeTouched()
+  })
+
+  afterEach(async () => {
+    for (const close of closers.splice(0).reverse()) {
+      await close()
+    }
+
+    setMainPolicySeams(null)
+  })
+
+  afterAll(() => {
+    expect(realHomeTouched()).toBe(touchedBefore)
+  })
+}
+
+/** A login node with the stand-in Slurm. */
+export async function node(signedIn = true): Promise<ShellHarness> {
+  const h = await startShellHarness({ profile: 'export PATH="$HOME/bin:$PATH"\n' })
+
+  closers.push(() => h.close())
+  mkdirSync(path.join(h.clusterHome, 'bin'))
+
+  for (const [name, text] of Object.entries({ sacct: SACCT, sbatch: SBATCH, scancel: SCANCEL, scontrol: SCONTROL, squeue: SQUEUE })) {
+    writeFileSync(path.join(h.clusterHome, 'bin', name), text)
+    chmodSync(path.join(h.clusterHome, 'bin', name), 0o755)
+  }
+
+  if (signedIn) {
+    h.setUp()
+  } else {
+    // Set up, with nothing to sign in with.
+    h.cluster.save({ projectFolder: h.project, username: SHELL_USER })
+  }
+
+  return h
+}
+
+export const flag = (h: ShellHarness, name: string, on = true): void =>
+  on ? writeFileSync(path.join(h.clusterHome, name), '') : rmSync(path.join(h.clusterHome, name))
+
+/** The jobs `sbatch` was asked for, without those of `--test-only`. */
+export function submissions(h: ShellHarness): { args: string[]; folder: string }[] {
+  const file = path.join(h.clusterHome, 'sbatch.log')
+
+  return (existsSync(file) ? readFileSync(file, 'utf8') : '')
+    .split('--- ')
+    .filter(Boolean)
+    .map(block => {
+      const [folder = '', ...args] = block.trimEnd().split('\n')
+
+      return { args, folder }
+    })
+    .filter(({ args }) => !args.includes('--test-only'))
+}
+
+export const slurmCalls = (h: ShellHarness, program: string): string[] => {
+  const file = path.join(h.clusterHome, 'slurm.log')
+
+  return (existsSync(file) ? readFileSync(file, 'utf8').split('\n') : []).filter(line => line.startsWith(program))
+}
+
+export const queueFile = (h: ShellHarness) => path.join(h.clusterHome, 'squeue.txt')
+
+/** The job starts. */
+export const start = (h: ShellHarness, id: string): void =>
+  writeFileSync(
+    queueFile(h),
+    readFileSync(queueFile(h), 'utf8')
+      .split('\n')
+      .map(line => (line.startsWith(`${id}${S}`) ? line.replace('PENDING', 'RUNNING') : line))
+      .join('\n')
+  )
+
+/** The job leaves the queue, and the accounting says how. */
+export function end(h: ShellHarness, id: string, state: string, used: { elapsed?: string; exit?: string; memory?: string } = {}): void {
+  const line = (job: string, user: string, memory: string) =>
+    [job, user, state, used.exit ?? '0:0', used.elapsed ?? '00:04:00', '01:00:00', '1', '1G', memory, '00:03:00', 'short', 'a', 'b', 'lab_a', '1', 'job']
+      .join(S)
+      .concat('\n')
+
+  writeFileSync(
+    queueFile(h),
+    readFileSync(queueFile(h), 'utf8')
+      .split('\n')
+      .filter(entry => !entry.startsWith(`${id}${S}`))
+      .join('\n')
+  )
+  appendFileSync(path.join(h.clusterHome, 'sacct.txt'), line(id, ME, '') + line(`${id}.batch`, '', used.memory ?? '900M'))
+}
+
+/** One start of the app: its files, and its connection to the node. */
+export interface Launch {
+  athenaDir: string
+  cluster: HpcCluster
+}
+
+export interface Setup {
+  denied?: string[]
+  features?: Record<string, 'off' | 'on'>
+  jobTimings?: Partial<HpcJobsTimings>
+  /** The start of the app (default: the harness's own). */
+  launch?: Launch
+  /** How often the watch of the jobs looks (default: every 100 ms). */
+  paceMs?: number
+  runStop?: RunStop
+  runTimings?: Partial<ProjectRunTimings>
+  signedIn?: boolean
+}
+
+/** Main's HPC pieces as they are installed, with rows F19, F20 and F39 on, and a window. */
+export async function main(h: ShellHarness, setup: Setup = {}) {
+  const { athenaDir, cluster } = setup.launch ?? h
+  const window = fakeAthenaWindow()
+  const quit: (() => void)[] = []
+  let features: Record<string, string> = { F19: 'on', F20: 'on', F39: 'on', ...setup.features }
+  let denied = setup.denied ?? []
+
+  const config = () => ({
+    ...bundled,
+    features: { ...(bundled.features as object), ...features },
+    hpc: { denied_paths: denied, login_host: '127.0.0.1', login_port: h.node.port },
+    managed: { ...(bundled.managed as object), features: 'enforce' }
+  })
+
+  const source = new AthenaClientConfig({ athenaDir, bundledDefault: config() })
+  const snapshot = () => ({ ...source.snapshot(), config: config() })
+
+  applyMainPolicies(snapshot())
+
+  const server = installAthenaHpcSocket({
+    allWindows: window.allWindows,
+    app: { on: (_event, listener) => quit.push(listener) },
+    athenaDir,
+    clientConfig: () => ({ snapshot }),
+    cluster,
+    ipcMain: window.ipcMain,
+    jobTimings: setup.jobTimings,
+    log: line => h.log.push(line),
+    modelAllowed: everyModel,
+    runStop: setup.runStop,
+    runTimings: setup.runTimings,
+    timings: { handshakeMs: 500, pingMs: 20 },
+    watchTimings: { paceMs: setup.paceMs ?? 100 }
+  })
+
+  closers.push(() => quit.forEach(listener => listener()))
+
+  if (features.F19 === 'on') {
+    await vi.waitFor(() => expect(server.listening).toBe(true))
+  }
+
+  const invoke = (channel: string, payload?: unknown, event?: unknown) => window.invoke(channel, payload, event)
+
+  return {
+    athenaDir,
+    candidates: (token: string) =>
+      invoke(PROJECT_RUN_CHANNELS.candidates, { token }) as Promise<ProjectRunCandidatesResult>,
+    cancel: (payload: unknown) => invoke(PROJECT_RUN_CHANNELS.cancel, payload) as Promise<ProjectRunCancelResult>,
+    /** How often main told the window that the record changed. */
+    changes: () => window.sent.filter(message => message.channel === PROJECT_RUN_CHANNELS.changed).length,
+    /** Accept a session in a chat, as the user does. */
+    chat: (chat: string, changes: Partial<Record<HpcSessionField, null | string>> = {}) =>
+      acceptSession(readPointer(athenaDir), window, { account: 'lab_a', chat }, changes),
+    /** The agent submits a job in a chat, and the user presses Submit in its dialog. */
+    chatJob: async (chat: string, script: string, values: Record<string, unknown> = {}): Promise<string> => {
+      const job = { memory: '1G', reason: 'A small test.', script, time: '1:00:00', ...values }
+      const asked = request(readPointer(athenaDir), 'submit', { chat, ...job })
+
+      const shown = await vi.waitFor(
+        () => {
+          const [open] = invoke(HPC_JOB_CHANNELS.pending) as HpcJobRequest[]
+
+          expect(open).toBeDefined()
+
+          return open!
+        },
+        { timeout: 15_000 }
+      )
+
+      invoke(HPC_JOB_CHANNELS.answer, { action: 'submit', id: shown.id, values: hpcJobTexts(shown.values) })
+
+      return ((await asked).result?.result as { job_id: string }).job_id
+    },
+    deny: (folder: string) => {
+      denied = [folder]
+    },
+    invoke,
+    cluster,
+    log: (payload: unknown) => invoke(PROJECT_RUN_CHANNELS.log, payload) as Promise<ProjectRunLogResult>,
+    rows: (next: Record<string, 'off' | 'on'>) => {
+      features = { ...features, ...next }
+      applyMainPolicies(snapshot())
+    },
+    /** The app quits. */
+    quit: () => quit.forEach(listener => listener()),
+    runs: () => invoke(PROJECT_RUN_CHANNELS.runs) as ProjectRunView[],
+    settle: (answer: ProjectRunSettle | unknown) =>
+      invoke(PROJECT_RUN_CHANNELS.settle, answer) as Promise<ProjectRunSettleResult>,
+    submit: (previous: string, values: Record<string, unknown> = {}, more: Record<string, unknown> = {}) =>
+      invoke(PROJECT_RUN_CHANNELS.submit, {
+        item: 'w_00000001',
+        previous,
+        project: 'p_00000001',
+        values,
+        ...more
+      }) as Promise<ProjectRunSubmitResult>,
+    /** Wait until the run of a job is in this state. */
+    until: (jobId: string, state: ProjectRun['state']) =>
+      vi.waitFor(
+        () => {
+          const run = readProjectRuns(athenaDir).find(known => known.jobId === jobId)
+
+          expect(run?.state).toBe(state)
+
+          return run!
+        },
+        { timeout: 15_000 }
+      ),
+    window
+  }
+}
+
+export type App = Awaited<ReturnType<typeof main>>
+
+/** Kill the app: nothing of it is written, sent or asked any more. Answers its files as they were. */
+export function kill(h: ShellHarness, app: App): string {
+  const athenaDir = path.join(mkdtempSync(path.join(h.home, 'next-')), 'athena')
+
+  mkdirSync(athenaDir)
+
+  for (const name of readdirSync(app.athenaDir)) {
+    const file = path.join(app.athenaDir, name)
+
+    if (name.endsWith('.json') && name !== 'hpc-socket.json' && statSync(file).isFile()) {
+      copyFileSync(file, path.join(athenaDir, name))
+    }
+  }
+
+  // What the test's process still runs of it finds no connection, and waits for one for ever.
+  Object.defineProperty(app.cluster, 'client', { value: null })
+  app.cluster.signInQuietly = () => new Promise(() => {})
+  app.cluster.stop()
+  h.node.drop()
+  app.quit()
+
+  return athenaDir
+}
+
+/** The next start of the app on the files the last one left; signed in unless `signedIn: false`. */
+export async function restart(h: ShellHarness, app: App, setup: Setup = {}): Promise<App> {
+  const athenaDir = kill(h, app)
+  const { cluster, sessions } = launchShellCluster({ athenaDir, log: h.log, node: h.node })
+
+  closers.push(() => cluster.stop())
+
+  const next = await main(h, { ...setup, launch: { athenaDir, cluster } })
+
+  if (setup.signedIn !== false) {
+    sessions.signIn.enter(SHELL_USER, SHELL_PASSWORD)
+    expect(await cluster.signInQuietly()).toBeNull()
+  }
+
+  return next
+}
+
+/** A job script in the project folder; answers its path as the cluster resolves it. */
+export function script(h: ShellHarness, name = 'job.sh', text = '#!/bin/bash\n#SBATCH --mem=100M\n./align.sh\n'): string {
+  const file = path.join(h.project, name)
+
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, text)
+
+  return realpathSync(file)
+}
+
+/** A job an older Athena kept, which ended. */
+export function kept(h: ShellHarness, id: string, more: Partial<HpcKeptJob> = {}): void {
+  keepHpcJob(h.athenaDir, {
+    asked: true,
+    chat: 'a'.repeat(32),
+    ended: { at: new Date().toISOString(), exitCode: '0:125', state: 'OUT_OF_MEMORY' },
+    id,
+    output: null,
+    script: path.join(realpathSync(h.project), 'job.sh'),
+    session: 'chat-1',
+    submittedAt: new Date().toISOString(),
+    told: true,
+    values: { account: 'lab_a', cpus_per_task: 1, gpus: 0, memory: '1G', partition: null, tasks: 1, time: '01:00:00' },
+    ...more
+  })
+}
+
+/** The session the user last accepted in the project folder. */
+export const saved = (h: ShellHarness, more: { environmentSetup?: string; workingDirectory?: string; writeFolders?: string[] } = {}) =>
+  saveHpcSession(h.athenaDir, {
+    account: 'lab_a',
+    environmentSetup: '',
+    partition: null,
+    workingDirectory: h.project,
+    writeFolders: [],
+    ...more
+  })
+
+/** Main with one job of before that ran out of memory, its script there and a saved session for it. */
+export async function stopped(setup: Setup = {}) {
+  const h = await node(setup.signedIn)
+  const file = script(h)
+
+  kept(h, '900')
+  saved(h)
+
+  const app = await main(h, setup)
+
+  return { app, file, h, token: setup.features?.F39 === 'off' ? '' : app.runs()[0]!.token }
+}
+

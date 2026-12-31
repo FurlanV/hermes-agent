@@ -13,6 +13,9 @@
 //   `sacct`): cancelling `1234` cancels every task of it.
 // - Text from the cluster (a job's name, a pending reason, an output path) is the user's data: it passes the
 //   password scrubber (hpc-scrub.ts) where it leaves main, and is cut to a length here.
+// - **A job by the token of its run** (F39 slice 02, `findHpcJobsByToken`): the token is in the job's comment. The queue
+//   has the comment; the accounting may keep it, or the line the job was submitted with, or neither, so it is asked
+//   which of the two fields it knows.
 
 import { randomBytes } from 'node:crypto'
 
@@ -111,7 +114,7 @@ export interface HpcJobsAsk {
 const field = (value: string | undefined): string => (value ?? '').trim().slice(0, MAX_FIELD)
 
 /** The lines a run printed under its mark, without the mark. */
-function marked(result: HpcExecResult, mark: string): string[] {
+export function marked(result: HpcExecResult, mark: string): string[] {
   return result.stdout
     .split('\n')
     .map(line => line.replace(/\r$/, ''))
@@ -124,7 +127,7 @@ function marked(result: HpcExecResult, mark: string): string[] {
  * travels as base64, as the shell's driver does (hpc-shell-driver.ts): no quoting rule of the user's login shell
  * (bash, zsh or tcsh) can change it.
  */
-async function runScript(
+export async function runScript(
   client: Client,
   script: string,
   args: readonly string[],
@@ -337,6 +340,62 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
       : null
 
   return { accounting: accounted, queue, user }
+}
+
+/** The jobs of the runs that were asked for, by the token of the run. Null: that part of Slurm did not answer. */
+export interface HpcTokenJobs {
+  accounting: null | ReadonlyMap<string, string>
+  queue: null | ReadonlyMap<string, string>
+}
+
+/**
+ * The signed-in user's jobs whose comment or submit line has one of these tokens (16 hex characters each), in the queue
+ * and in the accounting of the last `days` days. For an array it is the array's id.
+ */
+export async function findHpcJobsByToken(
+  client: Client,
+  tokens: readonly string[],
+  ask: { days: number; timeoutMs: number }
+): Promise<HpcQueueFailure | HpcTokenJobs> {
+  const mark = `athena-${randomBytes(8).toString('hex')}`
+
+  const script = [
+    `S=$(printf '\\037')`,
+    `me=$(id -un) || exit 0`,
+    `echo ${mark}:me`,
+    `w=$1; shift`,
+    `each() { for t; do printf '%s\\n' "$rows" | grep -F -- "$t" | sed "s/^/${mark}:$from:$t:/"; done; }`,
+    `if rows=$(squeue -h -u "$me" -o "%i$S%k" 2>/dev/null); then from=q; echo ${mark}:queue:up; each "$@"; fi`,
+    `known=$(sacct --helpformat 2>/dev/null); fields=JobID`,
+    `for f in Comment SubmitLine; do case $known in *"$f"*) fields=$fields,$f ;; esac; done`,
+    `if rows=$(sacct -n -X -P --delimiter="$S" -u "$me" -S "$w" -o "$fields" 2>/dev/null); then`,
+    `  from=a; echo ${mark}:acct:up; each "$@"; fi`
+  ].join('\n')
+
+  const result = await runScript(client, script, [`now-${Math.round(ask.days)}days`, ...tokens], ask.timeoutMs)
+
+  if (!result) {
+    return 'unreachable'
+  }
+
+  const lines = marked(result, mark)
+
+  if (!lines.includes('me') || result.timedOut) {
+    return 'failed'
+  }
+
+  const found = (from: 'a' | 'q'): ReadonlyMap<string, string> =>
+    new Map(
+      lines
+        .map(line => new RegExp(`^${from}:([0-9a-f]+):([1-9]\\d*)(?:_[^${SEP}]*)?${SEP}`).exec(line))
+        .filter(match => match !== null)
+        .map(match => [match[1]!, match[2]!])
+    )
+
+  return {
+    accounting: lines.includes('acct:up') ? found('a') : null,
+    queue: lines.includes('queue:up') ? found('q') : null
+  }
 }
 
 /** How one cancel went. */

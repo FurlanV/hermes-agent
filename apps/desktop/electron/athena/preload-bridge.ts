@@ -76,6 +76,8 @@ const HPC_VIEW_EDIT = 'athena:hpc:view:edit'
 const PROJECT_RUN_SUBMIT = 'athena:projects:run-submit'
 const PROJECT_RUN_CANCEL = 'athena:projects:run-cancel'
 const PROJECT_RUN_LOG = 'athena:projects:run-log'
+const PROJECT_RUN_CANDIDATES = 'athena:projects:run-candidates'
+const PROJECT_RUN_SETTLE = 'athena:projects:run-settle'
 const PROJECT_RUNS = 'athena:projects:runs'
 const PROJECT_RUNS_CHANGED = 'athena:projects:changed'
 // Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
@@ -413,6 +415,15 @@ export function exposeAthenaBridge(): void {
         }),
       cancel: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_CANCEL, { token: String(run?.token) }),
       log: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_LOG, { token: String(run?.token) }),
+      // Slice 02: a run main cannot say was submitted: the jobs it may be, and the user's word on it.
+      candidates: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_CANDIDATES, { token: String(run?.token) }),
+      settle: (answer: { jobId?: string; notSubmitted?: boolean; token: string }) =>
+        ipcRenderer.invoke(
+          PROJECT_RUN_SETTLE,
+          answer?.notSubmitted === true
+            ? { notSubmitted: true, token: String(answer.token) }
+            : { jobId: String(answer?.jobId), token: String(answer?.token) }
+        ),
       runs: () => ipcRenderer.invoke(PROJECT_RUNS),
       onChanged: (callback: () => void) => {
         const listener = () => callback()

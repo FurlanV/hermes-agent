@@ -81,7 +81,8 @@ import { hpcTransferOp } from './hpc-transfer'
 import { hpcViewChannel, hpcViewOn, installAthenaHpcView } from './hpc-view'
 import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 import { onMainPoliciesChanged } from './main-policy'
-import { installAthenaProjectRuns } from './project-runs'
+import { type RunStop, runStopFromEnv } from './project-run-dev'
+import { installAthenaProjectRuns, type ProjectRunTimings } from './project-runs'
 
 export interface HpcSocketTimings {
   /** How long a connection has to send a request that proves itself. */
@@ -564,6 +565,10 @@ export interface InstallHpcSocketOptions {
   primaryWindow?: () => null | Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
   /** The watch of Athena's jobs: its pace and waits (tests). */
   watchTimings?: Pick<HpcJobWatchOptions, 'paceMs' | 'readTimeoutMs'>
+  /** The waits of the look for runs whose answer was lost (tests). */
+  runTimings?: Partial<ProjectRunTimings>
+  /** Where a submission waits (tests; default: where the development switch says, project-run-dev.ts). */
+  runStop?: RunStop
   /** How long a notice's delivery may take (tests). */
   noticeTimeoutMs?: number
   timings?: Partial<HpcSocketTimings>
@@ -682,8 +687,20 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     deniedPaths,
     ipcMain: options.ipcMain,
     log: options.log,
-    // Every job is in the record of the projects' runs too, while row F39 is on (project-runs.ts).
-    onSubmitted: submitted => runs.submitted(submitted),
+    // Every job is in the record of the projects' runs too, while row F39 is on (project-runs.ts), and is written down
+    // there before it reaches the cluster.
+    runs: {
+      begin: start => runs.begin(start),
+      keeps: ticket => runs.keeps(ticket),
+      lost: (token, ms) => runs.lost(token, ms),
+      notSubmitted: token => runs.notSubmitted(token),
+      over: token => runs.over(token),
+      repeated: job => runs.repeated(job),
+      submitted: submitted => runs.submitted(submitted),
+      unsettled: () => runs.unsettled()
+    },
+    runStop:
+      options.runStop ?? runStopFromEnv(process.env, () => options.clientConfig()?.snapshot() ?? null, options.log),
     sessions,
     // A workflow run's command (slice 28) passes the deny list as an hpc_run command does, with the workflow
     // managers let through; a refusal is recorded the same way.
@@ -717,6 +734,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     : undefined
 
   const watch = new HpcJobWatch({
+    active: () => runs.activeJobs(),
     athenaDir: options.athenaDir,
     cluster: options.cluster,
     deliver,
@@ -759,8 +777,20 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         void watch.tick()
       }
     },
-    sessions
+    sessions,
+    timings: options.runTimings
   })
+
+  // Each time the connection is up (F39 slice 02): what became of a run whose answer was lost, and of the jobs that went
+  // on while the laptop was closed. Nothing is asked while row F39 is off, or without the row the socket is behind.
+  const connected = () => {
+    if (enabled() && runs.on()) {
+      void runs.look()
+      void watch.tick()
+    }
+  }
+
+  const disconnect = options.cluster.onConnected(connected)
 
   // A session the user ended in the window (F20 slice 08): the chat's next request that needs one says so, once.
   const toldEnded = (op: HpcSocketOp) => hpcToldEnded(op, sessions, options.athenaDir)
@@ -920,6 +950,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       shell.stop()
       sessions.closeDialogs()
       jobs.closeDialogs()
+    } else {
+      connected()
     }
   })
 
@@ -943,6 +975,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // A config that arrives while the app is quitting must not open the socket again.
   const quit = () => {
     unsubscribe()
+    disconnect()
     runs.close()
     unpause()
     server.stop()

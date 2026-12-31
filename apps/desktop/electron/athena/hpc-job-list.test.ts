@@ -19,7 +19,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
-import { hpcAthenaJobs, hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
+import { athenaQueued, hpcAthenaJobs, hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
 import type { HpcJobNoticeOutcome } from './hpc-job-types'
 import { hpcEndState, HpcJobWatch } from './hpc-job-watch'
 import { HPC_JOBS_FILE, hpcJobTag, type HpcKeptJob, keepHpcJob, readHpcKeptJobs } from './hpc-jobs'
@@ -373,6 +373,16 @@ describe.skipIf(!posix)('`cancel` and `cancel_ask` (slice 29)', () => {
     // From memory: the cluster is not asked.
     expect(slurmLog(h)).toEqual([])
   })
+})
+
+test('a queued job is Athena`s by its kept id or by its tag, with a run`s token or without', () => {
+  const key = 'c'.repeat(64)
+  const is = (jobId: string, comment: string) => athenaQueued({ comment, jobId }, new Set(['1001']))
+
+  expect(is('1001', '')).toBe(true)
+  expect(is('1002', hpcJobTag(key))).toBe(true)
+  expect(is('1003', hpcJobTag(key, 'ab'.repeat(8)))).toBe(true)
+  expect(is('1004', 'my own words')).toBe(false)
 })
 
 describe.skipIf(!posix)('"Cancel all Athena jobs" (slice 30)', () => {
