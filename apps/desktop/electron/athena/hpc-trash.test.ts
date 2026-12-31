@@ -49,7 +49,7 @@ import {
   startShellHarness
 } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
-import { everyModel, readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, PLUGIN_MODEL_ALLOWED, readPointer, request } from './hpc-socket.test-helper'
 import { hpcTrash, hpcTrashFolders } from './hpc-trash'
 import { applyMainPolicies } from './main-policy'
 import { installIpcPolicyGuard, setMainPolicySeams } from './policy-seams'
@@ -1022,7 +1022,7 @@ describe.skipIf(!posix || !realPlugin)('the trash with the real athena_hpc plugi
           '-I',
           '-B',
           '-c',
-          `import json, sys; sys.path.insert(0, sys.argv[1]); from athena_hpc import tools; ${code}`,
+          `import json, sys; sys.path.insert(0, sys.argv[1]); from athena_hpc import tools; ${PLUGIN_MODEL_ALLOWED.join('; ')}; ${code}`,
           pluginSource,
           ...args
         ],
@@ -1104,7 +1104,7 @@ describe.skipIf(!posix || !realPlugin)('the trash with the real athena_hpc plugi
     const hook = (tool: string, args: Record<string, unknown>) =>
       python(
         h,
-        'print(json.dumps({"answer": tools.pre_tool_call(tool_name=sys.argv[2], args=json.loads(sys.argv[3]), session_id="chat-1")}))',
+        'print(json.dumps({"answer": tools.pre_tool_call(api_request_id="r1", tool_name=sys.argv[2], args=json.loads(sys.argv[3]), session_id="chat-1")}))',
         tool,
         JSON.stringify(args)
       )

@@ -32,7 +32,7 @@ import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper
 import { realHomeTouched, SHELL_USER, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HpcSocketError } from './hpc-socket-types'
-import { everyModel, readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, PLUGIN_MODEL_ALLOWED, readPointer, request } from './hpc-socket.test-helper'
 import {
   HPC_TRANSFER_MAX_BYTES,
   HPC_TRANSFER_REFUSALS,
@@ -706,6 +706,7 @@ describe.skipIf(!posix)('`transfer` on the socket in main', () => {
               'import json, sys',
               'sys.path.insert(0, sys.argv[1])',
               'from athena_hpc import tools',
+              ...PLUGIN_MODEL_ALLOWED,
               'args, folder = json.loads(sys.argv[2]), json.loads(sys.argv[3])',
               'tools.chat_folder = lambda task_id=None, session_id=None: folder',
               `print(json.dumps(${code}))`
@@ -727,7 +728,7 @@ describe.skipIf(!posix)('`transfer` on the socket in main', () => {
     const hook = (h: ShellHarness, args: Record<string, unknown>) =>
       python(
         h,
-        'tools.pre_tool_call(tool_name="hpc_transfer", args=args, session_id="chat-1")',
+        'tools.pre_tool_call(api_request_id="r1", tool_name="hpc_transfer", args=args, session_id="chat-1")',
         args,
         null
       ) as Promise<null | {

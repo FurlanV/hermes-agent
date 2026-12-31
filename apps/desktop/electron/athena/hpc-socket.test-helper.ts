@@ -158,3 +158,14 @@ export async function request(
  * requests with no route. `hpc-model-route.test.ts` tests the check itself.
  */
 export const everyModel = (): boolean => true
+
+/** For a test that runs the real athena_hpc plugin: Python statements (after `from athena_hpc import tools`) that list
+ *  one model as allowed and say that request `r1` went to it. Pass `api_request_id="r1"` to `tools.pre_tool_call`: a
+ *  call whose request is not known is refused (F26). */
+export const PLUGIN_MODEL_ALLOWED = [
+  'home = tools.resolve_hermes_home()',
+  'listed = {"id": "m", "kind": "gateway", "model": "m", "base_url": "http://gateway.test/v1"}',
+  '(home / "athena").mkdir(parents=True, exist_ok=True)',
+  '(home / "athena" / "hpc-models.json").write_text(json.dumps({"models": [listed]}))',
+  'tools.gate_for(home).record(api_request_id="r1", base_url=listed["base_url"], model="m", session_id="chat-1")'
+]
