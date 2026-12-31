@@ -2,6 +2,9 @@
  * F24: a project's row in the three-section panel, which opens in place. Hermes draws the row
  * (`projects/overview-row.tsx`); this has what it says: how many chats the project lists when it is fully shown, and,
  * while it is closed, that a job failed in one of them (F37 slice 22: a running job is not told here).
+ *
+ * With the tabs of a project's page (F39 slice 03) the row of a project that has a page does not open in place: the
+ * chats are on a tab, and the row says in one line what the project is at (`useProjectRow`).
  */
 
 import { useStore } from '@nanostores/react'
@@ -14,16 +17,21 @@ import { SidebarRowLeadGlyph } from '@/app/chat/sidebar/chrome'
 import { sessionBucketId, type SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-groups'
 import { Tip } from '@/components/ui/tooltip'
 import type { SessionInfo } from '@/hermes'
+import { useStoreSelector } from '@/lib/use-session-slice'
+import { cn } from '@/lib/utils'
 import { $sidebarRowMeta } from '@/store/layout'
 import { $projects } from '@/store/projects'
 import { $sessions } from '@/store/session'
 import { $removedSessionIds } from '@/store/session-removal'
 
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
+import { $managedFolders, $managedFoldersKnown } from '../folders/store'
 import { useAthenaLook } from '../look/look'
 import { PANEL_ICON_STROKE } from '../look/nav'
 import type { ChatJobs } from '../managed/job-attention'
 import { $jobsByChat } from '../managed/job-attention-store'
+import { $projectTabsOn } from '../projects/gate'
+import { $projectOfOpenChat, $rowLines, type RowLine } from '../projects/row-line'
 
 import { idsOf } from './chats'
 import { PANEL_TEXT } from './text'
@@ -68,6 +76,44 @@ export const PanelProjectsContext = createContext<null | ReadonlyMap<string, Pan
 
 /** What the panel says of a project. Null anywhere else: Hermes's row is as it was. */
 export const usePanelProject = (id: string): null | PanelProject => useContext(PanelProjectsContext)?.get(id) ?? null
+
+export interface ProjectRow {
+  /** One of its chats is in the main area. */
+  chatOpen: boolean
+  /** Null until it is known: the row is then the name alone. */
+  line: null | RowLine
+}
+
+/**
+ * The project's row as one row that opens its page (F39 slice 03). Null: the row opens in place. That is every row while
+ * the tabs are off and outside the panel, and the row of a project without a page, whose chats have no other place.
+ */
+export function useProjectRow(id: string): null | ProjectRow {
+  const inPanel = usePanelProject(id) !== null
+  const on = useStore($projectTabsOn)
+  const known = useStore($managedFoldersKnown)
+  const hasPage = useStoreSelector($managedFolders, folders => folders.has(id))
+  const chatOpen = useStoreSelector($projectOfOpenChat, project => project === id)
+  const text = useStoreSelector($rowLines, lines => lines.get(id)?.text ?? null)
+  const needsYou = useStoreSelector($rowLines, lines => lines.get(id)?.needsYou ?? false)
+
+  if (!inPanel || !on || !(hasPage || (!known && id.startsWith('p_')))) {
+    return null
+  }
+
+  return { chatOpen, line: hasPage && text ? { needsYou, text } : null }
+}
+
+/** Under the project's name. The row's button says it too. */
+export const ProjectRowLine = ({ line }: { line: null | RowLine }) =>
+  line && (
+    <span
+      className={cn('block truncate text-label font-normal', line.needsYou ? 'text-(--status-warning)' : 'text-(--ui-text-tertiary)')}
+      data-slot="athena-project-line"
+    >
+      {line.text}
+    </span>
+  )
 
 /** `PanelProjectsContext`'s value for the projects the panel draws. */
 export function usePanelProjects(

@@ -6,6 +6,9 @@
  *   itself opens the menu.
  * - More than one: the name opens the list of what is open. A row goes to it, closes it, or opens its menu.
  *
+ * With row F39 on, a chat of a project has the project's name and tabs over this row (F39 slice 03): the row is then under
+ * the window's band, whatever room there is beside its buttons.
+ *
  * Whatever is in front and can leave the zone (a file preview, a chat opened beside another) also has a close button.
  * In the title bar band the row moves the window; only its controls do not.
  */
@@ -24,6 +27,7 @@ import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { $selectedStoredSessionId } from '@/store/session'
 
+import { useChatTabs } from '../folders/chat-project'
 import { useAthenaLook } from '../look/look'
 
 interface OpenItem {
@@ -127,6 +131,11 @@ export function ChatHeader({
   // The chat's menu appears with its first message, without the zone drawing again.
   const started = Boolean(useStore($selectedStoredSessionId))
 
+  const projectTabs = useChatTabs(
+    activeId,
+    tabs.map(tab => tab.id)
+  )
+
   const active = tabs.find(tab => tab.id === activeId)
 
   if (!active) {
@@ -138,19 +147,19 @@ export function ChatHeader({
   const actions = look ? tabActions(activeId) : undefined
   const unnamed = look && activeId === 'workspace' && tabs.length === 1 && !started
 
-  return (
+  const row = (
     <div
-      {...props}
+      {...(projectTabs ? {} : props)}
       className={cn(
         'flex min-w-0 flex-1 items-center gap-0.5 pl-3 pr-2 select-none',
-        inTitlebar ? 'h-full [-webkit-app-region:drag]' : 'h-7',
-        belowControls && 'absolute inset-x-0 bottom-0',
-        className
+        !projectTabs && inTitlebar ? 'h-full [-webkit-app-region:drag]' : 'h-7',
+        !projectTabs && belowControls && 'absolute inset-x-0 bottom-0',
+        !projectTabs && className
       )}
-      data-beside-controls={inTitlebar ? '' : undefined}
+      data-beside-controls={!projectTabs && inTitlebar ? '' : undefined}
       data-slot="chat-header"
     >
-      {lead}
+      {projectTabs ? null : lead}
       {!unnamed &&
         wrapName(
           <span className="flex min-w-0 items-center">
@@ -185,5 +194,14 @@ export function ChatHeader({
       {look && <span aria-hidden className="min-w-12 flex-1" />}
       {actions && <ChatMenu actions={actions} item={active} />}
     </div>
+  )
+
+  return projectTabs ? (
+    <div {...props} className={cn('min-w-0 flex-1', className)} data-slot="project-chat-header">
+      {projectTabs}
+      {row}
+    </div>
+  ) : (
+    row
   )
 }

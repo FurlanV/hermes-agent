@@ -2,6 +2,8 @@
  * F37 slice 24: the project of a chat that has one, where the chat's name is.
  *
  * - The chat's header in Simple mode: the project before the name, which opens the project's page.
+ * - With row F39 on, the project's name and its tabs above the chat's name, with Chats marked (`useChatTabs`, F39
+ *   slice 03), as they are on the project's page.
  * - The tabs of Advanced: the project in the tab's tip, and in the chat's menu (chat-project-item.tsx).
  */
 
@@ -12,10 +14,14 @@ import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { PaneTabLabel } from '@/components/ui/pane-tab'
 import { OverflowTip } from '@/components/ui/tooltip'
+import { requestRoute } from '@/store/recovery-requests'
 import { $selectedStoredSessionId } from '@/store/session'
 import { TILE_PANE_PREFIX } from '@/store/session-focus'
 
 import { useAthenaLook } from '../look/look'
+import { projectPagePath } from '../projects/address'
+import { $projectTabsOn } from '../projects/gate'
+import { ProjectHeader } from '../projects/project-header'
 
 import { PROJECT_OF_CHAT, useChatProject } from './chat-project-item'
 import { openFolderPage } from './folder-page'
@@ -73,6 +79,25 @@ export function ChatHeaderProject({ paneId }: { paneId: string }) {
       )}
     </span>
   )
+}
+
+/**
+ * The project's name and tabs, for the place that has the main chat in it (`panes`). Null: the chat in front has no
+ * project, or one without a page, and there `ChatHeaderProject` says it. A chat opened beside another has no room.
+ */
+export function useChatTabs(paneId: string, panes: readonly string[]): ReactNode {
+  const on = useStore($projectTabsOn)
+  const project = useChatProject(useChatOfPane(paneId))
+  const managed = useStore($managedFolders)
+
+  return on && project && managed.has(project.id) && panes.includes('workspace') ? (
+    <ProjectHeader
+      active="chats"
+      name={project.label}
+      onOpen={tab => requestRoute(projectPagePath(project.id, tab))}
+      projectId={project.id}
+    />
+  ) : null
 }
 
 /** A tab's name, with the chat's project in its tip. */

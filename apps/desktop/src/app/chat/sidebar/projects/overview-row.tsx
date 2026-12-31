@@ -10,7 +10,9 @@ import {
   PanelProjectFailed,
   PanelProjectIcon,
   panelProjectIcon,
-  usePanelProject
+  ProjectRowLine,
+  usePanelProject,
+  useProjectRow
 } from '@/athena/panel/project-row'
 import { Codicon } from '@/components/ui/codicon'
 import { Tip } from '@/components/ui/tooltip'
@@ -138,7 +140,10 @@ export function ProjectOverviewRow({
   const { onNewSession, onNewSessionSplit } = ownedNewSessionHandlers(project, onNewSessionIn, onNewSessionSplitIn)
   // Athena (F24): the row of the three-section panel, with a count and a caret from the start. Null anywhere else.
   const panel = usePanelProject(project.id)
-  const [open, toggleOpen] = useWorkspaceNodeOpen(project.id, panel ? panel.count > 0 : true)
+  const [nodeOpen, toggleOpen] = useWorkspaceNodeOpen(project.id, panel ? panel.count > 0 : true)
+  // Athena (F39 slice 03): one row that opens the project's page, where its chats are. Null: the row opens in place.
+  const single = useProjectRow(project.id)
+  const open = nodeOpen && !single
   // The appearance popover anchors here (the full row) so it opens flush with
   // the sidebar's content edge regardless of which side the sidebar is on.
   const rowRef = useRef<HTMLDivElement>(null)
@@ -216,19 +221,20 @@ export function ProjectOverviewRow({
 
   const labelLink = (
     <SidebarRowLink
-      aria-current={panel?.onPage ? 'page' : undefined}
+      aria-current={panel?.onPage ? 'page' : single?.chatOpen ? 'true' : undefined}
       // The glyph is aria-hidden and the tooltip only speaks on hover, so the
       // link's own name carries the auto cue — screen readers get it too.
       aria-label={
         project.isAuto
           ? `${s.projects.enter(project.label)} (${s.projects.autoDiscovered})`
-          : s.projects.enter(project.label)
+          : [s.projects.enter(project.label), single?.line?.text].filter(Boolean).join(', ')
       }
       labelClassName={cn('hover:text-foreground hover:underline', (isActive || panel?.onPage) && 'text-foreground')}
       onClick={() => onEnter?.(project.id)}
       overflowTip={panel && !project.isAuto ? project.label : undefined}
     >
       {project.label}
+      {single && <ProjectRowLine line={single.line} />}
     </SidebarRowLink>
   )
 
@@ -271,15 +277,16 @@ export function ProjectOverviewRow({
         </>
       }
       className={cn(
-        panel?.onPage && 'bg-(--ui-row-active-background)',
+        (panel?.onPage || single?.chatOpen) && 'bg-(--ui-row-active-background)',
         dragging && 'cursor-grabbing bg-(--ui-sidebar-surface-background)',
         panel && '[&_button[aria-expanded]>.codicon]:opacity-100'
       )}
-      count={panel ? <PanelProjectCount count={panel.count} /> : undefined}
+      count={panel && !single ? <PanelProjectCount count={panel.count} /> : undefined}
+      data-athena-project-row={single ? '' : undefined}
       data-glass-opaque={dragging ? '' : undefined}
       label={project.isAuto ? <Tip label={s.projects.autoDiscovered}>{labelLink}</Tip> : labelLink}
       lead={lead}
-      mark={panel?.failed && !open ? <PanelProjectFailed /> : undefined}
+      mark={panel?.failed && !open && !single ? <PanelProjectFailed /> : undefined}
       // The label is grab surface too, not just the lead's grabber — the
       // pointer activator only (the full handle stays on the grabber, see
       // useSortableBindings), minus the controls that keep their own gestures.
@@ -301,7 +308,7 @@ export function ProjectOverviewRow({
       }}
       ref={rowRef}
       toggle={
-        panel || preview.length > 0
+        !single && (panel || preview.length > 0)
           ? { ariaLabel: s.projects.toggle(project.label, !open), onToggle: toggleOpen, open }
           : undefined
       }

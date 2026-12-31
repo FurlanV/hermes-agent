@@ -33,7 +33,9 @@ import { FolderPage } from '../folders/folder-page'
 import { $managedFolders } from '../folders/store'
 import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
 
+import { $lastPage } from './address'
 import { $projectRuns, $projectWork, $workMissing } from './store'
+import { $workSummary, type WorkSummary } from './summary'
 import type { WorkItem, WorkRun } from './work-types'
 
 export const PROJECT = 'p_0a1b2c3d'
@@ -238,6 +240,14 @@ export interface FakeAthena {
   request: Mock<(method: string, params?: Record<string, unknown>) => Promise<unknown>>
 }
 
+const summaryOf = (items: readonly WorkItem[]): WorkSummary => ({
+  active_at: null,
+  needs_you: items.filter(({ status }) => status === 'needs_you').length,
+  project_id: PROJECT,
+  queued: {},
+  running: {}
+})
+
 export const refusedBy = (detail: string): JsonRpcGatewayError =>
   new JsonRpcGatewayError('plugin method failed', {
     code: 5000,
@@ -341,6 +351,12 @@ export function fakeAthena(
           return done
         }
 
+        case 'plugin.athena_projects.visit':
+          return { now: 1, seen_at: null }
+
+        case 'plugin.athena_projects.work.summary':
+          return { now: 1, projects: fake.items.length > 0 ? [summaryOf(fake.items)] : [] }
+
         case 'plugin.athena_projects.work.get':
           return { items: structuredClone(fake.items), now: 1, project_id: params?.project_id }
 
@@ -395,6 +411,8 @@ export function setUpProject(): () => void {
     $projectRuns.set(new Map())
     $projectWork.set({})
     $workMissing.set(false)
+    $workSummary.set(null)
+    $lastPage.set(null)
     delete (window as { athenaDesktop?: unknown }).athenaDesktop
   }
 }
@@ -405,11 +423,11 @@ function Address() {
   return <output data-testid="address">{search}</output>
 }
 
-/** The project's page, or with `item` the page of that ticket. */
-export const renderProject = (item?: string) =>
+/** The project's page, or with `item` the page of that ticket. `at` is another address. */
+export const renderProject = (item?: string, at = `/folder?id=${PROJECT}${item ? `&item=${item}` : ''}`) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[`/folder?id=${PROJECT}${item ? `&item=${item}` : ''}`]}>
+      <MemoryRouter initialEntries={[at]}>
         <I18nProvider configClient={null} initialLocale="en">
           <Address />
           <FolderPage />

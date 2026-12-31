@@ -48,6 +48,9 @@ export interface ManagedFolderInfo {
 /** Projects with a page, by project id. Empty until `refreshManagedFolders()` or a create. */
 export const $managedFolders = atom<ReadonlyMap<string, ManagedFolderInfo>>(new Map())
 
+/** Whether the backend has answered: until then a project that is not in `$managedFolders` may have a page. */
+export const $managedFoldersKnown = atom(false)
+
 /** Whether this project has a page (as far as the cache knows). */
 export function isManagedFolder(projectId: string): boolean {
   return $managedFolders.get().has(projectId)
@@ -72,7 +75,9 @@ export async function foldersRequest<T>(method: string, params: Record<string, u
 
 /** Re-read the projects' folders of the profile from the backend. */
 export async function refreshManagedFolders(): Promise<void> {
-  const { folders } = await foldersRequest<{ folders: ManagedFolderInfo[] }>(FOLDERS_LIST_RPC)
+  const { folders } = await foldersRequest<{ folders: ManagedFolderInfo[] }>(FOLDERS_LIST_RPC).finally(() =>
+    $managedFoldersKnown.set(true)
+  )
 
   const shown = folders.filter(folder => !folder.had_files || $athenaLook.get())
 

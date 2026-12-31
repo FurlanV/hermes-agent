@@ -211,7 +211,8 @@ describe('the page is as it was', () => {
   }
 
   test('with row F39 off, and then neither the plugin nor main is asked', async () => {
-    config(ROWS)
+    // With the look on, the row also gives the page its tabs (tabs.test.tsx): the pages are compared without it.
+    config({ ...ROWS, F37: 'off' })
     const fake = fakeAthena(activeGateway, [outOfMemory()])
     const off = await page()
 
@@ -221,11 +222,23 @@ describe('the page is as it was', () => {
     expect(fake.projects.onChanged).not.toHaveBeenCalled()
 
     // The same page again with an older gateway and the row on.
-    config({ ...ROWS, F39: 'on' })
+    config({ ...ROWS, F37: 'off', F39: 'on' })
     const older = fakeAthena(activeGateway, [outOfMemory()], { plugin: false })
 
     expect(await page()).toBe(off)
     expect(asked(older, 'work.get')).toHaveLength(1)
+  })
+
+  test('with the look on, nothing of tickets with row F39 off or an older gateway', async () => {
+    config(ROWS)
+    const fake = fakeAthena(activeGateway, [outOfMemory()])
+
+    expect(await page()).not.toContain('align.sh')
+    expect(fake.request.mock.calls.filter(([method]) => method.startsWith('plugin.'))).toEqual([])
+
+    config({ ...ROWS, F39: 'on' })
+    fakeAthena(activeGateway, [outOfMemory()], { plugin: false })
+    expect(await page()).not.toContain('align.sh')
   })
 
   test('with row F39 off, a ticket’s address is the project’s page', async () => {

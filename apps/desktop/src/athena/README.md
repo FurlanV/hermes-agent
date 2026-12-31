@@ -4156,7 +4156,7 @@ chat may read (`chat_access`). A later rule about who reads which chat goes ther
 
 ## The Project section (F39)
 
-A project's own work on its page, its stopped jobs first (okf plan `2026-12-30-project-section`; slices 01 and 02 are built). Row F39 is off by default. Off, or with a gateway that has no `athena_projects`, the page is the one F18 and F37 have and nothing is asked. The window's code is in `src/athena/projects/`.
+A project's own work on its page, its stopped jobs first (okf plan `2026-12-30-project-section`; slices 01, 02 and 03 are built). Row F39 is off by default. Off, or with a gateway that has no `athena_projects`, the page is the one F18 and F37 have and nothing is asked. The window's code is in `src/athena/projects/`.
 
 **Who decides.** The plugin `athena_projects` of the athena repo keeps the tickets, their questions and the fixes. Main keeps the record of the runs, and submits, cancels and reads logs (`electron/athena/project-run-types.ts`). The window shows both and asks. The user's Submit is the approval, so it sends the values the page showed.
 
@@ -4172,7 +4172,15 @@ To see it by hand, start a development build with its overrides file, `ATHENA_DE
 
 Tests use the tickets in `projects/work-fixture.tsx`, which have the shape of the plugin's own answers.
 
-Slices 01 and 02 touch no upstream file.
+**Tabs (03).** With row F39 and the look on (`$projectTabsOn`), the page is tabs (`page.tsx`). The tabs are one list, `PROJECT_TABS` in `tabs.tsx`: a new tab is one entry there and a file of its own. The address is `/folder?id=<project>&tab=<tab>`, made by `projectPagePath` (`address.ts`), which also keeps the open page for a restart. `ProjectHeader` is the name and the tabs, on the page and above an open chat of the project (`useChatTabs` in `folders/chat-project.tsx`, drawn by `managed/chat-header.tsx`). A chat in no project, or beside another chat, has the header it had.
+
+**One row for a project (03).** `useProjectRow` in `panel/project-row.tsx` turns the row in the left panel from a tree into one row with one line. The words and their order are in `row-line.ts`. The line joins `work.summary` of the plugin (`summary.ts`, one call for all projects) with the chats and jobs the window knows. A project without a page keeps its tree, because its chats have no other place. The chats of a project are on the Chats tab (`chats.tsx`, `chat-list.ts`). The tree stays in the code, for the row off.
+
+### Upstream files touched (F39)
+
+| File | Change |
+|---|---|
+| `src/app/chat/sidebar/projects/overview-row.tsx` | 03: a project with a page is one row with a line, without the caret, the count and the chats under it |
 
 ## Upstream fixes ahead of their release (P23)
 

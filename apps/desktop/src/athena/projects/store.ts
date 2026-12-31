@@ -38,7 +38,9 @@ import type { NoAnswer, WorkItem } from './work-types'
 
 export const WORK_RPC = {
   answer: 'plugin.athena_projects.ask.answer',
-  get: 'plugin.athena_projects.work.get'
+  get: 'plugin.athena_projects.work.get',
+  summary: 'plugin.athena_projects.work.summary',
+  visit: 'plugin.athena_projects.visit'
 } as const
 
 /** A change the plugin refused, by its code. */
@@ -57,7 +59,7 @@ export const $workMissing = atom(false)
 /** Main's runs by token: the folder and the script of a job. */
 export const $projectRuns = atom<ReadonlyMap<string, ProjectRunView>>(new Map())
 
-const projectsApi = (): AthenaProjectsApi | undefined =>
+export const projectsApi = (): AthenaProjectsApi | undefined =>
   (window as { athenaDesktop?: { projects?: AthenaProjectsApi } }).athenaDesktop?.projects
 
 /** The plugin's `ValueError("<code>: <words>")`, which the gateway sends as the detail of `plugin_rpc_failed`. */
@@ -68,11 +70,15 @@ function refusal(error: unknown): unknown {
   return match ? new WorkRefusal(match[1] as WorkRefusal['code'], match[2]!) : error
 }
 
+/** The gateway has no call of this name. */
+export const noSuchCall = (error: unknown): boolean =>
+  error instanceof JsonRpcGatewayError && error.code === JSON_RPC_METHOD_NOT_FOUND
+
 async function ask<T>(method: string, params: Record<string, unknown>): Promise<T> {
   try {
     return await foldersRequest<T>(method, params)
   } catch (error) {
-    if (error instanceof JsonRpcGatewayError && error.code === JSON_RPC_METHOD_NOT_FOUND) {
+    if (noSuchCall(error)) {
       $workMissing.set(true)
     }
 

@@ -1,0 +1,57 @@
+/**
+ * A project's page with row F39 on (slice 03): its name, its tabs, and the open tab under them. Which tab is in the
+ * address (address.ts). What is wrong with the project's folder is said above every tab: its chats are still there.
+ */
+
+import type { ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
+
+import type { FolderFileInfo, FolderFilesView } from '../folders/files'
+import { useProjectBarMenu } from '../folders/project-bar-menu'
+
+import { FIRST_TAB } from './address'
+import { PROJECT_PANEL_ID, ProjectHeader, projectTabId } from './project-header'
+import { useProjectVisit } from './summary'
+import { projectTab } from './tabs'
+
+interface ProjectPageProps {
+  name: string
+  /** What is wrong with the folder on the disk. */
+  notice: ReactNode
+  onRemoveFile: (file: FolderFileInfo) => void
+  projectId: string
+  view: FolderFilesView | undefined
+}
+
+export function ProjectPage({ name, notice, onRemoveFile, projectId, view }: ProjectPageProps) {
+  const [params, setParams] = useSearchParams()
+  const tab = projectTab(params.get('tab'))
+
+  useProjectBarMenu(projectId)
+  useProjectVisit(projectId)
+
+  return (
+    <div className="@container/project flex h-full flex-col pt-[calc(var(--titlebar-height)+0.125rem)]" data-slot="athena-project">
+      <ProjectHeader
+        active={tab.id}
+        name={name}
+        onOpen={id => setParams(id === FIRST_TAB ? { id: projectId } : { id: projectId, tab: id })}
+        onPage
+        projectId={projectId}
+      />
+      <div
+        aria-labelledby={projectTabId(tab.id)}
+        className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        id={PROJECT_PANEL_ID}
+        // Another tab starts at its top.
+        key={tab.id}
+        role="tabpanel"
+      >
+        <div className="mx-auto grid w-full max-w-320 grid-cols-[minmax(0,1fr)] gap-6 ps-8 pe-6 pt-5 pb-7">
+          {notice}
+          <tab.Page onRemoveFile={onRemoveFile} projectId={projectId} view={view?.status === 'ok' ? view : null} />
+        </div>
+      </div>
+    </div>
+  )
+}

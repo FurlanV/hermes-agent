@@ -32,3 +32,35 @@
 :root[data-athena-look] [data-slot='chat-project'] > svg {
   margin-inline: -1px;
 }
+
+/* The project's name and tabs over that row (../folders/chat-project.tsx), as on the project's page: under the band with
+   the window's buttons, with 2rem at the left. The zone gives its header one height (tree-group.tsx); this one is as high
+   as what is in it. */
+:root[data-athena-look] [data-panel-header]:has(> [data-slot='project-chat-header']) {
+  height: auto !important;
+}
+
+:root[data-athena-look] [data-window-top] > [data-panel-header]:has(> [data-slot='project-chat-header']) {
+  padding-top: var(--athena-bar, 46px);
+}
+
+:root[data-athena-look] [data-panel-header]:has(> [data-slot='project-chat-header']) > :not([data-slot], [data-window-drag-handle]) {
+  display: none;
+}
+
+:root[data-athena-look] [data-slot='project-chat-header'] ~ [data-window-drag-handle] {
+  position: absolute;
+  inset: 0 var(--panel-titlebar-right, 0px) auto var(--panel-titlebar-left, 0px);
+  width: auto !important;
+}
+
+:root[data-athena-look] [data-slot='project-chat-header'] > [data-slot='athena-project-header'] {
+  padding-top: 0.125rem;
+}
+
+:root[data-athena-look] [data-slot='project-chat-header'] > [data-slot='chat-header'] {
+  height: 2.5rem;
+  margin-inline: auto;
+  max-width: 80rem;
+  padding-inline: 1.625rem 1.25rem;
+}

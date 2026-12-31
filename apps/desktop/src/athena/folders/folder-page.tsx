@@ -17,7 +17,8 @@
  *   disk is touched). It asks the backend when it opens and when the window gets focus, so a folder put back works
  *   again without a restart. Nothing is ever made at the old path.
  * - **In the Athena look (F37 slice 23)** the same page is laid out by `ProjectLayout` (project-layout.tsx): a message
- *   box first, and at the right what runs now, the files and the instructions.
+ *   box first, and at the right what runs now, the files and the instructions. With row F39 on it has tabs instead
+ *   (projects/page.tsx), and the address names the open one.
  * - **Tickets (F39 slice 01).** With row F39 on, the page begins with the tickets that wait for the user, and
  *   `&item=<id>` shows one of them in the page's place (projects/ticket.tsx).
  * - **Managed folders cache.** `installFolderPages` also keeps `$managedFolders` in step with the project list.
@@ -38,8 +39,10 @@ import { requestRoute } from '@/store/recovery-requests'
 
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
 import { $athenaLook, useAthenaLook } from '../look/look'
-import { $projectWorkOn } from '../projects/gate'
+import { useLastPage } from '../projects/address'
+import { $projectTabsOn, $projectWorkOn } from '../projects/gate'
 import { NeedsYou } from '../projects/needs-you'
+import { ProjectPage } from '../projects/page'
 import { TicketPage } from '../projects/ticket'
 
 import { formatFileDate, formatFileSize } from './file-details'
@@ -246,6 +249,7 @@ export function FolderPage() {
   const projectId = params.get('id') ?? ''
   const view = useStore($folderFiles)[projectId]
   const work = useStore($projectWorkOn)
+  const tabs = useStore($projectTabsOn)
   const itemId = params.get('item')
   const project = useStore($projects).find(item => item.id === projectId)
   const [error, setError] = useState<null | string>(null)
@@ -273,6 +277,7 @@ export function FolderPage() {
   }, [load, on])
 
   useTextCopyRefresh(view, load)
+  useLastPage(tabs)
 
   if (!on) {
     return null
@@ -291,25 +296,37 @@ export function FolderPage() {
   }
 
   if (look) {
+    const notice =
+      view && missing ? (
+        <MissingNotice name={name} onCheck={load} path={view.folder.path} projectId={projectId} />
+      ) : error ? (
+        <div className="grid gap-1 text-body text-(--ui-text-secondary)">
+          <p role="alert">{error}</p>
+          {view ? null : <p>{FOLDER_PAGE_TEXT.notAFolder}</p>}
+        </div>
+      ) : null
+
     return (
       <PageSearchShell data-testid="athena-folder-page" searchHidden>
-        <ProjectLayout
-          key={projectId}
-          name={name}
-          notice={
-            view && missing ? (
-              <MissingNotice name={name} onCheck={load} path={view.folder.path} projectId={projectId} />
-            ) : error ? (
-              <div className="grid gap-1 text-body text-(--ui-text-secondary)">
-                <p role="alert">{error}</p>
-                {view ? null : <p>{FOLDER_PAGE_TEXT.notAFolder}</p>}
-              </div>
-            ) : null
-          }
-          onRemove={setRemoving}
-          projectId={projectId}
-          view={view}
-        />
+        {tabs ? (
+          <ProjectPage
+            key={projectId}
+            name={name}
+            notice={notice}
+            onRemoveFile={setRemoving}
+            projectId={projectId}
+            view={view}
+          />
+        ) : (
+          <ProjectLayout
+            key={projectId}
+            name={name}
+            notice={notice}
+            onRemove={setRemoving}
+            projectId={projectId}
+            view={view}
+          />
+        )}
         <RemoveFileDialog file={removing} onClose={() => setRemoving(null)} projectId={projectId} />
       </PageSearchShell>
     )
