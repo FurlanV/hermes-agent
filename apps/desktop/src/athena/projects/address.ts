@@ -16,6 +16,7 @@ import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-type
 /** The tab that has no name in the address. */
 export const FIRST_TAB = 'overview'
 export const BACKLOG_TAB = 'backlog'
+export const CHATS_TAB_ID = 'chats'
 
 export const projectPagePath = (projectId: string, tab: string = FIRST_TAB): string =>
   `${FOLDER_PAGE_ROUTE}?${new URLSearchParams(pageParams(projectId, tab))}`

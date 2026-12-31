@@ -83,6 +83,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   decided: null,
   doer: 'both',
   due_at: null,
+  expires_at: null,
   file: null,
   fixes: [],
   goal: null,
@@ -90,9 +91,12 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   happened: null,
   id: 'w_1',
   kind: 'ticket',
+  merged_into: null,
   minutes: null,
   origin: 'job',
+  overlaps: null,
   project_id: PROJECT,
+  quotes: [],
   reason: null,
   ref: null,
   rev: 1,
@@ -288,11 +292,11 @@ const MINUTES: Readonly<Record<string, number>> = { check: 10, decide: 5, fix: 2
 function rowsOf(items: readonly WorkItem[], opened: number): DayRow[] {
   let used = 0
 
-  return items.flatMap(({ ask, doer, id, minutes, status, unblocks, undo }) => {
+  return items.flatMap(({ ask, doer, id, kind: sort, minutes, status, unblocks, undo }) => {
     const answered = Boolean(undo && undo.at >= opened)
     const kind = ask?.kind ?? (doer === 'user' ? 'task' : 'decide')
 
-    if (status !== 'needs_you' && !answered && doer !== 'user') {
+    if (sort === 'suggestion' || (status !== 'needs_you' && !answered && doer !== 'user')) {
       return []
     }
 
@@ -316,7 +320,7 @@ function rowsOf(items: readonly WorkItem[], opened: number): DayRow[] {
   })
 }
 
-const undoOf = (over: Partial<WorkUndo>): WorkUndo => ({
+export const undoOf = (over: Partial<WorkUndo>): WorkUndo => ({
   answer: null,
   ask: null,
   asked: false,

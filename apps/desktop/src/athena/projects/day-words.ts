@@ -103,6 +103,9 @@ function reason(why: DayReason, unblocks: WorkItem['unblocks'], now: Date): null
       return late ? `It was due on ${day(why.at)}.` : `It is due on ${day(why.at)}.`
     }
 
+    case 'chats':
+      return `Collected from ${why.count === 1 ? 'one chat' : `${why.count} chats`}.`
+
     case 'unblocks':
       return `${unblocks.length > 0 ? names(unblocks.map(named)) : why.count === 1 ? 'Another ticket' : `${why.count} tickets`} ${
         why.count === 1 ? 'waits' : 'wait'
@@ -159,6 +162,9 @@ export function rerunWords(item: WorkItem, fixes: readonly WorkFix[]): string {
 /** A button's label, inside a sentence. */
 export const asSaid = (label: string): string => `${label.charAt(0).toLowerCase()}${label.slice(1)}`
 
+/** What the user did with a suggestion (slice 08). */
+const SORTED: Readonly<Record<string, string>> = { kept: 'You kept what Athena suggested' }
+
 const MOVED: Readonly<Record<string, string>> = {
   backlog: 'Moved to Ready to start',
   decided_against: 'Decided against it',
@@ -176,7 +182,7 @@ export function decidedWords(item: WorkItem, undo: WorkUndo): string {
     return `Decided: ${asSaid(rerunLabel({ asked_for: run.asked_for, previous }))}`
   }
 
-  return undo.label ? `Decided: ${undo.label}` : (MOVED[undo.to] ?? 'Changed by you')
+  return undo.label ? `Decided: ${undo.label}` : (SORTED[undo.kind] ?? MOVED[undo.to] ?? 'Changed by you')
 }
 
 /** What an undo does about the job that the answer started. */

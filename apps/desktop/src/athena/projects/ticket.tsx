@@ -49,7 +49,7 @@ import {
   useProjectWork,
   WorkRefusal
 } from './store'
-import { Decided, DoneWhen, Goal, NotUsed, Part } from './story'
+import { Decided, DoneWhen, Goal, NotUsed, Part, YouSaid } from './story'
 import { projectTab } from './tabs'
 import { TicketActions } from './ticket-actions'
 import { LastAnswer } from './undo-answer'
@@ -104,6 +104,7 @@ function Story({ item, items, text }: { item: WorkItem; items: readonly WorkItem
     <div className="grid min-w-0 content-start gap-6">
       <Decided item={item} />
       <Goal item={item} text={text} />
+      <YouSaid item={item} />
       <DoneWhen item={item} />
       {item.happened ? (
         <Part title={TICKET_TEXT.happened}>

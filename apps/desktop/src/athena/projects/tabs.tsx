@@ -10,11 +10,12 @@ import type { ComponentType } from 'react'
 
 import type { FolderFileInfo, FolderFilesView } from '../folders/files'
 
-import { BACKLOG_TAB, FIRST_TAB } from './address'
+import { BACKLOG_TAB, CHATS_TAB_ID, FIRST_TAB } from './address'
 import { BacklogTab } from './backlog'
 import { ChatCount, ChatsTab } from './chats'
 import { FilesTab } from './files'
 import { OverviewTab } from './overview'
+import { SuggestionCount } from './suggestions'
 
 export interface ProjectTabProps {
   /** Ask, then delete a file of the project. */
@@ -36,10 +37,15 @@ export interface ProjectTab {
 // Each part is named inside a function: the files of the tabs and this one import each other through the page.
 export const PROJECT_TABS: readonly ProjectTab[] = [
   { id: FIRST_TAB, label: 'Overview', Page: props => <OverviewTab {...props} /> },
-  { id: BACKLOG_TAB, label: 'Backlog', Page: props => <BacklogTab {...props} /> },
+  {
+    Count: props => <SuggestionCount {...props} />,
+    id: BACKLOG_TAB,
+    label: 'Backlog',
+    Page: props => <BacklogTab {...props} />
+  },
   {
     Count: props => <ChatCount {...props} />,
-    id: 'chats',
+    id: CHATS_TAB_ID,
     label: 'Chats',
     Page: props => <ChatsTab {...props} />
   },

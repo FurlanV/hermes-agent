@@ -1202,6 +1202,14 @@
       "config_keys": []
     },
     {
+      "id": "F39b",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: tasks picked up from chats",
+      "config_keys": []
+    },
+    {
       "id": "P10",
       "mark": "disable",
       "default": "off",

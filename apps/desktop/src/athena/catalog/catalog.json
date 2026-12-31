@@ -1390,20 +1390,27 @@
       "kind": "plugin",
       "owner": "athena-team",
       "permissions": {
-        "data": [],
+        "data": [
+          "What you and Athena said in a chat of a project, to a model your admin chose, to find tasks in it"
+        ],
         "executes_code": false,
         "filesystem": "write",
         "network": []
       },
       "provides": {
-        "tools": [],
-        "toolsets": []
+        "tools": [
+          "project_tickets",
+          "project_suggest"
+        ],
+        "toolsets": [
+          "project_work"
+        ]
       },
       "requires_hermes": ">=5dd2a3a334",
       "review": {
         "at": "2026-12-30",
         "by": "claude-code/implement-plan",
-        "notes": "Keeps its tickets on this computer. It cannot submit or stop a job; only you can, in the Athena window."
+        "notes": "Keeps its tickets on this computer. It cannot submit or stop a job; only you can, in the Athena window. A chat may add a suggestion with your own words, and you decide about it."
       },
       "roles": [
         "researcher",
@@ -1411,7 +1418,7 @@
         "trainee",
         "admin"
       ],
-      "sha256": "d095c92fcaf104d9f9d1e55805602110d480554c1d43517daf35b8d4fc9a241d",
+      "sha256": "e3150d4aff7521af74e9df7e3b2e17efcfe6b12ffcea7a8eb8c3ab9a6a9ba4b9",
       "source": {
         "package": "athena_projects",
         "version": "0.1.0"

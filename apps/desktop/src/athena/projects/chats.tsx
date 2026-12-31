@@ -64,16 +64,18 @@ export const CHATS_TAB = {
   tryAgain: 'Try again'
 } as const
 
-/** The number after the tab's name. Nothing until the projects have been read. */
-export function ChatCount({ projectId }: { projectId: string }) {
+/** How many chats the project has. 0 until the projects have been read. */
+export function useChatCount(projectId: string): number {
   const chats = useStore(useMemo(() => projectChatsStore(projectId), [projectId]))
   const filed = useStore($projectTree).find(project => project.id === projectId)?.sessionIds
   const removed = useStore($removedSessionIds)
-  // The tree is a snapshot: a chat deleted since is still in its count.
-  const count = (chats?.count ?? 0) - (filed ?? []).filter(id => removed.has(id)).length
 
-  return count > 0 ? count : null
+  // The tree is a snapshot: a chat deleted since is still in its count.
+  return Math.max(0, (chats?.count ?? 0) - (filed ?? []).filter(id => removed.has(id)).length)
 }
+
+/** The number after the tab's name. */
+export const ChatCount = ({ projectId }: { projectId: string }) => useChatCount(projectId) || null
 
 const placeOf = (jobs: ChatJobs | undefined): string => {
   const place = jobs?.failed ?? jobs?.running[0]

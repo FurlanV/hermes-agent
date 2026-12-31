@@ -41,6 +41,7 @@ const LATER_ROWS = [
   'F18',
   'F24',
   'F39',
+  'F39b',
   'P10',
   'F28',
   'F27',
@@ -120,6 +121,23 @@ describe('the feature registry', () => {
     expect(featureStates(on).flag('F39')).toBe(true)
     expect(featureEntryFilter(on)('ipc:athena:projects:runs')).toBe(true)
     expect(featureEntryFilter(on)('rpc:plugin.athena_projects.work.get')).toBe(true)
+  })
+
+  test('F39b, tasks picked up from chats: off by default, with only the calls that answer a suggestion', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39b')).toEqual({
+      area: 'Projects',
+      entries: ['rpc:plugin.athena_projects.suggestion.*'],
+      id: 'F39b',
+      mark: 'disable',
+      title: 'The Project section: tasks picked up from chats'
+    })
+
+    const keep = 'rpc:plugin.athena_projects.suggestion.keep'
+
+    expect(rowsForEntry(keep)).toEqual(['F39b'])
+    expect(featureEntryFilter({})(keep)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on' } })(keep)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on', F39b: 'on' } })(keep)).toBe(true)
   })
 
   test('P10, Backup & Transfer: backup off by default, on by its flag; the transfer to Hermes Cloud stays S84', () => {

@@ -4189,11 +4189,14 @@ Tests use the tickets in `projects/work-fixture.tsx`, which have the shape of th
 
 **What changed, and what only you can do (06).** `overview.tsx` is the Overview tab. The plugin decides what is said and in which order (`news.py`, `order.py`), and the window shows it: `day-head.tsx` (what changed since the user was there, and how long they have), `you.tsx` (their own work, one row component for each kind in `ROWS`), `meanwhile.tsx` with `doing.ts` (what runs and what waits, one function for each kind in `KINDS`). Both answers come with `work.get`, which gets the times of the visit from `visit.ts`: one sitting is one visit, so a ticket that is opened and left again does not clear the news. An answer shows at once and is taken back when the plugin refuses it; a job is said to be submitted only after main said so. `undo-answer.tsx` is the one Undo button, for every place that has one. When the answer started a job, main cancels it first, and the question opens again when Slurm says that the job has ended. How long a job has run comes from the list of the HPC page (`job-clock.ts`); how much of its work is done is not known, so it is not shown. With row F37 off the page still has the list of slice 01 (`needs-you.tsx`).
 
+**Tasks picked up from a chat (08).** Row F39b (`$suggestionsOn`), off by default. The plugin finds them and keeps them as suggestions with the user's own words; `hermes_cli/athena_chat_reading.py` gives it the chats and asks only a model an admin chose. The window asks nothing of a model. `suggestion-store.ts` has the answers (keep, drop, merge) and the way to the message where the words were said, `suggestions.tsx` the list beside the backlog and the count after the tab's name, and `chat-side.tsx` the panel beside an open chat of a project. Undo is `UndoAnswer` (06). The panel hides where the chat would get too narrow; the Backlog tab's "5 new" says then that something waits. Tests use `suggestion-fixture.ts`.
+
 ### Upstream files touched (F39)
 
 | File | Change |
 |---|---|
 | `src/app/chat/sidebar/projects/overview-row.tsx` | 03: a project with a page is one row with a line, without the caret, the count and the chats under it |
+| `src/app/contrib/wiring.tsx` | 08: `ChatSide` around the main chat, for the panel beside it. With row F39b off it gives the chat back as it is |
 
 ## Upstream fixes ahead of their release (P23)
 

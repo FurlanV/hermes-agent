@@ -104,6 +104,26 @@ export interface WorkWait {
   text: string
 }
 
+/** Words the user typed in a chat, which a ticket or a suggestion is about. */
+export interface WorkQuote {
+  /** What the left panel calls the chat; empty for one without a name. */
+  chat: null | string
+  /** The chat was deleted, and the words with it. */
+  gone: boolean
+  id: string
+  quote: string
+  /** The chat, by the id it has now. */
+  session_id: null | string
+}
+
+/** Another ticket of the project, for a line about it. */
+export interface WorkOther {
+  item_id: string
+  ref: null | string
+  status: string
+  title: string
+}
+
 export interface WorkItem {
   /** The question that is open. */
   ask: null | WorkAsk
@@ -115,6 +135,8 @@ export interface WorkItem {
   /** Who does it: `user`, `athena` or `both`. */
   doer: string
   due_at: null | number
+  /** When Athena drops a suggestion nobody answered. */
+  expires_at: null | number
   /** The ticket's file in the project's folder, such as "backlog/P3-dashboard.md". */
   file: null | string
   fixes: readonly WorkFix[]
@@ -125,10 +147,15 @@ export interface WorkItem {
   happened: { raw: null | string; words: string } | null
   id: string
   kind: 'suggestion' | 'ticket'
+  /** The ticket that got its words. */
+  merged_into: null | WorkOther
   minutes: null | number
-  /** Where it came from: a `job`, the backlog folder (`import`) or the `user`. */
+  /** Where it came from: a `job`, a `chat`, the backlog folder (`import`) or the `user`. */
   origin: string
+  /** The ticket a suggestion says the same as. */
+  overlaps: null | WorkOther
   project_id: string
+  quotes: readonly WorkQuote[]
   /** Why it is decided against, or for later. */
   reason: null | string
   /** The user's own ID of it, such as "P3". */
@@ -149,8 +176,11 @@ export interface WorkItem {
   waits_for: readonly WorkWait[]
 }
 
-/** Why a row is in the list: what waits for it, when it is due, how long it has waited. */
-export type DayReason = { at: number; what: 'due' } | { count: number; what: 'unblocks' } | { days: number; what: 'waited' }
+/** Why a row is in the list: what waits for it, when it is due, from how many chats it is, how long it has waited. */
+export type DayReason =
+  | { at: number; what: 'due' }
+  | { count: number; what: 'chats' | 'unblocks' }
+  | { days: number; what: 'waited' }
 
 /** One thing that only the user can do, at its place in the plugin's order. */
 export interface DayRow {

@@ -764,6 +764,12 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     ...ipc('athena:projects:*'),
     ...rpc('plugin.athena_projects.*')
   ]),
+  // F39b: tasks picked up from a chat, as suggestions the user keeps, drops or merges (src/athena/projects/
+  // suggestions.tsx). It needs F39. The row gates the calls that answer a suggestion; athena's applier reads the same
+  // row for the agent's two tools and for the reading of chats. Off by default: chat text goes to a model for it.
+  row('F39b', 'disable', 'Projects', 'The Project section: tasks picked up from chats', [
+    ...rpc('plugin.athena_projects.suggestion.*')
+  ]),
   // P10 (v0.23.4 upgrade, 80e7764720): Settings › Backup & Transfer. "Back up this agent" downloads a zip of the whole
   // profile: every conversation (state.db) and its credentials (.env, auth.json). Off by default; an admin turns it
   // on per role. Its transfer half is S84's. Command Center › Maintenance has its own backup (POST /api/ops/backup),

@@ -33,7 +33,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Optional, Sequence
+from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
 
 from hermes_cli.athena_overview import (
     PAUSED,
@@ -573,9 +573,10 @@ def read_chat(key: _Key) -> bool:
 
 class _Queue:
     """What is to be read and when, in this process: one thread, made when there is something and gone when there is
-    not."""
+    not. ``read`` reads one chat, inside :func:`turnless`; without one, :func:`read_chat`."""
 
-    def __init__(self) -> None:
+    def __init__(self, read: Optional[Callable[[_Key], object]] = None, name: str = "athena-overview") -> None:
+        self._reads, self._name = read, name
         self._cond = threading.Condition()
         self._due: dict[_Key, tuple[float, contextvars.Context]] = {}
         self._running: Optional[_Key] = None
@@ -592,7 +593,7 @@ class _Queue:
                 self._tries.pop(key, None)
             self._due[key] = (when, contextvars.copy_context())
             if self._thread is None:
-                self._thread = threading.Thread(target=self._work, name="athena-overview", daemon=True)
+                self._thread = threading.Thread(target=self._work, name=self._name, daemon=True)
                 self._thread.start()
             self._cond.notify_all()
 
@@ -637,10 +638,10 @@ class _Queue:
                 context.run(self._read, key)
             except NotRead as exc:
                 failed = True
-                logger.info("Athena did not update a project's overview: %s", exc)
+                logger.info("Athena did not read a chat (%s): %s", self._name, exc)
             except Exception:  # health: allow BLE001 -- one chat's failure never stops the others
                 failed = True
-                logger.warning("Athena did not update a project's overview", exc_info=True)
+                logger.warning("Athena did not read a chat (%s)", self._name, exc_info=True)
             with self._cond:
                 self._running = None
                 tries = self._tries[key] = self._tries.get(key, 0) + 1 if failed else 0
@@ -648,10 +649,9 @@ class _Queue:
                     self._due[key] = (time.monotonic() + RETRY_SECONDS * tries, context)
                 self._cond.notify_all()
 
-    @staticmethod
-    def _read(key: _Key) -> None:
+    def _read(self, key: _Key) -> None:
         with turnless(key.session_id):
-            read_chat(key)
+            (self._reads or read_chat)(key)
 
 
 _queue = _Queue()

@@ -139,6 +139,44 @@ export function useCardInView(card: RefObject<HTMLElement | null>, key: string):
   }, [card, key])
 }
 
+/** Have the thread draw a message, and stop following the end of the chat (use-timeline-reveal.ts). Its id there. */
+function drawTurn(viewport: HTMLElement, turn: NonNullable<ChatJob['turn']>): Promise<false | string> {
+  const abort = new AbortController()
+
+  return new Promise(resolve => {
+    const timeout = setTimeout(() => {
+      abort.abort()
+      resolve(false)
+    }, REVEAL_MS)
+
+    const detail: TimelineRevealRequest = {
+      ...turn,
+      complete: id => {
+        clearTimeout(timeout)
+        resolve(id)
+      },
+      signal: abort.signal
+    }
+
+    viewport.dispatchEvent(new CustomEvent(TIMELINE_REVEAL_EVENT, { detail }))
+  })
+}
+
+/** Scroll a pane to a message by its number in the chat, loading it first. False when it cannot be found. */
+export async function showMessage(pane: Element, rowId: number): Promise<boolean> {
+  const viewport = pane.querySelector<HTMLElement>(VIEWPORT)
+  const id = viewport && (await drawTurn(viewport, { id: `history:${rowId}`, rowId }))
+  const message = id ? viewport.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`) : null
+
+  if (message) {
+    message.scrollIntoView({ block: 'center' })
+    message.tabIndex = -1
+    message.focus({ preventScroll: true })
+  }
+
+  return message !== null
+}
+
 /** Scroll a pane to a job's card, loading its turn first when it is not drawn. False when it cannot be found. */
 export async function showJobCard(pane: Element, job: Pick<ChatJob, 'key' | 'turn'>): Promise<boolean> {
   const viewport = pane.querySelector<HTMLElement>(VIEWPORT)
@@ -147,27 +185,7 @@ export async function showJobCard(pane: Element, job: Pick<ChatJob, 'key' | 'tur
     return false
   }
 
-  const { turn } = job
-  const abort = new AbortController()
-
-  // The thread draws the turn, and stops following the end of the chat (use-timeline-reveal.ts).
-  await new Promise<void>(resolve => {
-    const timeout = setTimeout(() => {
-      abort.abort()
-      resolve()
-    }, REVEAL_MS)
-
-    const detail: TimelineRevealRequest = {
-      ...turn,
-      complete: () => {
-        clearTimeout(timeout)
-        resolve()
-      },
-      signal: abort.signal
-    }
-
-    viewport.dispatchEvent(new CustomEvent(TIMELINE_REVEAL_EVENT, { detail }))
-  })
+  await drawTurn(viewport, job.turn)
 
   const card = [...viewport.querySelectorAll<HTMLElement>('[data-athena-job-card]')].find(
     node => node.dataset.athenaJobCard === job.key

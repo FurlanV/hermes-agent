@@ -4,6 +4,7 @@
  * wait behind a line at the top. Nothing is imported and no ticket changes by itself.
  */
 
+import { useStore } from '@nanostores/react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 
@@ -18,8 +19,10 @@ import { BACKLOG_TAB } from './address'
 import { BacklogReview, NotRead } from './backlog-review'
 import { type BacklogImported, useBacklogFolder } from './backlog-store'
 import { BACKLOG_GROUPS, BACKLOG_TEXT, GROUP_NAMES, GROUP_NOTES, groupLine } from './backlog-words'
+import { $suggestionsOn } from './gate'
 import type { LeftTicket } from './needs-you'
 import { useProjectWork } from './store'
+import { WithSuggestions } from './suggestions'
 import type { ProjectTabProps } from './tabs'
 import { ticketState } from './words'
 import type { WorkItem } from './work-types'
@@ -162,6 +165,7 @@ export function BacklogTab({ projectId }: ProjectTabProps) {
   const [, setParams] = useSearchParams()
   const left = (useLocation().state as LeftTicket | null)?.ticket
   const work = useProjectWork(projectId)
+  const suggesting = useStore($suggestionsOn)
   const look = useBacklogFolder(projectId, work.on)
   const [adding, setAdding] = useState(false)
   /** The user opened or closed the review; null while they did neither. */
@@ -219,25 +223,28 @@ export function BacklogTab({ projectId }: ProjectTabProps) {
     )
   }
 
-  return (
-    <div className="grid max-w-3xl gap-6 outline-none" data-testid="athena-backlog" ref={page} tabIndex={-1}>
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div className="grid min-w-0 flex-1 gap-2" role="status">
-          {imported ? <Imported answer={imported} /> : null}
-          {folder && fresh.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <p className="text-body text-(--ui-text-secondary)">{BACKLOG_TEXT.notTickets(fresh.length, folder.folder)}</p>
-              <Button onClick={() => setReviewing(true)} size="xs" type="button" variant="outline">
-                {BACKLOG_TEXT.look}
-              </Button>
-            </div>
-          ) : null}
-          {folder ? <NotRead folder={folder} /> : null}
-        </div>
-        <Button onClick={() => setAdding(true)} size="sm" type="button" variant="outline">
-          {BACKLOG_TEXT.add}
-        </Button>
+  const top = (
+    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+      <div className="grid min-w-0 flex-1 gap-2" role="status">
+        {imported ? <Imported answer={imported} /> : null}
+        {folder && fresh.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="text-body text-(--ui-text-secondary)">{BACKLOG_TEXT.notTickets(fresh.length, folder.folder)}</p>
+            <Button onClick={() => setReviewing(true)} size="xs" type="button" variant="outline">
+              {BACKLOG_TEXT.look}
+            </Button>
+          </div>
+        ) : null}
+        {folder ? <NotRead folder={folder} /> : null}
       </div>
+      <Button onClick={() => setAdding(true)} size="sm" type="button" variant="outline">
+        {BACKLOG_TEXT.add}
+      </Button>
+    </div>
+  )
+
+  const list = (
+    <>
       {look.error ? <Failure message={look.error} onRetry={look.reload} /> : null}
       {items.length > 0 ? (
         <Groups items={items} news={news} onOpen={open} />
@@ -247,6 +254,26 @@ export function BacklogTab({ projectId }: ProjectTabProps) {
       {adding ? (
         <AddTicketDialog items={items} onAdded={item => open(item.id)} onClose={() => setAdding(false)} projectId={projectId} />
       ) : null}
+    </>
+  )
+
+  return (
+    <div
+      className={suggesting ? 'outline-none' : 'grid max-w-3xl gap-6 outline-none'}
+      data-testid="athena-backlog"
+      ref={page}
+      tabIndex={-1}
+    >
+      {suggesting ? (
+        <WithSuggestions items={work.items ?? []} top={top}>
+          {list}
+        </WithSuggestions>
+      ) : (
+        <>
+          {top}
+          {list}
+        </>
+      )}
     </div>
   )
 }

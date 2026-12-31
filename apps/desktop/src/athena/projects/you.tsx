@@ -11,16 +11,19 @@
 
 import { useStore } from '@nanostores/react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 
 import { $hpcConnection } from '../managed/hpc-connection'
 
+import { BACKLOG_TAB, pageParams } from './address'
 import { refusalWords } from './backlog-words'
 import { aboutWords, asSaid, DAY_TEXT, decidedWords, fixLabel, rerunWords, timeName, whyWords } from './day-words'
 import { usableFixes } from './next-run'
 import { Refusal } from './refusal'
 import { answerAsk, refreshWork, submitRun } from './store'
+import { SUGGESTION_TEXT } from './suggestion-words'
 import { UndoAnswer } from './undo-answer'
 import { NEEDS_YOU_TEXT, submitRefusal, unsettledWords } from './words'
 import {
@@ -234,6 +237,24 @@ function TaskRow({ item, onOpen, row }: TicketRowProps) {
   )
 }
 
+/** The tasks Athena picked up from chats (slice 08): one row for all of them, sorted on the Backlog tab. */
+function SuggestionsRow({ row }: RowProps) {
+  const [, setParams] = useSearchParams()
+
+  return (
+    <OpenRow row={row} title={SUGGESTION_TEXT.sort(row.count ?? 0)} words={[whyWords(row.why)]}>
+      <Button
+        onClick={() => setParams(now => pageParams(now.get('id') ?? '', BACKLOG_TAB))}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        {SUGGESTION_TEXT.open}
+      </Button>
+    </OpenRow>
+  )
+}
+
 const ofTicket =
   (Row: (props: TicketRowProps) => ReactNode) =>
   ({ item, ...props }: RowProps): ReactNode =>
@@ -245,7 +266,8 @@ const OPENS_TICKET = ofTicket(TaskRow)
 const ROWS: Readonly<Record<string, (props: RowProps) => ReactNode>> = {
   check: ofTicket(CheckRow),
   decide: ofTicket(DecideRow),
-  fix: ofTicket(FixRow)
+  fix: ofTicket(FixRow),
+  suggestions: SuggestionsRow
 }
 
 function AnsweredRow({ item, words }: { item: WorkItem; words: null | string }) {

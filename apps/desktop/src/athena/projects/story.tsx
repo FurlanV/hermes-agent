@@ -10,6 +10,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { tickCheck, type TicketText } from './backlog-store'
 import { DECIDE_TEXT, refusalWords } from './backlog-words'
 import { UNDO_TEXT } from './day-words'
+import { SUGGESTION_TEXT } from './suggestion-words'
+import { QuoteLink } from './suggestions'
 import { TICKET_TEXT } from './words'
 import type { WorkItem } from './work-types'
 
@@ -29,6 +31,30 @@ export function Goal({ item, text }: { item: WorkItem; text: null | TicketText }
   return goal ? (
     <Part title={TICKET_TEXT.goal}>
       <p className="text-body break-words whitespace-pre-wrap text-(--ui-text-secondary)">{goal}</p>
+    </Part>
+  ) : null
+}
+
+/** The user's own words that the ticket was made from (slice 08), each with the way to where they said them. */
+export function YouSaid({ item }: { item: WorkItem }) {
+  return item.quotes.length > 0 ? (
+    <Part title={SUGGESTION_TEXT.youSaid}>
+      <ul className="grid gap-2">
+        {item.quotes.map(quote => (
+          <li className="grid justify-items-start gap-0.5 text-body text-(--ui-text-secondary)" key={quote.id}>
+            {quote.gone ? (
+              SUGGESTION_TEXT.gone
+            ) : (
+              <>
+                <span className="max-w-full break-words">“{quote.quote}”</span>
+                <span className="-ml-2 flex max-w-full min-w-0">
+                  <QuoteLink quote={quote} />
+                </span>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
     </Part>
   ) : null
 }
