@@ -5,6 +5,9 @@
  * `$workSummary` asks while something shows it: at once, when the gateway opens, when `projects.db` changed, when
  * main's record of runs changed and when the window gets the focus. One call is under way at a time; what happens
  * meanwhile asks once more. Null: not known yet. A gateway without the call has no tickets to tell: an empty map.
+ *
+ * While the Inbox is open (slice 20, inbox.tsx) the same call also brings the questions of all projects,
+ * `$openQuestions`: `$inboxOpened` says since when.
  */
 
 import { atom, onMount } from 'nanostores'
@@ -17,8 +20,9 @@ import { $projectTreeOwner } from '../folders/new-chat-scope'
 import { foldersRequest } from '../folders/store'
 
 import { $projectTabsOn } from './gate'
-import { noSuchCall, projectsApi, refreshWork, WORK_RPC } from './store'
+import { noSuchCall, projectsApi, readItem, refreshWork, WORK_RPC } from './store'
 import { comeTo, leave } from './visit'
+import type { DayRow, WorkItem } from './work-types'
 
 /** Jobs of tickets by the place they run on. */
 export type JobsByPlace = Readonly<Record<string, number>>
@@ -37,43 +41,94 @@ export const $workSummary = atom<null | ReadonlyMap<string, WorkSummary>>(null)
 
 const NOTHING: ReadonlyMap<string, WorkSummary> = new Map()
 
-let asking = false
-let again = false
+/** What waits for the user in all projects, in the plugin's order. */
+export interface OpenQuestions {
+  /** The tickets of the rows. */
+  items: readonly WorkItem[]
+  rows: readonly DayRow[]
+}
 
-export async function refreshSummary(): Promise<void> {
+/** When the user came to the Inbox, in seconds; null while it is closed. */
+export const $inboxOpened = atom<null | number>(null)
+/** As the Inbox had them last; null until the first answer. */
+export const $openQuestions = atom<null | OpenQuestions>(null)
+/** Why the last call gave nothing. */
+export const $summaryError = atom<null | string>(null)
+
+/** The gateway knows tickets and not this part of the answer. */
+const OLD_GATEWAY = 'the gateway is older than this app. Update Athena.'
+
+interface SummaryAnswer {
+  projects?: WorkSummary[]
+  questions?: { items: WorkItem[]; rows: DayRow[] }
+}
+
+function keepQuestions({ questions }: SummaryAnswer): void {
+  if (!questions) {
+    throw new Error(OLD_GATEWAY)
+  }
+
+  const next: OpenQuestions = { items: questions.items.map(readItem), rows: questions.rows }
+
+  if (JSON.stringify($openQuestions.get()) !== JSON.stringify(next)) {
+    $openQuestions.set(next)
+  }
+}
+
+async function ask(): Promise<void> {
   if (!$projectTabsOn.get() || $gatewayState.get() !== 'open') {
     return
   }
 
-  if (asking) {
-    again = true
-
-    return
-  }
-
-  asking = true
+  const opened = $inboxOpened.get()
 
   try {
-    const { projects } = await foldersRequest<{ projects?: WorkSummary[] }>(WORK_RPC.summary)
+    const answer = await foldersRequest<SummaryAnswer>(WORK_RPC.summary, opened === null ? {} : { opened })
 
-    $workSummary.set(new Map((projects ?? []).map(project => [project.project_id, project])))
+    $workSummary.set(new Map((answer.projects ?? []).map(project => [project.project_id, project])))
+
+    if (opened !== null) {
+      keepQuestions(answer)
+    }
+
+    $summaryError.set(null)
   } catch (error) {
-    // Any other failure keeps what is known: the next change asks again.
     if (noSuchCall(error)) {
       $workSummary.set(NOTHING)
+      $openQuestions.set({ items: [], rows: [] })
+    } else {
+      // What is known stays: the next change asks again.
+      $summaryError.set(error instanceof Error ? error.message : String(error))
     }
-  } finally {
-    asking = false
-  }
-
-  if (again) {
-    again = false
-    await refreshSummary()
   }
 }
 
+let last: Promise<void> = Promise.resolve()
+let waiting: null | Promise<void> = null
+
+/** Ask once more. Settled when an answer to it is there. */
+export function refreshSummary(): Promise<void> {
+  if (!waiting) {
+    waiting = last.then(() => {
+      waiting = null
+
+      return ask()
+    })
+    last = waiting
+  }
+
+  return waiting
+}
+
+/** After the user did something with a ticket: its project anew, and the Inbox where that is open. */
+export function refreshAnswered(projectId: string): Promise<unknown> {
+  const work = refreshWork(projectId).catch(() => undefined)
+
+  return $inboxOpened.get() === null ? work : Promise.all([work, refreshSummary()])
+}
+
 onMount($workSummary, () => {
-  const ask = () => void refreshSummary()
+  const askAgain = () => void refreshSummary()
   let profile = $projectTreeOwner.get()?.profile
 
   // The projects of another profile have their own tickets: what was known says nothing about them.
@@ -81,23 +136,24 @@ onMount($workSummary, () => {
     if (owner?.profile !== profile) {
       profile = owner?.profile
       $workSummary.set(null)
-      ask()
+      $openQuestions.set(null)
+      askAgain()
     }
   }
 
   const off = [
-    $projectTabsOn.subscribe(ask),
-    $gatewayState.listen(ask),
+    $projectTabsOn.subscribe(askAgain),
+    $gatewayState.listen(askAgain),
     $projectTreeOwner.listen(askOther),
-    $projectsChangeTick.listen(ask),
-    projectsApi()?.onChanged(ask)
+    $projectsChangeTick.listen(askAgain),
+    projectsApi()?.onChanged(askAgain)
   ]
 
-  window.addEventListener('focus', ask)
+  window.addEventListener('focus', askAgain)
 
   return () => {
     off.forEach(stop => stop?.())
-    window.removeEventListener('focus', ask)
+    window.removeEventListener('focus', askAgain)
   }
 })
 

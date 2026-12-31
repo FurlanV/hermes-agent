@@ -101,6 +101,15 @@ export const NEEDS_YOU_TEXT = {
       : `About ${Math.floor(minutes / 60)} h${minutes % 60 > 0 ? ` ${minutes % 60} min` : ''}`
 } as const
 
+/** The Inbox of all projects (slice 20). */
+export const INBOX_TEXT = {
+  count: (questions: number) => (questions === 1 ? '1 needs you' : `${questions} need you`),
+  hint: 'What waits for you in every project, the most useful first.',
+  nothingHint: 'A question, a stopped job or a result to check shows here, whichever project it is in.',
+  openProject: (name: string) => `Open the project ${name}`,
+  title: 'Inbox'
+} as const
+
 const plural = (count: number, one: string): string => `${count.toLocaleString('en-US')} ${one}${count === 1 ? '' : 's'}`
 
 /** "128 GB", "1.5 GB", "500 MB". */

@@ -95,7 +95,7 @@ export async function askPlugin<T>(method: string, params: Record<string, unknow
 const list = <T>(value: readonly T[] | undefined): readonly T[] => (Array.isArray(value) ? value : [])
 
 /** The parts of a ticket that a gateway older than this app does not send are empty. */
-const readItem = (item: WorkItem): WorkItem => ({
+export const readItem = (item: WorkItem): WorkItem => ({
   ...item,
   ask: item.ask ? { ...item.ask, options: list(item.ask.options) } : null,
   checks: list(item.checks),
@@ -246,7 +246,7 @@ export const readCandidates = (token: string): Promise<NoAnswer | ProjectRunCand
 export const settleRun = (answer: ProjectRunSettle): Promise<NoAnswer | ProjectRunSettleResult> =>
   askMain(api => api.settle(answer))
 
-async function refreshRuns(): Promise<void> {
+export async function refreshRuns(): Promise<void> {
   const runs = await projectsApi()
     ?.runs()
     .catch(() => undefined)

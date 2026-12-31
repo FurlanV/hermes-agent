@@ -1,6 +1,7 @@
 /**
  * The address of a project's page (F39 slice 03): `/folder?id=<project>&tab=<tab>`. Without `tab` it is the Overview.
- * `&item=<ticket>` is a ticket's page (slice 01); `tab` is then the tab it was opened from.
+ * `&item=<ticket>` is a ticket's page (slice 01); `tab` is then the tab it was opened from, and `&from=inbox` says that
+ * it was opened from the Inbox of all projects (slice 20), which has an address of its own.
  *
  * The app remembers which page was open without what is after the "?", so the page itself keeps the project and the
  * tab, and a start on `/folder` opens them again.
@@ -17,6 +18,17 @@ import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-type
 export const FIRST_TAB = 'overview'
 export const BACKLOG_TAB = 'backlog'
 export const CHATS_TAB_ID = 'chats'
+
+/** Not `/inbox`: that is hermes's own, the results of scheduled jobs. */
+export const INBOX_PAGE_ROUTE = '/projects-inbox'
+const FROM = 'from'
+const FROM_INBOX = 'inbox'
+
+/** A ticket's page, from the Inbox: the way back leads there. */
+export const inboxTicketPath = (projectId: string, ticket: string): string =>
+  `${FOLDER_PAGE_ROUTE}?${new URLSearchParams({ [FROM]: FROM_INBOX, id: projectId, item: ticket })}`
+
+export const isFromInbox = (params: URLSearchParams): boolean => params.get(FROM) === FROM_INBOX
 
 export const projectPagePath = (projectId: string, tab: string = FIRST_TAB): string =>
   `${FOLDER_PAGE_ROUTE}?${new URLSearchParams(pageParams(projectId, tab))}`

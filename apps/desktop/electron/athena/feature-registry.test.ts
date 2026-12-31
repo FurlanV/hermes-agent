@@ -42,6 +42,7 @@ const LATER_ROWS = [
   'F24',
   'F39',
   'F39b',
+  'F39g',
   'P10',
   'F28',
   'F27',
@@ -138,6 +139,22 @@ describe('the feature registry', () => {
     expect(featureEntryFilter({})(keep)).toBe(false)
     expect(featureEntryFilter({ features: { F39: 'on' } })(keep)).toBe(false)
     expect(featureEntryFilter({ features: { F39: 'on', F39b: 'on' } })(keep)).toBe(true)
+  })
+
+  test('F39g, the Inbox of all projects: off by default, with its page; hermes’s own Inbox stays with S113', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39g')).toEqual({
+      area: 'Projects',
+      entries: ['route:/projects-inbox'],
+      id: 'F39g',
+      mark: 'disable',
+      title: 'The Project section: the Inbox of all projects'
+    })
+    expect(rowsForEntry('route:/inbox')).toEqual(['S113'])
+    expect(featureEntryFilter({ features: { F39: 'on' } })('route:/projects-inbox')).toBe(false)
+
+    const on = featureEntryFilter({ features: { F39: 'on', F39g: 'on' } })
+
+    expect([on('route:/projects-inbox'), on('route:/inbox')]).toEqual([true, false])
   })
 
   test('P10, Backup & Transfer: backup off by default, on by its flag; the transfer to Hermes Cloud stays S84', () => {

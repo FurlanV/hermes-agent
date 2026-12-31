@@ -770,6 +770,9 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   row('F39b', 'disable', 'Projects', 'The Project section: tasks picked up from chats', [
     ...rpc('plugin.athena_projects.suggestion.*')
   ]),
+  // F39g: the Inbox, what waits for the user in all projects (src/athena/projects/inbox.tsx). It needs F39. The row
+  // gates the page and its row in the left panel; hermes's own Inbox (`route:/inbox`) is S113's and stays off.
+  row('F39g', 'disable', 'Projects', 'The Project section: the Inbox of all projects', ['route:/projects-inbox']),
   // P10 (v0.23.4 upgrade, 80e7764720): Settings › Backup & Transfer. "Back up this agent" downloads a zip of the whole
   // profile: every conversation (state.db) and its credentials (.env, auth.json). Off by default; an admin turns it
   // on per role. Its transfer half is S84's. Command Center › Maintenance has its own backup (POST /api/ops/backup),

@@ -37,7 +37,7 @@ import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
 import { $lastPage } from './address'
 import { $dayTime } from './day-head'
 import { $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
-import { $workSummary, type WorkSummary } from './summary'
+import { $inboxOpened, $openQuestions, $summaryError, $workSummary, type WorkSummary } from './summary'
 import { forgetVisits } from './visit'
 import type { DayRow, WorkItem, WorkRun, WorkUndo } from './work-types'
 
@@ -244,6 +244,8 @@ export const lastRun = (state: 'intended' | 'not_submitted' | 'unknown'): WorkIt
 const folder = { created_at: 1, location: '~/Documents/Athena', path: PATH, project_id: PROJECT }
 
 export interface FakeAthena {
+  /** The projects that are archived, by their ids. */
+  archived: Set<string>
   /** The tickets, as the plugin has them now. */
   items: WorkItem[]
   /** What main has beside the tickets' runs, or says more of one of them, by its token. */
@@ -336,13 +338,24 @@ export const undoOf = (over: Partial<WorkUndo>): WorkUndo => ({
   ...over
 })
 
-const summaryOf = (items: readonly WorkItem[]): WorkSummary => ({
-  active_at: null,
-  needs_you: items.filter(({ status }) => status === 'needs_you').length,
-  project_id: PROJECT,
-  queued: {},
-  running: {}
-})
+const summaryOf = (items: readonly WorkItem[]): WorkSummary[] =>
+  [...new Set(items.map(({ project_id }) => project_id))].map(project => ({
+    active_at: null,
+    needs_you: items.filter(({ project_id, status }) => project_id === project && status === 'needs_you').length,
+    project_id: project,
+    queued: {},
+    running: {}
+  }))
+
+/** What waits in all projects, and what was answered since. No time is chosen there: no row has a `fits`. */
+function questionsOf(items: readonly WorkItem[], opened: number) {
+  const rows = rowsOf(items, opened).filter(({ answered, kind }) => answered || kind !== 'task')
+
+  return {
+    items: structuredClone(items.filter(({ id }) => rows.some(({ item_id }) => item_id === id))),
+    rows: rows.map(row => ({ ...row, fits: null }))
+  }
+}
 
 export const refusedBy = (detail: string): JsonRpcGatewayError =>
   new JsonRpcGatewayError('plugin method failed', {
@@ -371,6 +384,7 @@ export function fakeAthena(
     })
 
   const fake: FakeAthena = {
+    archived: new Set(),
     items,
     kept: [],
     mainChanged: () => listeners.forEach(listener => listener()),
@@ -501,21 +515,29 @@ export function fakeAthena(
 
         case 'plugin.athena_projects.visit':
           return { now: 1, seen_at: null }
+        case 'plugin.athena_projects.work.summary': {
+          const there = fake.items.filter(({ project_id }) => !fake.archived.has(project_id))
 
-        case 'plugin.athena_projects.work.summary':
-          return { now: 1, projects: fake.items.length > 0 ? [summaryOf(fake.items)] : [] }
+          return {
+            now: 1,
+            projects: summaryOf(there),
+            ...(params?.opened === undefined ? {} : { questions: questionsOf(there, params.opened as number) })
+          }
+        }
 
         case 'plugin.athena_projects.backlog.scan':
           return { folder: 'backlog', left_out: [], more: false, most: 500, rows: [], there: false }
+        case 'plugin.athena_projects.work.get': {
+          const own = fake.items.filter(({ project_id }) => project_id === params?.project_id)
 
-        case 'plugin.athena_projects.work.get':
           return {
-            items: structuredClone(fake.items),
+            items: structuredClone(own),
             news: params?.opened === undefined ? null : fake.news,
             now: 1,
             project_id: params?.project_id,
-            you: { rows: rowsOf(fake.items, (params?.opened as number | undefined) ?? Infinity), times: TIMES }
+            you: { rows: rowsOf(own, (params?.opened as number | undefined) ?? Infinity), times: TIMES }
           }
+        }
 
         default:
           return {}
@@ -572,6 +594,9 @@ export function setUpProject(): () => void {
     $projectWork.set({})
     $workMissing.set(false)
     $workSummary.set(null)
+    $inboxOpened.set(null)
+    $openQuestions.set(null)
+    $summaryError.set(null)
     $lastPage.set(null)
     delete (window as { athenaDesktop?: unknown }).athenaDesktop
   }

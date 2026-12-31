@@ -7,6 +7,9 @@
  *
  * An answer shows at once, and is taken back when the plugin refused it. A job is another thing: it is said to be
  * submitted once main has said so. An answered row stays where it is, as one line with Undo.
+ *
+ * The Inbox (inbox.tsx, slice 20) shows the rows of all projects with the same parts: `useDayRows`, `DayRowsHead` and
+ * `DayRows`.
  */
 
 import { useStore } from '@nanostores/react'
@@ -22,8 +25,9 @@ import { refusalWords } from './backlog-words'
 import { aboutWords, asSaid, DAY_TEXT, decidedWords, fixLabel, rerunWords, timeName, whyWords } from './day-words'
 import { usableFixes } from './next-run'
 import { Refusal } from './refusal'
-import { answerAsk, refreshWork, submitRun } from './store'
+import { answerAsk, submitRun } from './store'
 import { SUGGESTION_TEXT } from './suggestion-words'
+import { refreshAnswered } from './summary'
 import { UndoAnswer } from './undo-answer'
 import { NEEDS_YOU_TEXT, submitRefusal, unsettledWords } from './words'
 import {
@@ -120,7 +124,7 @@ function DecideRow({ failure, item, onAnswering, onOpen, row }: TicketRowProps) 
     try {
       await answerAsk(item, ask!.id, id)
       // What waited for it is another ticket, and the order is new.
-      await refreshWork(item.project_id).catch(() => undefined)
+      await refreshAnswered(item.project_id)
       onAnswering({ failure: null, words: null })
     } catch (error) {
       onAnswering({ failure: refusalWords(error), words: null })
@@ -178,7 +182,7 @@ function FixRow({ item: now, onAnswering, onOpen, row }: TicketRowProps) {
       setRefusal(result)
     }
 
-    await refreshWork(item.project_id).catch(() => undefined)
+    await refreshAnswered(item.project_id)
     setSent(null)
     onAnswering({ failure: null, words: null })
   }
@@ -315,7 +319,7 @@ function useKeptFocus(list: { current: HTMLUListElement | null }): (row: string)
   }
 }
 
-interface Shown {
+export interface ShownRow {
   answered: boolean
   item: undefined | WorkItem
   row: DayRow
@@ -323,6 +327,86 @@ interface Shown {
 }
 
 const AT_REST: Answering = { failure: null, words: null }
+
+type SetAnswering = (row: DayRow, now: Answering) => void
+
+/** The rows with their tickets and with what the user is doing in each, and how a row tells of it. */
+export function useDayRows(rows: readonly DayRow[], items: readonly WorkItem[]): [ShownRow[], SetAnswering] {
+  const [answering, setAnswering] = useState<Readonly<Record<string, Answering>>>({})
+
+  const shown = rows.flatMap((row): ShownRow[] => {
+    const item = items.find(({ id }) => id === row.item_id)
+    const sent = answering[row.id] ?? AT_REST
+
+    // The ticket can be ahead of the list: an undo moves it first.
+    const answered = sent.words !== null || (row.answered && item?.status !== 'needs_you')
+
+    // A ticket that is gone has no row, nor has a kind this app does not know and that names no ticket.
+    return item || (row.item_id === null && Object.hasOwn(ROWS, row.kind)) ? [{ answered, item, row, sent }] : []
+  })
+
+  return [shown, (row, now) => setAnswering(current => ({ ...current, [row.id]: now }))]
+}
+
+/** The heading of the rows, with how long those that wait take together. */
+export function DayRowsHead({ id, rows, title }: { id: string; rows: readonly ShownRow[]; title: string }) {
+  const minutes = rows.reduce((sum, { answered, row }) => sum + (answered ? 0 : row.minutes), 0)
+
+  return (
+    <div className="flex min-h-6 items-center justify-between gap-2 pb-1.5">
+      <h2 className="text-section text-foreground" id={id}>
+        {title}
+      </h2>
+      <span className="text-label text-(--ui-text-tertiary)" data-testid="athena-you-total" role="status">
+        {minutes > 0 ? NEEDS_YOU_TEXT.total(minutes) : ''}
+      </span>
+    </div>
+  )
+}
+
+interface DayRowsProps {
+  /** What stands above a row, such as its project. */
+  above?: (item: WorkItem) => ReactNode
+  onAnswering: SetAnswering
+  onOpen: (ticket: string) => void
+  rows: readonly ShownRow[]
+}
+
+export function DayRows({ above, onAnswering, onOpen, rows }: DayRowsProps) {
+  const list = useRef<HTMLUListElement>(null)
+  const clicked = useKeptFocus(list)
+
+  return (
+    <ul className="border-b border-(--ui-stroke-tertiary)" ref={list}>
+      {rows.map(({ answered, item, row, sent }) => {
+        const Row = ROWS[row.kind] ?? OPENS_TICKET
+
+        return (
+          <li
+            className="grid gap-1 border-t border-(--ui-stroke-tertiary) py-3.5"
+            data-row={row.id}
+            data-testid="athena-you-row"
+            key={row.id}
+            onClickCapture={() => clicked(row.id)}
+          >
+            {item ? above?.(item) : null}
+            {answered && item ? (
+              <AnsweredRow item={item} words={sent.words} />
+            ) : (
+              <Row
+                failure={sent.failure}
+                item={item}
+                onAnswering={now => onAnswering(row, now)}
+                onOpen={onOpen}
+                row={row}
+              />
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
 
 /** What is under the rows: that nothing is left, that nothing fits, or how many take longer. */
 function Rest({ day, later, open, shown, time }: { day: ProjectDay; later: number[]; open: number; shown: number; time: number }) {
@@ -358,67 +442,18 @@ export function You({
   onOpen: (ticket: string) => void
   time: number
 }) {
-  const [answering, setAnswering] = useState<Readonly<Record<string, Answering>>>({})
-  const list = useRef<HTMLUListElement>(null)
-  const clicked = useKeptFocus(list)
-
-  const all = day.rows.flatMap((row): Shown[] => {
-    const item = items.find(({ id }) => id === row.item_id)
-    const sent = answering[row.id] ?? AT_REST
-
-    // The ticket can be ahead of the list: an undo moves it first.
-    const answered = sent.words !== null || (row.answered && item?.status !== 'needs_you')
-
-    // A ticket that is gone has no row, nor has a kind this app does not know and that names no ticket.
-    return item || (row.item_id === null && Object.hasOwn(ROWS, row.kind)) ? [{ answered, item, row, sent }] : []
-  })
-
+  const [all, onAnswering] = useDayRows(day.rows, items)
   const shown = all.filter(({ answered, row }) => answered || (row.fits !== null && row.fits <= time))
   const later = all.filter(one => !shown.includes(one))
-  const open = shown.filter(({ answered }) => !answered)
-  const minutes = open.reduce((sum, { row }) => sum + row.minutes, 0)
 
   return (
     <section aria-labelledby="athena-you" data-testid="athena-you">
-      <div className="flex min-h-6 items-center justify-between gap-2 pb-1.5">
-        <h2 className="text-section text-foreground" id="athena-you">
-          {DAY_TEXT.you}
-        </h2>
-        <span className="text-label text-(--ui-text-tertiary)" data-testid="athena-you-total" role="status">
-          {minutes > 0 ? NEEDS_YOU_TEXT.total(minutes) : ''}
-        </span>
-      </div>
-      <ul className="border-b border-(--ui-stroke-tertiary)" ref={list}>
-        {shown.map(({ answered, item, row, sent }) => {
-          const Row = ROWS[row.kind] ?? OPENS_TICKET
-
-          return (
-            <li
-              className="grid gap-1 border-t border-(--ui-stroke-tertiary) py-3.5"
-              data-row={row.id}
-              data-testid="athena-you-row"
-              key={row.id}
-              onClickCapture={() => clicked(row.id)}
-            >
-              {answered && item ? (
-                <AnsweredRow item={item} words={sent.words} />
-              ) : (
-                <Row
-                  failure={sent.failure}
-                  item={item}
-                  onAnswering={now => setAnswering(current => ({ ...current, [row.id]: now }))}
-                  onOpen={onOpen}
-                  row={row}
-                />
-              )}
-            </li>
-          )
-        })}
-      </ul>
+      <DayRowsHead id="athena-you" rows={shown} title={DAY_TEXT.you} />
+      <DayRows onAnswering={onAnswering} onOpen={onOpen} rows={shown} />
       <Rest
         day={day}
         later={later.map(({ row }) => row.minutes)}
-        open={open.length}
+        open={shown.filter(({ answered }) => !answered).length}
         shown={shown.length}
         time={time}
       />

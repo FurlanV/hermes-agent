@@ -1,7 +1,7 @@
 /**
  * A ticket's page (F39 slice 01), at `/folder?id=<project>&item=<ticket>`: its text (story.tsx), what happened to its
  * job, what it is connected to (connected.tsx), and beside it the next run or the question to decide (decide.tsx).
- * `&tab=<tab>` is the tab it was opened from, where the way back leads.
+ * `&tab=<tab>` is the tab it was opened from, where the way back leads; `&from=inbox` leads back to the Inbox (slice 20).
  *
  * The plugin decides what state a ticket is in and which fixes there are; main submits, cancels and reads the log. Only
  * what Slurm said is told as a fact.
@@ -17,7 +17,7 @@
 
 import { useStore } from '@nanostores/react'
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -30,11 +30,12 @@ import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
 import { HPC_JOB_OUTPUT_FAILURES, HPC_JOBS, HpcJobOutputDialog, openHpcJobChat } from '../managed/hpc-jobs-section'
 import { JobStateMark } from '../managed/job-state-mark'
 
-import { FIRST_TAB, pageParams } from './address'
+import { FIRST_TAB, INBOX_PAGE_ROUTE, isFromInbox, pageParams } from './address'
 import { type TicketText, useTicketText } from './backlog-store'
 import { ConnectedTo } from './connected'
 import { Decide } from './decide'
 import { FileNews } from './file-news'
+import { $projectInboxOn } from './gate'
 import type { LeftTicket } from './needs-you'
 import { NextRunForm, RunRows, runValues, usableFixes } from './next-run'
 import { Refusal } from './refusal'
@@ -54,7 +55,7 @@ import { projectTab } from './tabs'
 import { TicketActions } from './ticket-actions'
 import { LastAnswer } from './undo-answer'
 import { cannotAsk, LateJob, UnsettledRun } from './unsettled'
-import { cancelRefusal, checkHint, submitRefusal, TICKET_TEXT, ticketState } from './words'
+import { cancelRefusal, checkHint, INBOX_TEXT, submitRefusal, TICKET_TEXT, ticketState } from './words'
 import { activeRun, endedRun, isUnsettledRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
 const LINK = '-ml-2 text-label text-primary hover:text-primary'
@@ -571,11 +572,23 @@ function NoTicket({ work }: { work: ProjectWork }) {
 /** The page. `name`: the project's, for the way back. */
 export function TicketPage({ itemId, name, projectId }: { itemId: string; name: string; projectId: string }) {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const work = useProjectWork(projectId)
   const item = work.items?.find(({ id }) => id === itemId)
   // The page knows the tab it was opened from; without one, the way back is the project.
   const tab = projectTab(params.get('tab'))
-  const from = tab.id === FIRST_TAB ? name : tab.label
+  const inbox = useStore($projectInboxOn) && isFromInbox(params)
+  const from = inbox ? INBOX_TEXT.title : tab.id === FIRST_TAB ? name : tab.label
+
+  const back = () => {
+    const state: LeftTicket = { ticket: itemId }
+
+    if (inbox) {
+      void navigate(INBOX_PAGE_ROUTE, { state })
+    } else {
+      setParams(pageParams(projectId, tab.id), { state })
+    }
+  }
 
   return (
     <div
@@ -586,7 +599,7 @@ export function TicketPage({ itemId, name, projectId }: { itemId: string; name: 
         <Button
           aria-label={TICKET_TEXT.back(from)}
           className={`${LINK} mb-1.5 max-w-full`}
-          onClick={() => setParams(pageParams(projectId, tab.id), { state: { ticket: itemId } satisfies LeftTicket })}
+          onClick={back}
           size="xs"
           type="button"
           variant="ghost"

@@ -254,7 +254,8 @@ describe('an answer', () => {
     expect(asked(fake, 'ask.answer')).toEqual([expect.objectContaining({ answer: '1', ask_id: 'a_question', rev: 1 })])
 
     const undo = screen.getByRole('button', { name: UNDO_TEXT.undoOf('Where should the table come from?') })
-    expect(globalThis.document.activeElement).toBe(undo)
+    // It takes the focus once the answer is there, which is after the row on the right.
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(undo))
 
     fireEvent.click(undo)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Keep a copy' })).toBeTruthy())
