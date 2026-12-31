@@ -1210,6 +1210,14 @@
       "config_keys": []
     },
     {
+      "id": "F39f",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: the board",
+      "config_keys": []
+    },
+    {
       "id": "F39g",
       "mark": "disable",
       "default": "off",

@@ -9,6 +9,7 @@
  *   changed (hermes's `projects.changed`) and when main's record of runs changed.
  * - `$projectDays`: what the Overview starts with, from the same answer: the news and the plugin's order of what the user
  *   can do. It is measured from the visit (visit.ts), which the call waits for.
+ * - `$projectBoards`: the last moves and what Athena proposes (slice 14), from the same answer.
  * - `$workMissing`: the gateway has no such plugin (an older one, or it is off). The page is then as it was, and nothing
  *   is asked until a page opens again.
  * - `submitRun`, `cancelRun`, `readRunLog` and, for a run nobody has confirmed (slice 02), `readCandidates` and
@@ -37,11 +38,13 @@ import { foldersRequest } from '../folders/store'
 
 import { $projectWorkOn } from './gate'
 import { VISIT_RPC, visitOf } from './visit'
-import type { NoAnswer, ProjectDay, WorkItem } from './work-types'
+import type { NoAnswer, ProjectBoard, ProjectDay, WorkItem } from './work-types'
 
 export const WORK_RPC = {
   answer: 'plugin.athena_projects.ask.answer',
   get: 'plugin.athena_projects.work.get',
+  proposal: 'plugin.athena_projects.proposal.answer',
+  proposalUndo: 'plugin.athena_projects.proposal.undo',
   summary: 'plugin.athena_projects.work.summary',
   undo: 'plugin.athena_projects.event.undo',
   visit: VISIT_RPC
@@ -60,6 +63,7 @@ export class WorkRefusal extends Error {
 
 export const $projectWork = atom<Readonly<Record<string, readonly WorkItem[]>>>({})
 export const $projectDays = atom<Readonly<Record<string, ProjectDay>>>({})
+export const $projectBoards = atom<Readonly<Record<string, ProjectBoard>>>({})
 export const $workMissing = atom(false)
 /** Main's runs by token: the folder and the script of a job. */
 export const $projectRuns = atom<ReadonlyMap<string, ProjectRunView>>(new Map())
@@ -99,8 +103,10 @@ export const readItem = (item: WorkItem): WorkItem => ({
   ...item,
   ask: item.ask ? { ...item.ask, options: list(item.ask.options) } : null,
   checks: list(item.checks),
+  created_at: item.created_at ?? null,
   decided: item.decided ?? null,
   doer: item.doer ?? 'both',
+  done_at: item.done_at ?? null,
   due_at: item.due_at ?? null,
   expires_at: item.expires_at ?? null,
   file: item.file ?? null,
@@ -141,9 +147,15 @@ export function keepOne(item: WorkItem): void {
   keep(item.project_id, others.some(other => other.id === item.id) ? others.map(old => (old.id === item.id ? item : old)) : [...others, item])
 }
 
+/** The ticket as the window has it now, for what is done after a wait. */
+export const itemNow = (item: WorkItem): WorkItem =>
+  $projectWork.get()[item.project_id]?.find(({ id }) => id === item.id) ?? item
+
 interface WorkAnswer {
   items?: WorkItem[]
+  moves?: ProjectBoard['moves']
   news?: null | string[]
+  proposal?: ProjectBoard['proposal']
   you?: Pick<ProjectDay, 'rows' | 'times'>
 }
 
@@ -153,6 +165,15 @@ function keepDay(projectId: string, { news, you }: WorkAnswer): void {
 
   if (JSON.stringify(days[projectId]) !== JSON.stringify(next)) {
     $projectDays.set({ ...days, [projectId]: next })
+  }
+}
+
+function keepBoard(projectId: string, { moves, proposal }: WorkAnswer): void {
+  const next: ProjectBoard = { moves: list(moves), proposal: proposal ?? null }
+  const boards = $projectBoards.get()
+
+  if (JSON.stringify(boards[projectId]) !== JSON.stringify(next)) {
+    $projectBoards.set({ ...boards, [projectId]: next })
   }
 }
 
@@ -175,6 +196,7 @@ export function refreshWork(projectId: string): Promise<void> {
 
       keep(projectId, list(answer.items))
       keepDay(projectId, answer)
+      keepBoard(projectId, answer)
     }
   })
 
@@ -210,6 +232,22 @@ export async function undoAnswer(item: WorkItem, eventId: number, jobCancelled =
   })
   await refreshWork(item.project_id).catch(() => undefined)
 }
+
+/** The user's answer to what Athena proposes, or its undo. The tickets are read again: several may have moved. */
+async function onProposal(projectId: string, method: string, params: Record<string, unknown>): Promise<void> {
+  try {
+    await askPlugin(method, { ...params, project_id: projectId })
+  } finally {
+    await refreshWork(projectId).catch(() => undefined)
+  }
+}
+
+export const answerProposal = (projectId: string, id: string, accept: boolean): Promise<void> =>
+  onProposal(projectId, WORK_RPC.proposal, { accept, proposal_id: id })
+
+/** Take back all that an accepted proposal moved. */
+export const undoProposal = (projectId: string, id: string): Promise<void> =>
+  onProposal(projectId, WORK_RPC.proposalUndo, { proposal_id: id })
 
 // ── Main ────────────────────────────────────────────────────────────────────
 

@@ -36,7 +36,7 @@ import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
 
 import { $lastPage } from './address'
 import { $dayTime } from './day-head'
-import { $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
+import { $projectBoards, $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
 import { $inboxOpened, $openQuestions, $summaryError, $workSummary, type WorkSummary } from './summary'
 import { forgetVisits } from './visit'
 import type { DayRow, WorkItem, WorkRun, WorkUndo } from './work-types'
@@ -80,8 +80,10 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   ask: null,
   chat: 'chat-1',
   checks: [],
+  created_at: null,
   decided: null,
   doer: 'both',
+  done_at: null,
   due_at: null,
   expires_at: null,
   file: null,
@@ -588,6 +590,7 @@ export function setUpProject(): () => void {
   return () => {
     connection.set(noConnection)
     $projectRuns.set(new Map())
+    $projectBoards.set({})
     $projectDays.set({})
     $dayTime.set(0)
     forgetVisits()

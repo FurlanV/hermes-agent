@@ -12,7 +12,7 @@ import { useProjectBarMenu } from '../folders/project-bar-menu'
 import { FIRST_TAB } from './address'
 import { PROJECT_PANEL_ID, ProjectHeader, projectTabId } from './project-header'
 import { useProjectVisit } from './summary'
-import { projectTab } from './tabs'
+import { useProjectTab } from './tabs'
 
 interface ProjectPageProps {
   name: string
@@ -25,7 +25,7 @@ interface ProjectPageProps {
 
 export function ProjectPage({ name, notice, onRemoveFile, projectId, view }: ProjectPageProps) {
   const [params, setParams] = useSearchParams()
-  const tab = projectTab(params.get('tab'))
+  const tab = useProjectTab(params.get('tab'))
 
   useProjectBarMenu(projectId)
   useProjectVisit(projectId)
@@ -47,7 +47,9 @@ export function ProjectPage({ name, notice, onRemoveFile, projectId, view }: Pro
         key={tab.id}
         role="tabpanel"
       >
-        <div className="mx-auto grid w-full max-w-320 grid-cols-[minmax(0,1fr)] gap-6 ps-8 pe-6 pt-5 pb-7">
+        <div
+          // As high as the panel, so that a tab can have its foot at the bottom (board.tsx).
+          className="mx-auto flex min-h-full w-full max-w-320 flex-col gap-6 ps-8 pe-6 pt-5 pb-7 *:min-w-0">
           {notice}
           <tab.Page onRemoveFile={onRemoveFile} projectId={projectId} view={view?.status === 'ok' ? view : null} />
         </div>

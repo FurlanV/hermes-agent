@@ -169,7 +169,9 @@ const MOVED: Readonly<Record<string, string>> = {
   backlog: 'Moved to Ready to start',
   decided_against: 'Decided against it',
   done: 'Marked as done',
-  later: 'Moved to Later'
+  later: 'Moved to Later',
+  todo: 'Moved to To do',
+  working: 'Moved to Working'
 }
 
 /** What the user did, in the line that has Undo. */

@@ -51,7 +51,7 @@ import {
   WorkRefusal
 } from './store'
 import { Decided, DoneWhen, Goal, NotUsed, Part, YouSaid } from './story'
-import { projectTab } from './tabs'
+import { useProjectTab } from './tabs'
 import { TicketActions } from './ticket-actions'
 import { LastAnswer } from './undo-answer'
 import { cannotAsk, LateJob, UnsettledRun } from './unsettled'
@@ -395,7 +395,9 @@ function Side({
   const isSent = run !== null && run.token === sent?.token
   const unsettled = isUnsettledRun(run)
   const check = !run && item.status === 'needs_you' && item.ask?.kind === 'check'
-  const stopped = !run && !check && item.status === 'needs_you' ? ended : null
+  // The user put it back in work, or in To do: its job can still be run again.
+  const again = item.fixes.length > 0 && (item.status === 'todo' || item.status === 'working')
+  const stopped = !run && !check && (again || item.status === 'needs_you') ? ended : null
 
   // The button that had the focus is gone.
   useEffect(() => {
@@ -576,7 +578,7 @@ export function TicketPage({ itemId, name, projectId }: { itemId: string; name: 
   const work = useProjectWork(projectId)
   const item = work.items?.find(({ id }) => id === itemId)
   // The page knows the tab it was opened from; without one, the way back is the project.
-  const tab = projectTab(params.get('tab'))
+  const tab = useProjectTab(params.get('tab'))
   const inbox = useStore($projectInboxOn) && isFromInbox(params)
   const from = inbox ? INBOX_TEXT.title : tab.id === FIRST_TAB ? name : tab.label
 

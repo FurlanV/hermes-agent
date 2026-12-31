@@ -130,10 +130,12 @@ export interface WorkItem {
   /** The chat whose job made the ticket, while it is there. */
   chat: null | string
   checks: readonly { done: boolean; id: string; text: string }[]
+  created_at: null | number
   /** The answer the user chose, of a question to decide. */
   decided: null | string
   /** Who does it: `user`, `athena` or `both`. */
   doer: string
+  done_at: null | number
   due_at: null | number
   /** When Athena drops a suggestion nobody answered. */
   expires_at: null | number
@@ -205,6 +207,49 @@ export interface ProjectDay {
   rows: readonly DayRow[]
   /** The times to choose from, in minutes, the shortest first. */
   times: readonly number[]
+}
+
+/** One of the last moves of a project's tickets (slice 14), as the foot of the board tells it. */
+export interface WorkMove {
+  actor: 'athena' | 'job' | 'user'
+  at: number
+  /** How many tickets one accepted proposal moved. */
+  count: number
+  from: null | string
+  id: number
+  item_id: string
+  /** Of an undo: where the ticket's last job is. An undo changes no job. */
+  job: 'ended' | 'running' | 'stopped' | null
+  /** The proposal it came from. */
+  proposal: null | string
+  title: string
+  to: string
+  /** Null when it was undone, and when it cannot be. */
+  undo: null | WorkUndo
+  /** `came`: a job made the ticket. `ordered`: another place in its column. */
+  what: 'came' | 'moved' | 'ordered' | 'undone'
+  why: null | string
+}
+
+/** What Athena would move. Nothing moves before the user accepts it. */
+export interface WorkProposal {
+  at: number
+  id: string
+  /** Of an order: the tickets as they would follow each other. */
+  items: readonly { item_id: string; why: string }[]
+  item_id: null | string
+  kind: 'first' | 'move' | 'order'
+  reason: string
+  /** Where the tickets are now. */
+  status: string
+  to: null | string
+}
+
+/** What the board has beside the tickets. */
+export interface ProjectBoard {
+  /** Newest first. */
+  moves: readonly WorkMove[]
+  proposal: null | WorkProposal
 }
 
 /** Main did not answer at all: whether it did anything is not known. */

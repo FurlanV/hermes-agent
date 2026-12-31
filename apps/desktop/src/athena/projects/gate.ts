@@ -10,6 +10,8 @@
  * `$suggestionsOn` is row F39b (slice 08): the tasks picked up from chats, on the Backlog tab and beside a chat. They are
  * shown on those tabs, so it needs them.
  *
+ * `$projectBoardOn` is row F39f (slice 14): the tab Board, and what other tabs have for it.
+ *
  * `$projectInboxOn` is row F39g (slice 20): the Inbox of all projects, a page of its own with its row in the left panel.
  * It shows the rows of the Overview and leads to the tabs, so it needs them.
  */
@@ -23,7 +25,8 @@ import { $clientConfig } from '../managed/client-config'
 
 /** Tasks picked up from chats. It needs row F39. */
 const PICKED_UP_FEATURE = 'F39b'
-
+/** The board. It needs row F39. */
+const BOARD_FEATURE = 'F39f'
 /** The Inbox of all projects. It needs row F39. */
 const INBOX_FEATURE = 'F39g'
 
@@ -37,6 +40,11 @@ export const $projectTabsOn: ReadableAtom<boolean> = computed([$projectWorkOn, $
 export const $suggestionsOn: ReadableAtom<boolean> = computed(
   [$clientConfig, $projectTabsOn],
   (snapshot, tabs) => tabs && rowIsOn(snapshot, PICKED_UP_FEATURE)
+)
+
+export const $projectBoardOn: ReadableAtom<boolean> = computed(
+  [$clientConfig, $projectTabsOn],
+  (snapshot, tabs) => tabs && rowIsOn(snapshot, BOARD_FEATURE)
 )
 
 export const $projectInboxOn: ReadableAtom<boolean> = computed(

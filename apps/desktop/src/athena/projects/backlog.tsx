@@ -16,10 +16,11 @@ import { JobStateMark } from '../managed/job-state-mark'
 
 import { AddTicketDialog } from './add-ticket'
 import { BACKLOG_TAB } from './address'
+import { Added, AddToBoard, AskToRank, ProposedOrder } from './backlog-board'
 import { BacklogReview, NotRead } from './backlog-review'
 import { type BacklogImported, useBacklogFolder } from './backlog-store'
 import { BACKLOG_GROUPS, BACKLOG_TEXT, GROUP_NAMES, GROUP_NOTES, groupLine } from './backlog-words'
-import { $suggestionsOn } from './gate'
+import { $projectBoardOn, $suggestionsOn } from './gate'
 import type { LeftTicket } from './needs-you'
 import { useProjectWork } from './store'
 import { WithSuggestions } from './suggestions'
@@ -27,14 +28,24 @@ import type { ProjectTabProps } from './tabs'
 import { ticketState } from './words'
 import type { WorkItem } from './work-types'
 
-function TicketRow({ item, news, onOpen }: { item: WorkItem; news: boolean; onOpen: () => void }) {
+function TicketRow({
+  action,
+  item,
+  news,
+  onOpen
+}: {
+  action?: ReactNode
+  item: WorkItem
+  news: boolean
+  onOpen: () => void
+}) {
   const line = groupLine(item)
   const state = item.group === 'in_work' ? ticketState(item) : null
 
   return (
-    <li className="border-b border-(--ui-stroke-tertiary)">
+    <li className="flex items-center gap-2 border-b border-(--ui-stroke-tertiary)">
       <button
-        className="-mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-4 rounded-md px-2 py-2.5 text-left text-body outline-none hover:bg-(--ui-row-hover-background) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="-mx-2 grid min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-4 rounded-md px-2 py-2.5 text-left text-body outline-none hover:bg-(--ui-row-hover-background) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         data-testid="athena-backlog-ticket"
         data-ticket={item.id}
         onClick={onOpen}
@@ -50,18 +61,21 @@ function TicketRow({ item, news, onOpen }: { item: WorkItem; news: boolean; onOp
           </span>
         ) : null}
       </button>
+      {action}
     </li>
   )
 }
 
 /** A group with its note. `closed`: only its name and number, until it is opened. */
 function Group({
+  action,
   children,
   closed = false,
   count,
   name,
   note
 }: {
+  action?: ReactNode
   children: ReactNode
   closed?: boolean
   count: number
@@ -91,27 +105,78 @@ function Group({
           )}
         </h2>
         {note ? <span className="text-label text-(--ui-text-tertiary)">{note}</span> : null}
+        {action}
       </div>
       {open ? children : null}
     </section>
   )
 }
 
-function Groups({ items, news, onOpen }: { items: readonly WorkItem[]; news: ReadonlySet<string>; onOpen: (id: string) => void }) {
+function Groups({
+  items,
+  news,
+  onOpen,
+  path,
+  projectId
+}: {
+  items: readonly WorkItem[]
+  news: ReadonlySet<string>
+  onOpen: (id: string) => void
+  /** The project's folder; null while it is not known. */
+  path: null | string
+  projectId: string
+}) {
+  const board = useStore($projectBoardOn)
+  const [added, setAdded] = useState<null | string>(null)
+  const [failure, setFailure] = useState<null | string>(null)
+  const top = useRef<HTMLDivElement>(null)
   const rows = (group: WorkItem['group']) => items.filter(item => item.group === group)
 
   const list = (group: readonly WorkItem[]) => (
     <ul>
       {group.map(item => (
-        <TicketRow item={item} key={item.id} news={news.has(item.id)} onOpen={() => onOpen(item.id)} />
+        <TicketRow
+          action={
+            board && (item.group === 'ready' || item.group === 'blocked') ? (
+              <AddToBoard
+                item={item}
+                onAdded={() => {
+                  setFailure(null)
+                  setAdded(item.id)
+                  // Its button is gone with its row.
+                  top.current?.focus()
+                }}
+                onFailure={setFailure}
+              />
+            ) : undefined
+          }
+          item={item}
+          key={item.id}
+          news={news.has(item.id)}
+          onOpen={() => onOpen(item.id)}
+        />
       ))}
     </ul>
   )
 
-  const inWork = rows('in_work')
+  // The board has them.
+  const inWork = board ? [] : rows('in_work')
 
   return (
     <>
+      {board ? (
+        <div className="grid gap-3 outline-none empty:hidden" ref={top} tabIndex={-1}>
+          <div className="empty:hidden" role="status">
+            {added ? <Added item={items.find(({ id }) => id === added)} /> : null}
+          </div>
+          {failure ? (
+            <p className="text-body break-words text-(--status-danger)" role="alert">
+              {failure}
+            </p>
+          ) : null}
+          <ProposedOrder items={items} onAnswered={() => top.current?.focus()} projectId={projectId} />
+        </div>
+      ) : null}
       {inWork.length > 0 ? (
         <Group count={inWork.length} name={BACKLOG_TEXT.inWork}>
           {list(inWork)}
@@ -121,7 +186,9 @@ function Groups({ items, news, onOpen }: { items: readonly WorkItem[]; news: Rea
         const found = rows(group)
 
         return found.length > 0 || group === 'ready' ? (
-          <Group closed={group === 'done'} count={found.length} key={group} name={GROUP_NAMES[group]} note={GROUP_NOTES[group]}>
+          <Group
+            action={board && group === 'ready' && found.length > 1 && path ? <AskToRank path={path} /> : undefined}
+            closed={group === 'done'} count={found.length} key={group} name={GROUP_NAMES[group]} note={GROUP_NOTES[group]}>
             {found.length > 0 ? (
               list(found)
             ) : (
@@ -161,7 +228,7 @@ function Failure({ message, onRetry }: { message: string; onRetry: () => void })
   )
 }
 
-export function BacklogTab({ projectId }: ProjectTabProps) {
+export function BacklogTab({ projectId, view }: ProjectTabProps) {
   const [, setParams] = useSearchParams()
   const left = (useLocation().state as LeftTicket | null)?.ticket
   const work = useProjectWork(projectId)
@@ -247,7 +314,7 @@ export function BacklogTab({ projectId }: ProjectTabProps) {
     <>
       {look.error ? <Failure message={look.error} onRetry={look.reload} /> : null}
       {items.length > 0 ? (
-        <Groups items={items} news={news} onOpen={open} />
+        <Groups items={items} news={news} onOpen={open} path={view?.folder.path ?? null} projectId={projectId} />
       ) : fresh.length === 0 && folder ? (
         <EmptyPart title={BACKLOG_TEXT.empty}>{BACKLOG_TEXT.emptyHint(folder.folder)}</EmptyPart>
       ) : null}

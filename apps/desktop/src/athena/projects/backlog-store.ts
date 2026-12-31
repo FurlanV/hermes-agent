@@ -213,6 +213,16 @@ export const tickCheck = (item: WorkItem, checkId: string, done: boolean): Promi
 export const moveTicket = (item: WorkItem, to: string, reason?: string): Promise<void> =>
   changeItem(item, BACKLOG_RPC.move, reason ? { reason, to } : { to })
 
+/**
+ * A move on the board (slice 14), to a column or within one. `after`: the ticket it goes behind there, null for the
+ * first place. The mouse, the keyboard and the menu all end here. The order of the others and the last moves are new
+ * then, so all is read again.
+ */
+export async function moveOnBoard(item: WorkItem, to: string, after?: null | string): Promise<void> {
+  await changeItem(item, BACKLOG_RPC.move, after === undefined ? { to } : { after, to })
+  await refreshWork(item.project_id).catch(() => undefined)
+}
+
 /** One more thing it waits for, or the link that is not in the way any more. */
 export const linkTicket = (
   item: WorkItem,

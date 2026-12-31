@@ -42,6 +42,7 @@ const LATER_ROWS = [
   'F24',
   'F39',
   'F39b',
+  'F39f',
   'F39g',
   'P10',
   'F28',
@@ -139,6 +140,23 @@ describe('the feature registry', () => {
     expect(featureEntryFilter({})(keep)).toBe(false)
     expect(featureEntryFilter({ features: { F39: 'on' } })(keep)).toBe(false)
     expect(featureEntryFilter({ features: { F39: 'on', F39b: 'on' } })(keep)).toBe(true)
+  })
+
+  test('F39f, the board: off by default, with only the calls that answer a proposal', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39f')).toEqual({
+      area: 'Projects',
+      entries: ['rpc:plugin.athena_projects.proposal.*'],
+      id: 'F39f',
+      mark: 'disable',
+      title: 'The Project section: the board'
+    })
+
+    const answer = 'rpc:plugin.athena_projects.proposal.answer'
+
+    expect(rowsForEntry(answer)).toEqual(['F39f'])
+    expect(featureEntryFilter({})(answer)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on' } })(answer)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on', F39f: 'on' } })(answer)).toBe(true)
   })
 
   test('F39g, the Inbox of all projects: off by default, with its page; hermes’s own Inbox stays with S113', () => {

@@ -17,6 +17,7 @@ import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-type
 /** The tab that has no name in the address. */
 export const FIRST_TAB = 'overview'
 export const BACKLOG_TAB = 'backlog'
+export const BOARD_TAB = 'board'
 export const CHATS_TAB_ID = 'chats'
 
 /** Not `/inbox`: that is hermes's own, the results of scheduled jobs. */

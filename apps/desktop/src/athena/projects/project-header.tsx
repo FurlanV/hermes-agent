@@ -9,7 +9,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { cn } from '@/lib/utils'
 
-import { PROJECT_TABS } from './tabs'
+import { useProjectTabs } from './tabs'
 
 export const PROJECT_TABS_LABEL = 'Project'
 
@@ -40,6 +40,7 @@ interface ProjectHeaderProps {
 function ProjectTabs({ active, onOpen, onPage = false, projectId }: Omit<ProjectHeaderProps, 'name'>) {
   const list = useRef<HTMLDivElement>(null)
   const [focused, setFocused] = useState<null | string>(null)
+  const tabs = useProjectTabs()
   const entry = focused ?? active
 
   useEffect(() => {
@@ -55,7 +56,7 @@ function ProjectTabs({ active, onOpen, onPage = false, projectId }: Omit<Project
 
     if (to) {
       event.preventDefault()
-      list.current?.querySelectorAll<HTMLElement>('[role="tab"]')[to(at, PROJECT_TABS.length)]?.focus()
+      list.current?.querySelectorAll<HTMLElement>('[role="tab"]')[to(at, tabs.length)]?.focus()
     }
   }
 
@@ -71,7 +72,7 @@ function ProjectTabs({ active, onOpen, onPage = false, projectId }: Omit<Project
       ref={list}
       role="tablist"
     >
-      {PROJECT_TABS.map(({ Count, id, label }, at) => (
+      {tabs.map(({ Count, id, label }, at) => (
         <button
           aria-controls={onPage && id === active ? PROJECT_PANEL_ID : undefined}
           aria-selected={id === active}

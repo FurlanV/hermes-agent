@@ -154,6 +154,9 @@ const STATUS: Readonly<Record<string, string>> = {
   working: 'Working'
 }
 
+/** What a status is called; one that this app does not know is its own word. */
+export const statusName = (status: string): string => STATUS[status] ?? status
+
 /** What is said of a run whose submission nobody has confirmed. */
 export const unsettledWords = (run: null | WorkRun): string =>
   run?.state === 'unknown' ? TICKET_TEXT.unknown : TICKET_TEXT.checking
@@ -162,7 +165,10 @@ export const unsettledWords = (run: null | WorkRun): string =>
 export function ticketState(item: WorkItem): { look: JobLook | null; text: string } {
   const run = activeRun(item)
   // Blocked is no status: the plugin works it out from what the ticket waits for.
-  const text = item.group === 'blocked' ? 'Blocked' : (STATUS[item.status] ?? item.status)
+  const text = item.group === 'blocked' ? 'Blocked' : statusName(item.status)
+
+  const onHpc =
+    run?.state === 'running' ? `${text}, running on HPC` : run?.state === 'submitted' ? `${text}, queued on HPC` : text
 
   if (isUnsettledRun(run)) {
     return { look: 'waiting', text: unsettledWords(run) }
@@ -176,13 +182,11 @@ export function ticketState(item: WorkItem): { look: JobLook | null; text: strin
       return { look: 'waiting', text }
 
     case 'working':
-      return {
-        look: 'running',
-        text: run?.state === 'running' ? `${text}, running on HPC` : run?.state === 'submitted' ? `${text}, queued on HPC` : text
-      }
+      return { look: 'running', text: onHpc }
 
     default:
-      return { look: null, text }
+      // In To do with a job the user let run (slice 14).
+      return { look: null, text: onHpc }
   }
 }
 

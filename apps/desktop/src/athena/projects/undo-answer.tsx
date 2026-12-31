@@ -21,24 +21,21 @@ import { $hpcJobsView } from '../managed/hpc-jobs-view'
 import { refusalWords } from './backlog-words'
 import { decidedWords, UNDO_TEXT, undoWords } from './day-words'
 import { jobClock } from './job-clock'
-import { $projectWork, cancelRun, refreshWork, undoAnswer, WorkRefusal } from './store'
+import { cancelRun, itemNow, refreshWork, undoAnswer, WorkRefusal } from './store'
 import { cancelRefusal } from './words'
 import type { WorkItem, WorkUndo } from './work-types'
-
-const fresh = (item: WorkItem): WorkItem =>
-  $projectWork.get()[item.project_id]?.find(({ id }) => id === item.id) ?? item
 
 /** The job is cancelled at Slurm: write the undo down. The ticket may have moved while main asked. */
 async function undoCancelled(item: WorkItem, undo: WorkUndo): Promise<void> {
   try {
-    await undoAnswer(fresh(item), undo.event_id, true)
+    await undoAnswer(itemNow(item), undo.event_id, true)
   } catch (error) {
     // The refusal has read the ticket again.
     if (!(error instanceof WorkRefusal && error.code === 'stale')) {
       throw error
     }
 
-    await undoAnswer(fresh(item), undo.event_id, true)
+    await undoAnswer(itemNow(item), undo.event_id, true)
   }
 }
 
@@ -86,13 +83,12 @@ function UndoDialog({ item, onClose, undo }: { item: WorkItem; onClose: () => vo
   )
 }
 
-/** `busy`: the answer itself is still on its way. */
-export function UndoAnswer({ busy = false, item }: { busy?: boolean; item: WorkItem }) {
+/** `busy`: the answer itself is still on its way. `undo`: another change than the last, from the board's last moves. */
+export function UndoAnswer({ busy = false, item, undo = item.undo }: { busy?: boolean; item: WorkItem; undo?: null | WorkUndo }) {
   /** The event whose undo is asked about. Once it is undone, `item.undo` is the change before it. */
   const [asking, setAsking] = useState<null | number>(null)
   const [undoing, setUndoing] = useState(false)
   const [failure, setFailure] = useState<null | string>(null)
-  const { undo } = item
 
   if (undo?.asked) {
     return <p className="basis-full text-label text-(--ui-text-tertiary)">{UNDO_TEXT.asked}</p>

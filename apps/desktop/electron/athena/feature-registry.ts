@@ -770,6 +770,9 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   row('F39b', 'disable', 'Projects', 'The Project section: tasks picked up from chats', [
     ...rpc('plugin.athena_projects.suggestion.*')
   ]),
+  // F39f: the project's Board tab, and what Athena may propose there (src/athena/projects/board.tsx). It needs F39. The
+  // row gates the calls that answer a proposal; athena's applier reads the same row for the agent's tool that makes one.
+  row('F39f', 'disable', 'Projects', 'The Project section: the board', [...rpc('plugin.athena_projects.proposal.*')]),
   // F39g: the Inbox, what waits for the user in all projects (src/athena/projects/inbox.tsx). It needs F39. The row
   // gates the page and its row in the left panel; hermes's own Inbox (`route:/inbox`) is S113's and stays off.
   row('F39g', 'disable', 'Projects', 'The Project section: the Inbox of all projects', ['route:/projects-inbox']),

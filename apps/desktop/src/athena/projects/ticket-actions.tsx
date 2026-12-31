@@ -3,6 +3,7 @@
  * group of the backlog, mark it as done, or decide against it with a reason. The plugin decides whether a move may be.
  */
 
+import { useStore } from '@nanostores/react'
 import { useId, useRef, useState } from 'react'
 
 import { ActionsMenu, renderActionItem } from '@/components/ui/actions-menu'
@@ -14,6 +15,7 @@ import { HpcField } from '../managed/hpc-field'
 
 import { editTicket, moveTicket, type TicketText } from './backlog-store'
 import { FORM_TEXT, MOVE_TEXT, refusalWords } from './backlog-words'
+import { $projectBoardOn } from './gate'
 import { dateText, dayOf, linesOf, MOST_MINUTES, TicketFormDialog } from './ticket-form'
 import { activeRun, type WorkItem } from './work-types'
 
@@ -34,6 +36,18 @@ const MOVES: Readonly<Record<string, readonly HandMove[]>> = {
   done: [OPEN],
   later: [READY, DONE],
   ready: [LATER, DONE]
+}
+
+const ADD: HandMove = { label: MOVE_TEXT.board, to: 'todo' }
+const TO_DO: HandMove = { label: MOVE_TEXT.toDo, to: 'todo' }
+
+/** Those that the board adds, before the others (slice 14). A start is asked for on the board. */
+const BOARD_MOVES: Readonly<Record<string, readonly HandMove[]>> = {
+  backlog: [ADD],
+  later: [ADD],
+  ready: [ADD],
+  todo: [READY, LATER, DONE],
+  working: [TO_DO, DONE]
 }
 
 /** Whether the ticket can be decided against. A stopped job has answers of its own. */
@@ -216,6 +230,8 @@ export function TicketActions({
   const dots = useRef<HTMLButtonElement>(null)
   // A job that is not over decides what comes next.
   const running = activeRun(item) !== null
+  const board = useStore($projectBoardOn)
+  const byHand = [...((board && BOARD_MOVES[item.status]) || []), ...(MOVES[item.status] ?? [])]
 
   const close = () => {
     setDialog(null)
@@ -241,7 +257,7 @@ export function TicketActions({
             {renderActionItem(kit, { label: MOVE_TEXT.edit, onSelect: () => setDialog('edit') })}
             {running
               ? null
-              : MOVES[item.status]?.map(({ label, to }) => renderActionItem(kit, { label, onSelect: () => void move(to) }))}
+              : byHand.map(({ label, to }) => renderActionItem(kit, { label, onSelect: () => void move(to) }))}
             {!running && canDecideAgainst(item)
               ? renderActionItem(kit, { label: MOVE_TEXT.against, onSelect: () => setDialog('against') })
               : null}

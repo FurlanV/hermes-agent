@@ -244,11 +244,13 @@ export const MOVE_TEXT = {
   againstReasonHint: 'It is shown with the ticket, for when it comes up again.',
   againstReasonProblem: 'Say why, in a few words.',
   againstTitle: (title: string) => `Decide against “${title}”?`,
+  board: 'Add to board',
   done: 'Mark as done',
   edit: 'Edit…',
   later: 'Move to Later',
   open: 'Open it again',
-  ready: 'Move to Ready to start'
+  ready: 'Move to Ready to start',
+  toDo: 'Move to To do'
 } as const
 
 /** Why a change did not happen, in the plugin's words where it has some. */
