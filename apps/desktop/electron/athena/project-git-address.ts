@@ -60,14 +60,33 @@ export function gitAddress(text: string, typed: boolean): GitAddress {
     : { address }
 }
 
-/**
- * Whether what comes from an address may be from the HPC. `login`: its login host. A name without a dot is one of the
- * user's own ssh settings, and may stand for it.
- */
-export function mayBeHpc(address: string, login: string): boolean {
-  const host = /^(?:https|ssh):\/\/(?:[^@/]*@)?(\[[^\]]+\]|[^/:]+)/i.exec(address)?.[1] ?? /^(?:[^@:/]+@)?([^:/]+):/.exec(address)?.[1] ?? ''
+/** A host's name, small and without the last dot a full one can have. */
+const hostKey = (host: string): string => host.toLowerCase().replace(/\.+$/, '')
 
-  return host.toLowerCase() === login.toLowerCase() || !/[.:]/.test(host)
+/** An address in numbers, in each way of writing one: no name of a host ends in a number. */
+const IN_NUMBERS = /(?:^|\.)(?:\d+|0x[0-9a-f]*)$|^\[|:/
+
+/** The domain of a host with one, such as `example.org` of `login.example.org`. */
+const domainOf = (host: string): null | string => (/^[^.]+\.(.+\..+)$/.exec(host)?.[1] ?? null)
+
+/**
+ * Whether what comes from an address may be from the HPC. `hosts`: those the Guard knows (`hpcHosts`). It may be from one
+ * of them, from any other in their domains, from an address in numbers, which says nothing, and from a name without a
+ * dot: that is one of the user's own ssh settings, and may stand for it.
+ */
+export function mayBeHpc(address: string, hosts: readonly string[]): boolean {
+  const named = /^(?:https|ssh):\/\/(?:[^@/]*@)?(\[[^\]]+\]|[^/:]+)/i.exec(address)?.[1] ?? /^(?:[^@:/]+@)?([^:/]+):/.exec(address)?.[1] ?? ''
+  const host = hostKey(named)
+
+  return (
+    !host.includes('.') ||
+    IN_NUMBERS.test(host) ||
+    hosts.map(hostKey).some(one => {
+      const domain = IN_NUMBERS.test(one) ? null : domainOf(one)
+
+      return host === one || (domain !== null && (host === domain || host.endsWith(`.${domain}`)))
+    })
+  )
 }
 
 /** The name git gives the folder of a clone; empty when the address names none that can be one. */

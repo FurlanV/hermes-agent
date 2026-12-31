@@ -1,5 +1,5 @@
 // F39 slice 13: the same Pull on a login node that runs real commands (hpc-shell.test-helper.ts), with a real git.
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -86,6 +86,37 @@ test.skipIf(!posix)('files are put back and removed there as here', { timeout: 6
   writeFileSync(path.join(copy, 'half.csv'), 'a')
   await there.remove(['half.csv', '-rf', 'nowhere.csv'])
   expect(existsSync(path.join(copy, 'half.csv'))).toBe(false)
+
+  // No link is followed, and nothing outside is looked at.
+  mkdirSync(path.join(h.clusterHome, 'keys/empty'), { recursive: true })
+  writeFileSync(path.join(h.clusterHome, 'keys/config'), 'mine')
+  symlinkSync('../keys', path.join(copy, 'data'))
+
+  const names = ['data', 'data/config', '../keys/config', path.join(h.clusterHome, 'keys/config'), 'src/../data', '.git/HEAD', 'README.md', 'src', 'README.md/x', 'gone']
+
+  expect(await there.look(names)).toEqual([
+    { link: '../keys' },
+    ...Array<string>(5).fill('blocked'),
+    'file',
+    'folder',
+    'blocked',
+    'nothing'
+  ])
+  await there.remove(names.slice(1, 6))
+  await there.removeEmpty(['data/empty', '../keys/empty'])
+  expect(readdirSync(path.join(h.clusterHome, 'keys')).sort()).toEqual(['config', 'empty'])
+  expect(existsSync(path.join(copy, '.git/HEAD'))).toBe(true)
+  await there.remove(['data'])
+  expect(existsSync(path.join(copy, 'data'))).toBe(false)
+
+  const version = world.git(copy, 'rev-parse', 'HEAD:README.md')
+
+  expect(await there.begins('README.md', version)).toBe(true)
+  writeFileSync(path.join(copy, 'README.md'), 'on')
+  expect(await there.begins('README.md', version)).toBe(true)
+  writeFileSync(path.join(copy, 'README.md'), 'mine')
+  expect(await there.begins('README.md', version)).toBe(false)
+  writeFileSync(path.join(copy, 'README.md'), 'one\n')
   expect(await there.free()).toBeGreaterThan(0)
   expect(await there.isThere('README.md')).toBe(true)
   expect(await there.isThere('nowhere')).toBe(false)
@@ -98,6 +129,49 @@ test.skipIf(!posix)('files are put back and removed there as here', { timeout: 6
   // Only what `temp` made is dropped.
   await there.drop(copy)
   expect(existsSync(copy)).toBe(true)
+})
+
+test.skipIf(!posix)('a pull git refuses takes nothing away through a link in the copy', { timeout: 60_000 }, async () => {
+  const keys = path.join(h.clusterHome, 'keys')
+
+  mkdirSync(keys)
+  writeFileSync(path.join(keys, 'config'), 'mine')
+  symlinkSync('../keys', path.join(world.root, 'colleague/data'))
+  world.commit({ 'a.txt': 'a' })
+  expect(await pull(await host())).toEqual({ commits: 1, status: 'pulled' })
+
+  const before = head()
+
+  world.odd({ 'data/config': 'theirs', 'z/.git': 'x' }, ['data'])
+  expect(await pull(await host())).toEqual({ status: 'stopped', why: 'failed' })
+  expect(readFileSync(path.join(keys, 'config'), 'utf8')).toBe('mine')
+  expect(head()).toBe(before)
+  expect(world.git(copy, 'status', '--porcelain')).toBe('')
+})
+
+test.skipIf(!posix)('a pull that takes too long there leaves what was saved meanwhile, and takes the rest back', { timeout: 60_000 }, async () => {
+  const slow = path.join(world.root, 'slow')
+
+  // A filter of the user's own, which holds git up at one file.
+  writeFileSync(slow, `#!/bin/sh\ncat\ntouch '${world.root}/reached'\nsleep 20\n`)
+  chmodSync(slow, 0o755)
+  world.git(h.clusterHome, 'config', '--file', '.gitconfig', 'filter.slow.smudge', slow)
+  world.commit({ '.gitattributes': '*.slow filter=slow\n', 'README.md': 'two\n', 'a.txt': 'a\n', 'src/new/b.slow': 'b\n' })
+
+  const own = await host()
+
+  const running = pull({
+    ...own,
+    run: (args, options) => own.run(args, args.includes('merge') ? { ...options, timeoutMs: 3000 } : options)
+  })
+
+  await expect.poll(() => existsSync(path.join(world.root, 'reached')), { timeout: 20_000 }).toBe(true)
+  writeFileSync(path.join(copy, 'README.md'), 'MY EDIT\n')
+  expect(await running).toEqual({ changed: 'some', files: ['README.md'], status: 'stopped', why: 'timed_out' })
+  expect(readFileSync(path.join(copy, 'README.md'), 'utf8')).toBe('MY EDIT\n')
+  expect(world.git(copy, 'status', '--porcelain')).toBe('M README.md')
+  expect(readdirSync(copy).sort()).toEqual(['.git', 'README.md', 'src'])
+  expect(existsSync(path.join(copy, '.git/index.lock'))).toBe(false)
 })
 
 test.skipIf(!posix)('git is the system’s own: what the account puts on its PATH is not run', { timeout: 60_000 }, async () => {

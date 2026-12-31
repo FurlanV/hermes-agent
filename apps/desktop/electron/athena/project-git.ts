@@ -6,18 +6,28 @@
 //
 // - *Its hooks and its file watcher* are off (`PINS`), and so is every address but `https` and `ssh`.
 // - *Programs its own settings name* (filters, configured hooks, transfers of git-lfs) would run when files are written:
-//   with one of these there is no Pull, and the answer names the setting. The filter of git-lfs itself is let through: it
-//   is the user's own program. The user's settings, outside the repository, are theirs and hold.
+//   with one of these there is no Pull, and the answer names the setting. They are looked at when it begins and once more
+//   right before files are written. The filter of git-lfs itself is let through: it is the user's own program.
+// - *git-lfs reaches a server while files are written*, by the repository's settings. So where git-lfs is set up, for this
+//   repository or for the user, an ssh command, a helper for passwords or another address in the repository's settings
+//   stops the Pull too (`REACHES`). A file `.lfsconfig` of a commit can name another server, and git-lfs takes nothing
+//   from it that runs.
 // - *The network step never reads its settings*. It runs with a repository of our own, made for the moment and removed,
 //   that only shares the objects. So an ssh command, a helper for passwords, a proxy or a rewritten address in the
-//   folder's settings does nothing.
+//   folder's settings does nothing there.
 // - *Nobody is asked anything*: no password, no key's phrase, no unknown server. Git fails, and the answer says so.
+// - The user's own settings, outside the repository, are theirs and hold, with the programs they name. On the HPC they
+//   are `~/.gitconfig` and `~/.ssh`, which the agent can write.
 //
-// **No half state.** The space is looked at first. When writing fails all the same, the files of before are put back and
-// the new ones removed; the branch only moves once all are written.
+// **What is left when it stops.** The space is looked at first, and git says whether it could write all of it before it
+// writes anything. The branch only moves once all files are written. When the writing stops all the same, what git wrote
+// is taken back (project-git-put-back.ts). A file the user saved meanwhile stays as they saved it, and the answer names
+// each file that is not as it was (`changed`). When the connection goes while the HPC writes, git goes on there without us,
+// and the answer says that this is not known.
 
-import type { PullResult, PullStop } from './project-bring-types'
+import type { PullChanged, PullResult, PullStop } from './project-bring-types'
 import { gitAddress } from './project-git-address'
+import { type AtPath, type Change, type CommitFile, putBack, seenBefore } from './project-git-put-back'
 
 export interface GitRun {
   code: null | number
@@ -36,6 +46,8 @@ export interface GitRunOptions {
 export interface GitHost {
   /** Told the address before files from there are written. One that throws ends the pull. */
   before?: (address: string) => void
+  /** Whether a file of the copy is that version of it, or the beginning of it: written, and cut short. */
+  begins: (file: string, version: string) => Promise<boolean>
   /** Copy one file (a shallow repository's list of where it ends). Whether it was there. */
   carry: (from: string, to: string) => Promise<boolean>
   drop: (folder: string) => Promise<void>
@@ -44,14 +56,20 @@ export interface GitHost {
   /** Free bytes on its disk; null when nobody can say. */
   free: () => Promise<null | number>
   isThere: (file: string) => Promise<boolean>
-  /** Remove files of the copy. One that is not there is no matter. */
+  /** What is at these paths of the copy. No link is followed. Null: there was no answer. */
+  look: (files: readonly string[]) => Promise<AtPath[] | null>
+  /** Remove files and links of the copy, and nothing a link in their path leads to. One that is not there is no matter. */
   remove: (files: readonly string[]) => Promise<void>
+  /** Remove the folders of the copy that are empty, in this order. */
+  removeEmpty: (folders: readonly string[]) => Promise<void>
   /** Run git in the folder. Never rejects. */
   run: (args: readonly string[], options?: GitRunOptions) => Promise<GitRun>
   /** The user's own ssh for git, when it is named outside git's settings. */
   ssh?: { command?: string; program?: string }
   /** A new empty folder of the user's alone, outside the copy; null when none can be made. */
   temp: () => Promise<null | string>
+  /** Remove the lock (`index.lock`) of a git of ours that was stopped. */
+  unlock: (lock: string) => Promise<void>
 }
 
 /** What git is told before each command. A setting given so counts more than any file's. */
@@ -99,7 +117,8 @@ const NEW = 'refs/athena/new'
 class Stop extends Error {
   constructor(
     readonly why: PullStop,
-    readonly files: readonly string[] = []
+    readonly files: readonly string[] = [],
+    readonly changed: null | PullChanged = null
   ) {
     super(why)
   }
@@ -159,11 +178,15 @@ export async function sshEnvironment(host: GitHost, settings: readonly string[])
 const RUNS =
   /^(?:filter\..*\.(?:clean|smudge|process)|hook\..*|lfs\.(?:customtransfer|extension)\..*|(?:lfs\.)(?:.*\.)?standalonetransferagent|core\.worktree|extensions\.partialclone|remote\..*\.(?:promisor|partialclonefilter))$/is
 
+/** Settings by which git-lfs reaches a server while files are written: some name a program, some another server. */
+const REACHES =
+  /^(?:credential\.(?:.*\.)?helper|core\.(?:sshcommand|askpass|gitproxy)|url\..*|lfs\.(?:.*\.)?(?:push)?url|remote\..*\.lfs(?:push)?url)$/is
+
 /** What `git lfs install --local` writes. */
 const LFS = /^git-lfs (?:clean -- %f|smudge (?:--skip )?-- %f|filter-process(?: --skip)?)$/
 
-/** The settings a repository has itself that name programs. */
-async function programs(host: GitHost): Promise<{ found: string[]; settings: Map<string, string> }> {
+/** The settings a repository has itself. Stops when some of them name programs. */
+async function settingsOf(host: GitHost): Promise<Map<string, string>> {
   const settings = new Map<string, string>()
   const found = new Set<string>()
 
@@ -194,21 +217,22 @@ async function programs(host: GitHost): Promise<{ found: string[]; settings: Map
     await read('--worktree')
   }
 
-  return { found: [...found], settings }
+  const reaches = [...settings.keys()].filter(key => REACHES.test(key))
+
+  if (reaches.length > 0 && (await host.run([...PINS, 'config', '--get-regexp', '^filter\\.lfs\\.'])).code !== 1) {
+    reaches.forEach(key => found.add(key))
+  }
+
+  if (found.size > 0) {
+    throw new Stop('programs', [...found])
+  }
+
+  return settings
 }
 
 // ── The files of two commits ────────────────────────────────────────────────
 
-interface Change {
-  /** Files that are new. */
-  added: string[]
-  /** What is written. */
-  bytes: number
-  /** Files that were there: changed, or removed. */
-  before: string[]
-}
-
-async function files(host: GitHost, commit: string): Promise<Map<string, { is: string; size: number }>> {
+async function files(host: GitHost, commit: string): Promise<Map<string, CommitFile>> {
   const said = await host.run([...PINS, 'ls-tree', '-r', '-l', '-z', '--full-tree', commit], { timeoutMs: 2 * ASK_MS })
 
   if (said.code !== 0) {
@@ -216,59 +240,28 @@ async function files(host: GitHost, commit: string): Promise<Map<string, { is: s
   }
 
   return new Map(
-    said.stdout.split('\0').flatMap((line): [string, { is: string; size: number }][] => {
-      const [, mode, id, size, path] = /^(\d+) \w+ ([0-9a-f]+) +(\d+|-)\t(.+)$/s.exec(line) ?? []
+    said.stdout.split('\0').flatMap((line): [string, CommitFile][] => {
+      // Not a repository in the repository: of that only an empty folder is made.
+      const [, mode, id, size, path] = /^(\d+) blob ([0-9a-f]+) +(\d+|-)\t(.+)$/s.exec(line) ?? []
 
-      return path ? [[path, { is: `${mode} ${id}`, size: Number(size) || 0 }]] : []
+      return path ? [[path, { id: id!, mode: mode!, size: Number(size) || 0 }]] : []
     })
   )
 }
 
 async function changeOf(host: GitHost, from: string, to: string): Promise<Change> {
   const [old, next] = [await files(host, from), await files(host, to)]
-  const written = [...next].filter(([path, file]) => old.get(path)?.is !== file.is)
+  const isSame = (a?: CommitFile, b?: CommitFile) => a?.id === b?.id && a?.mode === b?.mode
+  const written = [...next].filter(([path, file]) => !isSame(old.get(path), file))
 
   return {
-    added: written.filter(([path]) => !old.has(path)).map(([path]) => path),
-    before: [...old].filter(([path, file]) => next.get(path)?.is !== file.is).map(([path]) => path),
+    added: new Map(written.filter(([path]) => !old.has(path))),
+    before: new Map(
+      [...old]
+        .filter(([path, file]) => !isSame(next.get(path), file))
+        .map(([path, file]) => [path, { next: next.get(path) ?? null, old: file }])
+    ),
     bytes: written.reduce((sum, [, file]) => sum + file.size, 0)
-  }
-}
-
-/** Lists of names short enough for one command line. */
-function* parts(names: readonly string[]): Generator<string[]> {
-  let part: string[] = []
-  let length = 0
-
-  for (const name of names) {
-    // A name that is no text cannot be given to git again.
-    if (name.includes('�')) {
-      continue
-    }
-
-    if (length + name.length > 8000) {
-      yield part
-      part = []
-      length = 0
-    }
-
-    part.push(name)
-    length += name.length + 1
-  }
-
-  if (part.length > 0) {
-    yield part
-  }
-}
-
-/** The files as they were before the writing that failed. Git had seen that no new one takes another's place. */
-async function putBack(host: GitHost, change: Change): Promise<void> {
-  for (const part of parts(change.added)) {
-    await host.remove(part)
-  }
-
-  for (const part of parts(change.before)) {
-    await host.run([...PINS, 'checkout-index', '-f', '-q', '--', ...part], { timeoutMs: WRITE_MS })
   }
 }
 
@@ -303,13 +296,9 @@ async function repositoryOf(host: GitHost) {
     throw new Stop('not_a_repository')
   }
 
-  const { found, settings } = await programs(host)
-
-  if (found.length > 0) {
-    throw new Stop('programs', found)
-  }
-
-  const branch = (await host.run([...PINS, 'symbolic-ref', '--short', '-q', 'HEAD'])).stdout.trim()
+  const settings = await settingsOf(host)
+  // The full name: git's short one is another where a tag has the same.
+  const branch = /^refs\/heads\/(.+)$/.exec((await host.run([...PINS, 'symbolic-ref', '-q', 'HEAD'])).stdout.trim())?.[1]
   const head = (await host.run([...PINS, 'rev-parse', '-q', '--verify', 'HEAD^{commit}'])).stdout.trim()
 
   if (!branch || !isCommit(head)) {
@@ -333,8 +322,8 @@ async function repositoryOf(host: GitHost) {
   return { address: checked.address, branch: there, head, tracking: `refs/remotes/${remote}/${there.slice(11)}` }
 }
 
-/** Stop when a file that git keeps was changed here, or when git is in the middle of something. */
-async function mustBeClean(host: GitHost): Promise<void> {
+/** The files git keeps that are not as in the version the branch is on. */
+async function changedFiles(host: GitHost): Promise<string[]> {
   const said = await host.run([...PINS, 'status', '--porcelain', '-z', '--untracked-files=no', '--ignore-submodules=all'], {
     env: { GIT_OPTIONAL_LOCKS: '0' },
     timeoutMs: 2 * ASK_MS
@@ -355,9 +344,7 @@ async function mustBeClean(host: GitHost): Promise<void> {
     at += /^[RC]|^.[RC]/.test(entry) ? 1 : 0
   }
 
-  if (changed.length > 0) {
-    throw new Stop('changed_files', changed)
-  }
+  return changed
 }
 
 /** The path git means by a name inside its own folder. */
@@ -427,6 +414,28 @@ async function isBefore(host: GitHost, older: string, newer: string): Promise<bo
   return said.code === 0
 }
 
+/** Git's own look at whether it could write all of it. It writes nothing. */
+async function tryFirst(host: GitHost, head: string, next: string): Promise<void> {
+  // A copied folder has other times than git kept, which this would take for changes.
+  await host.run([...PINS, 'update-index', '-q', '--refresh'], { timeoutMs: 2 * ASK_MS })
+
+  const said = await host.run([...PINS, 'read-tree', '-n', '-m', '-u', head, next], { timeoutMs: 2 * ASK_MS })
+
+  // Which files are in the way is told by the merge, which then writes nothing either.
+  if (said.code !== 0 && !/would be overwritten|would lose untracked|not uptodate/i.test(said.stderr)) {
+    throw new Stop(gitTrouble(said) ?? 'failed')
+  }
+}
+
+/** Why git stopped while it wrote. */
+const writingTrouble = (said: GitRun): PullStop =>
+  CLOSED.test(said.stderr)
+    ? 'read_only'
+    : // Git does not say why a file could not be written to its end: that is a full disk.
+      /unable to write file/i.test(said.stderr)
+      ? 'disk_full'
+      : (gitTrouble(said) ?? 'failed')
+
 /** Write the new files and move the branch: git's own step forward, which changes nothing when it cannot be plain. */
 async function stepForward(host: GitHost, head: string, next: string): Promise<void> {
   const change = await changeOf(host, head, next)
@@ -441,6 +450,17 @@ async function stepForward(host: GitHost, head: string, next: string): Promise<v
   if (await host.isThere(lock)) {
     throw new Stop('busy')
   }
+
+  await tryFirst(host, head, next)
+
+  const before = await seenBefore(host, change)
+
+  if (!before) {
+    throw new Stop('not_connected')
+  }
+
+  // Once more: the server may have taken minutes.
+  await settingsOf(host)
 
   const said = await host.run([...PINS, 'merge', '--ff-only', '--no-stat', '--quiet', '--no-overwrite-ignore', next], {
     timeoutMs: WRITE_MS
@@ -460,23 +480,17 @@ async function stepForward(host: GitHost, head: string, next: string): Promise<v
 
   if (said.stopped === 'connection_lost') {
     // Git goes on without us there, and finishes.
-    throw new Stop('not_connected')
+    throw new Stop('not_connected', [], 'unknown')
   }
 
   if (said.stopped === 'timed_out') {
-    await host.remove([lock])
+    await host.unlock(lock)
   }
 
-  await putBack(host, change)
+  const run = (args: readonly string[]) => host.run([...PINS, ...args], { env: { GIT_LFS_SKIP_SMUDGE: '1' }, timeoutMs: WRITE_MS })
+  const left = await putBack(host, run, change, before, () => changedFiles(host))
 
-  // Git does not say why a file could not be written to its end: that is a full disk.
-  throw new Stop(
-    CLOSED.test(said.stderr)
-      ? 'read_only'
-      : /unable to write file/i.test(said.stderr)
-        ? 'disk_full'
-        : (gitTrouble(said) ?? 'failed')
-  )
+  throw new Stop(writingTrouble(said), left ?? [], left === null ? 'unknown' : left.length > 0 ? 'some' : null)
 }
 
 /** Bring a copy to what the server has. Never rejects. */
@@ -484,7 +498,11 @@ export async function pull(host: GitHost): Promise<PullResult> {
   try {
     const { address, branch, head, tracking } = await repositoryOf(host)
 
-    await mustBeClean(host)
+    const changed = await changedFiles(host)
+
+    if (changed.length > 0) {
+      throw new Stop('changed_files', changed)
+    }
 
     const next = await fetched(host, { address, branch, head })
 
@@ -516,9 +534,10 @@ export async function pull(host: GitHost): Promise<PullResult> {
       return { status: 'stopped', why: 'failed' }
     }
 
-    const { files: names, why } = error
+    const { changed, files: names, why } = error
 
     return {
+      ...(changed ? { changed } : {}),
       ...(names.length > 0 ? { files: names.slice(0, MAX_NAMES) } : {}),
       ...(names.length > MAX_NAMES ? { more: names.length - MAX_NAMES } : {}),
       status: 'stopped',

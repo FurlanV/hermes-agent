@@ -20,6 +20,8 @@ export interface GitWorld {
   fail: (words: null | string) => void
   git: (cwd: string, ...args: string[]) => string
   home: string
+  /** A commit on the server with files of any name, also ones git itself does not add. */
+  odd: (files: Record<string, string>, without?: readonly string[]) => string
   root: string
   /** The lines the stand-in ssh was called with. */
   sshCalls: () => string[]
@@ -104,6 +106,37 @@ cd '${path.dirname(server)}' && eval "$(printf %s "$last" | sed "s#'/lab/#'./#")
     fail: said => (said === null ? rmSync(words, { force: true }) : writeFileSync(words, said)),
     git,
     home,
+    odd: (files, without = []) => {
+      const plumb = (input: string, ...args: string[]) =>
+        execFileSync('git', args, { cwd: server, encoding: 'utf8', env, input }).trim()
+
+      const treeOf = (inside: Record<string, string>, kept: readonly string[]): string => {
+        const folders = new Map<string, Record<string, string>>()
+        const lines = [...kept]
+
+        for (const [name, content] of Object.entries(inside)) {
+          const [first, ...rest] = name.split('/')
+
+          if (rest.length === 0) {
+            lines.push(`100644 blob ${plumb(content, 'hash-object', '-w', '--stdin')}\t${first}`)
+          } else {
+            folders.set(first!, { ...folders.get(first!), [rest.join('/')]: content })
+          }
+        }
+
+        folders.forEach((more, name) => lines.push(`040000 tree ${treeOf(more, [])}\t${name}`))
+
+        return plumb(`${lines.join('\n')}\n`, 'mktree')
+      }
+
+      const old = plumb('', 'rev-parse', 'main^{commit}')
+      const kept = plumb('', 'ls-tree', 'main').split('\n').filter(line => !without.includes(line.split('\t')[1]!))
+      const commit = plumb('', 'commit-tree', treeOf(files, kept), '-p', old, '-m', 'odd')
+
+      plumb('', 'update-ref', 'refs/heads/main', commit)
+
+      return commit
+    },
     root,
     sshCalls: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [])
   }

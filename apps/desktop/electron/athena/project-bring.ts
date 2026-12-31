@@ -17,7 +17,7 @@ import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
 import { hpcWindowChannel } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
-import { hpcClusterLogin } from './hpc-cluster-config'
+import { hpcHosts } from './hpc-cluster-config'
 import { deniedFolderOf, HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { hpcResolve } from './hpc-files'
 import { policyRefusalMessage } from './policy-seams'
@@ -102,7 +102,7 @@ export function installAthenaProjectBring(
 
   /** Before files of a repository are written here: whether they may be data of the HPC is kept. */
   const cameFrom = (how: 'clone' | 'pull') => (address: string, folder: string) => {
-    if (mayBeHpc(address, hpcClusterLogin(options.clientConfig()?.snapshot() ?? null).host)) {
+    if (mayBeHpc(address, hpcHosts(options.clientConfig()?.snapshot() ?? null))) {
       recordFromHpc(options.athenaDir, { how, path: folder, sha256: null })
     }
   }
@@ -156,7 +156,7 @@ export function installAthenaProjectBring(
       const host = await copyOf(at.place)
       const result = typeof host === 'string' ? stopped(host) : await pull(host)
 
-      if (result.status === 'pulled') {
+      if (result.status === 'pulled' || (result.status === 'stopped' && result.changed)) {
         changed(at.project.id)
       }
 

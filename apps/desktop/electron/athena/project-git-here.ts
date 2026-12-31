@@ -7,7 +7,24 @@
 
 import { execFile, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readlinkSync,
+  readSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  unlinkSync
+} from 'node:fs'
 import { statfs } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,7 +38,8 @@ import { execGit, hiddenGitSpawnSpec } from '../no-console-git'
 import type { CloneResult, CloneStop } from './project-bring-types'
 import { type GitHost, type GitRun, type GitRunOptions, gitTrouble, PINS, QUIET, sshEnvironment } from './project-git'
 import { gitAddress, isFolderName, repositoryName } from './project-git-address'
-import { isProtectedHere, PART } from './project-here'
+import type { AtPath } from './project-git-put-back'
+import { isProtectedHere, PART, sweep } from './project-here'
 
 const ASK_MS = 30_000
 const CLONE_MS = 10 * 60_000
@@ -126,6 +144,114 @@ const removeTree = (folder: string): void => {
   }
 }
 
+// ── The files of the copy ───────────────────────────────────────────────────
+
+/** Whether git's name for a file stays in the copy, and out of git's own folder. */
+const staysIn = (file: string): boolean =>
+  !path.isAbsolute(file) &&
+  !(process.platform === 'win32' && /[\\:]/.test(file)) &&
+  file.split('/').every(part => part !== '' && part !== '.' && part !== '..' && part.toLowerCase() !== '.git')
+
+/** What is at a path of the copy. Each of its folders has to be a real one: no link is followed. */
+function lookAt(root: string, file: string): AtPath {
+  if (!staysIn(file)) {
+    return 'blocked'
+  }
+
+  try {
+    const parts = file.split('/')
+    let at = root
+
+    for (const folder of parts.slice(0, -1)) {
+      at = path.join(at, folder)
+
+      const stat = lstatSync(at, { throwIfNoEntry: false })
+
+      if (!stat?.isDirectory()) {
+        return stat ? 'blocked' : 'nothing'
+      }
+    }
+
+    at = path.join(at, parts.at(-1)!)
+
+    const stat = lstatSync(at, { throwIfNoEntry: false })
+
+    return !stat
+      ? 'nothing'
+      : stat.isSymbolicLink()
+        ? { link: readlinkSync(at) }
+        : stat.isDirectory()
+          ? 'folder'
+          : stat.isFile()
+            ? 'file'
+            : 'other'
+  } catch {
+    return 'other'
+  }
+}
+
+/** Do `work` with each path that is `what`, as it is right now. One that does not go stays. */
+function each(root: string, files: readonly string[], what: (at: AtPath) => boolean, work: (file: string) => void): void {
+  for (const file of files) {
+    try {
+      if (what(lookAt(root, file))) {
+        work(path.join(root, file))
+      }
+    } catch {
+      // It is looked at again, and named.
+    }
+  }
+}
+
+/** Whether a file is what git writes for `version`, or the beginning of it. */
+function beginsWith(git: null | string, root: string, env: NodeJS.ProcessEnv, file: string, version: string): Promise<boolean> {
+  if (!git || lookAt(root, file) !== 'file') {
+    return Promise.resolve(false)
+  }
+
+  const spec = hiddenGitSpawnSpec(git, [...PINS, 'cat-file', '--filters', `--path=${file}`, version], {
+    cwd: root,
+    // What git-lfs keeps elsewhere is not fetched for this.
+    env: environment(env, { GIT_LFS_SKIP_SMUDGE: '1' }),
+    stdio: ['ignore', 'pipe', 'ignore']
+  })
+
+  return new Promise(resolve => {
+    const handle = openSync(path.join(root, file), 'r')
+    const { size } = fstatSync(handle)
+    let at = 0
+
+    const child = spawn(spec.command, spec.args, { ...spec.options, timeout: ASK_MS })
+
+    const done = (is: boolean) => {
+      child.removeAllListeners()
+      child.stdout?.removeAllListeners()
+      child.on('error', () => {})
+      child.kill()
+      closeSync(handle)
+      resolve(is)
+    }
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      const here = Buffer.alloc(Math.min(chunk.length, size - at))
+
+      if (readSync(handle, here, 0, here.length, at) !== here.length || !chunk.subarray(0, here.length).equals(here)) {
+        done(false)
+
+        return
+      }
+
+      at += here.length
+
+      if (at === size) {
+        done(true)
+      }
+    })
+    child.once('error', () => done(false))
+    child.once('close', code => done(code === 0 && at === size))
+  })
+}
+
 /** The copy of a repository in a folder of this computer; null when the folder is not there. */
 export function gitHere(folder: string, env: NodeJS.ProcessEnv = process.env, git = desktopGit(env)): GitHost | null {
   let real: string
@@ -141,6 +267,7 @@ export function gitHere(folder: string, env: NodeJS.ProcessEnv = process.env, gi
   }
 
   return {
+    begins: (file, version) => beginsWith(git, real, env, file, version).catch(() => false),
     carry: async (from, to) => {
       if (!existsSync(from)) {
         return false
@@ -154,14 +281,19 @@ export function gitHere(folder: string, env: NodeJS.ProcessEnv = process.env, gi
     folder: real,
     free: () => freeBytes(real),
     isThere: async file => existsSync(path.resolve(real, file)),
-    remove: async files => {
-      for (const file of files) {
-        rmSync(path.resolve(real, file), { force: true })
-      }
-    },
+    look: async files => files.map(file => lookAt(real, file)),
+    remove: async files => each(real, files, at => at === 'file' || typeof at === 'object', unlinkSync),
+    removeEmpty: async folders => each(real, folders, at => at === 'folder', rmdirSync),
     run: (args, options) => run(git, real, env, args, options),
     ssh: { command: env.GIT_SSH_COMMAND, program: env.GIT_SSH },
-    temp: async () => temporary()
+    temp: async () => temporary(),
+    unlock: async lock => {
+      const file = path.resolve(real, lock)
+
+      if (path.basename(file) === 'index.lock' && lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+        rmSync(file, { force: true })
+      }
+    }
   }
 }
 
@@ -231,11 +363,17 @@ function stoppable(
       if (windows) {
         execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {})
       } else {
-        try {
-          process.kill(-child.pid, 'SIGKILL')
-        } catch {
-          child.kill('SIGKILL')
+        const group = () => {
+          try {
+            process.kill(-child.pid!, 'SIGKILL')
+          } catch {
+            child.kill('SIGKILL')
+          }
         }
+
+        // Once more when it is gone: a program it started in that moment can have been missed.
+        child.once('exit', group)
+        group()
       }
     }
 
@@ -301,6 +439,7 @@ export async function clone(
   const own = temporary()
 
   try {
+    sweep(parent.real)
     // Made by us, so that one that is there by now is an error. Git fills an empty folder.
     mkdirSync(part, { mode: 0o755 })
 

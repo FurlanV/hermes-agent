@@ -6,6 +6,7 @@ import {
   type CopyProblem,
   type MoveProblem,
   type ProjectMove,
+  type PullChanged,
   type PullResult,
   type PullStop,
   type ResultsView,
@@ -52,9 +53,9 @@ const PULL_STOPS: Readonly<Record<Exclude<PullStop, 'changed_files' | 'in_the_wa
   address: 'The address of its remote is one Athena does not pull from. It has to start with https:// or ssh://.',
   ahead: 'This copy has commits the git server does not have yet. Nothing was pulled.',
   busy: 'Git is in the middle of something in this folder, such as a merge. Finish that first.',
-  disk_full: 'There is not enough room for it. Nothing was changed.',
+  disk_full: 'There is not enough room for it.',
   diverged: 'This copy and the git server each have commits the other does not. They have to be merged, which a chat can help with.',
-  failed: 'Git could not pull. Nothing was changed.',
+  failed: 'Git could not pull.',
   host_key: 'This computer does not know the git server yet. Connect to it once in a terminal, then try again.',
   missing: 'The folder is not there any more.',
   no_branch: 'The git server does not have this branch.',
@@ -68,12 +69,36 @@ const PULL_STOPS: Readonly<Record<Exclude<PullStop, 'changed_files' | 'in_the_wa
   read_only: 'Nothing can be written in this folder.',
   refused: 'Athena may not change this folder.',
   sign_in: 'The git server asks who you are, and Athena never types a password. Set up an SSH key that works without one, or pull in a terminal.',
-  timed_out: 'The git server took too long. Nothing was changed.',
+  timed_out: 'It took too long.',
   unreachable: 'The git server cannot be reached.'
 }
 
+/** Of these the user could think that something was done. */
+const NOTHING_CHANGED: readonly PullStop[] = ['disk_full', 'failed', 'timed_out']
+
 /** What can only go on with someone who reads both sides: for these a chat opens. */
 const FOR_A_CHAT: readonly PullStop[] = ['ahead', 'changed_files', 'diverged', 'in_the_way']
+
+/** Git stopped while it wrote the files, and not all is as it was. */
+function stoppedInTheMiddle(why: PullStop, changed: PullChanged, names: string): Said {
+  if (changed === 'unknown') {
+    return {
+      text:
+        why === 'not_connected'
+          ? 'The connection to the HPC was lost while git wrote the files. It may have finished there. Connect it and pull again to see.'
+          : 'Git stopped while it wrote the files, and Athena could not see what is there now. Look at the folder before you go on.',
+      tone: 'bad'
+    }
+  }
+
+  const reason = why === 'disk_full' || why === 'read_only' || why === 'timed_out' ? PULL_STOPS[why] : PULL_STOPS.failed
+
+  return {
+    chat: true,
+    text: `${reason} The version is the one of before, but these files are not as they were: ${names}. Each is the new version, or what was saved in it meanwhile. Look at them before you go on.`,
+    tone: 'bad'
+  }
+}
 
 export function pullSaid(result: PullResult): Said {
   if (result.status === 'pulled') {
@@ -93,14 +118,18 @@ export function pullSaid(result: PullResult): Said {
 
   const names = listed(result.files ?? [], result.more)
 
+  if (result.changed) {
+    return stoppedInTheMiddle(result.why, result.changed, names)
+  }
+
   const text =
     result.why === 'changed_files'
       ? `Not pulled: these files have changes that are not committed: ${names}. Commit the changes or put them back first.`
       : result.why === 'in_the_way'
         ? `Not pulled: ${names} would be written over. Move or rename what is here first.`
         : result.why === 'programs'
-          ? `Not pulled: the settings of this repository make git run other programs (${names}). Pull it in a terminal if you trust them.`
-          : PULL_STOPS[result.why]
+          ? `Not pulled: settings of this repository make git run other programs or go to another server (${names}). Pull it in a terminal if you trust them.`
+          : `${PULL_STOPS[result.why]}${NOTHING_CHANGED.includes(result.why) ? ' Nothing was changed.' : ''}`
 
   return { chat: FOR_A_CHAT.includes(result.why), text, tone: 'bad' }
 }
@@ -151,6 +180,7 @@ const COPY_PROBLEMS: Readonly<Record<CopyProblem, string>> = {
   disk_full: 'there is not enough room. No part of it was left behind.',
   failed: 'something went wrong. No part of it was left behind.',
   missing: 'it is not there any more.',
+  name: 'this computer cannot have a file with this name.',
   no_folder: 'the project’s folder on this computer cannot take it.',
   not_a_file: 'it is not a file.',
   not_connected: 'the HPC is not connected.',
@@ -181,6 +211,9 @@ export function waitWords(wait: ResultWait, size: null | number, maxMb: number):
   switch (wait) {
     case 'exists':
       return 'Not copied here: another file has its name.'
+
+    case 'no_place':
+      return 'Not copied here: it is in no folder of this project.'
 
     case 'off':
       return 'Not copied here by itself: the rule is off.'
@@ -221,7 +254,7 @@ export const MOVE_TEXT = {
   cancel: 'Cancel',
   from: 'From',
   go: 'Move',
-  how: 'The HPC copies it, compares the sizes, and only then takes the old one away, to the trash of its folder. Nothing passes through this computer.',
+  how: 'Where the new place is on another disk, the HPC copies it, compares the sizes, and only then puts the old one in the trash of its folder. On the same disk it only gets its new place. Nothing passes through this computer.',
   nowhere: 'This project has no folder on the HPC outside scratch. Add one under “Where this project lives”, then move it there.',
   scripts: 'Scripts and jobs that name the old folder have to name the new one.',
   size: 'Size',

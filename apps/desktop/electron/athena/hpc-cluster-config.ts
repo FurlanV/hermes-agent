@@ -7,7 +7,8 @@
 // config from a server that does not send the section, get the bundled default's. A value that is not a host name
 // or a port reads as absent.
 //
-// The local-models bridge keeps its own host, `local_models.login_host` (hpc-bridge.ts); nothing here reads it.
+// The local-models bridge keeps its own host, `local_models.login_host` (hpc-bridge.ts). Here only `hpcHosts` reads it:
+// all hosts that are the cluster, the same list as the Guard's (athena's `athena_guard/config.py`, `hpc_hosts`).
 //
 // `hpc.denied_commands` (slice 21) is a list of program names. It is read from the verified snapshot each time it
 // is asked for, so a config sync takes effect with no build and no restart. It only ever adds to the list in the
@@ -61,6 +62,18 @@ export function hpcClusterLogin(snapshot: null | Pick<ClientConfigSnapshot, 'con
     host: hostName(section.login_host) ?? BUNDLED_DEFAULT_CONFIG.hpc.login_host,
     port: portNumber(section.login_port) ?? BUNDLED_DEFAULT_CONFIG.hpc.login_port
   }
+}
+
+/** The cluster's data-mover host, as the Guard has it (`DATA_MOVER_HOST` in athena_guard/hpc_text.py; a test compares). */
+const DATA_MOVER_HOST = 'data.ccm.sickkids.ca'
+
+/** Every host that is known to be the cluster: what comes from one may be its data. The Guard has the same list. */
+export function hpcHosts(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): string[] {
+  const stated = [snapshot?.config.hpc, snapshot?.config.local_models].map(section =>
+    isRecord(section) && typeof section.login_host === 'string' ? section.login_host.trim().toLowerCase() : ''
+  )
+
+  return [...new Set([BUNDLED_DEFAULT_CONFIG.hpc.login_host, DATA_MOVER_HOST, ...stated])].filter(Boolean).sort()
 }
 
 /**

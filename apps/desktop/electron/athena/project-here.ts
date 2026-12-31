@@ -6,6 +6,7 @@
 //   has a `.gitignore` that leaves all of it out of git: a result can hold patient data. No link on the way is followed.
 // - **A synced folder** is told by where it really is and by its name. What cannot be told is taken as not synced.
 
+import { execFile } from 'node:child_process'
 import {
   lstatSync,
   mkdirSync,
@@ -17,6 +18,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
 import { isNetworkShare } from '../network-share'
 
@@ -27,8 +29,11 @@ import { looksSecret } from './project-secret-names'
 /** The start of a hidden name of something that is not whole yet. */
 export const PART = '.athena-part-'
 
-/** A part this old is of a copy that was cut off with the app. */
-const STALE_MS = 24 * 3600_000
+/** A part this old is of a copy that was cut off with the app: one that runs is stopped before (`COPY_MS`, `CLONE_MS`). */
+const STALE_MS = 30 * 60_000
+
+/** The most folders a look for old parts goes through. */
+const MAX_SWEPT = 20_000
 
 export const isWithin = (inner: string, outer: string): boolean => {
   const from = path.relative(outer, inner)
@@ -55,6 +60,9 @@ export const isRelative = (file: unknown): file is string =>
   // How a name that is no text is spelled in the list: this is not the name on the disk.
   !/\\x[0-9A-F]{2}/.test(file) &&
   file.split('/').every(part => part !== '' && part !== '.' && part !== '..')
+
+/** Whether a path is in git's own folder of a repository. */
+export const isInGit = (file: string): boolean => file.split(/[/\\]/).some(part => /^\.git[. ]*$|^git~\d$/i.test(part))
 
 // ── a folder that is synced ─────────────────────────────────────────────────
 
@@ -139,28 +147,85 @@ export function isProtectedHere(real: string, athenaDir: string, homeDir: string
 
 // ── the folder of the copies ────────────────────────────────────────────────
 
-function sweep(folder: string): void {
-  for (const name of readdirSync(folder)) {
+/** Remove what copies that were cut off left in a folder. One that will not go is no matter. */
+export function sweep(folder: string): void {
+  for (const name of namesIn(folder)) {
     const file = path.join(folder, name)
 
-    if (name.startsWith(PART) && Date.now() - lstatSync(file).mtimeMs > STALE_MS) {
-      rmSync(file, { force: true, recursive: true })
+    try {
+      if (name.startsWith(PART) && Date.now() - lstatSync(file).mtimeMs > STALE_MS) {
+        rmSync(file, { force: true, recursive: true })
+      }
+    } catch {
+      // Another program holds it.
     }
+  }
+}
+
+const namesIn = (folder: string): string[] => {
+  try {
+    return readdirSync(folder)
+  } catch {
+    return []
+  }
+}
+
+/** The same in all of a project's `hpc-results`. No link is followed. */
+export function sweepCopies(main: string): void {
+  const waiting = [path.join(main, RESULTS_FOLDER)]
+
+  for (let looked = 0; waiting.length > 0 && looked < MAX_SWEPT; looked += 1) {
+    const at = waiting.pop()!
+
+    if (lstatSync(at, { throwIfNoEntry: false })?.isDirectory()) {
+      sweep(at)
+
+      for (const name of namesIn(at)) {
+        waiting.push(path.join(at, name))
+      }
+    }
+  }
+}
+
+/** Whether this computer can have a file or a folder with this name. Windows takes less than the HPC. */
+export const isNameHere = (name: string, platform: NodeJS.Platform): boolean =>
+  platform !== 'win32' ||
+  (!/[<>:"/\\|?*]|[. ]$/.test(name) && !/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[\d¹²³]) *(?:\.|$)/i.test(name))
+
+/** Mark a file as one that came from elsewhere, so that Office and the system open it with care. */
+export async function markFromElsewhere(file: string): Promise<void> {
+  try {
+    if (process.platform === 'darwin') {
+      const now = Math.floor(Date.now() / 1000).toString(16)
+
+      await promisify(execFile)('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0081;${now};Athena;`, file], { timeout: 5000 })
+    } else if (process.platform === 'win32') {
+      writeFileSync(`${file}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n')
+    }
+  } catch {
+    // A disk that keeps no such marks.
   }
 }
 
 /**
  * The place of a copy of `file`, a path on the HPC from the place's folder, in the project's main folder; its folder is
- * made. Null when a link, or something that is no folder, is on the way. Throws what the disk says.
+ * made. `name`: this computer cannot have a file with such a name. `no_folder`: a link, or something that is no folder, is
+ * on the way. Throws what the disk says.
  */
-export function placeForCopy(main: string, file: string): null | string {
+export function placeForCopy(main: string, file: string, platform: NodeJS.Platform): { path: string } | { why: 'name' | 'no_folder' } {
   const root = realPath(main)
 
   if (!root || !statSync(root).isDirectory()) {
-    return null
+    return { why: 'no_folder' }
   }
 
   const parts = file.split('/')
+
+  // The name is made on the HPC, where `..\x` is one like any other.
+  if (!parts.every(part => isNameHere(part, platform)) || !isWithin(path.join(root, RESULTS_FOLDER, file), path.join(root, RESULTS_FOLDER))) {
+    return { why: 'name' }
+  }
+
   const name = parts.pop()!
   let at = root
 
@@ -172,7 +237,7 @@ export function placeForCopy(main: string, file: string): null | string {
     if (!there) {
       mkdirSync(at)
     } else if (!there.isDirectory()) {
-      return null
+      return { why: 'no_folder' }
     }
 
     if (part === RESULTS_FOLDER && at === path.join(root, RESULTS_FOLDER)) {
@@ -186,7 +251,7 @@ export function placeForCopy(main: string, file: string): null | string {
 
   sweep(at)
 
-  return path.join(at, name)
+  return { path: path.join(at, name) }
 }
 
 /** The next free name for a second file: `figure 2.png`. `isTaken` is asked of each. Null: there are too many. */
@@ -261,7 +326,7 @@ export function measured(file: string): MeasuredFile | null {
     return null
   }
 
-  const said = { name: path.basename(file), path: file, secret: looksSecret(file) }
+  const said = { name: path.basename(file), path: file, secret: looksSecret(file) || isInGit(file) }
 
   if (stat.isFile()) {
     return { ...said, count: null, kind: 'file', more: false, size: stat.size }

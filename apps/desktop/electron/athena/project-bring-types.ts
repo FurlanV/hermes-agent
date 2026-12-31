@@ -87,13 +87,19 @@ export type PullStop =
   | 'timed_out'
   | 'unreachable'
 
+/**
+ * The Pull stopped while git wrote. `some`: the files in `files` are not as they were: each is the new version, or what the
+ * user saved meanwhile. `unknown`: Athena could not see. Left out of an answer: nothing was changed.
+ */
+export type PullChanged = 'some' | 'unknown'
+
 export type PullResult =
   /** `commits`: how many came. */
   | { commits: number; status: 'pulled' }
   /** The server has nothing this copy lacks. */
   | { status: 'nothing_newer' }
   /** `more`: how many names are not in `files`. */
-  | { files?: string[]; more?: number; status: 'stopped'; why: PullStop }
+  | { changed?: PullChanged; files?: string[]; more?: number; status: 'stopped'; why: PullStop }
   | { status: 'bad_request' }
 
 export interface PullAsk {
@@ -145,6 +151,8 @@ export type CopyProblem =
   | 'disk_full'
   | 'failed'
   | 'missing'
+  /** This computer cannot have a file with this name. */
+  | 'name'
   /** The project has no folder on this computer. */
   | 'no_folder'
   | 'not_a_file'
@@ -216,6 +224,8 @@ export type ResultWait =
   /** Another file has its name here. */
   | 'exists'
   | CopyProblem
+  /** It is in no folder of the project: `path` is the name the plan has. */
+  | 'no_place'
   /** The run's results together are over the limit. */
   | 'run_too_large'
   /** The folder on this computer is synced, and the user has not said yes. */

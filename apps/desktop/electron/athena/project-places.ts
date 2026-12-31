@@ -83,6 +83,15 @@ export function projectPlaces(hermesHome: string, project: string): null | Proje
   })
 }
 
+/** The main folders of all projects. */
+export const mainFolders = (hermesHome: string): string[] =>
+  reading(hermesHome, db =>
+    db
+      .prepare("SELECT DISTINCT primary_path FROM projects WHERE primary_path IS NOT NULL AND primary_path != ''")
+      .all()
+      .map(row => String(row.primary_path))
+  ) ?? []
+
 /** One place of a project, by the ids a window gives; null when the project does not have it. */
 export function placeOf(
   hermesHome: string,

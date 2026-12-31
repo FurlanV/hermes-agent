@@ -33,24 +33,36 @@ const SILENT_MINUTES = 3
 
 const SCRIPT = hpcNodeScript(String.raw`
 W=$HOME/.athena/moves
-# What is in $1, one line for each file with its size, as one number. "a": also the bytes.
+# The size of each file it is given: "sizes" with its name, "counts" alone. GNU stat, else BSD stat.
+if stat -c %s / >/dev/null 2>&1; then
+  sizes() { find . -type f -exec stat -c '%s %n' -- {} +; }; counts() { find . -type f -exec stat -c %s -- {} +; }
+else
+  sizes() { find . -type f -exec stat -f '%z %N' -- {} +; }; counts() { find . -type f -exec stat -f %z -- {} +; }
+fi
+# What is in $1, one line for each file with its size, as one number.
 listed() {
   if [ -d "$1" ]; then
-    (cd -P -- "$1" 2>/dev/null && find . -type f -exec wc -c {} + && find . ! -type f -print) > "$D/list" 2>/dev/null || return 1
-    grep -v ' total$' "$D/list" | LC_ALL=C sort | cksum
+    (cd -P -- "$1" 2>/dev/null && sizes && find . ! -type f -print) > "$D/list" 2>/dev/null || return 1
+    LC_ALL=C sort "$D/list" | cksum
   else
     wc -c < "$1" 2>/dev/null | tr -d ' ' | cksum
   fi
 }
 bytes() {
-  if [ -d "$1" ]; then awk '/^ *[0-9]+ / && $2 != "total" { n += $1 } END { printf "%.0f", n }' "$D/list"; else wc -c < "$1" | tr -d ' '; fi
+  if [ -d "$1" ]; then (cd -P -- "$1" && counts) | awk '{ n += $1 } END { printf "%.0f", n }'; else wc -c < "$1" | tr -d ' '; fi
 }
+number() { ls -di -- "$1" 2>/dev/null | awk '{ print $1; exit }'; }
 say() { printf '%s\n' "$1" > "$D/state.new" && mv -f -- "$D/state.new" "$D/state"; }
-# Give $1 the name $2, while nothing has it. A folder that is there would take $1 into it.
+# Give $1 the name $2, while nothing has it. A folder that comes to be there in that moment would take $1 into it where mv
+# has no -T: the number of the file says where it went, and it is brought back.
 named() {
   there "$2" && return 1
-  mv -n -T -- "$1" "$2" 2>/dev/null || mv -n -- "$1" "$2" 2>/dev/null
-  there "$2" && ! there "$1"
+  n=$(number "$1"); [ -n "$n" ] || return 1
+  mv -n -T -- "$1" "$2" 2>/dev/null || { mv --version >/dev/null 2>&1 || mv -n -- "$1" "$2" 2>/dev/null; }
+  [ "$(number "$2")" = "$n" ] && return 0
+  x=$2/$(basename -- "$1")
+  [ "$(number "$x")" = "$n" ] && ! there "$1" && mv -n -- "$x" "$1" 2>/dev/null
+  return 1
 }
 stop() { rm -rf -- "$P" "$B"; say "stopped:$1"; exit 0; }
 trash() {
@@ -77,6 +89,8 @@ move)
   for x; do x=$(d "$x"); for y in "$x" "$(phys "$x" follow)"; do case $y in "$r" | "$r"/*) out refused; exit 0 ;; esac; done; done
   { [ -w "$(dirname -- "$r")" ] && [ -w "$(dirname -- "$o")" ]; } || { out failed; exit 0; }
   D=$W/$i; umask 077
+  # What is cleared below is ours, and not where a link leads.
+  [ -L "$D" ] && { out failed; exit 0; }
   mkdir -p -- "$D" 2>/dev/null || { out failed; exit 0; }
   if [ -f "$D/state" ] && [ "$(cat "$D/state")" = moving ] && [ -n "$(find "$D/beat" -mmin -${SILENT_MINUTES} 2>/dev/null)" ]; then out started; exit 0; fi
   rm -f -- "$D/"*
@@ -118,7 +132,7 @@ moves)
   # Each move there is: "<id>:<state>:<seconds>:<size>:<kilobytes so far>:<from>:<to>". One that no longer runs is told, and
   # what it had written is removed.
   for D in "$W"/*; do
-    [ -f "$D/state" ] || continue
+    [ -f "$D/state" ] && [ ! -L "$D" ] || continue
     s=$(cat "$D/state"); r=$(cat "$D/from"); o=$(cat "$D/to"); i=$(basename -- "$D")
     if [ "$s" = moving ] && [ -z "$(find "$D/beat" -mmin -${SILENT_MINUTES} 2>/dev/null)" ]; then
       rm -rf -- "$(dirname -- "$o")/.athena-part-$i" "$(dirname -- "$r")/.athena-part-$i.begin"

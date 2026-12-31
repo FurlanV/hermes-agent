@@ -11,9 +11,25 @@ import type { Client } from 'ssh2'
 
 import { hpcFilesStep, hpcNodeScript, lineValue, pathValue } from './hpc-files-node'
 import { findHpcPrograms, type HpcOwnPrograms, type HpcSlurmTrust } from './hpc-slurm-programs'
-import { type GitHost, type GitRun, QUIET } from './project-git'
+import { type GitHost, type GitRun, PINS, QUIET } from './project-git'
+import type { AtPath } from './project-git-put-back'
 
 const STEPS = String.raw`
+# What is at the path $1 of the copy, in $k, with its folder in $p. Each of its folders has to be a real one: no link is
+# followed. Only words of the shell, because there can be many files.
+at() {
+  p=; r=$1; k=blocked
+  case /$1/ in *//* | */./* | */../* | */.[Gg][Ii][Tt]/*) return ;; esac
+  while :; do
+    case $r in */*) ;; *) break ;; esac
+    p=$p${'$'}{r%%/*}; r=${'$'}{r#*/}
+    [ -L "./$p" ] && return
+    [ -d "./$p" ] || { [ -e "./$p" ] || k=nothing; return; }
+    p=$p/
+  done
+  if [ -L "./$1" ]; then k=link; elif [ -d "./$1" ]; then k=folder; elif [ -f "./$1" ]; then k=file
+  elif [ -e "./$1" ]; then k=other; else k=nothing; fi
+}
 case $S in
 git)
   # $1 the folder, $2 git, $3 seconds, $4 how many settings of the environment, these, then git's words.
@@ -52,10 +68,43 @@ free)
   out "free:$(df -Pk -- "$(d "$1")" 2>/dev/null | awk 'NR == 2 { print $4 }')"
   out done
   ;;
-remove)
-  cd -- "$(d "$1")" 2>/dev/null || { out done; exit 0; }
-  shift
-  for f; do f=$(d "$f"); case $f in /*) ;; *) f=./$f ;; esac; rm -f -- "$f" 2>/dev/null; done
+look)
+  # $1 the folder. The input: names, one on each line, and the answers are in their order.
+  cd -- "$(d "$1")" 2>/dev/null || exit 0
+  while IFS= read -r f; do
+    at "$f"
+    if [ "$k" = link ]; then out "at:link:$(e "$(readlink -- "./$f")")"; else out "at:$k"; fi
+  done
+  out done
+  ;;
+remove | removeempty)
+  # $1 the folder. The input: names, one on each line. It is done in the folder of each, once that is the one it was.
+  cd -- "$(d "$1")" 2>/dev/null || exit 0
+  top=$(pwd -P)
+  while IFS= read -r f; do
+    at "$f"
+    case $S:$k in remove:file | remove:link | removeempty:folder) ;; *) continue ;; esac
+    (
+      cd -P -- "./$p" 2>/dev/null && [ "$(pwd -P)/" = "$top/$p" ] || exit
+      if [ "$S" = remove ]; then rm -f -- "./$r"; else rmdir -- "./$r"; fi
+    ) 2>/dev/null
+  done
+  out done
+  ;;
+begins)
+  # $1 the folder, $2 git, $3 a file, $4 the version it may be the beginning of, $5... settings of the environment.
+  cd -- "$(d "$1")" 2>/dev/null || exit 0
+  g=$(d "$2"); f=$(d "$3"); v=$(d "$4"); shift 4
+  for x; do export "$(d "$x")"; done
+  at "$f"; [ "$k" = file ] || exit 0
+  n=$(wc -c < "./$f" | tr -d ' ')
+  "$g" ${PINS.map(pin => `'${pin}'`).join(' ')} cat-file --filters "--path=$f" "$v" 2>/dev/null </dev/null | head -c "$n" | cmp -s - "./$f" && out begins
+  out done
+  ;;
+unlock)
+  cd -- "$(d "$1")" 2>/dev/null || exit 0
+  f=$(d "$2")
+  case $f in */index.lock) [ -f "$f" ] && [ ! -L "$f" ] && rm -f -- "$f" ;; esac
   out done
   ;;
 esac
@@ -65,6 +114,9 @@ const SCRIPT = hpcNodeScript(STEPS)
 
 const ASK_MS = 30_000
 
+/** How long a look at all files of a repository may take, or taking them back. */
+const EACH_MS = 5 * 60_000
+
 /** Room for the names of all files of a repository. */
 const MAX_ANSWER_BYTES = 64 * 1024 * 1024
 
@@ -73,6 +125,20 @@ const STOPPED = [124, 137]
 
 /** What git gets of the system's profile: some clusters reach the internet through a proxy only. */
 const VARIABLES = ['PATH', 'LD_LIBRARY_PATH', 'http_proxy', 'https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY', 'no_proxy', 'NO_PROXY']
+
+const settings = (more: Readonly<Record<string, string>>): string[] =>
+  Object.entries({ ...QUIET, ...more }).map(([name, value]) => `${name}=${value}`)
+
+/** What the step `look` says of one path. */
+function placeAt(said: string): AtPath {
+  if (said.startsWith('link:')) {
+    const link = pathValue(said.slice('link:'.length))
+
+    return link === null ? 'other' : { link }
+  }
+
+  return (['blocked', 'file', 'folder', 'nothing'] as const).find(word => word === said) ?? 'other'
+}
 
 const known = new WeakMap<Client, Promise<HpcOwnPrograms | null>>()
 
@@ -103,8 +169,8 @@ export async function gitOnHpc(client: Client, folder: string, trust?: HpcSlurmT
     return own ? 'no_git' : 'not_connected'
   }
 
-  const step = (name: string, args: readonly string[], timeoutMs = ASK_MS) =>
-    hpcFilesStep(client, name, args, { environment: own.environment, maxBytes: MAX_ANSWER_BYTES, script: SCRIPT, timeoutMs })
+  const step = (name: string, args: readonly string[], timeoutMs = ASK_MS, input?: Buffer) =>
+    hpcFilesStep(client, name, args, { environment: own.environment, input, maxBytes: MAX_ANSWER_BYTES, script: SCRIPT, timeoutMs })
 
   const said = async (name: string, args: readonly string[]): Promise<string[]> => {
     const answer = await step(name, args)
@@ -112,7 +178,16 @@ export async function gitOnHpc(client: Client, folder: string, trust?: HpcSlurmT
     return 'failure' in answer ? [] : answer.lines
   }
 
+  /** A step that has a list of names as its input: there can be too many for a command line. */
+  const each = async (name: string, files: readonly string[]): Promise<null | string[]> => {
+    const answer = await step(name, [folder], EACH_MS, Buffer.from(files.map(file => `${file}\n`).join('')))
+
+    return 'failure' in answer || !answer.lines.includes('done') ? null : answer.lines
+  }
+
   return {
+    begins: async (file, version) =>
+      (await said('begins', [folder, git, file, version, ...settings({ GIT_LFS_SKIP_SMUDGE: '1' })])).includes('begins'),
     carry: async (from, to) => (await said('carry', [from, to])).includes('carried'),
     drop: async own => void (await said('drop', [own])),
     folder,
@@ -122,16 +197,23 @@ export async function gitOnHpc(client: Client, folder: string, trust?: HpcSlurmT
       return kilobytes === undefined ? null : Number(kilobytes) * 1024
     },
     isThere: async file => (await said('there', [folder, file])).includes('there'),
-    remove: async files => void (await said('remove', [folder, ...files])),
+    look: async files => {
+      const found = (await each('look', files))?.filter(line => line.startsWith('at:')).map(line => placeAt(line.slice('at:'.length)))
+
+      return found?.length === files.length ? found : null
+    },
+    remove: async files => void (await each('remove', files)),
+    removeEmpty: async folders => void (await each('removeempty', folders)),
     run: async (args, { env = {}, timeoutMs = ASK_MS } = {}): Promise<GitRun> => {
-      const set = Object.entries({ ...QUIET, ...env }).map(([name, value]) => `${name}=${value}`)
+      const set = settings(env)
       const seconds = String(Math.ceil(timeoutMs / 1000))
       // Git ends first where it can, and has the time to clear up.
       const answer = await step('git', [folder, git, seconds, String(set.length), ...set, ...args], timeoutMs + 15_000)
       const none = { code: null, stderr: '', stdout: '' }
 
       if ('failure' in answer) {
-        return { ...none, stopped: answer.failure }
+        // Git ends by itself before this. One that did not may still be at work.
+        return { ...none, stopped: 'connection_lost' }
       }
 
       const code = Number(lineValue(answer, 'code') ?? NaN)
@@ -152,6 +234,7 @@ export async function gitOnHpc(client: Client, folder: string, trust?: HpcSlurmT
       const line = (await said('temp', [])).find(one => one.startsWith('temp:'))
 
       return (line && pathValue(line.slice('temp:'.length))) || null
-    }
+    },
+    unlock: async lock => void (await said('unlock', [folder, lock]))
   }
 }

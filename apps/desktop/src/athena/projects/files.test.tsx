@@ -316,6 +316,15 @@ describe('what can be done with a row', () => {
     await settle()
   })
 
+  test('a drawing that opens in the browser is only shown in its folder', async () => {
+    withFiles([fileRow('ages.svg', [at(HOME, 'ages.svg')]), fileRow('ages.html', [at(HOME, 'ages.html')])])
+    openFiles()
+    await screen.findByText('ages.svg')
+    expect(await openMenu('ages.svg')).toEqual([FILE_TEXT.reveal])
+    expect(screen.queryByRole('button', { name: FILE_TEXT.openFile('ages.svg') })).toBeNull()
+    await settle()
+  })
+
   test('a script is shown in its folder and not opened; a file on Expedition has no menu', async () => {
     withFiles([fileRow('run.command', [at(HOME, 'run.command')]), fileRow('far.pdf', [at(WORKBENCH, 'far.pdf')])])
     openFiles()

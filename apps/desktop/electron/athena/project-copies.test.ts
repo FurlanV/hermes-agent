@@ -1,7 +1,21 @@
 // F39 slice 13: a file copied between a login node that runs real commands and a made-up computer, over the window's
 // channels: Copy here, a dropped file, and the results of a run that ended, by the rule and its sizes.
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
 import path from 'node:path'
 
 import { afterEach, describe, expect, test } from 'vitest'
@@ -16,7 +30,7 @@ import {
   RUN_RESULTS_MAX_BYTES
 } from './project-bring-types'
 import { type BringWorld, bringWorld, PROJECT } from './project-bring.test-helper'
-import { freeName, isRelative, placeForCopy, syncedBy } from './project-here'
+import { freeName, isNameHere, isRelative, placeForCopy, syncedBy } from './project-here'
 import { FILE_ORIGINS_FILE } from './project-origins'
 
 const posix = process.platform !== 'win32'
@@ -96,6 +110,71 @@ describe.skipIf(!posix)('Copy here', { timeout: 60_000 }, () => {
     world.write(path.join(world.lab, 'b.csv'), 'three')
     expect(await copy('b.csv')).toEqual({ status: 'problem', why: 'failed' })
     expect(left()).toEqual(['.gitignore', 'age 2.csv', 'age.csv'])
+  })
+
+  test('on Windows a name that leads out, or that Windows cannot have, is refused before anything is written', async () => {
+    await start({ platform: 'win32' })
+
+    for (const name of ['..\\..\\..\\AppData\\x.bat', 'a:b', 'con', 'sub/aux.txt', 'x.']) {
+      world.write(path.join(world.lab, name), 'a')
+      expect(await copy(name)).toEqual({ status: 'problem', why: 'name' })
+    }
+
+    expect(existsSync(inResults())).toBe(false)
+    world.write(path.join(world.lab, 'sub/context.csv'), 'a')
+    expect(await copy('sub/context.csv')).toMatchObject({ status: 'copied' })
+    expect(['a b.csv', '.x', 'CON.txt', 'com1', 'lpt²', 'nul .x', 'a|b', 'x ', 'console'].map(name => isNameHere(name, 'win32'))).toEqual([
+      true, true, false, false, false, false, false, false, true
+    ])
+    expect(isNameHere('..\\x', 'linux')).toBe(true)
+  })
+
+  test('refuses what is in git’s own folder, both ways', async () => {
+    await start()
+
+    const here = path.join(world.here, 'code/.git/config')
+
+    world.write(path.join(world.lab, '.git/config'), 'x')
+    world.write(here, 'x')
+    symlinkSync(here, path.join(world.here, 'settings.txt'))
+    expect(await copy('.git/config')).toEqual({ status: 'problem', why: 'secret' })
+    expect(await world.sendTo({ file: here, location: 'l_lab', project: PROJECT })).toEqual({ status: 'problem', why: 'secret' })
+    expect(await world.sendTo({ file: path.join(world.here, 'settings.txt'), location: 'l_lab', project: PROJECT })).toEqual({
+      status: 'problem',
+      why: 'secret'
+    })
+    world.write(path.join(world.here, 'a.txt'), 'x')
+    expect(await world.sendTo({ file: path.join(world.here, 'a.txt'), location: 'l_lab', project: PROJECT, to: '.git/hooks/post-merge' })).toEqual({
+      status: 'problem',
+      why: 'secret'
+    })
+    expect(await world.ask('measure', { paths: [here] })).toMatchObject({ files: [{ secret: true }] })
+  })
+
+  test.skipIf(process.platform !== 'darwin')('is marked as one from elsewhere', async () => {
+    await start()
+    world.write(path.join(world.lab, 'age.docx'), 'one')
+    await copy('age.docx')
+    expect(execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', inResults('age.docx')], { encoding: 'utf8' })).toMatch(
+      /^0081;[0-9a-f]+;Athena;/
+    )
+  })
+
+  test('what a copy left that was cut off with the app is removed at the next look, in every folder', async () => {
+    await start()
+
+    const old = inResults('figures/.athena-part-0a1b2c3d4e5f')
+    const long = new Date(Date.now() - 3600_000)
+
+    world.write(old, 'half')
+    utimesSync(old, long, long)
+    world.write(inResults('figures/.athena-part-now'), 'half')
+    world.write(path.join(world.here, 'elsewhere/.athena-part-x'), 'mine')
+    utimesSync(path.join(world.here, 'elsewhere/.athena-part-x'), long, long)
+    symlinkSync(path.join(world.here, 'elsewhere'), inResults('link'))
+    await world.look()
+    expect(readdirSync(inResults('figures'))).toEqual(['.athena-part-now'])
+    expect(readdirSync(path.join(world.here, 'elsewhere'))).toEqual(['.athena-part-x'])
   })
 
   test('never replaces: the same file is there already, another one is asked about, and both can be kept', async () => {
@@ -299,9 +378,16 @@ describe.skipIf(!posix)('the results of a run', { timeout: 90_000 }, () => {
     world.run(['figures/age.png', path.join(world.scratch, 'out/counts.csv'), 'gone.csv', '/etc/hosts', '../../x'])
     await world.look()
     expect(left()).toEqual(['.gitignore', 'figures/age.png', 'out/counts.csv'])
-    expect(waits()).toEqual({ 'figures/age.png': null, 'gone.csv': 'missing', 'out/counts.csv': null })
+    // What is in no folder of the project is written down too, so that it is not looked for at each look.
+    expect(waits()).toEqual({
+      '../../x': 'no_place',
+      '/etc/hosts': 'no_place',
+      'figures/age.png': null,
+      'gone.csv': 'missing',
+      'out/counts.csv': null
+    })
     expect(statSync(path.join(world.h.athenaDir, 'project-copies.json')).mode & 0o077).toBe(0)
-    expect(logged()).toBe('[athena] project results: 2 of 3 copied')
+    expect(logged()).toBe('[athena] project results: 2 of 5 copied')
 
     // Once: what the user removed does not come back.
     const { rmSync } = await import('node:fs')
@@ -392,6 +478,17 @@ describe.skipIf(!posix)('the results of a run', { timeout: 90_000 }, () => {
     await expect.poll(() => left(), { timeout: 20_000 }).toEqual(['.gitignore', 'a.csv'])
     await world.look()
     expect(waits()).toEqual({ 'a.csv': null })
+  })
+
+  test('one that is in no folder of the project is written down once, and not looked for again', async () => {
+    await start()
+    world.run(['/elsewhere/x.png'])
+    await world.look()
+    expect(world.record().runs).toMatchObject([{ files: [{ path: '/elsewhere/x.png', wait: 'no_place' }] }])
+    expect(world.told()).toHaveLength(1)
+    await world.look()
+    await world.look()
+    expect(world.told()).toHaveLength(1)
   })
 
   test('never replace a file of the user’s', async () => {
@@ -485,6 +582,6 @@ describe('names and folders', () => {
     expect(syncedBy(world.main, { env: { OneDriveCommercial: path.join(world.here, 'Documents') }, homeDir: world.here, platform: 'win32' })).toBe(
       'OneDrive'
     )
-    expect(placeForCopy(path.join(world.here, 'gone'), 'a.csv')).toBeNull()
+    expect(placeForCopy(path.join(world.here, 'gone'), 'a.csv', 'darwin')).toEqual({ why: 'no_folder' })
   })
 })

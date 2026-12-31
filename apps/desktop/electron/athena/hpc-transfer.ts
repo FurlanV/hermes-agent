@@ -665,6 +665,11 @@ function onDisk(file: string): void {
 
   try {
     fsyncSync(handle)
+  } catch (error) {
+    // A disk that has no such step, such as some network shares.
+    if (!/^(?:EINVAL|ENOTSUP|EOPNOTSUPP|ENOSYS)$/.test((error as NodeJS.ErrnoException).code ?? '')) {
+      throw error
+    }
   } finally {
     closeSync(handle)
   }

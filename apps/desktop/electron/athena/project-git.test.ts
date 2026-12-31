@@ -297,14 +297,26 @@ describe('a disk that is full', () => {
 
 describe('an address', () => {
   test.each([
-    ['ssh://me@login.example.org/lab/a.git', true],
-    ['me@LOGIN.example.org:lab/a.git', true],
-    ['https://login.example.org:8443/a.git', true],
+    ['ssh://me@login.hpc.example.org/lab/a.git', true],
+    ['me@LOGIN.hpc.example.org:lab/a.git', true],
+    ['https://login.hpc.example.org:8443/a.git', true],
     ['cluster:lab/a.git', true],
     ['ssh://cluster/lab/a.git', true],
     ['https://git.example.org/lab/a.git', false],
-    ['git@git.example.org:lab/a.git', false]
-  ])('%s may be the HPC: %s', (address, isIt) => expect(mayBeHpc(address, 'login.example.org')).toBe(isIt))
+    ['git@git.example.org:lab/a.git', false],
+    // Others of the cluster, and what does not say what it is.
+    ['git@data.hpc.example.org:/lab/a.git', true],
+    ['ssh://login2.HPC.example.org/lab/a.git', true],
+    ['git@login.hpc.example.org.:/lab/a.git', true],
+    ['git@mover.example.net:/lab/a.git', true],
+    ['git@10.0.0.4:/lab/a.git', true],
+    ['https://0x0a.0.0.4/lab/a.git', true],
+    ['ssh://git@[fe80::1]/lab/a.git', true],
+    ['git@nothpc.example.org:lab/a.git', false],
+    ['git@other.example.com:lab/a.git', false],
+    ['https://git.example.org/10.0.0.4', false]
+  ])('%s may be the HPC: %s', (address, isIt) =>
+    expect(mayBeHpc(address, ['login.hpc.example.org', 'mover.example.net'])).toBe(isIt))
 
   test.each([
     ['https://git.example.org/lab/cohort.git', true],

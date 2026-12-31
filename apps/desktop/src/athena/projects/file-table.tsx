@@ -27,8 +27,9 @@ import { asOf, copyWords, FILE_TEXT, GROUP_WORDS, livesOn, rowName, shownName, s
 /** How many rows of a group are shown before the user asks for all. */
 const SHOWN = 30
 
-/** What opens in a program for reading. Anything else, such as a script, is only shown in its folder. */
-const OPENS = /\.(?:pdf|docx?|odt|rtf|pptx?|odp|xlsx?|ods|csv|tsv|txt|md|png|jpe?g|gif|tiff?|svg|webp)$/i
+/** What opens in a program for reading. Anything else is only shown in its folder: a script, or a page or a drawing (SVG)
+ *  that opens in the browser, where a script in it runs. */
+const OPENS = /\.(?:pdf|docx?|odt|rtf|pptx?|odp|xlsx?|ods|csv|tsv|txt|md|png|jpe?g|gif|tiff?|webp)$/i
 
 /**
  * The two columns only a wide table has. In a narrow one they take no room, and the name says the same below it. They

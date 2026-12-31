@@ -40,9 +40,22 @@ import {
   type RunResults
 } from './project-bring-types'
 import { freeBytes } from './project-git-here'
-import { type Computer, freeName, isProtectedHere, isRelative, measured, PART, placeForCopy, realPath, syncedBy } from './project-here'
+import {
+  type Computer,
+  freeName,
+  isInGit,
+  isProtectedHere,
+  isRelative,
+  markFromElsewhere,
+  measured,
+  PART,
+  placeForCopy,
+  realPath,
+  sweepCopies,
+  syncedBy
+} from './project-here'
 import { recordFromHpc } from './project-origins'
-import { isId, namedResults, placeOf, type ProjectPlace, projectPlaces } from './project-places'
+import { isId, mainFolders, namedResults, placeOf, type ProjectPlace, projectPlaces } from './project-places'
 import type { ProjectRun } from './project-run-types'
 import { readProjectRuns } from './project-runs'
 import { looksSecret } from './project-secret-names'
@@ -57,6 +70,7 @@ const DAYS = 90
 const LATE_MS = 14 * 86_400_000
 
 const STEP_MS = 30_000
+const SWEEP_MS = 3600_000
 const COPY_MS = 20 * 60_000
 
 /** Room that is left free on this computer. */
@@ -135,6 +149,9 @@ function fullPath(file: string): null | string {
   return file.startsWith('/') && !file.split('/').includes('..') ? path.posix.normalize(file) : null
 }
 
+/** A name that says it may hold a password or a key, or a file of git's own folder: `.git/config` can hold a token. */
+const isSecret = (file: string): boolean => looksSecret(file) || isInGit(file)
+
 /** How one transfer went, as the page has it. `diskError`: what this computer's disk said. */
 function transferred(result: HpcTransferResult, diskError: string | undefined): CopyProblem | null {
   const status = result.status
@@ -175,6 +192,7 @@ function localSum(file: string): Promise<null | string> {
 export class ProjectCopies {
   private looking: null | Promise<void> = null
   private again = false
+  private swept = 0
 
   constructor(private readonly options: ProjectCopiesOptions) {}
 
@@ -233,7 +251,7 @@ export class ProjectCopies {
     return deniedFolderOf(real, found.denied) ||
       !insideFolder(real, root) ||
       insideFolder(real, `${root}/${HPC_ATHENA_FOLDER}`) ||
-      looksSecret(real)
+      isSecret(real)
       ? 'refused'
       : { path: real }
   }
@@ -249,7 +267,7 @@ export class ProjectCopies {
     limit: number,
     keepBoth: boolean
   ): Promise<CopyResult> {
-    if (looksSecret(file)) {
+    if (isSecret(file)) {
       return problem('secret')
     }
 
@@ -274,17 +292,19 @@ export class ProjectCopies {
       return problem('too_large')
     }
 
-    let target: null | string
+    let spot: ReturnType<typeof placeForCopy>
 
     try {
-      target = placeForCopy(main, file)
+      spot = placeForCopy(main, file, this.options.computer.platform)
     } catch (error) {
       return problem(/^(?:ENOSPC|EDQUOT)$/.test((error as NodeJS.ErrnoException).code ?? '') ? 'disk_full' : 'failed')
     }
 
-    if (!target) {
-      return problem('no_folder')
+    if ('why' in spot) {
+      return problem(spot.why)
     }
+
+    let target = spot.path
 
     const there = lstatSync(target, { throwIfNoEntry: false })
 
@@ -323,9 +343,14 @@ export class ProjectCopies {
         source: placed.path
       },
       {
-        beforeName: async part =>
-          recordFromHpc(this.options.athenaDir, { how: 'copy', path: target!, sha256: await localSum(part) }),
-        onLocalError: code => (diskError = code), signal: new AbortController().signal, timeoutMs: COPY_MS }
+        beforeName: async part => {
+          recordFromHpc(this.options.athenaDir, { how: 'copy', path: target, sha256: await localSum(part) })
+          await markFromElsewhere(part)
+        },
+        onLocalError: code => (diskError = code),
+        signal: new AbortController().signal,
+        timeoutMs: COPY_MS
+      }
     )
 
     if (result.status === 'local_exists') {
@@ -352,7 +377,7 @@ export class ProjectCopies {
       return problem('no_folder')
     }
 
-    if (looksSecret(file as string)) {
+    if (isSecret(file as string)) {
       return problem('secret')
     }
 
@@ -432,7 +457,7 @@ export class ProjectCopies {
       return problem('not_a_file')
     }
 
-    if (said.secret || looksSecret(real) || (to !== undefined && looksSecret(to))) {
+    if (said.secret || isSecret(real) || (to !== undefined && isSecret(to))) {
       return problem('secret')
     }
 
@@ -545,6 +570,8 @@ export class ProjectCopies {
       return
     }
 
+    this.sweep()
+
     const since = Date.now() - LATE_MS
     const kept = this.read().runs
 
@@ -565,6 +592,23 @@ export class ProjectCopies {
 
       if (names.length > 0) {
         await this.after(run, names)
+      }
+    }
+  }
+
+  /** What a copy left that was cut off with the app: looked for at the first look, and then not more than once an hour. */
+  private sweep(): void {
+    if (Date.now() - this.swept < SWEEP_MS) {
+      return
+    }
+
+    this.swept = Date.now()
+
+    for (const main of mainFolders(this.home)) {
+      const real = realPath(main)
+
+      if (real) {
+        sweepCopies(real)
       }
     }
   }
@@ -615,10 +659,8 @@ export class ProjectCopies {
     for (const name of [...new Set(names)].slice(0, MAX_RESULTS)) {
       const one = await this.result(client, { main: project.main, places, project: project.id, run }, name, left)
 
-      if (one) {
-        found.push(one)
-        left -= one.wait === null ? (one.size ?? 0) : 0
-      }
+      found.push(one)
+      left -= one.wait === null ? (one.size ?? 0) : 0
     }
 
     // One entry for each place: mostly there is one.
@@ -639,7 +681,7 @@ export class ProjectCopies {
     at: { main: string; places: ProjectPlace[]; project: string; run: Pick<ProjectRun, 'folder'> },
     name: string,
     left: number
-  ): Promise<null | (RunResultFile & { location: string })> {
+  ): Promise<RunResultFile & { location: string }> {
     const folders = [at.run.folder, ...at.places.map(place => place.path)].filter((one): one is string => Boolean(one))
     const asked = name.startsWith('/') ? [name] : folders.map(folder => `${folder}/${name}`)
 
@@ -654,8 +696,9 @@ export class ProjectCopies {
       return place && isRelative(file) ? [{ file, full: full!, place }] : []
     })
 
+    // Written down all the same: else it would be looked for at each look.
     if (candidates.length === 0) {
-      return null
+      return { location: '', path: name, size: null, wait: 'no_place' }
     }
 
     const seen = await this.stat(client, candidates.map(one => one.full))

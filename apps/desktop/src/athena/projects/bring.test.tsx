@@ -17,7 +17,7 @@ import { projectPagePath } from './address'
 import { suggest, suggestions } from './bring-drop'
 import { DROP_BOX } from './bring-drop-box'
 import { dropped, type FakeBring, fakeBring, forgetBrought, moveOf, resultsOf } from './bring-fixture'
-import { BRING_TEXT, CLONE_TEXT, MOVE_TEXT, RULES_TEXT } from './bring-words'
+import { BRING_TEXT, CLONE_TEXT, MOVE_TEXT, pullSaid, RULES_TEXT } from './bring-words'
 import type { FileRow } from './file-store'
 import { FILE_TEXT } from './file-words'
 import { at, fakeFiles, type FakeFiles, fileRow, folderRow, forgetFiles, MONDAY } from './files-fixture'
@@ -173,6 +173,23 @@ describe('Pull', () => {
     expect(said.getAttribute('role')).toBe('status')
     press(BRING_TEXT.openChat)
     expect(newProjectChat).toHaveBeenCalledWith(HOME.path)
+  })
+
+  test('says that nothing was changed only when that is so', () => {
+    const said = (more: object) => pullSaid({ status: 'stopped', why: 'timed_out', ...more })
+
+    expect(said({})).toEqual({ chat: false, text: 'It took too long. Nothing was changed.', tone: 'bad' })
+    expect(pullSaid({ status: 'stopped', why: 'failed' }).text).toBe('Git could not pull. Nothing was changed.')
+    expect(said({ changed: 'some', files: ['README.md', 'run.sh'] })).toEqual({
+      chat: true,
+      text: 'It took too long. The version is the one of before, but these files are not as they were: README.md and run.sh. Each is the new version, or what was saved in it meanwhile. Look at them before you go on.',
+      tone: 'bad'
+    })
+    expect(said({ changed: 'unknown' }).text).toContain('could not see what is there now')
+    expect(pullSaid({ changed: 'unknown', status: 'stopped', why: 'not_connected' }).text).toContain('It may have finished there.')
+    expect(pullSaid({ files: ['core.sshcommand'], status: 'stopped', why: 'programs' }).text).toBe(
+      'Not pulled: settings of this repository make git run other programs or go to another server (core.sshcommand). Pull it in a terminal if you trust them.'
+    )
   })
 
   test('is on the HPC when the main copy is the one behind, and what is not pushed is said', async () => {

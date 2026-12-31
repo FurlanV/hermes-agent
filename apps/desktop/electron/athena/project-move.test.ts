@@ -38,7 +38,7 @@ const over = async (): Promise<ProjectMove> => {
 function apart() {
   world.program(
     'stat',
-    `for last; do :; done; case $last in ${world.scratch}*) echo 99 ;; / | ${world.lab}*) echo 1 ;; *) exec /usr/bin/stat "$@" ;; esac`
+    `[ "$2" = %d ] || exec /usr/bin/stat "$@"; for last; do :; done; case $last in ${world.scratch}*) echo 99 ;; / | ${world.lab}*) echo 1 ;; *) exec /usr/bin/stat "$@" ;; esac`
   )
 }
 
@@ -139,6 +139,51 @@ describe.skipIf(!posix)('a move on the HPC', { timeout: 60_000 }, () => {
     expect(readdirSync(world.lab)).toEqual(why === 'exists' ? ['reads'] : [])
     expect(readdirSync(path.join(world.scratch, 'reads')).sort()).toEqual(['a b.fastq', 'empty', 'link', 'sub'])
     expect(readdirSync(world.scratch)).toEqual(['reads'])
+  })
+
+  test('compares a file whose name ends in “ total” too', async () => {
+    world = await bringWorld()
+    apart()
+    world.write(path.join(world.scratch, 'reads/sum total'), 'x'.repeat(5000))
+    world.write(path.join(world.scratch, 'reads/a.txt'), 'y')
+    world.program('cp', `/bin/cp "$@"; for last; do :; done; printf z > "$last/sum total"`)
+    await move('reads')
+    expect(await over()).toMatchObject({ problem: 'different', size: 5001, state: 'stopped' })
+    expect(readdirSync(world.lab)).toEqual([])
+  })
+
+  test('a folder that comes to be there in the last moment does not take it in', async () => {
+    world = await bringWorld()
+    reads()
+    // An mv that knows no -T, and a job that makes the folder right before it.
+    world.program(
+      'mv',
+      `case " $* " in *' -T '* | *' --version '*) exit 1 ;; esac
+for last; do :; done; [ "$last" = '${world.lab}/reads' ] && mkdir "$last" 2>/dev/null; exec /bin/mv "$@"`
+    )
+    expect(await move('reads')).toEqual({ status: 'problem', why: 'exists' })
+    expect(readdirSync(path.join(world.lab, 'reads'))).toEqual([])
+    expect(readdirSync(path.join(world.scratch, 'reads')).sort()).toEqual(['a b.fastq', 'empty', 'link', 'sub'])
+  })
+
+  test('clears nothing where its folder is a link', async () => {
+    world = await bringWorld()
+    apart()
+    reads()
+    await move('reads')
+    await over()
+
+    const all = path.join(world.h.clusterHome, '.athena/moves')
+    const [id] = readdirSync(all)
+    const mine = path.join(world.h.clusterHome, 'mine')
+
+    rmSync(path.join(all, id!), { recursive: true })
+    world.write(path.join(mine, 'notes.txt'), 'x')
+    symlinkSync(mine, path.join(all, id!))
+    rmSync(path.join(world.lab, 'reads'), { recursive: true })
+    reads()
+    expect(await move('reads')).toEqual({ status: 'problem', why: 'failed' })
+    expect(readdirSync(mine)).toEqual(['notes.txt'])
   })
 
   test('that was cut off is told, what it wrote is removed, and it can begin again', async () => {
