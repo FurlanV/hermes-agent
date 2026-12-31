@@ -23,6 +23,7 @@ import { Heading } from '../folders/project-parts'
 import { ACTION_WORDS, answerWords, COMPUTE_TEXT, LEVEL_WORDS } from './compute-words'
 import { chooseLevel, useProjectLevel } from './level'
 import { LevelProblem } from './level-problem'
+import { SmallJobs } from './small-jobs'
 
 const ANSWER_LOOKS: Readonly<Record<ProjectAnswer, string>> = {
   asks: 'text-(--status-warning)',
@@ -131,6 +132,7 @@ export function Autonomy({ projectId }: { projectId: string }) {
               {COMPUTE_TEXT.adminLimit(LEVEL_WORDS[highest(view)])}
             </p>
           ) : null}
+          <SmallJobs projectId={projectId} />
           <Rules level={view.level} />
           <div className="mt-3 grid gap-1.5 text-label text-pretty text-(--ui-text-tertiary)">
             <p>{COMPUTE_TEXT.hospital}</p>

@@ -16,6 +16,8 @@ import {
   type HpcJobValues
 } from '../../../electron/athena/hpc-job-types'
 import type { HpcClusterTiers } from '../../../electron/athena/hpc-tier-types'
+import { SLICE_TEXT } from '../projects/slice-words'
+import { SMALL_WHY } from '../projects/small-words'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { $hpcJobRequests } from './hpc-job'
@@ -611,9 +613,41 @@ test('the job of a slice of a plan says which, the most it may use and what the 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
+// F39 slice 17: the project runs small jobs without asking, and this one is asked for.
+test('the dialog says why Athena asks for the job of a slice, as part of its description; nothing for any other job', async () => {
+  const main = fakeMain([{ ...request('1'), asksWhy: 'at_once' }])
+
+  open(main)
+  await shown()
+
+  const note = screen.getByTestId('athena-hpc-job-asks')
+
+  expect(note.textContent).toBe(SMALL_WHY.at_once)
+  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.contains(note)).toBe(true)
+  act(() => main.push([request('2')]))
+  await waitFor(() => expect(screen.queryByTestId('athena-hpc-job-asks')).toBeNull())
+})
+
 test('the dialog of any other job shows no slice and no script text', async () => {
   open(fakeMain([request('1')]))
   await shown()
   expect(screen.queryByTestId('athena-hpc-job-slice')).toBeNull()
   expect(screen.queryByTestId('athena-hpc-job-script-text')).toBeNull()
+})
+
+// F39 slice 17: lines of the script that Athena does not check.
+test('the dialog says whether Slurm reads the lines of another scheduler, in one sentence of its description', async () => {
+  const main = fakeMain([{ ...request('1'), otherLines: 'ignored' }])
+
+  open(main)
+  await shown()
+
+  const note = screen.getByTestId('athena-hpc-job-lines')
+
+  expect(note.textContent).toBe(SLICE_TEXT.linesIgnored)
+  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.contains(note)).toBe(true)
+  act(() => main.push([{ ...request('2'), otherLines: 'read' }]))
+  await waitFor(() => expect(screen.getByTestId('athena-hpc-job-lines').textContent).toBe(HPC_JOB_DIALOG.linesRead))
+  act(() => main.push([request('3')]))
+  await waitFor(() => expect(screen.queryByTestId('athena-hpc-job-lines')).toBeNull())
 })

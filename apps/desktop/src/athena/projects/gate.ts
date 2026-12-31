@@ -18,13 +18,18 @@
  * `$planningOn` is row F39c (slice 09): a ticket becomes a plan. It is on a ticket's page, so it needs `$projectWorkOn`
  * alone. Off, a plan that exists can still be read.
  *
+ * `$smallJobsOn` is row F39d (slice 17): in a project at "Runs small jobs" a small job of a plan's slice starts without a
+ * question. It needs the plans and the HPC. Main decides about each job; this only shows what there is to see of it.
+ *
  * `$projectInboxOn` is row F39g (slice 20): the Inbox of all projects, a page of its own with its row in the left panel.
  * It shows the rows of the Overview and leads to the tabs, so it needs them.
  */
 
 import { computed, type ReadableAtom } from 'nanostores'
 
+import { HPC_CLUSTER_FEATURE } from '../../../electron/athena/hpc-cluster-types'
 import { PROJECTS_FEATURE } from '../../../electron/athena/project-run-types'
+import { SMALL_JOBS_FEATURE } from '../../../electron/athena/project-small-job-types'
 import { $athenaFoldersOn } from '../folders/gate'
 import { $athenaLook, rowIsOn } from '../look/look'
 import { $clientConfig } from '../managed/client-config'
@@ -51,6 +56,11 @@ export const $projectTabsOn: ReadableAtom<boolean> = computed([$projectWorkOn, $
 export const $planningOn: ReadableAtom<boolean> = computed(
   [$clientConfig, $projectWorkOn],
   (snapshot, work) => work && rowIsOn(snapshot, PLANNING_FEATURE)
+)
+
+export const $smallJobsOn: ReadableAtom<boolean> = computed(
+  [$clientConfig, $planningOn],
+  (snapshot, plans) => plans && rowIsOn(snapshot, SMALL_JOBS_FEATURE) && rowIsOn(snapshot, HPC_CLUSTER_FEATURE)
 )
 
 export const $suggestionsOn: ReadableAtom<boolean> = computed(

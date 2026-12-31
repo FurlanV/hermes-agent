@@ -152,6 +152,18 @@ export class ProjectNote {
   }
 
   /**
+   * The signature of another text of main's, with the same key (F39 slice 17, project-small-record.ts); null while there is
+   * no key or it cannot be read. It makes none: a key is made with the note.
+   */
+  sign(text: string): null | string {
+    const opened = this.hasKey() ? this.store()?.openSaved() : null
+
+    return opened && 'secret' in opened
+      ? createHmac('sha256', Buffer.from(opened.secret, 'hex')).update(text).digest('hex')
+      : null
+  }
+
+  /**
    * Write down what changed. `gone`: projects that are no more, with what is known of their chats. Answers whether main
    * goes by it now: not while the key cannot be read, and also when the file could not be written, for this run. Never
    * throws.

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from hermes_cli import projects_db as pdb
-from hermes_cli.athena_project_level import level_of, paused, rule_of_chat
+from hermes_cli.athena_project_level import level_of, paused, rule_of_chat, runs_small
 from hermes_constants import get_hermes_home
 from tests.hermes_cli.test_athena_chat_project import _chat, _git, _repo, conn, disk, switch
 from tests.hermes_cli.test_athena_folder_notes import store
@@ -134,6 +134,19 @@ def test_the_lower_of_the_file_and_the_desktops_note_counts(tmp_path, monkeypatc
     if key:
         (tmp_path / "athena" / "project-note-key.bin").write_bytes(b"sealed")
     assert level_of("p") == level
+
+
+@pytest.mark.parametrize("rules, note, highest, small", [
+    ("small", "small", None, True), ("small", "asks", None, False), ("asks", "small", None, False),
+    ("small", None, None, False), (None, "small", None, False), ("small", "small", "asks", False)])
+def test_small_jobs_are_said_to_start_alone_only_when_both_files_say_so(tmp_path, monkeypatch, rules, note, highest, small):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    if rules:
+        _written("project-rules.json", {"v": 1, **({"max": highest} if highest else {}), "projects": {"p": {"level": rules}}})
+    if note:
+        _written("project-note.json", {"v": 1, "projects": {"p": {"level": note, "name": "Lab"}}, "chats": {}})
+    assert runs_small("p") is small and not runs_small("q")
+    assert level_of("p") == "asks"
 
 
 def test_a_project_is_paused_when_the_file_or_the_desktops_note_says_so(tmp_path, monkeypatch):

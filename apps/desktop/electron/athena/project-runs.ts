@@ -46,6 +46,10 @@
 //   again and must come from the main frame of one of the app's own windows. What reaches the cluster needs row F19 too.
 // - **A job on Expedition** (F39 slice 18) is in the same record, with its place, and a ticket has one job at a time in
 //   both. What is asked of one goes to expedition-project-runs.ts; nothing here asks the cluster about it.
+// - **A small job of a slice** (slice 17, project-small-jobs.ts): the user started the slice, and the window asks to send its
+//   job (`runSmall`). It names the slice and nothing else: the values are the slice's worst case, with the account and
+//   the partition of a session the user accepted for the project in this run of the app. When it is no small job, nothing
+//   is sent (`asks`) and the window shows the form of a Submit. Its run has `asked: false`, as a chat's small job has.
 // - With the row off nothing is written. No path, value or title is logged: a job's id and the word of the answer only.
 
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -58,7 +62,7 @@ import type { AthenaClientConfig } from './client-config'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
 import { type HpcAgentSessions, hpcWindowChannel } from './hpc-agent-session'
-import { type HpcSessionValues, hpcWriteFolders } from './hpc-agent-session-types'
+import { type HpcSessionValues, hpcWriteFolders, sameHpcSession } from './hpc-agent-session-types'
 import type { HpcCluster } from './hpc-cluster'
 import { deniedFolderOf, HPC_CLUSTER_FEATURE, insideFolder } from './hpc-cluster-types'
 import { hpcResolve } from './hpc-files'
@@ -78,7 +82,6 @@ import {
 } from './hpc-jobs'
 import {
   cancelHpcJob,
-  HPC_JOB_ID,
   type HpcAccountedJob,
   hpcEndedAt,
   hpcJobOwner,
@@ -95,6 +98,7 @@ import { onMainPoliciesChanged } from './main-policy'
 import { policyRefusalMessage } from './policy-seams'
 import { proposedRun } from './project-proposals'
 import { findResults, readResult, type ResultPlaces } from './project-results'
+import { notConnected, settleOf, submitAnswer, tokenOf } from './project-run-asks'
 import { findLostRuns, type LostRunsAsk, runCandidates, type RunFinding } from './project-run-lost'
 import {
   PLANS_FEATURE,
@@ -106,7 +110,6 @@ import {
   type ProjectRunLate,
   type ProjectRunLogResult,
   type ProjectRunNotConnected,
-  type ProjectRunSettle,
   type ProjectRunSettleResult,
   type ProjectRunState,
   type ProjectRunSubmit,
@@ -123,6 +126,8 @@ import {
   type ProjectScriptResult
 } from './project-slice-types'
 import type { ProjectSlices } from './project-slices'
+import type { SmallJobWhy } from './project-small-job-types'
+import type { SmallJobs } from './project-small-jobs'
 import { askOf, isRecord, newRunToken, type PlannedRun, plannedRun, sentScript, shownScript, submitOf, TOKEN } from './project-submit'
 
 /** In `$HERMES_HOME/athena`. */
@@ -396,101 +401,6 @@ function runOf(job: HpcKeptJob, more: Partial<ProjectRun> = {}): ProjectRun {
   }
 }
 
-// ── What a window asks ──────────────────────────────────────────────────────
-
-/** The token of a request that is `{ token }` and nothing else. */
-const tokenOf = (input: unknown): null | string =>
-  isRecord(input) && Object.keys(input).length === 1 && typeof input.token === 'string' && TOKEN.test(input.token)
-    ? input.token
-    : null
-
-/** The user's word on a run that is `unknown`: one of the two answers and nothing else. */
-function settleOf(input: unknown): null | ProjectRunSettle {
-  if (!isRecord(input) || Object.keys(input).length !== 2 || typeof input.token !== 'string' || !TOKEN.test(input.token)) {
-    return null
-  }
-
-  if (input.notSubmitted === true) {
-    return { notSubmitted: true, token: input.token }
-  }
-
-  return typeof input.jobId === 'string' && HPC_JOB_ID.test(input.jobId)
-    ? { jobId: input.jobId.split('_')[0]!, token: input.token }
-    : null
-}
-
-const notConnected = (reason: ProjectRunNotConnected['reason']): ProjectRunNotConnected => ({
-  reason,
-  status: 'not_connected'
-})
-
-/** The answer of a ticket's submission, as the window is told it. `token`: its run, or the one that is in its way. */
-function submitAnswer(result: HpcSubmitResult, token: string): ProjectRunSubmitResult {
-  switch (result.status) {
-    case 'submitted':
-      return { jobId: result.job_id, status: 'submitted', token }
-
-    case 'already_running':
-      return { jobId: result.job_id, since: result.since, status: 'already_running' }
-
-    case 'checking':
-      return { since: result.since, status: 'checking', token }
-
-    case 'connection_lost':
-
-    case 'host_key_mismatch':
-
-    case 'host_key_unknown':
-
-    case 'not_configured':
-
-    case 'not_signed_in':
-
-    case 'unreachable':
-      return notConnected(result.status)
-
-    case 'invalid':
-
-    case 'not_recorded':
-
-    case 'refused_by_cluster':
-
-    case 'script_changed':
-
-    case 'script_refused':
-
-    case 'session_setup_failed':
-
-    case 'start_folder_missing':
-
-    case 'submit_failed':
-      return result
-
-    case 'busy':
-
-    case 'project_paused':
-
-    case 'scratch_unavailable':
-
-    case 'slice_not_open':
-
-    case 'slurm_not_trusted':
-
-    case 'submit_unknown':
-
-    case 'too_many':
-      return { status: result.status }
-
-    case 'session_required':
-      // The HPC settings were deleted, or the user name changed, while it was submitted.
-      return { status: 'no_folder' }
-
-    default:
-      // `failed_to_start`, and the answers of a dialog and of a workflow run, which a ticket never gets.
-      return { status: 'failed_to_start' }
-  }
-}
-
 // ── The runs ────────────────────────────────────────────────────────────────
 
 export interface ProjectRunsOptions {
@@ -508,9 +418,11 @@ export interface ProjectRunsOptions {
   onChange?: () => void
   /** Told when the user's act changed the queue: what main keeps of it is out of date. */
   onQueueChanged?: (how: 'cancelled' | 'submitted') => void
-  sessions: Pick<HpcAgentSessions, 'closeForTicket' | 'openForTicket'>
+  sessions: Pick<HpcAgentSessions, 'acceptedIn' | 'closeForTicket' | 'openForTicket'>
   /** The plans' slices (F39 slice 11). Default: none, and a ticket's job is repeated as it ran. */
   slices?: ProjectSlices
+  /** The small jobs (F39 slice 17). Default: there are none. */
+  small?: Pick<SmallJobs, 'at' | 'showed'>
   timings?: Partial<ProjectRunTimings>
 }
 
@@ -1424,21 +1336,45 @@ export class ProjectRuns implements HpcRunRecord {
 
     const session = await this.sessionFor(connection.client, { folder: planned.folder, script: sent.script })
 
-    return session === 'connection_lost'
-      ? notConnected(session)
-      : session
-        ? shownScript(connection.client, planned, sent, slices, session)
-        : { status: 'no_folder' }
+    if (session === 'connection_lost') {
+      return notConnected(session)
+    }
+
+    if (!session) {
+      return { status: 'no_folder' }
+    }
+
+    const shown = await shownScript(connection.client, planned, sent, slices, session)
+
+    if (shown.status === 'ok' && planned.slice) {
+      this.options.small?.showed(planned.slice.id, shown.sha256)
+    }
+
+    return shown
+  }
+
+  /** The user started a slice, and its job is sent without asking when it is a small one (F39 slice 17). */
+  async runSmall(input: unknown): Promise<ProjectRunSubmitResult> {
+    const asked = askOf(input)
+
+    if (!asked?.slice || asked.offer !== undefined) {
+      return { status: 'bad_request' }
+    }
+
+    return this.options.small?.at(asked.project) || this.options.slices?.paused(asked.project)
+      ? this.start({ ...asked, values: {} }, true)
+      : { status: 'asks', why: 'level' }
   }
 
   /** The user pressed Submit on a ticket: repeat a run of it, or start one of its slice, with the values they saw. */
   async submit(input: unknown): Promise<ProjectRunSubmitResult> {
     const request = submitOf(input)
 
-    if (!request) {
-      return { status: 'bad_request' }
-    }
+    return request ? this.start(request, false) : { status: 'bad_request' }
+  }
 
+  /** `small`: nobody was asked, so it goes only as a small job. */
+  private async start(request: ProjectRunSubmit, small: boolean): Promise<ProjectRunSubmitResult> {
     const { item, project } = request
     let runs: ProjectRun[]
 
@@ -1489,9 +1425,9 @@ export class ProjectRuns implements HpcRunRecord {
     this.sending.add(run)
 
     try {
-      const answer = await this.send(run, planned, request)
+      const answer = await (small ? this.sendSmall(run, planned) : this.send(run, planned, request))
 
-      this.options.log(`[athena] project runs: a ticket's Submit: ${answer.status}`)
+      this.options.log(`[athena] project runs: ${small ? 'a small job' : "a ticket's Submit"}: ${answer.status}`)
 
       if (answer.status === 'submitted') {
         this.options.onQueueChanged?.('submitted')
@@ -1668,6 +1604,55 @@ export class ProjectRuns implements HpcRunRecord {
     return this.sendIn(session, folder, { run, script, scriptSha256: request.scriptSha256 ?? sent.expected, values: values.values })
   }
 
+  /** Send the job of a slice without asking. Nothing is copied to the cluster for it: that is for the user to see. */
+  private async sendSmall(run: HpcTicketRun, planned: PlannedRun): Promise<ProjectRunSubmitResult> {
+    const { cluster, jobs, sessions, slices } = this.options
+    const slice = planned.slice!
+    const asks = (why: SmallJobWhy): ProjectRunSubmitResult => ({ status: 'asks', why })
+
+    if (slice.place !== 'hpc') {
+      return asks('size')
+    }
+
+    const accepted = sessions.acceptedIn(run.project)
+    const connection = cluster.paused ? null : await this.connection()
+
+    if (accepted.length === 0 || !connection || 'status' in connection) {
+      return asks('session')
+    }
+
+    const sent = await sentScript(connection.client, planned, slices, false)
+
+    if (!('expected' in sent) || sent.found?.copy) {
+      return asks('script')
+    }
+
+    const session = await this.sessionFor(connection.client, { folder: null, script: sent.script }, accepted)
+
+    if (!session || session === 'connection_lost') {
+      return asks('session')
+    }
+
+    const { account, partition } = session
+    const values = jobs.ticketValues({ ...planned.values, account, partition })
+
+    if (!values || 'refused' in values) {
+      return asks('size')
+    }
+
+    return this.sendIn(session, slices!.folderOf(run.project, sent.script) ?? session.workingDirectory, {
+      run,
+      script: sent.script,
+      scriptSha256: sent.expected,
+      small: {
+        accepted: () => !cluster.paused && sessions.acceptedIn(run.project).some(now => sameHpcSession(now, session)),
+        session,
+        slice
+      },
+      values: values.values
+    })
+  }
+
   /** Submit it in the ticket's own shell on the cluster, started afresh for each Submit. */
   private async sendIn(
     session: HpcSessionValues,
@@ -1695,16 +1680,19 @@ export class ProjectRuns implements HpcRunRecord {
 
   /**
    * The session the user last accepted whose folders hold the run's script: the one of the folder the run was in, else
-   * the one whose working directory is the closest above the script. Null when there is none.
+   * the one whose working directory is the closest above the script. Null when there is none. `among`: of these only.
    */
   private async sessionFor(
     client: Client,
-    { folder, script }: Pick<ProjectRun, 'folder' | 'script'>
+    { folder, script }: Pick<ProjectRun, 'folder' | 'script'>,
+    among?: readonly HpcSessionValues[]
   ): Promise<'connection_lost' | HpcSessionValues | null> {
     // A session saved before sessions had folders names none the user accepted.
-    const saved = readHpcSavedSessions(this.options.athenaDir)
-      .filter(session => session.foldersAccepted)
-      .map(session => session.values)
+    const saved =
+      among ??
+      readHpcSavedSessions(this.options.athenaDir)
+        .filter(session => session.foldersAccepted)
+        .map(session => session.values)
 
     const closeness = (values: HpcSessionValues): number =>
       values.workingDirectory === folder

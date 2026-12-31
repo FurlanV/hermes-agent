@@ -5,6 +5,7 @@
 import type { ExpeditionCallFailure } from './expedition-call'
 import type { HpcSessionProblems } from './hpc-agent-session-types'
 import type { ProjectRunFile, ProjectScriptRefusal, SliceMost, SliceOver } from './project-slice-types'
+import type { SmallJobWhy } from './project-small-job-types'
 
 /** The feature row that gates the Project section: with it off no channel here answers and main keeps no record. */
 export const PROJECTS_FEATURE = 'F39'
@@ -225,6 +226,8 @@ export type ProjectRunSubmitResult =
   | { jobId: string; status: 'submitted'; token: string }
   /** Expedition has the job and refused to start it: nothing runs. */
   | { failure: ExpeditionCallFailure; jobId: string; status: 'not_started' }
+  /** Nothing was sent (F39 slice 17): the job of a slice does not go without asking, so the user submits it or does not. */
+  | { status: 'asks'; why: SmallJobWhy }
   | {
       /** With `sbatch_lines`: the options of the script's `#SBATCH` lines the values do not cover. */
       options?: string[]

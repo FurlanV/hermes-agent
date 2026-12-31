@@ -59,7 +59,7 @@ export const UNSETTLED_TOKEN = 'ffff000000000002'
 export const PROPOSAL_TOKEN = 'ffff000000000003'
 const PATH = '/Users/someone/Documents/Athena/Cohort study'
 
-const values = (over: ProjectRunValues = {}): ProjectRunValues => ({
+export const values = (over: ProjectRunValues = {}): ProjectRunValues => ({
   account: 'lab',
   array: null,
   array_parallel: null,

@@ -51,12 +51,14 @@ export interface SliceWork {
   most: SliceMost
   /** The files it said it would show. */
   names: string[]
-  /** Where it runs: `laptop`, `hpc` or `expedition`. */
-  place: string
   /** Whether each slice of its plan passed. */
   over: boolean
+  /** Where it runs: `laptop`, `hpc` or `expedition`. */
+  place: string
   /** The state of its plan's version. */
   plan: string
+  /** The id of that version. */
+  planId: string
   position: number
   project: string
   /** Null: it has none yet. `file` is its path in the place `location`; `sha256`: as the user approved it. */
@@ -162,9 +164,10 @@ function sliceOf(row: Record<string, unknown>): SliceWork {
       minutes: count(row.worst_minutes)
     },
     names: names(row.names),
-    place: text(row.place),
     over: Boolean(row.plan_over),
+    place: text(row.place),
     plan: text(row.plan_status),
+    planId: text(row.plan_id),
     position: count(row.position),
     project: text(row.project_id),
     script:

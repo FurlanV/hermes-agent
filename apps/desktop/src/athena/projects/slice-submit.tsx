@@ -14,6 +14,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 
+import { hpcScriptForeign } from '../../../electron/athena/hpc-job-types'
 import type { ProjectRunSubmit, ProjectRunValues } from '../../../electron/athena/project-run-types'
 import type { ProjectScriptAsk } from '../../../electron/athena/project-slice-types'
 import { $expedition } from '../managed/expedition'
@@ -29,6 +30,8 @@ import { ScriptShown } from './script-shown'
 import { editSliceScript } from './slice-chats'
 import { scriptAsk, type ScriptRefusal, type ShownScript, startSlice } from './slice-store'
 import { changedWords, mostWords, SLICE_TEXT, startRefusal } from './slice-words'
+import { putSmallStart, whyNotSent } from './small-store'
+import { SMALL_WHY } from './small-words'
 import { itemNow, readScript, refreshWork, submitRun } from './store'
 import { submitRefusal, TICKET_TEXT } from './words'
 import type { SubmitRefusal, WorkFix, WorkItem, WorkOffer, WorkRun } from './work-types'
@@ -81,7 +84,16 @@ export function useShownScript(ask: null | ProjectScriptAsk): ScriptLook {
 /** The script, or why there is none, in the form of a Submit. */
 export function ScriptPart({ look: { again, refusal, shown }, place = 'hpc' }: { look: ScriptLook; place?: JobPlaceName }) {
   if (shown) {
-    return <ScriptShown shown={shown} />
+    return (
+      <div className="grid gap-2">
+        <ScriptShown shown={shown} />
+        {place === 'hpc' && hpcScriptForeign(shown.text) ? (
+          <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-script-lines">
+            {SLICE_TEXT.linesIgnored}
+          </p>
+        ) : null}
+      </div>
+    )
   }
 
   return refusal ? (
@@ -161,7 +173,8 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
   const [ways] = useState(() => waysOf(item, slice))
   const [offer] = useState(item.offer)
   const [chosen, setChosen] = useState(ways[0]?.id ?? OWN)
-  const [refusal, setRefusal] = useState<null | SubmitRefusal>(null)
+  // Main was asked first to send it by itself, and did not (slice 17).
+  const [refusal, setRefusal] = useState<null | SubmitRefusal>(() => whyNotSent(slice.id))
   const [failure, setFailure] = useState<null | string>(null)
   const [sent, setSent] = useState<null | string>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -218,6 +231,7 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
       const told = afterRefusal(refusal)
 
       setRefusal(null)
+      putSmallStart(slice.id, null)
 
       const result = await submitRun({ ...ask, ...(shown ? { scriptSha256: shown.sha256 } : {}), ...told, values })
 
@@ -273,7 +287,11 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
           onChoose={setChosen}
           onSubmit={submit}
           refusal={
-            refusal ? (
+            refusal?.status === 'asks' ? (
+              <p className="text-label text-(--status-warning)" data-testid="athena-small-asks" role="status">
+                {SMALL_WHY[refusal.why]}
+              </p>
+            ) : refusal ? (
               <Refusal item={asked} onSettled={() => setRefusal(null)} refusal={refusal} run={run} />
             ) : failure ? (
               <RefusalNote words={{ text: failure }} />

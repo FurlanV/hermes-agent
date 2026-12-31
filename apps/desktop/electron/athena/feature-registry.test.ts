@@ -43,6 +43,7 @@ const LATER_ROWS = [
   'F39',
   'F39b',
   'F39c',
+  'F39d',
   'F39e',
   'F39f',
   'F39g',
@@ -159,6 +160,24 @@ describe('the feature registry', () => {
     expect(featureEntryFilter({ features: { F39: 'on' } })(start)).toBe(false)
     expect(featureEntryFilter({ features: { F39: 'on', F39c: 'on' } })(start)).toBe(true)
     expect(featureEntryFilter({ features: { F39: 'on' } })('rpc:plugin.athena_projects.plans.get')).toBe(true)
+  })
+
+  test('F39d, small jobs run without asking: off by default, with only their channels', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39d')).toEqual({
+      area: 'Projects',
+      entries: ['ipc:athena:projects:small-*'],
+      id: 'F39d',
+      mark: 'disable',
+      title: 'The Project section: small jobs run without asking'
+    })
+
+    for (const entry of ['ipc:athena:projects:small-run', 'ipc:athena:projects:small-allow']) {
+      expect(rowsForEntry(entry)).toEqual(['F39d'])
+      expect(featureEntryFilter({ features: { F39: 'on', F39c: 'on' } })(entry)).toBe(false)
+      expect(featureEntryFilter({ features: { F39: 'on', F39c: 'on', F39d: 'on' } })(entry)).toBe(true)
+    }
+
+    expect(featureStates({}).flag('F39d')).toBe(false)
   })
 
   test('F39e, the files of all places: off by default, with only the listing of them', () => {

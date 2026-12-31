@@ -35,7 +35,7 @@ export const START_TEXT = {
   /** In place of what a level means, where it cannot be chosen. */
   levelOff: {
     admin: 'Your administrator does not allow this level.',
-    not_yet: 'Not yet: this version of Athena does not start jobs without asking.'
+    not_yet: 'Not yet: it is not switched on here. Athena asks before each job.'
   },
   noFiles: 'No file in it can become a ticket.',
   noFolder: 'Athena finds tickets in a folder named “backlog”, and this project has none. You can add them on the Backlog tab.',

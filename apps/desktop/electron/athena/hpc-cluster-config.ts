@@ -29,6 +29,9 @@
 // `hpc.max_project_level` (F39 slice 05) is the highest level a user can choose for a project (project-rules.ts), read
 // the same way. With none stated there is no such limit.
 //
+// `hpc.small_jobs` (F39 slice 17) has an admin's own limits of the jobs Athena starts without asking (project-small-
+// jobs.ts), read the same way. Each one only lowers Athena's own; one that is no whole number above 0 turns them off.
+//
 // `hpc.ask_unknown_jobs` (F39 slice 22) says whether Athena asks about a job in a project's folder that was not started
 // from here (project-foreign-jobs.ts), read the same way. It asks unless the config says false.
 //
@@ -42,6 +45,7 @@ import { deniedPath, HPC_MAX_DENIED_PATHS } from './hpc-cluster-types'
 import { HPC_MAX_DENIED_COMMANDS, HPC_PROGRAM_NAME } from './hpc-deny-list'
 import type { HpcSlurmSite } from './hpc-slurm-programs'
 import { PROJECT_LEVELS, type ProjectLevel } from './project-rule-types'
+import { SMALL_JOB_LIMITS, type SmallJobLimits } from './project-small-job-types'
 
 export interface HpcClusterLogin {
   host: string
@@ -129,6 +133,45 @@ export function hpcMaxProjectLevel(snapshot: null | Pick<ClientConfigSnapshot, '
   return stated === undefined || stated === null
     ? 'small'
     : (PROJECT_LEVELS.find(level => level === stated) ?? 'suggests')
+}
+
+/** What the admin's names for the limits are, and what one of them is in Athena's own. */
+const SMALL_JOB_NAMES: Readonly<Record<string, { limit: keyof SmallJobLimits; times: number }>> = Object.freeze({
+  at_once: { limit: 'atOnce', times: 1 },
+  cpus: { limit: 'cpus', times: 1 },
+  memory_gb: { limit: 'memoryMb', times: 1024 },
+  minutes: { limit: 'minutes', times: 1 },
+  per_day: { limit: 'perDay', times: 1 }
+})
+
+/**
+ * The limits of a job that is started without asking (`hpc.small_jobs`): Athena's own, or the admin's where they are
+ * lower. Null: there are none, since the config says something this build cannot read. An admin meant to limit something.
+ */
+export function hpcSmallJobLimits(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): null | SmallJobLimits {
+  const stated = isRecord(snapshot?.config.hpc) ? snapshot.config.hpc.small_jobs : undefined
+
+  if (stated === undefined || stated === null) {
+    return SMALL_JOB_LIMITS
+  }
+
+  if (!isRecord(stated)) {
+    return null
+  }
+
+  const limits = { ...SMALL_JOB_LIMITS }
+
+  for (const [name, value] of Object.entries(stated)) {
+    const known = Object.hasOwn(SMALL_JOB_NAMES, name) ? SMALL_JOB_NAMES[name]! : null
+
+    if (!known || !Number.isSafeInteger(value) || (value as number) < 1) {
+      return null
+    }
+
+    limits[known.limit] = Math.min(limits[known.limit], (value as number) * known.times)
+  }
+
+  return limits
 }
 
 /** Whether Athena asks about a job that was not started from here (`hpc.ask_unknown_jobs`): unless it says false. */

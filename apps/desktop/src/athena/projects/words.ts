@@ -13,6 +13,7 @@ import { clockWords, slurmSeconds, timeWords } from '../managed/job-time'
 
 import { endWord, EXPEDITION_TEXT, expeditionProblem, jobPlace, type JobPlaceName, PLACE_NAMES } from './expedition-job'
 import { overWords, scriptWords } from './slice-words'
+import { SMALL_WHY } from './small-words'
 import { activeRun, isBeingCancelled, isUnsettledRun, type NoAnswer, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
 export const TICKET_TEXT = {
@@ -321,6 +322,9 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
   }
 
   switch (refusal.status) {
+    case 'asks':
+      return { text: SMALL_WHY[refusal.why] }
+
     case 'already_running':
       return {
         text: `Already running since ${clockWords(refusal.since)}${refusal.jobId ? `, as job ${refusal.jobId}` : ''}. Nothing more was submitted.`
@@ -402,7 +406,7 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
         action: 'chat',
         text:
           refusal.problem === 'sbatch_lines'
-            ? `The job script asks for things on its own #SBATCH lines that Athena cannot check${refusal.options?.length ? `: ${refusal.options.join(', ')}` : ''}. Nothing was submitted. Ask for a changed script in the chat.`
+            ? `The job script asks for things on its own lines for Slurm that Athena cannot check${refusal.options?.length ? `: ${refusal.options.join(', ')}` : ''}. Nothing was submitted. Ask for a changed script in the chat.`
             : `${SCRIPT[refusal.problem]} Nothing was submitted. Ask for the job again in its chat.`
       }
 

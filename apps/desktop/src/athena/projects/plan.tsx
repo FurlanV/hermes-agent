@@ -24,13 +24,14 @@ import { Paused } from './pause'
 import { PlanChecked } from './plan-checked'
 import { PlanForm } from './plan-form'
 import { Failure, Planning, PlanPart, useAct, useOpenPlan } from './plan-part'
-import { RunBar, shownSlice, SlicePart, useChosenSlice, useRunning } from './plan-run'
+import { RunBar, shownSlice, SlicePart, startable, useChosenSlice, useRunning } from './plan-run'
 import { NextSendsNote, SentBefore } from './plan-sent'
 import { PlanSlices } from './plan-slices'
 import { approvePlan, type Plan, type PlanVersion, rejectPlan, revisePlan, usePlan } from './plan-store'
 import { PLAN_TEXT, statusWords, versionWhy, versionWords } from './plan-words'
 import { sliceAtHand } from './slice-store'
 import { type Look, runWords } from './slice-words'
+import { SmallStart, useSmallStart } from './small-jobs'
 import { $planningModel } from './store'
 import { LastAnswer } from './undo-answer'
 import type { WorkItem } from './work-types'
@@ -346,6 +347,7 @@ function Version({ item, plan, versions }: { item: WorkItem; plan: Plan; version
   const failed = counts && !item.plan?.now ? item.plan?.failed : null
   const field = useId()
   const running = useRunning(item, plan)
+  const small = useSmallStart(item, plan, running && !running.paused ? startable(running) : null)
   const [chosen, choose] = useChosenSlice(plan)
   const slice = shownSlice(plan, chosen)
   const writing = counts && Boolean(item.plan?.now)
@@ -366,7 +368,7 @@ function Version({ item, plan, versions }: { item: WorkItem; plan: Plan; version
   return (
     <>
       <Head item={item} look={runs?.look} words={runs?.text ?? statusWords(plan, item.plan?.version ?? plan.version, writing)}>
-        {running ? <RunBar running={running}>{answer}</RunBar> : answer}
+        {running ? <RunBar running={running} small={small}>{answer}</RunBar> : answer}
         {plan.status === 'superseded' ? (
           <Button onClick={() => open(item.id)} type="button" variant="outline">
             {PLAN_TEXT.newest}
@@ -396,6 +398,8 @@ function Version({ item, plan, versions }: { item: WorkItem; plan: Plan; version
         </div>
       ) : null}
       <div className="mt-6 grid gap-8">
+        {/* Above the slices, so that it is there to read before Start is pressed. */}
+        {small ? <SmallStart start={small} /> : null}
         <PlanSlices item={item} onShow={choose} open={may.answer} plan={plan} running={running} shown={slice} />
         {slice ? <SlicePart onChange={toChange} project={item.project_id} running={running} slice={slice} /> : null}
         <div className="grid items-start gap-x-9 gap-y-8 @min-[52rem]/ticket:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">

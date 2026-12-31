@@ -31,6 +31,7 @@ import { AthenaClientConfig } from './client-config'
 import type { HpcSessionField } from './hpc-agent-session-types'
 import { acceptSession, fakeAthenaWindow } from './hpc-agent-session.test-helper'
 import type { HpcCluster } from './hpc-cluster'
+import type { HpcCredentialCipher } from './hpc-credential'
 import { HPC_JOB_CHANNELS, type HpcJobRequest, hpcJobTexts } from './hpc-job-types'
 import { type HpcJobsTimings, type HpcKeptJob, keepHpcJob } from './hpc-jobs'
 import { saveHpcSession } from './hpc-saved-sessions'
@@ -47,6 +48,7 @@ import { installAthenaHpcSocket } from './hpc-socket'
 import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
+import { PROJECT_NOTE_KEY_FILE } from './project-note'
 import type { RunStop } from './project-run-dev'
 import {
   PROJECT_RUN_CHANNELS,
@@ -82,15 +84,21 @@ fi
  *
  * As Slurm's, it reads the script it is given by its path, or else its input: `script.<id>` has those bytes, and `name.<id>` what
  * the job is called: by `--job-name`, by the script itself, by the script's file name, or `sbatch`.
+ *
+ * `--test-only` says what the job would get, as Slurm's does: its processors, or those of `sbatch.procs`, in its partition.
+ * With `sbatch.mute` it says nothing.
  */
 export const SBATCH = String.raw`#!/bin/bash
 # Written at once: two chats may ask at the same time.
 ${SETTINGS}cat <<< "$(printf '%s\n' "--- $PWD" "$@")" >> "$HOME/sbatch.log"
 comment='(null)'
 dies() { [ -n "$file" ] || kill -9 "$above"; kill -9 "$PPID"; exit 1; }
-for a in "$@"; do case $a in --test-only) test=1 ;; --export-file=*) from=${"$"}{a#--export-file=} ;; --mem=999G) big=1 ;; --comment=*) comment=${"$"}{a#--comment=} ;; --job-name=*) name=${"$"}{a#--job-name=} ;; -*) ;; *) file=$a ;; esac; done
+for a in "$@"; do case $a in --test-only) test=1 ;; --export-file=*) from=${"$"}{a#--export-file=} ;; --mem=999G) big=1 ;; --cpus-per-task=*) cpus=${"$"}{a#*=} ;; --ntasks=*) tasks=${"$"}{a#*=} ;; --partition=*) part=${"$"}{a#*=} ;; --comment=*) comment=${"$"}{a#--comment=} ;; --job-name=*) name=${"$"}{a#--job-name=} ;; -*) ;; *) file=$a ;; esac; done
 if [ -n "$big" ]; then echo "sbatch: error: Memory specification can not be satisfied" >&2; exit 1; fi
-[ -n "$test" ] && exit 0
+if [ -n "$test" ]; then
+  [ -e "$HOME/sbatch.mute" ] || echo "sbatch: Job 99 to start at 2030-01-01T08:00:00 using $(cat "$HOME/sbatch.procs" 2>/dev/null || echo $(( ${"$"}{cpus:-1} * ${"$"}{tasks:-1} ))) processors on nodes n1 in partition ${"$"}{part:-short}" >&2
+  exit 0
+fi
 # The shell that submits is one further up when it hands the script over.
 [ -n "$file" ] || above=$(ps -o ppid= -p "$PPID")
 got=$(mktemp "$HOME/script.XXXXXX"); cat -- "${"$"}{file:--}" > "$got"
@@ -338,6 +346,8 @@ export interface Launch {
 }
 
 export interface Setup {
+  /** What seals the key of main's note (default: the system has no secret store). */
+  cipher?: HpcCredentialCipher
   /** Check the route of each request, as main does (default: every model may ask). */
   checkModels?: boolean
   /** How long a question before a cancel waits for the user (project-asks.ts). */
@@ -353,6 +363,8 @@ export interface Setup {
   hpc?: Record<string, unknown>
   /** The highest level the admin allows (F39 slice 05; default: none stated). */
   maxLevel?: string
+  /** The clock the projects' jobs are counted by (default: the computer's). */
+  now?: () => number
   /** How often the watch of the jobs looks (default: every 100 ms). */
   paceMs?: number
   runStop?: RunStop
@@ -397,10 +409,12 @@ export async function main(h: ShellHarness, setup: Setup = {}) {
     clientConfig: () => ({ snapshot }),
     askWaitMs: setup.askWaitMs,
     cluster,
+    credentialCipher: setup.cipher,
     ipcMain: window.ipcMain,
     jobTimings: setup.jobTimings,
     log: line => h.log.push(line),
     modelAllowed: setup.checkModels ? undefined : everyModel,
+    now: setup.now,
     runStop: setup.runStop,
     runTimings: setup.runTimings,
     slurmTrust: setup.slurmTrust === null ? undefined : (setup.slurmTrust ?? slurmTrust(h)),
@@ -501,7 +515,7 @@ export function kill(h: ShellHarness, app: App): string {
   for (const name of readdirSync(app.athenaDir)) {
     const file = path.join(app.athenaDir, name)
 
-    if (name.endsWith('.json') && name !== 'hpc-socket.json' && statSync(file).isFile()) {
+    if ((name.endsWith('.json') || name === PROJECT_NOTE_KEY_FILE) && name !== 'hpc-socket.json' && statSync(file).isFile()) {
       copyFileSync(file, path.join(athenaDir, name))
     }
   }

@@ -662,6 +662,18 @@ export class HpcAgentSessions implements HpcRunSessions {
   }
 
   /**
+   * The sessions that chats of a project have now, as the user accepted them in this run of the app (F39 slice 17). None
+   * that only a file remembers, and none of a ticket.
+   */
+  acceptedIn(project: string): HpcSessionValues[] {
+    return [...this.sessions.keys()].flatMap(key => {
+      const session = this.of(key)
+
+      return session && !session.ticket && project !== '' && this.projects.of(key) === project ? [session.values] : []
+    })
+  }
+
+  /**
    * Whether the user let the agent go on when a job of this chat ends (slice 31): the box of the session dialog. False
    * when the chat has no session.
    */

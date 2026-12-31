@@ -1218,6 +1218,14 @@
       "config_keys": []
     },
     {
+      "id": "F39d",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: small jobs run without asking",
+      "config_keys": []
+    },
+    {
       "id": "F39e",
       "mark": "disable",
       "default": "off",

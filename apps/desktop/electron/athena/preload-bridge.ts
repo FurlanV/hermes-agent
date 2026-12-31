@@ -97,6 +97,11 @@ const PROJECT_ASKS_CHANGED = 'athena:projects:asks-changed'
 const PROJECT_PAUSE = 'athena:projects:slice-pause'
 const PROJECT_SLICE_SCRIPT = 'athena:projects:slice-script'
 const PROJECT_SLICE_RESULT = 'athena:projects:slice-result'
+// Mirrors SMALL_JOB_CHANNELS in project-small-job-types.ts (F39 slice 17: small jobs without asking).
+const PROJECT_SMALL_ALLOW = 'athena:projects:small-allow'
+const PROJECT_SMALL_JOBS = 'athena:projects:small-jobs'
+const PROJECT_SMALL_RAN = 'athena:projects:small-ran'
+const PROJECT_SMALL_RUN = 'athena:projects:small-run'
 // Mirrors PROJECT_FILE_CHANNELS in project-file-types.ts (F39 slice 12: what is in a project's folders there).
 const PROJECT_FILES_HPC = 'athena:projects:files-hpc'
 const PROJECT_FILES_EXPEDITION = 'athena:projects:files-expedition'
@@ -470,6 +475,28 @@ export function exposeAthenaBridge(): void {
         ipcRenderer.invoke(PROJECT_SLICE_RESULT, { name: String(ask?.name), token: String(ask?.token) }),
       pause: (choice: { paused: boolean; project: string }) =>
         ipcRenderer.invoke(PROJECT_PAUSE, { paused: choice?.paused === true, project: String(choice?.project) }),
+      // Slice 17: the scripts the user saw and allows, a slice's job when it is a small one, and what ran without asking.
+      allowSmallJobs: (ask: { item: string; project: string; scripts: Record<string, string> }) =>
+        ipcRenderer.invoke(PROJECT_SMALL_ALLOW, {
+          item: String(ask?.item),
+          project: String(ask?.project),
+          scripts: Object.fromEntries(Object.entries(ask?.scripts ?? {}).map(([slice, sha256]) => [slice, String(sha256)]))
+        }),
+      runSmallJob: (start: { item: string; project: string; slice: string }) =>
+        ipcRenderer.invoke(PROJECT_SMALL_RUN, {
+          item: String(start?.item),
+          project: String(start?.project),
+          slice: String(start?.slice)
+        }),
+      smallJobs: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_SMALL_JOBS, { project: String(ask?.project) }),
+      onSmallJob: (callback: (notice: unknown) => void) => {
+        const listener = (_event: unknown, notice: unknown) => callback(notice)
+        ipcRenderer.on(PROJECT_SMALL_RAN, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_SMALL_RAN, listener)
+        }
+      },
       cancel: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_CANCEL, { token: String(run?.token) }),
       log: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_LOG, { token: String(run?.token) }),
       // Slice 02: a run main cannot say was submitted: the jobs it may be, and the user's word on it.

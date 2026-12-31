@@ -9,6 +9,9 @@ import { memoryWords, plural, type RefusalWords, submitRefusal } from './words'
 import { askedSlice, type WorkItem } from './work-types'
 
 export const SLICE_TEXT = {
+  /** Also in the job dialog of a project's chat. */
+  linesIgnored:
+    'Slurm will not read the #PBS and #BSUB lines of this script, so the numbers here are the ones that count.',
   above: 'Submit with more than the plan',
   asIs: 'The script you approved with the plan. It did not change since.',
   asRan: 'The same script as the last time. It did not change since.',

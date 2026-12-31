@@ -24,7 +24,9 @@
 //   build does not know, is at `asks`, never at more. With a file that cannot be read, or a note that is not main's own,
 //   every project is at `suggests` until the user sets its level; a broken file is then set aside.
 // - **The highest level** is the admin's, `hpc.max_project_level` of the signed client config, read each time. A higher
-//   choice of the user's is kept and counts as that one. `small` cannot be chosen in this version, and counts as `asks`.
+//   choice of the user's is kept and counts as that one. `small` counts, and can be chosen, only while its row and those
+//   it needs are on and no admin turned it off (F39 slice 17, project-small-jobs.ts); else it counts as `asks`. The note
+//   has it only when the user chose it in a window: `small` that something else put in the file is `asks` there.
 // - **Which project a chat is in** is main's own answer (project-chats.ts), asked anew for each request. A chat that main
 //   cannot place gets the lowest level any project has; so does every chat when hermes's list of the projects is gone or
 //   empty while a project or a chat of one is written down. When the user removes a project in a window, main forgets it
@@ -44,7 +46,8 @@ import path from 'node:path'
 
 import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
-import { hpcMaxProjectLevel } from './hpc-cluster-config'
+import { hpcMaxProjectLevel, hpcSmallJobLimits } from './hpc-cluster-config'
+import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { allProjects, type ChatProject, chatTitle, hasProjects, isProject, type ProjectNamed, projectOfChat } from './project-chats'
 import { forgetProjectNote, type NotedProject, ProjectNote } from './project-note'
 import {
@@ -62,6 +65,7 @@ import {
   type ProjectLevelView
 } from './project-rule-types'
 import { PLANS_FEATURE, PROJECTS_FEATURE } from './project-run-types'
+import { SMALL_JOBS_FEATURE } from './project-small-job-types'
 import { shownName } from './shown-text'
 
 /** In `$HERMES_HOME/athena`. */
@@ -94,6 +98,11 @@ export interface ProjectRulesOptions {
   on: () => boolean
   /** Whether row F39c is on: without it there is no pause (default: there is none). */
   pauses?: () => boolean
+  /**
+   * Whether "Runs small jobs" is there (F39 slice 17): null, or why it cannot be chosen (default: this version does not
+   * have it).
+   */
+  small?: () => null | ProjectLevelOff
 }
 
 type Entry = Record<string, unknown>
@@ -198,8 +207,23 @@ export class ProjectRules {
 
     const noted = this.note.get().projects.get(project)?.level ?? PROJECT_DEFAULT_LEVEL
 
-    // `small` is not in this version: whoever wrote it, Athena asks.
-    return [noted, this.options.max(), 'asks' as const].reduce(lower, this.inFile(project))
+    // Where `small` is not to be had it counts as `asks`, whoever wrote it.
+    return [noted, this.options.max(), this.noSmall() ? ('asks' as const) : ('small' as const)].reduce(lower, this.inFile(project))
+  }
+
+  /** Why "Runs small jobs" is not to be had; null when it is. */
+  private noSmall(): null | ProjectLevelOff {
+    return this.options.small ? this.options.small() : 'not_yet'
+  }
+
+  /** Whether a project can be at "Runs small jobs" now. */
+  hasSmall(): boolean {
+    return this.noSmall() === null
+  }
+
+  /** The signature of what main keeps of the small jobs (project-small-record.ts); null while there is none to be had. */
+  sign(text: string): null | string {
+    return this.note.sign(text)
   }
 
   /** What holds in a chat; null when it is in no project, or row F39 is off. */
@@ -425,11 +449,12 @@ export class ProjectRules {
     })
   }
 
-  /** What the note keeps of a project, as the file has it. */
-  private toNote(project: string, name: string): NotedProject {
+  /** What the note keeps of a project, as the file has it. `small` only when the user chose it now, or it has it already. */
+  private toNote(project: string, name: string, chosen: null | string = null): NotedProject {
     const paused = this.held().projects[project]?.paused === true
+    const small = chosen === project || this.note.get().projects.get(project)?.level === 'small'
 
-    return { level: lower(this.inFile(project), 'asks'), name, ...(paused ? { paused: true as const } : {}) }
+    return { level: lower(this.inFile(project), small ? 'small' : 'asks'), name, ...(paused ? { paused: true as const } : {}) }
   }
 
   /** A project's level, for a window. */
@@ -557,7 +582,8 @@ export class ProjectRules {
 
   private off(): Partial<Record<ProjectLevel, ProjectLevelOff>> {
     const max = this.options.max()
-    const off: Partial<Record<ProjectLevel, ProjectLevelOff>> = { small: 'not_yet' }
+    const small = this.noSmall()
+    const off: Partial<Record<ProjectLevel, ProjectLevelOff>> = small ? { small } : {}
 
     for (const level of PROJECT_LEVELS) {
       if (lower(level, max) !== level) {
@@ -617,11 +643,11 @@ export class ProjectRules {
     const { projects } = this.held()
     const { levelBack: _back, levelLost: _lost, ...entry } = projects[project] ?? {}
 
-    this.write({ ...projects, [project]: { ...entry, level, levelAt: new Date().toISOString() } })
+    this.write({ ...projects, [project]: { ...entry, level, levelAt: new Date().toISOString() } }, project)
   }
 
-  /** Write the file, and in the note the levels that are not as they were. */
-  private write(given: Record<string, Entry>): void {
+  /** Write the file, and in the note the levels that are not as they were. `chosen`: the project whose level the user set. */
+  private write(given: Record<string, Entry>, chosen: null | string = null): void {
     const { athenaDir } = this.options
     const { broken, projects: before } = this.held()
     const named = allProjects(this.hermesHome) ?? []
@@ -654,7 +680,7 @@ export class ProjectRules {
 
     const noted = changed.map((id): [string, NotedProject] => [
       id,
-      this.toNote(id, named.find(project => project.id === id)?.name ?? '')
+      this.toNote(id, named.find(project => project.id === id)?.name ?? '', chosen)
     ])
 
     if (noted.length > 0 && !this.note.keep({ projects: Object.fromEntries(noted) })) {
@@ -728,6 +754,13 @@ export class ProjectBindings {
     this.untold.delete(key)
   }
 
+  /** The project a session was accepted for; empty: none, or it is not known. */
+  of(key: string): string {
+    const { id } = this.bound.get(key) ?? NO_PROJECT
+
+    return id === '?' ? '' : id
+  }
+
   /** Whether the chat is still where its session was accepted. When it is not, the session is over. */
   holds(key: string, chat: null | string): boolean {
     if (!this.rules?.on()) {
@@ -780,6 +813,12 @@ export function projectRules(options: {
     log: options.log,
     max: () => hpcMaxProjectLevel(snapshot()),
     on: () => row(PROJECTS_FEATURE),
-    pauses: () => row(PLANS_FEATURE)
+    pauses: () => row(PLANS_FEATURE),
+    small: () =>
+      ![PROJECTS_FEATURE, PLANS_FEATURE, HPC_CLUSTER_FEATURE, SMALL_JOBS_FEATURE].every(row)
+        ? 'not_yet'
+        : hpcSmallJobLimits(snapshot())
+          ? null
+          : 'admin'
   })
 }

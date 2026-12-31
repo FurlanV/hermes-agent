@@ -28,6 +28,7 @@ import {
   jobOf,
   nextSlice,
   setPace,
+  type ShownScript,
   sliceAtHand,
   sliceReady,
   type Started,
@@ -37,6 +38,9 @@ import {
 } from './slice-store'
 import { hasWays, SliceSubmit } from './slice-submit'
 import { changedWords, SLICE_TEXT, startRefusal } from './slice-words'
+import { NotAsked, SMALL_START_WORDS, type SmallStartShown } from './small-jobs'
+import { $smallStarts, startSmallSlice } from './small-store'
+import { SMALL_TEXT } from './small-words'
 import { itemNow } from './store'
 import { TICKET_TEXT } from './words'
 import type { WorkItem } from './work-types'
@@ -64,16 +68,17 @@ export function useRunning(item: WorkItem, plan: Plan): null | Running {
 export function useStart(item: WorkItem): {
   busy: boolean
   failure: ReactNode
-  start: (plan: Plan, slice: PlanSlice) => Promise<void>
+  /** `script`: the one on the screen, which main may then submit without the form (slice 17). */
+  start: (plan: Plan, slice: PlanSlice, script?: ShownScript) => Promise<void>
 } {
   const { busy, failure, run } = useAct()
   const [answer, setAnswer] = useState<null | Started>(null)
 
-  const start = async (plan: Plan, slice: PlanSlice) => {
+  const start = async (plan: Plan, slice: PlanSlice, script?: ShownScript) => {
     setAnswer(null)
 
     await run(async () => {
-      const started = await startSlice(itemNow(item), plan, slice)
+      const started = await (script ? startSmallSlice(itemNow(item), plan, slice, script) : startSlice(itemNow(item), plan, slice))
 
       setAnswer(started)
 
@@ -154,15 +159,21 @@ function Stop({ item, slice }: { item: WorkItem; slice: PlanSlice }) {
   )
 }
 
-/** What is beside the title. `answer`: Approve and Reject, while the version waits for them. */
-export function RunBar({ children, running }: { children?: ReactNode; running: Running }) {
+/** The slice that the button beside the title starts; null while there is none. */
+export function startable({ item, plan }: Running): null | PlanSlice {
+  const next = sliceAtHand(plan) ? null : nextSlice(plan)
+
+  // One that did not work, or was stopped, goes on by one of the three choices beside its result.
+  return next?.status === 'waiting' && !OVER.has(item.status) ? next : null
+}
+
+/** What is beside the title. `small`: the script on the page that Start lets Athena submit. `answer`: Approve and Reject, while the version waits for them. */
+export function RunBar({ children, running, small }: { children?: ReactNode; running: Running; small: null | SmallStartShown }) {
   const { item, paused, plan } = running
   const { busy, failure, start } = useStart(item)
   const now = sliceAtHand(plan)
-  const next = nextSlice(plan)
-  // One that did not work, or was stopped, goes on by one of the three choices beside its result.
-  const starts = !now && next?.status === 'waiting' && !OVER.has(item.status) ? next : null
-  const goesOn = now ?? next
+  const starts = startable(running)
+  const goesOn = now ?? nextSlice(plan)
 
   return goesOn && !OVER.has(item.status) ? (
     <div className="grid min-w-0 flex-[1_1_20rem] gap-3 @min-[44rem]/ticket:max-w-lg @min-[44rem]/ticket:justify-items-end">
@@ -171,7 +182,12 @@ export function RunBar({ children, running }: { children?: ReactNode; running: R
         <div className="flex flex-wrap items-center gap-2">
           {children}
           {starts ? (
-            <Button disabled={busy || paused || plan.blocks.length > 0} onClick={() => void start(plan, starts)} type="button">
+            <Button
+              aria-describedby={small ? SMALL_START_WORDS : undefined}
+              disabled={busy || paused || plan.blocks.length > 0}
+              onClick={() => void start(plan, starts, small?.slice.id === starts.id ? small.shown : undefined)}
+              type="button"
+            >
               {busy ? SLICE_TEXT.starting : SLICE_TEXT.start(starts.position)}
             </Button>
           ) : null}
@@ -262,7 +278,12 @@ function AtWork({ item, slice }: { item: WorkItem; slice: PlanSlice }) {
       className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-(--ui-bg-quinary) px-5 py-4"
       data-testid="athena-slice-at-work"
     >
-      <p className="min-w-0 text-body break-words text-(--ui-text-secondary)">{words}</p>
+      <div className="grid min-w-0 gap-0.5">
+        <p className="text-body break-words text-(--ui-text-secondary)" role="status">
+          {words}
+        </p>
+        {job ? <NotAsked token={job.token} /> : null}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         {!job || work?.chat ? (
           <Button onClick={() => void openSliceChat(item, slice)} type="button" variant="outline">
@@ -307,17 +328,24 @@ export function SlicePart({
   const over = slice.status === 'failed' || slice.status === 'stopped'
 
   // The form stays from before the start until its job is there: it is the same Submit.
-  const submits = running && !running.paused && (waitsForSubmit(slice) || hasWays(running.item, slice))
+  const sending = useStore($smallStarts)[slice.id] === 'sending'
+  const submits = running && !running.paused && !sending && (waitsForSubmit(slice) || hasWays(running.item, slice))
   const next = running && nextSlice(running.plan)?.id === slice.id
 
   return (
     <div className="grid gap-4">
       {slice.work && slice.status !== 'starting' && slice.status !== 'running' ? (
         <SliceResultPart project={project} slice={slice}>
+          <NotAsked token={slice.work.run?.token} />
           {running && over && next ? <Choices {...running} onChange={onChange} slice={slice} /> : null}
         </SliceResultPart>
       ) : null}
       {submits ? <SliceSubmit item={running.item} key={slice.id} plan={running.plan} slice={slice} /> : null}
+      {sending && waitsForSubmit(slice) ? (
+        <p className="text-body text-(--ui-text-secondary)" role="status">
+          {SMALL_TEXT.sending}
+        </p>
+      ) : null}
       {running && !waitsForSubmit(slice) && (slice.status === 'starting' || slice.status === 'running') ? (
         <AtWork item={running.item} slice={slice} />
       ) : null}

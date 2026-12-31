@@ -24,7 +24,6 @@ import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 
 import { useNavigate, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
-import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { LogView } from '@/components/ui/log-view'
 import { CheckCircle2, ChevronLeft } from '@/lib/icons'
 
@@ -32,11 +31,12 @@ import type { HpcViewJobOutputFailure } from '../../../electron/athena/hpc-view-
 import type { ProjectRunValues } from '../../../electron/athena/project-run-types'
 import { $expedition, type ExpeditionState } from '../managed/expedition'
 import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
-import { HPC_JOB_OUTPUT_FAILURES, HPC_JOBS, HpcJobOutputDialog, type JobOutputAnswer, openHpcJobChat } from '../managed/hpc-jobs-section'
+import { HPC_JOB_OUTPUT_FAILURES, HpcJobOutputDialog, type JobOutputAnswer, openHpcJobChat } from '../managed/hpc-jobs-section'
 import { JobStateMark } from '../managed/job-state-mark'
 
 import { FIRST_TAB, INBOX_PAGE_ROUTE, isFromInbox, pageParams, PLAN_PARAM } from './address'
 import { type TicketText, useTicketText } from './backlog-store'
+import { CancelJob } from './cancel-job'
 import { ConnectedTo } from './connected'
 import { Decide } from './decide'
 import { EXPEDITION_TEXT, jobPlace, logProblem } from './expedition-job'
@@ -52,10 +52,10 @@ import { hasPlanPart, PlanPart } from './plan-part'
 import { Refusal } from './refusal'
 import { afterRefusal, OFFER, offerFix, ScriptPart, submitLabel, useShownScript } from './slice-submit'
 import { asksOfPlan, SLICE_TEXT } from './slice-words'
+import { NotAsked } from './small-jobs'
 import {
   $projectRuns,
   answerAsk,
-  cancelRun,
   type ProjectWork,
   readRunLog,
   refreshWork,
@@ -69,7 +69,7 @@ import { talkThrough } from './talk'
 import { TicketActions } from './ticket-actions'
 import { LastAnswer } from './undo-answer'
 import { cannotAsk, cannotAskExpedition, LateJob, UnsettledRun } from './unsettled'
-import { cancelRefusal, checkHint, INBOX_TEXT, submitRefusal, TICKET_TEXT, ticketState } from './words'
+import { checkHint, INBOX_TEXT, submitRefusal, TICKET_TEXT, ticketState } from './words'
 import { activeRun, endedRun, isUnsettledRun, proposedRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
 const LINK = '-ml-2 text-label text-primary hover:text-primary'
@@ -249,7 +249,7 @@ function StoppedRun({
 
   return (
     <NextRunForm
-      about={id => (id === OFFER ? <ScriptPart look={look} /> : null)}
+      about={id => (id === OFFER ? <ScriptPart look={look} place={jobPlace(run)} /> : null)}
       fixes={fixes}
       job={item.proposal ?? (look.shown ? { folder: null, script: look.shown.script, token: '' } : undefined)}
       legend={item.proposal ? TICKET_TEXT.proposedLegend : undefined}
@@ -357,37 +357,6 @@ function Answers({ disabled, item, main }: { disabled?: boolean; item: WorkItem;
         {label}
       </Answer>
     ))
-}
-
-function CancelJob({ onCancelled, run }: { onCancelled: () => void; run: WorkRun }) {
-  const [asking, setAsking] = useState(false)
-
-  return (
-    <>
-      <Button onClick={() => setAsking(true)} type="button" variant="outline">
-        {TICKET_TEXT.cancelJob}
-      </Button>
-      <ConfirmDialog
-        busyLabel={HPC_JOBS.cancelling}
-        cancelLabel={HPC_JOBS.cancelKeep}
-        confirmLabel={TICKET_TEXT.cancelConfirm}
-        destructive
-        doneLabel={HPC_JOBS.cancelDone}
-        onClose={() => setAsking(false)}
-        onConfirm={async () => {
-          const refusal = cancelRefusal(await cancelRun(run.token), jobPlace(run))
-
-          if (refusal) {
-            throw new Error(refusal)
-          }
-
-          onCancelled()
-        }}
-        open={asking}
-        title={TICKET_TEXT.cancelTitle(run.job_id)}
-      />
-    </>
-  )
 }
 
 /** Why there is no Submit while nobody has confirmed the run. */
@@ -551,6 +520,7 @@ function Side({
           <CancelJob onCancelled={() => setCancelled(run.token)} run={run} />
         ) : null}
       </div>
+      <NotAsked token={run?.token} />
       <LateJob item={item} />
       {check ? (
         <>

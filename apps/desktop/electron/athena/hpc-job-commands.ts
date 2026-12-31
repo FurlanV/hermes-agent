@@ -55,6 +55,8 @@ export function hpcSbatchCommand(
 export interface HpcJobCommand {
   /** The key of the chat's shell. */
   key: string
+  /** More words for `sbatch` (F39 slice 17). Default: none. */
+  more?: readonly string[]
   /** Whether the script names the job itself (`hpcScriptNamesJob`). */
   named: boolean
   /** What the command prints when the script is another one. */
@@ -70,8 +72,8 @@ export interface HpcJobCommand {
 
 /** What the chat's shell runs for a job, and what main's own part does after it (`HpcShellRun`). */
 export function hpcJobCommand(job: HpcJobCommand): { command: string; slurmOff?: boolean; then?: string } {
-  const { key, named, other, receipt, script, sha256, slurm, values } = job
-  const words = ['--parsable', `--comment=${hpcJobTag(key, receipt?.token)}`]
+  const { key, more: given = [], named, other, receipt, script, sha256, slurm, values } = job
+  const words = ['--parsable', `--comment=${hpcJobTag(key, receipt?.token)}`, ...given]
 
   if (!receipt && !slurm) {
     return { command: hpcSbatchCommand(values, script, words, { other, sha256 }) }
@@ -112,14 +114,14 @@ export type HpcJobTest = { code: number; output: string } | 'connection_lost' | 
 export async function testHpcJob(
   client: Client,
   { programs, environment }: HpcSlurm,
-  job: { folder: string; key: string; script: string; values: HpcJobValues },
+  job: { folder: string; key: string; more?: readonly string[]; script: string; values: HpcJobValues },
   timeoutMs: number
 ): Promise<HpcJobTest> {
   const missing = `__ATHENA_NO_FOLDER_${job.key}__`
 
   const script = [
     `[ -r "$HOME/${HPC_SHELL_STATE_ROOT}/${job.key}/state" ] || cd -- ${shellQuote(job.folder)} 2>/dev/null || { echo ${missing}; exit 1; }`,
-    `exec ${sbatchWords(job.values, job.script, ['--test-only'], programs.sbatch!)} 2>&1`
+    `exec ${sbatchWords(job.values, job.script, ['--test-only', ...(job.more ?? [])], programs.sbatch!)} 2>&1`
   ].join('\n')
 
   const answer = await hpcExec(client, cleanBash(environment, script), { timeoutMs }).catch(() => null)

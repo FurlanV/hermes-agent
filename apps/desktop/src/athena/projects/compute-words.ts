@@ -43,7 +43,7 @@ export const COMPUTE_TEXT = {
   notFromHere: (job: string) => `Not started from here, job ${job}`,
   notSaved: 'That could not be saved, so nothing changed. Try again.',
   notYet: 'not yet',
-  notYetHint: 'This version of Athena does not start jobs without asking.',
+  notYetHint: 'It is not switched on here. Athena asks before each job.',
   stop: 'Athena cannot stop everything. A script on the HPC, or a hidden command on this computer, can still start a job. Check your jobs on the HPC page.',
   submitYourself: '“Never” is about Athena. You can start a job yourself, with Submit on its ticket.',
   tryAgain: 'Try again'
@@ -175,7 +175,8 @@ function endWords(run: WorkRun, now: number): string {
       : `Stopped, ${slurmJobWord(state).toLowerCase()}`
 }
 
-function stateOf(run: WorkRun | null, live: HpcViewJob | undefined, now: number): Pick<JobRow, 'look' | 'state'> {
+/** The state of a run, as a row says it. */
+export function stateOf(run: WorkRun | null, live: HpcViewJob | undefined, now: number): Pick<JobRow, 'look' | 'state'> {
   if (!run) {
     return { look: null, state: 'Planned' }
   }

@@ -45,7 +45,8 @@ export interface Plans {
   slices: (...all: PlannedSlice[]) => void
 }
 
-export function plans(athenaDir: string, project: string, item: string): Plans {
+/** `prefix`: before the ids of the plan and its slices, for a plan of another ticket. */
+export function plans(athenaDir: string, project: string, item: string, prefix = ''): Plans {
   const file = path.join(path.dirname(athenaDir), PROJECTS_DB)
 
   const write = (sql: string, ...values: Value[]) => {
@@ -70,7 +71,7 @@ export function plans(athenaDir: string, project: string, item: string): Plans {
   put('items', { id: item, project_id: project, title: 'Compare the two sites' })
 
   return {
-    approve: status => put('plans', { id: 'n_1', item_id: item, status }),
+    approve: status => put('plans', { id: `${prefix}n_1`, item_id: item, status }),
     link: (slice, chat) =>
       write('UPDATE athena_work_slice_work SET session_id = ?, started_at = ? WHERE slice_id = ?', chat, (started += 1), slice),
     offer: (id, script, more = {}) =>
@@ -78,16 +79,16 @@ export function plans(athenaDir: string, project: string, item: string): Plans {
     place: (id, place, folder) => put('locations', { id, is_main: 1, path: folder, place, project_id: project }),
     set: (slice, status) => write('UPDATE athena_work_slices SET status = ? WHERE id = ?', status, slice),
     slices: (...all) => {
-      put('plans', { id: 'n_1', item_id: item, status: 'approved' })
+      put('plans', { id: `${prefix}n_1`, item_id: item, status: 'approved' })
 
       for (const [at, { names = [], place = 'hpc', script, title = `Slice ${at + 1}`, worst = [60, 2, 2048, 0] }] of all.entries()) {
-        const id = `s_${at + 1}`
+        const id = `${prefix}s_${at + 1}`
 
         put('slices', {
           id,
           location_id: script?.location ?? null,
           place,
-          plan_id: 'n_1',
+          plan_id: `${prefix}n_1`,
           position: at + 1,
           script_path: script?.file ?? null,
           status: 'waiting',
@@ -105,7 +106,7 @@ export function plans(athenaDir: string, project: string, item: string): Plans {
             location_id: script.location,
             method: script.sha256 ? 'sha256' : 'stat',
             path: script.file,
-            plan_id: 'n_1'
+            plan_id: `${prefix}n_1`
           })
         }
       }

@@ -32,6 +32,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
+import path from 'node:path'
 
 import type { BrowserWindow, IpcMain } from 'electron'
 
@@ -41,7 +42,7 @@ import { type HpcAgentSessionTimings, hpcToldEnded, installAthenaHpcAgentSession
 import { hpcAskFirstOp } from './hpc-ask-first'
 import type { HpcCluster } from './hpc-cluster'
 import { HpcClusterChats } from './hpc-cluster-chats'
-import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths, hpcSlurmSite } from './hpc-cluster-config'
+import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths, hpcSlurmSite, hpcSmallJobLimits } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import type { HpcCredentialCipher } from './hpc-credential'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
@@ -86,6 +87,7 @@ import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-vie
 import { onMainPoliciesChanged } from './main-policy'
 import { installAthenaProjectAsks, projectAsks } from './project-asks'
 import { installAthenaProjectBring } from './project-bring'
+import { allProjects } from './project-chats'
 import { installHpcProjectFiles } from './project-files'
 import { installProjectFolderJobs } from './project-folder-jobs'
 import { installAthenaForeignJobs, projectLevelBack } from './project-foreign-jobs'
@@ -98,6 +100,9 @@ import { installAthenaProjectRules } from './project-rules-ipc'
 import { type RunStop, runStopFromEnv } from './project-run-dev'
 import { installAthenaProjectRuns, type ProjectRunTimings } from './project-runs'
 import { ProjectSlices } from './project-slices'
+import { SmallJobs } from './project-small-jobs'
+import { installAthenaSmallJobs } from './project-small-jobs-ipc'
+import { SmallJobRecord } from './project-small-record'
 import { ProjectStops } from './project-stops'
 
 export interface HpcSocketTimings {
@@ -570,6 +575,8 @@ export interface InstallHpcSocketOptions {
   platform?: NodeJS.Platform
   runtimeDir?: string
   sessionTimings?: Partial<HpcAgentSessionTimings>
+  /** The clock the projects' jobs are counted by (tests). */
+  now?: () => number
   /** The job dialog's waits (tests). */
   jobTimings?: Partial<HpcJobsTimings>
   /** A notification of the system's when a job Athena submitted ends (slice 31). */
@@ -689,10 +696,24 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     pausedIn: chat => rules.pausedIn(chat)
   })
 
+  // The small jobs of slices, which go without asking in a project at "Runs small jobs" (F39 slice 17).
+  const small = new SmallJobs({
+    limits: () => hpcSmallJobLimits(options.clientConfig()?.snapshot() ?? null),
+    named: project => allProjects(path.dirname(options.athenaDir))?.find(({ id }) => id === project) ?? null,
+    now: options.now,
+    on: () => rules.hasSmall(),
+    onRan: notice => tellSmall(notice),
+    record: new SmallJobRecord(options.athenaDir, text => rules.sign(text), options.log),
+    rules,
+    runs: () => runs.whole(),
+    slices
+  })
+
   const level = installAthenaProjectRules({
     allWindows: options.allWindows,
     clientConfig: options.clientConfig,
     ipcMain: options.ipcMain,
+    onSmall: () => small.renew(),
     rules
   })
 
@@ -770,6 +791,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         told: () => runs.proposed()
       }),
       shown: chat => rules.shown(chat),
+      small,
       ticket: run => slices.ticket(run),
       work: (chat, workflow) => slices.work(chat, workflow),
       workflow: (folder, key) => foreign.workflow(folder, key)
@@ -870,9 +892,20 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         void watch.tick()
       }
     },
+    now: options.now,
     sessions,
     slices,
+    small,
     timings: options.runTimings
+  })
+
+  const tellSmall = installAthenaSmallJobs({
+    allWindows: options.allWindows,
+    attention: options.attention,
+    clientConfig: options.clientConfig,
+    ipcMain: options.ipcMain,
+    run: payload => runs.runSmall(payload),
+    small
   })
 
   // The jobs in the projects' folders that were not started from here (F39 slice 22).

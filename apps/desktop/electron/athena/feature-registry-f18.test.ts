@@ -48,6 +48,7 @@ describe('feature rows F18p and F18, project folders', () => {
       'F39',
       'F39b',
       'F39c',
+      'F39d',
       'F39e',
       'F39f',
       'F39g'

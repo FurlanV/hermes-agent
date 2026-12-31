@@ -23,6 +23,7 @@ import { slurmName } from './hpc-cluster-types'
 import type { HpcClusterTiers } from './hpc-tier-types'
 import type { ChatShown } from './project-rule-types'
 import type { SliceOver, SliceShown } from './project-slice-types'
+import type { SmallJobWhy } from './project-small-job-types'
 
 export const HPC_JOB_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can submit a job. */
@@ -116,6 +117,12 @@ export interface HpcWorkflowRun {
 /** The most jobs at once a workflow run may declare. */
 export const HPC_WORKFLOW_MAX_JOBS = 10_000
 
+/**
+ * Lines of a script that Athena does not check and Slurm can take as options (`hpcScriptOtherLines`). `ignored`: Slurm is
+ * told not to read them. `read`: it reads them, so the job may get more than the numbers of the dialog.
+ */
+export type HpcOtherLines = 'ignored' | 'read'
+
 /** One proposed job waiting for the user in the Athena window. */
 export interface HpcJobRequest extends ChatShown {
   /**
@@ -123,6 +130,13 @@ export interface HpcJobRequest extends ChatShown {
    * whether that one was submitted. The dialog says that it may be running.
    */
   earlier?: string
+  /** What becomes of lines in its script that Athena does not check (F39 slice 17). Absent: it has none. */
+  otherLines?: HpcOtherLines
+  /**
+   * Why this job of a slice is asked for (F39 slice 17), in a project where Athena starts small jobs without asking. The
+   * dialog says it.
+   */
+  asksWhy?: SmallJobWhy
   /** There is a project (F39 slice 05): the dialog opens each time in every chat, and has no "Do not ask again". */
   alwaysAsk?: true
   /** Made by main for this request; an answer names it. */
@@ -589,6 +603,13 @@ export function hpcWorkflowTotalsText(values: HpcJobValues, maxJobs: number): st
 // into hpc_submit's fields. Slurm reads these lines up to the first line that is neither blank nor a comment, as this
 // does; it also takes a long option's abbreviation, which is refused here: only full names are known.
 //
+// Slurm takes more lines than those written `#SBATCH --option` (F39 slice 17; Slurm's src/sbatch/opt.c and xlate.c).
+// `#SLURM` is the same word, no blank is needed after either, a comment with a blank before it does not end them, and a
+// backslash can make another word of what follows it. **For a job of a project** all of that is read (`project`), and a
+// word with a backslash is refused. `#PBS` and `#BSUB` lines are options of other schedulers that Slurm translates, also
+// those behind the first commands: `sbatch` is told not to (`HPC_OWN_LINES_ONLY`). For any other job the lines are read
+// as before F39, since old scripts have such lines; the dialog says so (`hpcScriptOtherLines`).
+//
 // Local scratch (F23 slice 04) is a resource too: `--tmp` is not on the list, and with row F23 on a `--gres` that asks
 // for the cluster's `localhd` is refused even when main sends GPUs, so the agent moves it into the `scratch` field.
 
@@ -650,16 +671,24 @@ const HPC_SCRIPT_SHORT: Readonly<Record<string, string>> = {
 /** What the cluster calls local scratch in a GRES request (`--gres=localhd:<MB>`). */
 const HPC_SCRATCH_GRES = /localhd/i
 
+/** The word for `sbatch` with which it reads no `#PBS` and no `#BSUB` line. */
+export const HPC_OWN_LINES_ONLY = '--ignore-pbs'
+
 /** The most refused options named back. */
 const HPC_SCRIPT_MAX_REFUSED = 20
 
-/** The words of one `#SBATCH` line, split as Slurm does: at blanks, with quotes holding a word together. */
-function sbatchWords(text: string): string[] {
+/**
+ * The words of one line for Slurm, split as Slurm does: at blanks, with quotes holding a word together. In a project a
+ * quote that is not closed holds nothing together, so that no option can stand behind it unseen.
+ */
+function sbatchWords(text: string, project: boolean): string[] {
   const words: string[] = []
   let word: null | string = null
   let quote: null | string = null
+  let opened = 0
+  let comment = false
 
-  for (const char of text) {
+  for (const [at, char] of [...text].entries()) {
     if (quote !== null) {
       if (char === quote) {
         quote = null
@@ -668,6 +697,7 @@ function sbatchWords(text: string): string[] {
       }
     } else if (char === '"' || char === "'") {
       quote = char
+      opened = at
       word = word ?? ''
     } else if (/\s/.test(char)) {
       if (word !== null) {
@@ -675,8 +705,13 @@ function sbatchWords(text: string): string[] {
         word = null
       }
     } else {
+      comment ||= word === null && char === '#'
       word = (word ?? '') + char
     }
+  }
+
+  if (project && quote !== null && !comment) {
+    return sbatchWords([...text].filter((_, at) => at !== opened).join(''), project)
   }
 
   if (word !== null) {
@@ -686,34 +721,28 @@ function sbatchWords(text: string): string[] {
   return words
 }
 
-/** The words of each `#SBATCH` line Slurm reads: those before the script's first line that is not a comment. */
-export function hpcScriptDirectives(script: string, start = /^#SBATCH(?:\s+(.*))?$/): string[][] {
-  const lines: string[][] = []
+/** The lines where Slurm looks for options: the comments before the script's first line that is neither one nor blank. */
+function headLines(script: string, project: boolean): string[] {
+  const lines = script.split('\n').map(line => line.replace(/\r$/, ''))
+  const command = lines.findIndex(line => line.trim() !== '' && !(project ? line.trimStart() : line).startsWith('#'))
 
-  for (const raw of script.split('\n')) {
-    const line = raw.replace(/\r$/, '')
-
-    if (line.trim() === '') {
-      continue
-    }
-
-    if (!line.startsWith('#')) {
-      break
-    }
-
-    const directive = start.exec(line)
-
-    if (directive) {
-      lines.push(sbatchWords(directive[1] ?? ''))
-    }
-  }
-
-  return lines
+  return command < 0 ? lines : lines.slice(0, command)
 }
 
-/** Whether a script names its job: in a line of `#SBATCH`, or of `#SLURM`, which Slurm also takes. */
+/** The words of each `#SBATCH` line of a script; in a `project`, of each line that Slurm reads as its own options. */
+export const hpcScriptDirectives = (script: string, project = false): string[][] =>
+  headLines(script, project).flatMap(line => {
+    const directive = (project ? /^#(?:SBATCH|SLURM)(.*)$/s : /^#SBATCH(?:\s+(.*))?$/).exec(line)
+
+    return directive ? [sbatchWords(directive[1] ?? '', project)] : []
+  })
+
+/** Whether a script has lines for other schedulers, which Slurm translates wherever they stand. */
+export const hpcScriptForeign = (script: string): boolean => /^#(?:PBS|BSUB)/m.test(script)
+
+/** Whether a script names its job. */
 export const hpcScriptNamesJob = (script: string): boolean =>
-  hpcScriptDirectives(script, /^#(?:SBATCH|SLURM)(?:\s+(.*))?$/).some(words => {
+  hpcScriptDirectives(script, true).some(words => {
     const comment = words.findIndex(word => word.startsWith('#'))
 
     // Slurm takes a long option by its start as well, and no other one starts with a j.
@@ -721,19 +750,19 @@ export const hpcScriptNamesJob = (script: string): boolean =>
   })
 
 /**
- * The options of a script's `#SBATCH` lines that main's flags would not cover for these values, as the script writes
+ * The options of a script's lines for Slurm that main's flags would not cover for these values, as the script writes
  * them (`--nodes`, `-G`), each once; empty when every line is covered. A word that is no option is named too, unless
  * it comes after a comment (`# memory for bwa`). With `rules.scratch` (row F23 on), a `--gres` that asks for local
- * scratch is refused whatever the values.
+ * scratch is refused whatever the values. `rules.project`: it is a job of a project, so every line Slurm reads is read.
  */
 export function hpcScriptOptionsRefused(
   script: string,
   values: HpcJobValues,
-  rules: { scratch?: boolean } = {}
+  rules: { project?: boolean; scratch?: boolean } = {}
 ): string[] {
   const refused = new Set<string>()
 
-  for (const words of hpcScriptDirectives(script)) {
+  for (const words of hpcScriptDirectives(script, rules.project)) {
     let comment = false
 
     for (let at = 0; at < words.length; at += 1) {
@@ -767,6 +796,7 @@ export function hpcScriptOptionsRefused(
 
       const allowed =
         takesValue !== undefined &&
+        !(rules.project && `${word}${takesValue ? next : ''}`.includes('\\')) &&
         (free || HPC_SCRIPT_SENT_OPTIONS[name!]!(values)) &&
         // A flag with something after it (`-Hn4`, `--hold=1`) is not read here.
         (takesValue || !inline) &&
@@ -785,4 +815,17 @@ export function hpcScriptOptionsRefused(
   }
 
   return [...refused].slice(0, HPC_SCRIPT_MAX_REFUSED)
+}
+
+/** What the dialog says of the lines of a script that was not refused by these rules. */
+export function hpcScriptOtherLines(
+  script: string,
+  values: HpcJobValues,
+  rules: { project?: boolean; scratch?: boolean } = {}
+): HpcOtherLines | undefined {
+  if (hpcScriptForeign(script)) {
+    return rules.project ? 'ignored' : 'read'
+  }
+
+  return hpcScriptOptionsRefused(script, values, { ...rules, project: true }).length > 0 ? 'read' : undefined
 }

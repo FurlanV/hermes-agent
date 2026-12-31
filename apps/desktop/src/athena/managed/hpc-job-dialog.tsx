@@ -34,6 +34,8 @@
  *   dialog's description. Main opens the dialog for it also after "Do not ask again".
  * - The job of a slice of a plan (`slice`, F39 slice 11): which slice, the most it may use, and what is in the script,
  *   which Athena wrote. A job of more than that is told with the first Submit, and sent with a second one.
+ * - The script has lines that Athena does not check (`otherLines`, F39 slice 17): whether Slurm reads them.
+ * - Why Athena asks for a slice's job in a project where small jobs run without asking (`asksWhy`, F39 slice 17).
  */
 
 import { useStore } from '@nanostores/react'
@@ -50,6 +52,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { LogView } from '@/components/ui/log-view'
+import { cn } from '@/lib/utils'
 
 import {
   checkHpcJobValues,
@@ -66,7 +69,8 @@ import {
 } from '../../../electron/athena/hpc-job-types'
 import { hpcClusterTiersOf, hpcTierFor, hpcTiersHold, hpcTierTimeText } from '../../../electron/athena/hpc-tier-types'
 import type { SliceOver } from '../../../electron/athena/project-slice-types'
-import { mostWords, overWords } from '../projects/slice-words'
+import { mostWords, overWords, SLICE_TEXT } from '../projects/slice-words'
+import { SMALL_WHY } from '../projects/small-words'
 
 import { DialogChat } from './dialog-chat'
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
@@ -95,6 +99,8 @@ export const HPC_JOB_DIALOG = {
   introNote: 'Change any number that is not right. Nothing is submitted until you press Submit.',
   memory: 'Memory per node',
   memoryHint: 'Such as 16G or 500M.',
+  linesRead:
+    'Slurm also reads lines of this script that Athena does not check, such as #PBS or #SLURM lines, so the job may get more than the numbers here.',
   more: (count: number) => (count === 1 ? '1 more job is waiting.' : `${count} more jobs are waiting.`),
   partition: 'Slurm partition',
   partitionHint: 'Leave empty for the session’s.',
@@ -322,6 +328,19 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
             {HPC_JOB_DIALOG.intro}
             <DialogChat request={request} />
             <span className="block text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.introNote}</span>
+            {request.asksWhy ? (
+              <p className="mt-3 text-(--status-warning)" data-testid="athena-hpc-job-asks">
+                {SMALL_WHY[request.asksWhy]}
+              </p>
+            ) : null}
+            {request.otherLines ? (
+              <p
+                className={cn('mt-3', request.otherLines === 'read' && 'text-(--status-warning)')}
+                data-testid="athena-hpc-job-lines"
+              >
+                {request.otherLines === 'read' ? HPC_JOB_DIALOG.linesRead : SLICE_TEXT.linesIgnored}
+              </p>
+            ) : null}
             {request.earlier ? (
               <div className="mt-3">
                 <HpcCallout data-testid="athena-hpc-job-earlier">{HPC_JOB_DIALOG.earlier(request.earlier)}</HpcCallout>

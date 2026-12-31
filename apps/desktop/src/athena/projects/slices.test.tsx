@@ -155,6 +155,7 @@ describe('Start', () => {
     expect(status()).toBe('The job of slice 1 waits for your Submit.')
     expect(states()).toEqual(['Waits for your Submit', 'Not started'])
     expect(job().getByText(SLICE_TEXT.asIs)).toBeTruthy()
+    expect(job().queryByTestId('athena-script-lines')).toBeNull()
     expect(job().getByText(/^At most 4 CPUs, 16G of memory, 02:00:00 and no GPU/)).toBeTruthy()
     expect((job().getByRole('textbox', { name: /^Memory/ }) as HTMLInputElement).value).toBe('16G')
 
@@ -168,6 +169,15 @@ describe('Start', () => {
     expect(status()).toBe('Working on slice 1 of 2.')
     expect(states()).toEqual(['Working', 'Not started'])
     noButton(TICKET_TEXT.submit)
+  })
+
+  test('says that Slurm will not read the lines of another scheduler, where the script has some', async () => {
+    planned()
+    expect(fake.script.status).toBe('ok')
+    fake.script = { ...fake.script, text: '#!/bin/bash\n#PBS -l nodes=4\n./count.sh\n' } as typeof fake.script
+    await openPlan()
+    await press(startLabel)
+    expect(job().getByTestId('athena-script-lines').textContent).toBe(SLICE_TEXT.linesIgnored)
   })
 
   test('is the approval of a plan that waits for one, and an approval alone stays there', async () => {

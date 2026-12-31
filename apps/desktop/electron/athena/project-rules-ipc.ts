@@ -16,10 +16,12 @@ export interface InstallProjectRulesOptions {
   allWindows: () => readonly Pick<BrowserWindow, 'isDestroyed' | 'webContents'>[]
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   ipcMain: Pick<IpcMain, 'handle'>
+  /** The user chose "Runs small jobs" (F39 slice 17). */
+  onSmall?: () => void
   rules: ProjectRules
 }
 
-export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, rules }: InstallProjectRulesOptions): {
+export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, onSmall, rules }: InstallProjectRulesOptions): {
   close: () => void
   /** The level of a project changed: the windows ask again. */
   tell: () => void
@@ -46,6 +48,10 @@ export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, r
       const answer = rules.set(payload)
 
       if (answer.status === 'ok') {
+        if (answer.level === 'small') {
+          onSmall?.()
+        }
+
         tell()
       }
 

@@ -780,6 +780,10 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
     ...rpc('plugin.athena_projects.plan.*'),
     ...rpc('plugin.athena_projects.slice.*')
   ]),
+  // F39d: "Runs small jobs", the level where Athena starts jobs under a fixed limit without asking (project-small-jobs.ts;
+  // src/athena/projects/small-jobs.tsx). It needs F39, F39c and F19: the row gates the level itself, which counts as
+  // "Prepares, then asks" and cannot be chosen while any of them is off, and the channels below.
+  row('F39d', 'disable', 'Projects', 'The Project section: small jobs run without asking', [...ipc('athena:projects:small-*')]),
   // F39e: the Files tab lists what is in all the project's places, with where its code stands in git (src/athena/
   // projects/files.tsx). It needs F39, and F19 or F28 for a place there. The row gates main's listing of a folder on the
   // HPC and on Expedition (project-files.ts), the user's Pull, clone, copy and move there and the copies of results after

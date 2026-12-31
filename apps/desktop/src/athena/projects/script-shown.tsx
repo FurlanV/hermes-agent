@@ -48,10 +48,10 @@ const STATES: Readonly<Record<ShownScript['state'], string>> = {
   ran: SLICE_TEXT.asRan
 }
 
-/** `shown.text` stays closed for a script the user knows, and open for one they have to read. */
-export function ScriptShown({ shown }: { shown: ShownScript }) {
+/** `shown.text` stays closed for a script the user knows, and open for one they have to read; `opened`: that is this one. */
+export function ScriptShown({ opened = false, shown }: { opened?: boolean; shown: ShownScript }) {
   const known = shown.state === 'approved' || shown.state === 'ran'
-  const [open, setOpen] = useState(!known && shown.before === undefined)
+  const [open, setOpen] = useState(opened || (!known && shown.before === undefined))
 
   return (
     <div className="grid min-w-0 gap-2" data-testid="athena-script">
