@@ -7,9 +7,14 @@
 //   The calls themselves are expedition-submit.ts's, for a chat's job and for a ticket's.
 // - **An answer that never came is asked for, never sent again.** A look reads the project's jobs for the token
 //   (expedition-run-find.ts), and the job's runs. "There is none" counts once a call that was on its way has surely
-//   ended (`freshMs`). Until the workbench answers the run stays as it is, in its ticket's way.
+//   ended (`freshMs`). Until the workbench answers the run stays as it is, in its ticket's way. An error of a proxy
+//   (`expeditionMayHave`) is no answer.
+//   - A workbench that answers and does not let main look leaves the ticket's run `unknown`: the user goes on without it
+//     (`settle`), after one more look. A run that was submitted ends with no result known after a day of it.
 //   - A job that is there and was never asked to run, as when the app closed between the two calls: main starts it, when
-//     the user's Submit is less than an hour old and nothing is in the way now. Else it ended as `NOT_STARTED`.
+//     the user's Submit is less than an hour old. Else it ended as `NOT_STARTED`.
+// - **Right before a job runs** (`start`), at once or late, main compares its script with the one the user submitted and
+//   asks for the level, the pauses and the slice again. A job without its run does nothing by itself.
 // - **The state** comes from the job's own run on the workbench, every half minute while one is not over. A project or a
 //   job that is gone there ends the run with no result known.
 // - **Submit on a ticket.** The window names a run, a proposal or a slice; which script, in which project of the
@@ -25,27 +30,26 @@ import path from 'node:path'
 import type { AthenaClientConfig } from './client-config'
 import type { Expedition } from './expedition'
 import type { ExpeditionAcceptedSession } from './expedition-agent-session'
-import { type ExpeditionCallFailure, expeditionOpCall, isRecord } from './expedition-call'
+import { type ExpeditionCallFailed, type ExpeditionCallFailure, expeditionMayHave, expeditionOpCall, isRecord } from './expedition-call'
 import { expeditionCancelOps, type ExpeditionCancelResult } from './expedition-cancel'
 import { EXPEDITION_PARAMETERS } from './expedition-http'
 import { expeditionJobReader } from './expedition-jobs'
 import { keepExpeditionJob, readExpeditionKeptJobs } from './expedition-kept-jobs'
 import { type ExpeditionLevel, expeditionLevelAllows, expeditionLevelOf } from './expedition-level'
 import { expeditionKeyUser } from './expedition-owner'
-import { findExpeditionResults, fingerprints, readExpeditionResult, readExpeditionScript } from './expedition-run-files'
-import { findExpeditionJob } from './expedition-run-find'
+import { expeditionScriptHash, findExpeditionResults, fingerprints, readExpeditionResult, readExpeditionScript } from './expedition-run-files'
+import { findExpeditionJob, type FoundExpeditionJob } from './expedition-run-find'
 import { endedAs, followedRun } from './expedition-run-states'
 import { expeditionRunOutputReader, expeditionWrapperOf } from './expedition-runs'
 import { readExpeditionSessionOptions } from './expedition-session-options'
 import type { ExpeditionSessionOptions } from './expedition-session-types'
+import type { ExpeditionSubmits } from './expedition-submit'
 import {
-  expeditionMayHave,
   type ExpeditionRunRecord,
   type ExpeditionRunRefusal,
   type ExpeditionRunStart,
-  type ExpeditionSubmitResult,
-  type ExpeditionSubmits
-} from './expedition-submit'
+  type ExpeditionSubmitResult
+} from './expedition-submit-results'
 import { checkExpeditionJobValues, EXPEDITION_JOB_FIELDS } from './expedition-submit-types'
 import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
@@ -59,12 +63,14 @@ import type {
   ProjectRun,
   ProjectRunCancelResult,
   ProjectRunLogResult,
+  ProjectRunSettleResult,
   ProjectRunSubmit,
   ProjectRunSubmitResult,
   ProjectRunValues
 } from './project-run-types'
 import { projectRunActive, type ProjectRuns, type ProjectRunsElsewhere, projectRunsOf, readProjectRuns } from './project-runs'
 import type { ProjectResultFile, ProjectScriptRefusal, ProjectScriptResult } from './project-slice-types'
+import { isOpen, type SliceWork } from './project-slices'
 import { askOf, isRecord as isRequest, newRunToken, type PlannedRun, plannedRun, submitOf, TOKEN } from './project-submit'
 
 export interface ExpeditionRunTimings {
@@ -74,6 +80,8 @@ export interface ExpeditionRunTimings {
   freshMs: number
   /** The longest pause between two looks while the workbench does not answer. */
   restMs: number
+  /** How long the workbench may refuse to show a job before nobody waits for it any more. */
+  hiddenMs: number
   /** How old a Submit may be for main to start a job it left without its run. */
   startWithinMs: number
 }
@@ -81,9 +89,16 @@ export interface ExpeditionRunTimings {
 export const EXPEDITION_RUN_TIMINGS: ExpeditionRunTimings = Object.freeze({
   followMs: 30_000,
   freshMs: 2 * 60_000,
+  hiddenMs: 24 * 60 * 60_000,
   restMs: 10 * 60_000,
   startWithinMs: 60 * 60_000
 })
+
+/** A run that was asked for may begin later than a job is created: a proxy gives up long before the workbench does. */
+const RUN_FRESH_TIMES = 5
+
+/** What the user can do something about, before anybody says that a job cannot be looked for. */
+const FOR_NOW: readonly (ExpeditionCallFailure | null)[] = ['key_refused', 'no_key', 'not_configured', 'unreachable']
 
 /** How long a chat's new job waits for the word on an earlier one whose answer was lost. */
 const REPEATED_MS = 10_000
@@ -99,6 +114,12 @@ const isMine = (run: ProjectRun): run is { expedition: NonNullable<ProjectRun['e
 const unsettled = (run: ProjectRun): boolean => run.state === 'intended' || run.state === 'unknown'
 
 const isId = (value: unknown): value is string => typeof value === 'string' && EXPEDITION_PARAMETERS.run_id(value)
+
+const changed = (script: string, sha256: null | string) => ({
+  script,
+  ...(sha256 === null ? {} : { sha256 }),
+  status: 'script_changed' as const
+})
 
 const noExpedition = (failure: ExpeditionCallFailure) => ({ failure, status: 'expedition' as const })
 
@@ -182,7 +203,71 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
 
     return 'refused' in work
       ? { refused: work.refused as ExpeditionRunRefusal }
-      : { slice: { minutes: work.slice.most.minutes, position: work.slice.position, title: work.slice.title } }
+      : {
+          approved: work.slice.script && (work.slice.script.sha256 ?? ''),
+          slice: { minutes: work.slice.most.minutes, position: work.slice.position, title: work.slice.title }
+        }
+  }
+
+  async script(projectId: string, script: string): Promise<ExpeditionRunRefusal | { sha256: null | string }> {
+    if (!this.on()) {
+      return { sha256: null }
+    }
+
+    const read = await expeditionScriptHash(this.options.expedition, projectId, script)
+
+    return read === 'missing'
+      ? { problem: 'not_a_file', script, status: 'script_refused' }
+      : 'failure' in read
+        ? { status: read.failure }
+        : read
+  }
+
+  /**
+   * What stands in the way of a job at this moment: the role's level, a pause, the level of the chat's project, or its
+   * slice. `created`: its job is there already, so the plugin may count the slice as running.
+   */
+  private inTheWay(
+    { item, origin, project, session, slice }: Pick<ProjectRun, 'item' | 'origin' | 'project' | 'session' | 'slice'>,
+    created: boolean
+  ): ExpeditionRunRefusal | null {
+    const { expedition, level, record, rules } = this.options
+
+    if (!expeditionLevelAllows(level(), 'full')) {
+      return { status: 'expedition_level' }
+    }
+
+    if (expedition.paused) {
+      return { status: 'paused' }
+    }
+
+    const paused = origin === 'chat' ? rules.pausedIn(session) : null
+
+    if (paused || (project !== null && rules.paused(project))) {
+      return { project: paused?.name ?? '', status: 'project_paused' }
+    }
+
+    const rule = origin === 'chat' ? rules.forChat(session) : null
+
+    if (rule && projectAnswer(rule.level, 'expedition') === 'never') {
+      return { project: rule.project?.name ?? '', status: 'project_level' }
+    }
+
+    if (slice === null) {
+      return null
+    }
+
+    let found: null | SliceWork = null
+
+    try {
+      found = record.slices?.of(slice) ?? null
+    } catch {
+      // Not read, not open.
+    }
+
+    const open = found && (isOpen(found) || (created && found.plan === 'approved' && found.status === 'running'))
+
+    return found && open && found.item === item ? null : { position: found?.position ?? 0, status: 'slice_not_open' }
   }
 
   async begin(start: ExpeditionRunStart): Promise<{ token: string } | ExpeditionRunRefusal | null> {
@@ -200,7 +285,17 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
     }
 
     const slice = work && 'slice' in work ? work.slice : null
-    const its = ticket ? null : await readExpeditionScript(expedition, projectId, script)
+    // A ticket's was compared just before.
+    const its = ticket ? { sha256: start.scriptSha256 } : await this.script(projectId, script)
+
+    if ('status' in its) {
+      return its
+    }
+
+    if (its.sha256 !== start.scriptSha256) {
+      return changed(script, its.sha256)
+    }
+
     // What was there before the job, to tell it from what the job makes.
     const seen = slice ? await fingerprints(expedition, projectId, slice.names) : { files: ticket?.before }
 
@@ -242,7 +337,7 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
           previous: ticket?.previous ?? null,
           project: ticket?.project ?? slice?.project ?? null,
           script,
-          scriptSha256: ticket?.scriptSha256 ?? (its && typeof its === 'object' && 'sha256' in its ? its.sha256 : null),
+          scriptSha256: its.sha256,
           session: chat,
           slice: ticket?.slice ?? slice?.id ?? null,
           state: 'intended',
@@ -250,6 +345,12 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
           token,
           usage: null,
           values: { ...start.values }
+        }
+
+        refused = this.inTheWay(run, false)
+
+        if (refused) {
+          return runs
         }
 
         record.underWay.add(token)
@@ -275,7 +376,9 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
     const own = (run: Mine) =>
       run.origin === 'chat' && run.session === chat && run.script === script && run.expedition.projectId === projectId
 
-    const lost = () => this.runs().find(run => own(run) && unsettled(run) && !record.underWay.has(run.token))
+    // Also one whose run was asked for with no answer: until it is seen, it may run.
+    const open = (run: Mine) => unsettled(run) || (run.state === 'submitted' && run.expedition.runId === undefined)
+    const lost = () => this.runs().find(run => own(run) && open(run) && !record.underWay.has(run.token))
 
     if (lost()) {
       await Promise.race([this.look(), new Promise(resolve => setTimeout(resolve, REPEATED_MS).unref?.())])
@@ -300,7 +403,7 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
     return this.put(token, run => ({ ...run, jobId, state: 'submitted', submittedAt: new Date(this.now()).toISOString() }))
   }
 
-  async lost(token: string, failure: ExpeditionCallFailure): Promise<'not_submitted' | 'unknown' | { jobId: string }> {
+  async lost(token: string): Promise<'unknown' | { jobId: string }> {
     const run = this.run(token)
     const user = await expeditionKeyUser(this.options.expedition)
 
@@ -310,17 +413,66 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
 
     const found = await findExpeditionJob(this.options.expedition, { projectId: run.expedition.projectId, token, username: user.username })
 
-    // An answer, though it was an error, ended the call: a job that is not there now is not on its way.
-    return typeof found === 'object' ? { jobId: found.jobId } : found === 'none' && failure === 'workbench_error' ? 'not_submitted' : 'unknown'
+    // One that is not there now may still be on its way: a look says so once that is over.
+    return typeof found === 'object' && 'jobId' in found ? { jobId: found.jobId } : 'unknown'
   }
 
-  async start(token: string): Promise<'unknown' | { failure: ExpeditionCallFailure } | { runId: string }> {
+  /** Nobody knows yet whether the run began. Its chat is told once it is known. */
+  private open(run: Mine): 'unknown' {
+    if (run.origin === 'chat') {
+      this.foundLater.add(run.token)
+    }
+
+    return 'unknown'
+  }
+
+  /** The run is not started, and its job stays without one. */
+  private notStarted(token: string): void {
+    this.put(token, known => endedAs(known, 'NOT_STARTED', this.now()))
+  }
+
+  /** Whether the script is still the one the user submitted; `later`: nobody can say now. */
+  private async sameScript({ expedition, script, scriptSha256 }: Mine, late: boolean): Promise<'later' | ExpeditionRunRefusal | null> {
+    if (scriptSha256 === null) {
+      return late ? changed(script, null) : null
+    }
+
+    const its = await expeditionScriptHash(this.options.expedition, expedition.projectId, script)
+
+    return its === 'missing'
+      ? { problem: 'not_a_file', script, status: 'script_refused' }
+      : 'sha256' in its
+        ? its.sha256 === scriptSha256 ? null : changed(script, its.sha256)
+        : its.failure === 'not_permitted' ? { status: its.failure } : 'later'
+  }
+
+  async start(token: string, late = false): ReturnType<ExpeditionRunRecord['start']> {
     const run = this.run(token)
     const jobId = run?.jobId ?? null
+
+    if (!run || jobId === null) {
+      return 'unknown'
+    }
+
+    // The job is there and does nothing by itself: what the user submitted is looked at once more before it runs.
+    const script = await this.sameScript(run, late)
+
+    if (script === 'later') {
+      return this.open(run)
+    }
+
+    const refused = script ?? this.inTheWay(run, true)
+
+    if (refused) {
+      this.notStarted(token)
+
+      return { refused }
+    }
+
     const askedAt = new Date(this.now()).toISOString()
 
     // On disk before it is sent: a job whose run was asked for is never asked again.
-    if (!run || jobId === null || !this.put(token, known => ({ ...known, expedition: { ...known.expedition, runAskedAt: askedAt } }))) {
+    if (!this.put(token, known => ({ ...known, expedition: { ...known.expedition, runAskedAt: askedAt } }))) {
       return 'unknown'
     }
 
@@ -334,20 +486,21 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
     let runId = 'failure' in answer || !isRecord(answer.body) ? null : answer.body.id
 
     if (!isId(runId)) {
-      const failure = 'failure' in answer ? answer.failure : 'workbench_error'
-      const read = expeditionMayHave(failure) ? await expeditionJobReader(this.options.expedition).runsOf(projectId, jobId, 20) : null
+      const failed: ExpeditionCallFailed = 'failure' in answer ? answer : { failure: 'workbench_error', open: true }
 
-      runId = read && !('failure' in read) ? read.runs.at(-1)?.id : null
+      if (!expeditionMayHave(failed)) {
+        this.notStarted(token)
+
+        return { failure: failed.failure }
+      }
+
+      const read = await expeditionJobReader(this.options.expedition).runsOf(projectId, jobId, 20)
+
+      runId = 'failure' in read ? null : read.runs.at(-1)?.id
 
       if (!isId(runId)) {
-        // An error that came back ended the call; without an answer it may still be carried out, and a look says so.
-        if (failure === 'unreachable' || (read && 'failure' in read)) {
-          return 'unknown'
-        }
-
-        this.put(token, known => endedAs(known, 'NOT_STARTED', this.now()))
-
-        return { failure }
+        // It may still begin: `follow` says that it did, or that it did not once that is sure.
+        return this.open(run)
       }
     }
 
@@ -424,24 +577,29 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
   }
 
   /** Whether a call made at this time has surely ended. */
-  private past(at: string): boolean {
-    return this.now() - Date.parse(at) >= this.timings.freshMs
+  private past(at: string, times = 1): boolean {
+    return this.now() - Date.parse(at) >= this.timings.freshMs * times
   }
 
   /** The job of a run whose creation was not answered. */
-  private async search(run: Mine, username: string): Promise<void> {
+  private async search(run: Mine, username: string): Promise<FoundExpeditionJob> {
     const { athenaDir, expedition, log } = this.options
     const { projectId } = run.expedition
     const past = this.past(run.intendedAt)
     const found = await findExpeditionJob(expedition, { projectId, token: run.token, username })
 
-    if (typeof found !== 'object') {
-      if (found === 'none' && past) {
-        log('[athena] expedition runs: a run was looked for: not_submitted')
-        this.notSubmitted(run.token)
+    if (found === 'none' || 'unsure' in found) {
+      if (past && (found === 'none' || !FOR_NOW.includes(found.unsure))) {
+        // Its run was never asked for: a job that is there after all does nothing. A ticket's user is asked first.
+        const state = found === 'none' || run.item === null ? 'not_submitted' : 'unknown'
+
+        if (run.state !== state) {
+          log(`[athena] expedition runs: a run was looked for: ${state}`)
+          this.put(run.token, known => ({ ...known, state }))
+        }
       }
 
-      return
+      return found
     }
 
     log(`[athena] expedition runs: a run whose answer was lost is job ${found.jobId}`)
@@ -466,6 +624,8 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
 
       await this.follow(this.run(run.token)!)
     }
+
+    return found
   }
 
   private async follow(run: Mine): Promise<void> {
@@ -505,9 +665,15 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
         if ('failure' in job ? job.failure === 'not_found' : true) {
           this.put(run.token, known => endedAs(known, '', this.now()))
         }
+      } else if (failure === 'not_permitted' || failure === 'workbench_error') {
+        this.hidden(run)
       }
 
       return
+    }
+
+    if (run.expedition.hiddenSince !== undefined) {
+      this.put(run.token, ({ expedition: { hiddenSince: _, ...its }, ...known }) => ({ ...known, expedition: its }))
     }
 
     if (its) {
@@ -521,27 +687,23 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
       if (now?.state === 'ended') {
         await this.results(now)
       }
-    } else if (runAskedAt === undefined && this.mayStart(run)) {
-      await this.start(run.token)
-    } else if (runAskedAt === undefined || this.past(runAskedAt)) {
-      this.put(run.token, known => endedAs(known, 'NOT_STARTED', this.now()))
+    } else if (runAskedAt === undefined && this.now() - Date.parse(run.intendedAt) < this.timings.startWithinMs) {
+      // A job that was created without its run. The user approved it by its Submit.
+      await this.start(run.token, true)
+    } else if (runAskedAt === undefined || this.past(runAskedAt, RUN_FRESH_TIMES)) {
+      this.notStarted(run.token)
     }
   }
 
-  /** Whether main may still start the run of a job that was created without it. The user approved it by its Submit. */
-  private mayStart({ intendedAt, origin, project, session }: Mine): boolean {
-    const { level, rules } = this.options
-    const held = (project !== null && rules.paused(project)) || (origin === 'chat' && this.forbidden(session))
+  /** The workbench is there and does not show the job: after a day of it nobody waits for its end. */
+  private hidden({ expedition: { hiddenSince }, token }: Mine): void {
+    const now = this.now()
 
-    return !held && expeditionLevelAllows(level(), 'full') && this.now() - Date.parse(intendedAt) < this.timings.startWithinMs
-  }
-
-  /** Whether nothing of a chat's may start on Expedition now. */
-  private forbidden(chat: null | string): boolean {
-    const { rules } = this.options
-    const rule = rules.forChat(chat)
-
-    return rules.pausedIn(chat) !== null || (rule !== null && projectAnswer(rule.level, 'expedition') === 'never')
+    if (hiddenSince === undefined) {
+      this.put(token, known => ({ ...known, expedition: { ...known.expedition, hiddenSince: new Date(now).toISOString() } }))
+    } else if (now - Date.parse(hiddenSince) >= this.timings.hiddenMs) {
+      this.put(token, known => endedAs(known, '', now))
+    }
   }
 
   /** What a slice said it would make, once its job ended. Asked again at the next look when the workbench did not say. */
@@ -581,7 +743,7 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
   }
 
   /** The script as it is there now, or why there is none to send. */
-  private async script({ projectId, script }: Target): Promise<
+  private async scriptNow({ projectId, script }: Target): Promise<
     ProjectScriptRefusal | ReturnType<typeof noExpedition> | { sha256: string; text: string }
   > {
     const read = await readExpeditionScript(this.options.expedition, projectId, script)
@@ -675,7 +837,7 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
     }
 
     const offered = await this.offered(target.projectId)
-    const script = 'failure' in offered ? noExpedition(offered.failure) : await this.script(target)
+    const script = 'failure' in offered ? noExpedition(offered.failure) : await this.scriptNow(target)
 
     if ('status' in script || 'failure' in offered) {
       return script as Extract<typeof script, { status: string }>
@@ -853,7 +1015,8 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
         proposed: values.values,
         runtimes,
         script,
-        ticket: { before: before.files, item: run.item, previous: run.previous, project: run.project, scriptSha256: still.sha256, slice: run.slice }
+        scriptSha256: still.sha256,
+        ticket: { before: before.files, item: run.item, previous: run.previous, project: run.project, slice: run.slice }
       },
       said.values,
       true
@@ -864,7 +1027,7 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
 
   /** Whether the script is the one the user knows: its hash, or why not. */
   private async notApproved(target: Target, approved: null | string): Promise<{ sha256: string } | ProjectRunSubmitResult> {
-    const read = await this.script(target)
+    const read = await this.scriptNow(target)
 
     return 'status' in read
       ? read
@@ -879,9 +1042,10 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
 
     switch (answer.status) {
       case 'run_not_started':
+        // The job is the ticket's all the same: its run says that it did not start.
+        return { failure: answer.failure, jobId: answer.job_id, status: 'not_started' }
 
       case 'submitted':
-        // A job that did not start is the ticket's too: its run says so.
         return { jobId: answer.job_id, status: 'submitted', token: this.runs().find(known => known.jobId === answer.job_id)?.token ?? '' }
 
       case 'already_running':
@@ -892,12 +1056,24 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
       case 'not_recorded':
         return { ...answer, where: 'computer' }
 
+      case 'expedition_level':
+
+      case 'paused':
+
       case 'project_paused':
 
       case 'slice_not_open':
 
       case 'submit_unknown':
         return { status: answer.status }
+
+      case 'script_changed':
+        return answer.sha256 === undefined
+          ? { problem: 'unread', script: answer.script, status: 'slice_script' }
+          : { script: answer.script, sha256: answer.sha256, status: 'script_changed' }
+
+      case 'script_refused':
+        return { problem: 'gone', script: answer.script, status: 'slice_script' }
 
       case 'key_refused':
 
@@ -930,6 +1106,46 @@ export class ExpeditionRuns implements ExpeditionRunRecord, ProjectRunsElsewhere
     const run = this.run(token)
 
     return run?.jobId ? { jobId: run.jobId, run } : { status: 'unknown_run' }
+  }
+
+  /**
+   * The user goes on without a run the workbench does not let main look for, after one more look. Nothing runs twice by
+   * it: main asks for a job's run only once it has the job.
+   */
+  readonly settle = async (input: unknown): Promise<ProjectRunSettleResult> => {
+    const { notSubmitted, token } = isRequest(input) && Object.keys(input).length === 2 ? input : {}
+
+    if (notSubmitted !== true || typeof token !== 'string' || !TOKEN.test(token)) {
+      return { status: 'bad_request' }
+    }
+
+    await this.looking
+
+    const run = this.run(token)
+
+    if (run?.state !== 'unknown') {
+      return { status: run ? 'not_unknown' : 'unknown_run' }
+    }
+
+    const user = await expeditionKeyUser(this.options.expedition)
+    const found: FoundExpeditionJob = 'failure' in user ? { unsure: user.failure } : await this.search(run, user.username)
+    const now = this.run(token)
+
+    if (now?.jobId) {
+      return { jobId: now.jobId, status: 'submitted' }
+    }
+
+    if (now?.state !== 'unknown') {
+      return { status: now?.state === 'not_submitted' ? 'not_submitted' : 'not_unknown' }
+    }
+
+    if (typeof found === 'object' && 'unsure' in found && found.unsure !== null && FOR_NOW.includes(found.unsure)) {
+      return noExpedition(found.unsure)
+    }
+
+    this.options.log('[athena] expedition runs: the user went on without a run that cannot be looked for')
+
+    return { status: this.put(token, known => ({ ...known, state: 'not_submitted' })) ? 'not_submitted' : 'failed' }
   }
 
   readonly cancel = async (input: unknown): Promise<ProjectRunCancelResult> => {

@@ -250,7 +250,9 @@ function AtWork({ item, slice }: { item: WorkItem; slice: PlanSlice }) {
         ? EXPEDITION_TEXT.checking
         : TICKET_TEXT.checkingWhy
       : job.state === 'unknown'
-        ? TICKET_TEXT.unknownWhy
+        ? slice.place === 'expedition'
+          ? EXPEDITION_TEXT.unknownWhy
+          : TICKET_TEXT.unknownWhy
         : `${job.state === 'running' ? TICKET_TEXT.runningNow : TICKET_TEXT.queued}${job.job_id ? ` It is job ${job.job_id}.` : ''}`
     : SLICE_TEXT.inChat
 

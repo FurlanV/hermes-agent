@@ -54,6 +54,30 @@ export async function readExpeditionScript(expedition: Files, projectId: string,
   return said ? { sha256: hashOf(answer.bytes), text: expedition.scrubber().text(said.text) } : 'unread'
 }
 
+/** The SHA-256 of a script, also of one that is no text; null for one that is not read whole. */
+export async function expeditionScriptHash(
+  expedition: Files,
+  projectId: string,
+  file: string
+): Promise<'missing' | { failure: ExpeditionCallFailure } | { sha256: null | string }> {
+  const path = placeOf(file)
+
+  if (path === null) {
+    return { sha256: null }
+  }
+
+  const answer = await expeditionOpDownload(expedition, 'downloadFile', {
+    limits: { maxBytes: COUNTED_BYTES },
+    params: { path, project_id: projectId }
+  })
+
+  return !('failure' in answer)
+    ? { sha256: answer.truncated ? null : hashOf(answer.bytes) }
+    : answer.failure === 'not_found'
+      ? 'missing'
+      : answer
+}
+
 interface Looked {
   /** Of its content; null for a file too long to be read. */
   hash: null | string

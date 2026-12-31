@@ -399,7 +399,9 @@ function unsettledWhy(run: WorkRun, connection: HpcConnection, workbench: Expedi
       ? EXPEDITION_TEXT.checkingKey
       : why === 'paused'
         ? EXPEDITION_TEXT.checkingPaused
-        : EXPEDITION_TEXT.checking
+        : run.state === 'unknown'
+          ? EXPEDITION_TEXT.unknownWhy
+          : EXPEDITION_TEXT.checking
   }
 
   const blocked = cannotAsk(connection)

@@ -80,6 +80,8 @@ export interface ProjectRunLate {
 export interface ProjectRunOnExpedition {
   /** What the files its slice names were before it, by their names (expedition-run-files.ts). Not sent to the windows. */
   before?: Record<string, string>
+  /** Since when the workbench refuses to show the job; absent while it does not. */
+  hiddenSince?: string
   /** The workbench's project the job is in. */
   projectId: string
   projectName: string
@@ -221,6 +223,8 @@ export type ProjectRunSubmitResult =
   /** The environment setup of the saved session failed: what it printed. */
   | { exit_code: null | number; output: string; status: 'session_setup_failed' }
   | { jobId: string; status: 'submitted'; token: string }
+  /** Expedition has the job and refused to start it: nothing runs. */
+  | { failure: ExpeditionCallFailure; jobId: string; status: 'not_started' }
   | {
       /** With `sbatch_lines`: the options of the script's `#SBATCH` lines the values do not cover. */
       options?: string[]
@@ -311,6 +315,7 @@ export type ProjectRunCandidatesResult =
 export type ProjectRunSettle = { jobId: string; token: string } | { notSubmitted: true; token: string }
 
 export type ProjectRunSettleResult =
+  | ProjectRunNoExpedition
   | ProjectRunNotConnected
   /** Settled: as the user said, or main found the job after all when it looked once more. */
   | { jobId: string; status: 'submitted' }

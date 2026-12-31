@@ -7,6 +7,9 @@
  * - `unknown`: the HPC cannot say, so the user does: it is one of their jobs, or it was not submitted. Main looks once
  *   more before it takes the answer.
  *
+ * - `unknown` on Expedition (slice 18): it answers, and does not let main look for the job. Main never started that job,
+ *   so there is one answer: to go on without it.
+ *
  * The words over it are the page's own status line (ticket.tsx). A run of a chat, or of another ticket, that is in the way
  * of this one is settled here too, under the refusal of Submit.
  */
@@ -23,7 +26,7 @@ import { $expedition, type ExpeditionState } from '../managed/expedition'
 import { openExpeditionSettings } from '../managed/expedition-settings-page'
 import { $hpcConnection, connectToHpc, type HpcConnection } from '../managed/hpc-connection'
 
-import { EXPEDITION_TEXT, jobPlace } from './expedition-job'
+import { EXPEDITION_TEXT, jobPlace, lookYourself } from './expedition-job'
 import { Choices } from './next-run'
 import { $projectRuns, readCandidates, settleRun } from './store'
 import { candidateWords, lateWords, settleRefusal, TICKET_TEXT } from './words'
@@ -123,27 +126,11 @@ function Jobs({
   )
 }
 
-/** The user's two answers. */
-function Decide({ onSettled, run }: { onSettled: OnSettled; run: LostRun }) {
-  const { token } = run
-  const [found, setFound] = useState<NoAnswer | null | ProjectRunCandidatesResult>(null)
-  const [asked, setAsked] = useState(0)
-  const [chosen, setChosen] = useState<null | string>(null)
+/** The user's word on its way to main, and why main did not take it. */
+function useSettle(onSettled: OnSettled) {
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<null | string>(null)
   const pressed = useRef<HTMLButtonElement | null>(null)
-  const hint = useId()
-
-  useEffect(() => {
-    let there = true
-
-    setFound(null)
-    void readCandidates(token).then(answer => there && setFound(answer))
-
-    return () => {
-      there = false
-    }
-  }, [asked, token])
 
   // It lost the focus while it was busy.
   useEffect(() => {
@@ -164,6 +151,65 @@ function Decide({ onSettled, run }: { onSettled: OnSettled; run: LostRun }) {
     setRefusal(refused)
   }
 
+  return { busy, forget: () => setRefusal(null), refusal, settle }
+}
+
+function Refused({ children }: { children: null | string }) {
+  return children ? (
+    <p className="text-label break-words text-(--status-danger)" role="alert">
+      {children}
+    </p>
+  ) : null
+}
+
+/** A job on Expedition that main may not look for: where the user looks, and the way on. */
+function GoOn({ onSettled, run: { token } }: { onSettled: OnSettled; run: LostRun }) {
+  const { busy, refusal, settle } = useSettle(onSettled)
+  const project = useStore($projectRuns).get(token)?.expedition?.projectName
+  const hint = useId()
+
+  return (
+    <div className="grid min-w-0 gap-3">
+      <p className="max-w-prose text-body break-words text-(--ui-text-secondary)">{lookYourself(token, project)}</p>
+      <Refused>{refusal}</Refused>
+      <div className="grid justify-items-start gap-2">
+        <Button
+          aria-describedby={hint}
+          disabled={busy}
+          onClick={event => void settle({ notSubmitted: true, token }, event.currentTarget)}
+          type="button"
+          variant="outline"
+        >
+          {EXPEDITION_TEXT.goOn}
+        </Button>
+        <p className="text-label text-(--ui-text-tertiary)" id={hint}>
+          {EXPEDITION_TEXT.goOnHint}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+/** The user's two answers. */
+function Decide({ onSettled, run }: { onSettled: OnSettled; run: LostRun }) {
+  const { token } = run
+  const [found, setFound] = useState<NoAnswer | null | ProjectRunCandidatesResult>(null)
+  const [asked, setAsked] = useState(0)
+  const [chosen, setChosen] = useState<null | string>(null)
+  const { busy, forget, refusal, settle } = useSettle(onSettled)
+  const hint = useId()
+
+  useEffect(() => {
+    let there = true
+
+    setFound(null)
+    void readCandidates(token).then(answer => there && setFound(answer))
+
+    return () => {
+      there = false
+    }
+  }, [asked, token])
+
   return (
     <div className="grid min-w-0 gap-4">
       <Jobs
@@ -172,15 +218,11 @@ function Decide({ onSettled, run }: { onSettled: OnSettled; run: LostRun }) {
         found={found}
         onChoose={jobId => {
           setChosen(jobId)
-          setRefusal(null)
+          forget()
         }}
         onRetry={() => setAsked(count => count + 1)}
       />
-      {refusal ? (
-        <p className="text-label break-words text-(--status-danger)" role="alert">
-          {refusal}
-        </p>
-      ) : null}
+      <Refused>{refusal}</Refused>
       <div className="flex flex-wrap items-center gap-2">
         {found?.status === 'ok' && found.jobs.length > 0 ? (
           <Button
@@ -222,10 +264,10 @@ export function LateJob({ item }: { item: WorkItem }) {
 
 export function UnsettledRun({ onSettled, run }: { onSettled: OnSettled; run: LostRun }) {
   const blocked = cannotAsk(useStore($hpcConnection))
+  const workbench = cannotAskExpedition(useStore($expedition))
 
-  // Expedition always says in the end whether it has the job: there is nothing the user would have to settle.
   if (jobPlace(run) === 'expedition') {
-    return <ToExpedition />
+    return run.state === 'unknown' && !workbench ? <GoOn key={run.token} onSettled={onSettled} run={run} /> : <ToExpedition />
   }
 
   // While paused the user can still answer: main reads the queue for the user, not for the agent.

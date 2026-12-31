@@ -520,6 +520,8 @@ export interface ProjectRunsElsewhere {
   logOf: (input: unknown) => Promise<ProjectRunLogResult>
   resultOf: (input: unknown) => Promise<ProjectResultFile>
   scriptOf: (input: unknown) => Promise<ProjectScriptResult>
+  /** The user's word on a run that is `unknown`. */
+  settle: (input: unknown) => Promise<ProjectRunSettleResult>
   /** The app quits: nothing is looked for any more. */
   stop: () => void
   submit: (input: unknown) => Promise<ProjectRunSubmitResult>
@@ -1875,7 +1877,7 @@ export function installAthenaProjectRuns(options: InstallProjectRunsOptions): Pr
   )
   ipcMain.handle(
     PROJECT_RUN_CHANNELS.settle,
-    clustered(PROJECT_RUN_CHANNELS.settle, payload => runs.settle(payload))
+    placed(PROJECT_RUN_CHANNELS.settle, payload => runs.settle(payload), (its, payload) => its.settle(payload))
   )
 
   // The slices of plans (F39 slice 11): with row F39c on too.

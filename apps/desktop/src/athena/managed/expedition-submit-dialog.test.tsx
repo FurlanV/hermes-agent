@@ -205,6 +205,16 @@ describe('the Expedition job dialog', () => {
     expect(main.answers).toEqual([])
   })
 
+  test('a chat’s job of a slice says when its script is not the one of the plan', async () => {
+    const asks = { ...request('r1'), alwaysAsk: true as const, slice: { minutes: 0, otherScript: true as const, position: 2, title: 'Every site' } }
+
+    open(fakeMain([asks]))
+    await shown()
+    expect(screen.getByRole('alert').textContent).toBe(
+      `${asks.script} is not the script you approved with the plan. Read it on the workbench before you press Submit.`
+    )
+  })
+
   test('a ticket’s job names the ticket and its slice, runs once, and says when it may take longer than the plan', async () => {
     const plan = () => screen.getByTestId('athena-expedition-submit-plan').textContent
 
@@ -227,6 +237,7 @@ describe('the Expedition job dialog', () => {
 
     expect(field('schedule')).toBeNull()
     expect(plan()).toBe('The plan gives this slice at most 30 minutes.')
+    expect(screen.queryByTestId('athena-expedition-submit-other-script')).toBeNull()
 
     for (const timeout of ['45', '']) {
       choose('timeout', timeout)

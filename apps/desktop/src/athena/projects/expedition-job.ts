@@ -25,14 +25,21 @@ export const EXPEDITION_TEXT = {
     'You paused Athena’s access to Expedition. Once you resume it, Athena checks whether this job was submitted. Submit is off until then.',
   confirm: 'Athena shows you the whole job before it starts. You can still change its size there.',
   noLimit: 'No time limit',
+  goOn: 'Go on without it',
+  goOnHint: 'Athena looks for it once more first. Then this ticket takes a new job.',
   readsHint: 'It can read every file of its project on Expedition.',
   project: 'Project',
   readOnly: 'Your role may only read on Expedition, so this job cannot be submitted or cancelled here.',
   script: 'Script',
   settings: 'Open Expedition settings',
   submit: 'Submit to Expedition',
+  unknownWhy: 'Expedition does not let Athena see whether it has this job. Look there yourself. Submit is off until you say to go on.',
   writesHint: 'It can write every file of its project on Expedition.'
 } as const
+
+/** Where the user looks for a job Athena cannot see, and what it means when it is there. `token`: the end of its name. */
+export const lookYourself = (token: string, project: string | undefined): string =>
+  `Look${project ? ` in the project ${project}` : ''} on Expedition for a job whose name ends in “(athena ${token})”. Athena did not start it, so if it is there it does nothing, and you can delete it.`
 
 export const jobPlace = ({ place }: Pick<WorkRun, 'place'>): JobPlaceName => (place === 'expedition' ? 'expedition' : 'hpc')
 

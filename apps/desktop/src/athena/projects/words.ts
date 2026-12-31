@@ -292,6 +292,9 @@ function expeditionRefusal(refusal: SubmitRefusal): null | RefusalWords {
             : `You did not press Submit in the dialog. ${NOT_SENT}`
       }
 
+    case 'not_started':
+      return expeditionProblem(refusal.failure, `Expedition has the job as ${refusal.jobId}, but did not start it. Nothing runs.`)
+
     case 'paused':
       return {
         action: 'expedition',
@@ -511,6 +514,9 @@ export function settleRefusal(result: NoAnswer | ProjectRunSettleResult): null |
 
       return `Athena could not write this down in your home on the HPC${why ? `: ${why}` : ''}. Nothing changed. Make room there, then answer again.`
     }
+
+    case 'expedition':
+      return expeditionProblem(result.failure, 'Athena could not look for the job, so nothing changed.').text
 
     case 'not_submitted':
 

@@ -137,6 +137,7 @@ describe('a ticket whose job on Expedition stopped', () => {
     [{ failure: 'not_found', status: 'expedition' }, /Nothing was submitted.*not on Expedition any more/, false],
     [{ status: 'expedition_level' }, /may only read on Expedition/, false],
     [{ status: 'not_confirmed', why: 'declined' }, /did not press Submit in the dialog. Nothing was submitted/, false],
+    [{ failure: 'workbench_error', jobId: 'job-9', status: 'not_started' }, /has the job as job-9, but did not start it. Nothing runs/, false],
     [{ status: 'submit_unknown' }, /did not say whether it took the job.*Do not submit it again/, false]
   ])('main’s answer %j is said, with the way to Settings where it helps', async (refusal, words, settings) => {
     const fake = await openTicket()
@@ -170,6 +171,28 @@ describe('a ticket whose job on Expedition stopped', () => {
     await openTicket({ ask: null, fixes: [], runs: [{ ...run!, end_state: null, job_id: null, state: 'intended', submitted_at: 1 }] })
     expect(globalThis.document.body.textContent).toContain(EXPEDITION_TEXT.checking)
     expect(screen.queryByRole('button', { name: EXPEDITION_TEXT.submit })).toBeNull()
+  })
+
+  test('when Expedition does not let Athena look, the user goes on without the job, and is told why that did not work', async () => {
+    const [run] = outThere().runs
+    const lost = { ...run!, end_state: null, job_id: null, state: 'unknown' as const, submitted_at: 1 }
+
+    const fake = await openTicket({ ask: null, fixes: [], runs: [lost] }, ({ projects }) =>
+      projects.settle.mockResolvedValueOnce({ failure: 'unreachable', status: 'expedition' })
+    )
+
+    const page = () => globalThis.document.body.textContent
+
+    expect(page()).toContain(EXPEDITION_TEXT.unknownWhy)
+    expect(page()).toContain(`ends in “(athena ${TOKEN})”`)
+    expect(page()).not.toMatch(/HPC does not say|your jobs on the HPC/)
+    expect(fake.projects.candidates).not.toHaveBeenCalled()
+    await press(EXPEDITION_TEXT.goOn)
+    expect(fake.projects.settle).toHaveBeenLastCalledWith({ notSubmitted: true, token: TOKEN })
+    expect(screen.getByRole('alert').textContent).toMatch(/^Athena could not look for the job, so nothing changed\./)
+    await press(EXPEDITION_TEXT.goOn)
+    expect(fake.projects.settle).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   test('a job Athena proposes names the project on Expedition', async () => {
