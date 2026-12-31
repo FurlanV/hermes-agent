@@ -75,7 +75,7 @@ describe('the tabs', () => {
     expect(open()).toBe('Overview')
 
     const panel = within(screen.getByRole('tabpanel', { name: 'Overview' }))
-    expect(await panel.findByTestId('athena-needs-you')).toBeTruthy()
+    expect(await panel.findByTestId('athena-you')).toBeTruthy()
     expect(await panel.findByRole('textbox', { name: 'Message' })).toBeTruthy()
     // The files have a tab of their own.
     expect(panel.queryByRole('heading', { name: PROJECT_PAGE.files })).toBeNull()

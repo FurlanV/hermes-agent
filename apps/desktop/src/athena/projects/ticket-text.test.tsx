@@ -13,6 +13,7 @@ import { BACKLOG_TAB, projectPagePath } from './address'
 import { backlogTicket, type FakeBacklog, fakeBacklog, sent, tickets } from './backlog-fixture'
 import type { TicketText } from './backlog-store'
 import { CONNECTED_TEXT, FILE_TEXT, FORM_TEXT, MOVE_TEXT } from './backlog-words'
+import { MOST_MINUTES } from './ticket-form'
 import { outOfMemory, PROJECT, renderProject, settle, setUpProject } from './work-fixture'
 import type { WorkItem } from './work-types'
 
@@ -269,6 +270,29 @@ describe('what the user does with a ticket', () => {
         rev: 1,
         title: 'The page of the samples'
       }
+    ])
+  })
+
+  test('says how long it takes, when it is due and that only they can do it, which is what the Overview goes by', async () => {
+    const fake = await open([SAMPLES])
+
+    await fromMenu(MOVE_TEXT.edit)
+    type(/^About how many minutes/, 'an hour')
+    type(/^Due on/, '2027-02-31')
+    await press(FORM_TEXT.save)
+    expect(screen.getAllByRole('alert').map(({ textContent }) => textContent)).toEqual([
+      FORM_TEXT.minutesProblem(MOST_MINUTES),
+      FORM_TEXT.dueProblem
+    ])
+    expect(sent(fake, 'item.edit')).toEqual([])
+
+    type(/^About how many minutes/, '60')
+    type(/^Due on/, '2027-02-28')
+    fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(`^${FORM_TEXT.onlyMe}`) }))
+    await press(FORM_TEXT.save)
+    await settle()
+    expect(sent(fake, 'item.edit')).toEqual([
+      { doer: 'user', due_at: new Date(2027, 1, 28, 23, 59).getTime() / 1000, item_id: 'w_file', minutes: 60, rev: 1 }
     ])
   })
 

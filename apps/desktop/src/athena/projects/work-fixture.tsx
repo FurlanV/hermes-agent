@@ -34,9 +34,11 @@ import { $managedFolders } from '../folders/store'
 import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
 
 import { $lastPage } from './address'
-import { $projectRuns, $projectWork, $workMissing } from './store'
+import { $dayTime } from './day-head'
+import { $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
 import { $workSummary, type WorkSummary } from './summary'
-import type { WorkItem, WorkRun } from './work-types'
+import { forgetVisits } from './visit'
+import type { DayRow, WorkItem, WorkRun, WorkUndo } from './work-types'
 
 export const PROJECT = 'p_0a1b2c3d'
 export const PROJECT_NAME = 'Cohort study'
@@ -69,6 +71,7 @@ const run = (over: Partial<WorkRun>): WorkRun => ({
   state: 'ended',
   submitted_at: 1_798_624_860,
   token: '0000000000000001',
+  used: true,
   ...over
 })
 
@@ -77,6 +80,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   chat: 'chat-1',
   checks: [],
   decided: null,
+  doer: 'both',
   due_at: null,
   file: null,
   fixes: [],
@@ -96,6 +100,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   title: 'align.sh',
   unblocked: null,
   unblocks: [],
+  undo: null,
   waits_for: [],
   ...over
 })
@@ -238,6 +243,8 @@ export interface FakeAthena {
   items: WorkItem[]
   /** Main says that its record changed. */
   mainChanged: () => void
+  /** What changed since the user was there, as the plugin says it. */
+  news: string[]
   projects: {
     cancel: Mock<(run: { token: string }) => Promise<ProjectRunCancelResult>>
     candidates: Mock<(run: { token: string }) => Promise<ProjectRunCandidatesResult>>
@@ -249,6 +256,78 @@ export interface FakeAthena {
   }
   request: Mock<(method: string, params?: Record<string, unknown>) => Promise<unknown>>
 }
+
+/** A question to decide, with two answers. */
+export const question = (over: Partial<WorkItem> = {}): WorkItem =>
+  ticket({
+    ask: {
+      id: 'a_question',
+      kind: 'decide',
+      minutes: 5,
+      options: [
+        { id: '1', label: 'Keep a copy' },
+        { id: '2', label: 'Ask each time' }
+      ],
+      question: 'Where should the table come from?',
+      state: 'open'
+    },
+    chat: null,
+    id: 'w_question',
+    origin: 'user',
+    title: 'Where should the table come from?',
+    ...over
+  })
+
+const TIMES = [30, 120, 480]
+const MINUTES: Readonly<Record<string, number>> = { check: 10, decide: 5, fix: 2, task: 45 }
+
+/** The plugin's list, in the order of the tickets. Its rules are tested in the plugin (order.py). */
+function rowsOf(items: readonly WorkItem[], opened: number): DayRow[] {
+  let used = 0
+
+  return items.flatMap(({ ask, doer, id, minutes, status, unblocks, undo }) => {
+    const answered = Boolean(undo && undo.at >= opened)
+    const kind = ask?.kind ?? (doer === 'user' ? 'task' : 'decide')
+
+    if (status !== 'needs_you' && !answered && doer !== 'user') {
+      return []
+    }
+
+    const takes = ask?.minutes ?? minutes ?? MINUTES[kind]!
+    const place = TIMES.findIndex(most => used + takes <= most)
+
+    used += place < 0 ? 0 : takes
+
+    return [
+      {
+        answered,
+        count: null,
+        fits: place < 0 ? null : place,
+        id,
+        item_id: id,
+        kind,
+        minutes: takes,
+        why: unblocks.length > 0 ? [{ count: unblocks.length, what: 'unblocks' }] : [{ days: 0, what: 'waited' }]
+      }
+    ]
+  })
+}
+
+const undoOf = (over: Partial<WorkUndo>): WorkUndo => ({
+  answer: null,
+  ask: null,
+  asked: false,
+  at: Math.floor(Date.now() / 1000),
+  event_id: 1,
+  from: 'needs_you',
+  job: null,
+  kind: 'answered',
+  label: null,
+  refused: null,
+  run: null,
+  to: 'done',
+  ...over
+})
 
 const summaryOf = (items: readonly WorkItem[]): WorkSummary => ({
   active_at: null,
@@ -271,10 +350,23 @@ export function fakeAthena(
   { plugin = true }: { plugin?: boolean } = {}
 ): FakeAthena {
   const listeners = new Set<() => void>()
+  /** Each ticket before the user's last answer, by its id. */
+  const before = new Map<string, WorkItem>()
+
+  /** Every ticket as it is once this one is done, or waits again. */
+  const freed = (id: string, done: boolean): WorkItem[] =>
+    fake.items.map(item => {
+      const was = before.get(item.id) ?? item
+
+      return was.waits_for.some(({ item_id }) => item_id === id)
+        ? { ...was, rev: item.rev + 1, ...(done ? { group: 'ready', unblocked: { at: Math.floor(Date.now() / 1000), why: 'the question is decided' }, waits_for: [] } : {}) }
+        : item
+    })
 
   const fake: FakeAthena = {
     items,
     mainChanged: () => listeners.forEach(listener => listener()),
+    news: [],
     projects: {
       cancel: vi.fn(async () => ({ status: 'cancelled' as const })),
       candidates: vi.fn(async () => ({ jobs: [], status: 'ok' as const })),
@@ -309,6 +401,7 @@ export function fakeAthena(
         return jobId ? { jobId, status: 'submitted' as const } : { status: 'not_submitted' as const }
       }),
       submit: vi.fn(async request => {
+        fake.items.forEach(item => before.set(item.id, item))
         fake.items = fake.items.map(item =>
           item.id === request.item
             ? {
@@ -326,7 +419,8 @@ export function fakeAthena(
                   }),
                   ...item.runs
                 ],
-                status: 'working'
+                status: 'working',
+                undo: undoOf({ ask: item.ask?.id, job: 'waiting', kind: 'run', run: NEW_TOKEN, to: 'working' })
               }
             : item
         )
@@ -355,10 +449,39 @@ export function fakeAthena(
             throw refusedBy('stale: the ticket changed')
           }
 
-          const done = { ...item, ask: null, fixes: [], rev: item.rev + 1, status: 'done' }
-          fake.items = fake.items.map(old => (old === item ? done : old))
+          fake.items.forEach(old => before.set(old.id, old))
+          const label = item.ask!.options.find(({ id }) => id === params?.answer)?.label
+          const undo = undoOf({ answer: params?.answer as string, ask: item.ask!.id, label })
+          const done = { ...item, ask: null, fixes: [], rev: item.rev + 1, status: 'done', undo }
+          fake.items = freed(item.id, true).map(old => (old.id === item.id ? done : old))
 
           return done
+        }
+
+        case 'plugin.athena_projects.event.undo': {
+          const item = fake.items.find(({ undo }) => undo?.event_id === params?.event_id && undo?.refused === null)
+
+          if (!item || item.rev !== params?.rev) {
+            throw refusedBy('stale: the ticket changed')
+          }
+
+          const over = item.undo!.job === null || item.undo!.job === 'ended'
+
+          if (!over && !params?.job_cancelled) {
+            throw refusedBy('not_allowed: Its job is not over. Cancel the job first.')
+          }
+
+          const next: WorkItem = over
+            ? {
+                ...before.get(item.id)!,
+                rev: item.rev + 1,
+                runs: item.runs.map(old => (old.token === item.undo!.run ? { ...old, used: false } : old))
+              }
+            : { ...item, rev: item.rev + 1, undo: { ...item.undo!, asked: true } }
+
+          fake.items = freed(item.id, false).map(old => (old.id === item.id ? next : old))
+
+          return next
         }
 
         case 'plugin.athena_projects.visit':
@@ -371,7 +494,13 @@ export function fakeAthena(
           return { folder: 'backlog', left_out: [], more: false, most: 500, rows: [], there: false }
 
         case 'plugin.athena_projects.work.get':
-          return { items: structuredClone(fake.items), now: 1, project_id: params?.project_id }
+          return {
+            items: structuredClone(fake.items),
+            news: params?.opened === undefined ? null : fake.news,
+            now: 1,
+            project_id: params?.project_id,
+            you: { rows: rowsOf(fake.items, (params?.opened as number | undefined) ?? Infinity), times: TIMES }
+          }
 
         default:
           return {}
@@ -422,6 +551,9 @@ export function setUpProject(): () => void {
   return () => {
     connection.set(noConnection)
     $projectRuns.set(new Map())
+    $projectDays.set({})
+    $dayTime.set(0)
+    forgetVisits()
     $projectWork.set({})
     $workMissing.set(false)
     $workSummary.set(null)

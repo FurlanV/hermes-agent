@@ -3,17 +3,18 @@
  * group of the backlog, mark it as done, or decide against it with a reason. The plugin decides whether a move may be.
  */
 
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 
 import { ActionsMenu, renderActionItem } from '@/components/ui/actions-menu'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { MoreHorizontal } from '@/lib/icons'
 
 import { HpcField } from '../managed/hpc-field'
 
 import { editTicket, moveTicket, type TicketText } from './backlog-store'
 import { FORM_TEXT, MOVE_TEXT, refusalWords } from './backlog-words'
-import { linesOf, TicketFormDialog } from './ticket-form'
+import { dateText, dayOf, linesOf, MOST_MINUTES, TicketFormDialog } from './ticket-form'
 import { activeRun, type WorkItem } from './work-types'
 
 interface HandMove {
@@ -44,19 +45,34 @@ function EditDialog({ item, onClose, text }: { item: WorkItem; onClose: () => vo
   const [was] = useState(() => ({
     checks: item.checks,
     checkLines: item.checks.map(check => check.text).join('\n'),
+    due: item.due_at ? dateText(item.due_at) : '',
     goal: text?.goal ?? item.goal ?? '',
+    minutes: item.minutes ? String(item.minutes) : '',
+    onlyMe: item.doer === 'user',
     title: item.title
   }))
 
   const [title, setTitle] = useState(was.title)
   const [goal, setGoal] = useState(was.goal)
   const [checks, setChecks] = useState(was.checkLines)
+  const [minutes, setMinutes] = useState(was.minutes)
+  const [due, setDue] = useState(was.due)
+  const [onlyMe, setOnlyMe] = useState(was.onlyMe)
   const [checked, setChecked] = useState(false)
+  const onlyMeHint = useId()
+  const long = minutes.trim() === '' ? null : Number(minutes)
+  const date = due.trim() === '' ? null : dayOf(due.trim())
+
+  const wrong = {
+    due: date === undefined,
+    minutes: long !== null && !(Number.isInteger(long) && long >= 1 && long <= MOST_MINUTES),
+    title: !title.trim()
+  }
 
   const save = () => {
     setChecked(true)
 
-    if (!title.trim()) {
+    if (wrong.due || wrong.minutes || wrong.title) {
       return null
     }
 
@@ -72,7 +88,10 @@ function EditDialog({ item, onClose, text }: { item: WorkItem; onClose: () => vo
     const edit = {
       ...(title.trim() === was.title ? {} : { title }),
       ...(goal.trim() === was.goal.trim() ? {} : { goal }),
-      ...(checks === was.checkLines ? {} : { checks: lines })
+      ...(checks === was.checkLines ? {} : { checks: lines }),
+      ...(minutes.trim() === was.minutes ? {} : { minutes: long }),
+      ...(due.trim() === was.due ? {} : { due_at: date }),
+      ...(onlyMe === was.onlyMe ? {} : { doer: onlyMe ? ('user' as const) : ('both' as const) })
     }
 
     return Object.keys(edit).length > 0 ? editTicket(item, edit) : Promise.resolve()
@@ -87,7 +106,7 @@ function EditDialog({ item, onClose, text }: { item: WorkItem; onClose: () => vo
             label={FORM_TEXT.task}
             name="athena-ticket-title"
             onChange={setTitle}
-            problem={checked && !title.trim() ? FORM_TEXT.titleProblem : null}
+            problem={checked && wrong.title ? FORM_TEXT.titleProblem : null}
             required
             value={title}
           />
@@ -111,6 +130,42 @@ function EditDialog({ item, onClose, text }: { item: WorkItem; onClose: () => vo
             optional
             value={checks}
           />
+          <HpcField
+            disabled={busy}
+            hint={FORM_TEXT.minutesHint}
+            label={FORM_TEXT.minutes}
+            name="athena-ticket-minutes"
+            onChange={setMinutes}
+            optional
+            problem={checked && wrong.minutes ? FORM_TEXT.minutesProblem(MOST_MINUTES) : null}
+            value={minutes}
+            width="name"
+          />
+          <HpcField
+            disabled={busy}
+            hint={FORM_TEXT.dueHint}
+            label={FORM_TEXT.due}
+            name="athena-ticket-due"
+            onChange={setDue}
+            optional
+            problem={checked && wrong.due ? FORM_TEXT.dueProblem : null}
+            value={due}
+            width="name"
+          />
+          <label className="flex items-start gap-2.5 text-body text-foreground">
+            <Checkbox
+              aria-describedby={onlyMeHint}
+              checked={onlyMe}
+              disabled={busy}
+              onCheckedChange={value => setOnlyMe(value === true)}
+            />
+            <span className="grid min-w-0">
+              {FORM_TEXT.onlyMe}
+              <span className="text-label text-(--ui-text-tertiary)" id={onlyMeHint}>
+                {FORM_TEXT.onlyMeHint}
+              </span>
+            </span>
+          </label>
         </>
       )}
     </TicketFormDialog>

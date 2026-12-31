@@ -1,10 +1,11 @@
 /**
- * "Needs you" at the top of a project's page (F39 slice 01): the tickets that wait for the user, each with what happened
- * and a button that opens it. Nothing is submitted from here. With no such ticket, with row F39 off, or with a gateway
- * that has no `athena_projects`, there is no section.
+ * "Needs you" at the top of a project's page while it has no tabs, which is with row F37 off (F39 slice 01): the tickets
+ * that wait for the user, each with what happened and a button that opens it. Nothing is submitted from here. With no
+ * such ticket, with row F39 off, or with a gateway that has no `athena_projects`, there is no section. A page with tabs
+ * has the list of its Overview (you.tsx).
  */
 
-import { useEffect, useRef } from 'react'
+import { type RefObject, useEffect, useRef } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
@@ -16,6 +17,34 @@ import { activeRun, isUnsettledRun, type WorkItem } from './work-types'
 /** What a ticket's page leaves in the history on the way back: its button here takes the focus. */
 export interface LeftTicket {
   ticket: string
+}
+
+/**
+ * Give the focus back to the button of the ticket the user comes from, in `within`. The message box takes the focus when
+ * the page opens, and again a frame later (focusComposerInput): the ticket is after it. One that has no button here any
+ * more leaves the focus in the box.
+ */
+export function useLeftTicket(within: RefObject<HTMLElement | null>): void {
+  const left = (useLocation().state as LeftTicket | null)?.ticket
+
+  useEffect(() => {
+    if (!left) {
+      return
+    }
+
+    let timer = 0
+
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() =>
+        [...(within.current?.querySelectorAll('button') ?? [])].find(({ dataset }) => dataset.ticket === left)?.focus()
+      )
+    })
+
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [left, within])
 }
 
 const minutesOf = (item: WorkItem): null | number => item.ask?.minutes ?? item.minutes ?? null
@@ -55,28 +84,12 @@ function NeedsYouRow({ item, onOpen }: { item: WorkItem; onOpen: () => void }) {
 
 export function NeedsYou({ projectId }: { projectId: string }) {
   const [, setParams] = useSearchParams()
-  const left = (useLocation().state as LeftTicket | null)?.ticket
   const list = useRef<HTMLUListElement>(null)
   const items = needsYou(useProjectWork(projectId).items)
   // Only when the time of each one is known: a part of it is not what the user needs.
   const minutes = items.every(minutesOf) ? items.reduce((sum, item) => sum + (minutesOf(item) ?? 0), 0) : 0
 
-  // The message box takes the focus when the page opens, and again a frame later (focusComposerInput): the ticket the
-  // user comes from is after it. One that does not wait any more has no button here, and the box keeps the focus.
-  useEffect(() => {
-    let timer = 0
-
-    const frame = requestAnimationFrame(() => {
-      timer = window.setTimeout(() =>
-        [...(list.current?.querySelectorAll('button') ?? [])].find(({ dataset }) => dataset.ticket === left)?.focus()
-      )
-    })
-
-    return () => {
-      cancelAnimationFrame(frame)
-      window.clearTimeout(timer)
-    }
-  }, [left])
+  useLeftTicket(list)
 
   if (items.length === 0) {
     return null

@@ -1,5 +1,6 @@
-// F39 slice 01: "Needs you" on a project's page. The tickets that wait for the user are at its top, each opens its
-// ticket, and nothing is submitted from there. With row F39 off, in a stock build, or with a gateway that has no
+// F39 slice 01: "Needs you" on a project's page that has no tabs (row F37 off; with tabs it is the Overview, slice 06:
+// overview.test.tsx). The tickets that wait for the user are at its top, each opens its ticket, and nothing is submitted
+// from there. With row F39 off, in a stock build, or with a gateway that has no
 // athena_projects, the page is the one it was.
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { atom } from 'nanostores'
@@ -8,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vi
 import { notifyProjectsChanged } from '@/store/live-sync'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
+import { INSTRUCTIONS_TEXT } from '../folders/folder-instructions'
 import { applyFoldersConfig } from '../folders/folders-fixture'
 
 import { refreshWork } from './store'
@@ -15,6 +17,7 @@ import { NEEDS_YOU_TEXT } from './words'
 import {
   asked,
   fakeAthena,
+  lastRun,
   noFix,
   outOfMemory,
   PROJECT,
@@ -63,7 +66,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   tidy = setUpProject()
-  config({ ...ROWS, F39: 'on' })
+  config({ ...ROWS, F37: 'off', F39: 'on' })
 })
 
 afterEach(() => {
@@ -103,12 +106,20 @@ describe('the list', () => {
     await waitFor(async () => expect((await list()).textContent).toContain('About 5 min'))
   })
 
-  test('is above the message box and submits nothing', async () => {
+  test('says that a run is not confirmed in place of why the last one stopped', async () => {
+    fakeAthena(activeGateway, [lastRun('intended')])
+    renderProject()
+
+    expect((await rows())[0]!.textContent).toContain('Checking whether this was submitted')
+    expect((await rows())[0]!.textContent).not.toContain('Ran out of memory')
+  })
+
+  test('is above what the project has and submits nothing', async () => {
     const fake = fakeAthena(activeGateway, [outOfMemory()])
     renderProject()
-    const box = await screen.findByRole('textbox', { name: 'Message' })
+    const below = await screen.findByRole('textbox', { name: INSTRUCTIONS_TEXT.label })
 
-    expect((await list()).compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect((await list()).compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /See what happened/ }))
     await screen.findByTestId('athena-ticket')
     expect(fake.projects.submit).not.toHaveBeenCalled()
@@ -123,12 +134,13 @@ describe('the list', () => {
     expect(screen.queryByTestId('athena-needs-you')).toBeNull()
   })
 
-  test('is on the page of row F18 too, when the Athena look is off', async () => {
-    config({ F37: 'off', F39: 'on' })
+  test('is not there twice: with tabs the Overview has the list', async () => {
+    config({ ...ROWS, F39: 'on' })
     fakeAthena(activeGateway, [outOfMemory()])
     renderProject()
 
-    expect(await rows()).toHaveLength(1)
+    expect(await screen.findByTestId('athena-you')).toBeTruthy()
+    expect(screen.queryByTestId('athena-needs-you')).toBeNull()
   })
 })
 

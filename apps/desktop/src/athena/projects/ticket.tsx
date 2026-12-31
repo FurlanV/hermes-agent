@@ -22,11 +22,10 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { LogView } from '@/components/ui/log-view'
 import { CheckCircle2, ChevronLeft } from '@/lib/icons'
-import { requestRoute } from '@/store/recovery-requests'
 
-import { HPC_PAGE_ROUTE, type HpcViewJobOutputFailure, type HpcViewJobOutputResult } from '../../../electron/athena/hpc-view-types'
+import type { HpcViewJobOutputFailure, HpcViewJobOutputResult } from '../../../electron/athena/hpc-view-types'
 import type { ProjectRunValues } from '../../../electron/athena/project-run-types'
-import { $hpcConnection, connectToHpc, type HpcConnection } from '../managed/hpc-connection'
+import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
 import { HPC_JOB_OUTPUT_FAILURES, HPC_JOBS, HpcJobOutputDialog, openHpcJobChat } from '../managed/hpc-jobs-section'
 import { JobStateMark } from '../managed/job-state-mark'
 
@@ -37,6 +36,7 @@ import { Decide } from './decide'
 import { FileNews } from './file-news'
 import type { LeftTicket } from './needs-you'
 import { NextRunForm, RunRows, runValues, usableFixes } from './next-run'
+import { Refusal } from './refusal'
 import {
   $projectRuns,
   answerAsk,
@@ -48,9 +48,10 @@ import {
   useProjectWork,
   WorkRefusal
 } from './store'
-import { Decided, DoneWhen, Goal, Part } from './story'
+import { Decided, DoneWhen, Goal, NotUsed, Part } from './story'
 import { projectTab } from './tabs'
 import { TicketActions } from './ticket-actions'
+import { LastAnswer } from './undo-answer'
 import { cannotAsk, UnsettledRun } from './unsettled'
 import { cancelRefusal, checkHint, submitRefusal, TICKET_TEXT, ticketState } from './words'
 import { activeRun, endedRun, isUnsettledRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
@@ -110,33 +111,8 @@ function Story({ item, items, text }: { item: WorkItem; items: readonly WorkItem
           {run ? <FullLog run={run} /> : null}
         </Part>
       ) : null}
+      <NotUsed item={item} />
       <ConnectedTo item={item} items={items} text={text} />
-    </div>
-  )
-}
-
-/** Why main did not submit, with what to do about it. */
-function Refusal({ chat, refusal, run }: { chat: null | string; refusal: SubmitRefusal; run: WorkRun }) {
-  const connecting = useStore($hpcConnection).state === 'connecting'
-  const folder = useStore($projectRuns).get(run.token)?.folder ?? null
-  const { action, text } = submitRefusal(refusal, folder)
-
-  return (
-    <div className="grid justify-items-start gap-2" data-testid="athena-ticket-refusal" role="alert">
-      <p className="text-label break-words text-(--status-danger)">{text}</p>
-      {action === 'connect' ? (
-        <Button disabled={connecting} onClick={() => connectToHpc()} size="sm" type="button" variant="outline">
-          {connecting ? TICKET_TEXT.connecting : TICKET_TEXT.connect}
-        </Button>
-      ) : action === 'hpc' ? (
-        <Button onClick={() => requestRoute(HPC_PAGE_ROUTE)} size="sm" type="button" variant="outline">
-          {TICKET_TEXT.openHpc}
-        </Button>
-      ) : action === 'chat' && chat ? (
-        <Button onClick={() => openHpcJobChat(chat)} size="sm" type="button" variant="outline">
-          {TICKET_TEXT.openChat}
-        </Button>
-      ) : null}
     </div>
   )
 }
@@ -539,6 +515,7 @@ function Ticket({ item: stored, items }: { item: WorkItem; items: readonly WorkI
           {failure}
         </p>
       ) : null}
+      <LastAnswer item={item} />
       <FileNews item={item} text={text} />
       <div className="mt-6 grid items-start gap-x-12 gap-y-8 @min-[52rem]/ticket:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <Story item={item} items={items} text={text} />

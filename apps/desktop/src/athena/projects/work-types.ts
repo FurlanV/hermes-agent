@@ -51,6 +51,29 @@ export interface WorkRun {
   state: ProjectRunState
   submitted_at: null | number
   token: string
+  /** False: the user took back the answer that started it, so what it made is not used. */
+  used: boolean
+}
+
+/** The last thing the user did that moved a ticket, as it can be taken back (`event.undo`). */
+export interface WorkUndo {
+  answer: null | string
+  /** The question it closed. */
+  ask: null | string
+  /** Its job is being cancelled: it is undone when Slurm says that the job has ended. */
+  asked: boolean
+  at: number
+  event_id: number
+  from: string
+  /** Where the job is that it started. */
+  job: 'ended' | 'running' | 'waiting' | null
+  kind: string
+  /** The answer in the user's words. */
+  label: null | string
+  /** Why it cannot be undone, in words. */
+  refused: null | string
+  run: null | string
+  to: string
 }
 
 export interface WorkAsk {
@@ -89,6 +112,8 @@ export interface WorkItem {
   checks: readonly { done: boolean; id: string; text: string }[]
   /** The answer the user chose, of a question to decide. */
   decided: null | string
+  /** Who does it: `user`, `athena` or `both`. */
+  doer: string
   due_at: null | number
   /** The ticket's file in the project's folder, such as "backlog/P3-dashboard.md". */
   file: null | string
@@ -118,8 +143,38 @@ export interface WorkItem {
   unblocked: { at: number; why: string } | null
   /** The tickets that wait for this one. */
   unblocks: readonly { item_id: string; ref: null | string; title: string }[]
+  /** Null when a job or Athena moved it last. */
+  undo: null | WorkUndo
   /** Only what it still waits for. */
   waits_for: readonly WorkWait[]
+}
+
+/** Why a row is in the list: what waits for it, when it is due, how long it has waited. */
+export type DayReason = { at: number; what: 'due' } | { count: number; what: 'unblocks' } | { days: number; what: 'waited' }
+
+/** One thing that only the user can do, at its place in the plugin's order. */
+export interface DayRow {
+  /** The user answered it on this visit. It keeps its place. */
+  answered: boolean
+  /** How many things it stands for, where it is more than one ticket. */
+  count: null | number
+  /** The first of the times (`ProjectDay.times`) it is in; null when it takes longer than all of them. */
+  fits: null | number
+  id: string
+  item_id: null | string
+  kind: string
+  minutes: number
+  /** The strongest first; never empty. */
+  why: readonly DayReason[]
+}
+
+/** What a project's Overview starts with. */
+export interface ProjectDay {
+  /** What changed since the user was there; null while the visit is not known. */
+  news: null | readonly string[]
+  rows: readonly DayRow[]
+  /** The times to choose from, in minutes, the shortest first. */
+  times: readonly number[]
 }
 
 /** Main did not answer at all: whether it did anything is not known. */
@@ -138,5 +193,6 @@ export const isUnsettledRun = (run: null | WorkRun): boolean => run?.state === '
 /** The job that is not over; null when there is none. */
 export const activeRun = (item: WorkItem): null | WorkRun => item.runs.find(isActiveRun) ?? null
 
-/** The last job that ended: the one "What happened" is about and a fix repeats. */
-export const endedRun = (item: WorkItem): null | WorkRun => item.runs.find(run => run.state === 'ended') ?? null
+/** The last job that ended: the one "What happened" is about and a fix repeats. One whose start was undone is not. */
+export const endedRun = (item: WorkItem): null | WorkRun =>
+  item.runs.find(run => run.state === 'ended' && run.used) ?? null

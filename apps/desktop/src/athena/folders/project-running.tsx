@@ -167,7 +167,14 @@ function unseenPlaces(
   ]
 }
 
-function NothingRuns() {
+export interface JobPlaces {
+  /** Where this role can run jobs. */
+  places: readonly JobPlace[]
+  /** Those of them whose jobs cannot be seen now. */
+  unseen: readonly JobPlace[]
+}
+
+export function useJobPlaces(): JobPlaces {
   const hpcOn = useStore($hpcViewOn)
   const expeditionOn = useStore($expeditionOn)
   const view = useStore($hpcJobsView)
@@ -175,6 +182,8 @@ function NothingRuns() {
   const setUp = useStore($hpcSetUp)
   const overview = useStore($expeditionOverview)
   const expedition = useStore($expedition)
+
+  useStore($jobsClock)
 
   const places: JobPlace[] = [...(hpcOn ? (['hpc'] as const) : []), ...(expeditionOn ? (['expedition'] as const) : [])]
 
@@ -185,6 +194,23 @@ function NothingRuns() {
       setUp: expeditionOn && expedition !== null && expeditionItemState(expedition) !== 'not_set_up'
     }
   )
+
+  return { places, unseen }
+}
+
+/** The jobs of these chats that run or wait, kept up to date. */
+export function useProjectJobs(chats: null | ProjectChats): ProjectJob[] {
+  const view = useStore($hpcJobsView)
+  const readable = useStore($hpcJobsReadable)
+  const overview = useStore($expeditionOverview)
+
+  useStore($jobsClock)
+
+  return chats ? projectJobs(chats.has, { readable, view }, overview) : []
+}
+
+function NothingRuns() {
+  const { places, unseen } = useJobPlaces()
 
   if (places.length === 0) {
     return null
@@ -204,13 +230,7 @@ function NothingRuns() {
 
 /** The list, or that nothing runs. */
 export function ProjectRunning({ chats }: { chats: null | ProjectChats }) {
-  const view = useStore($hpcJobsView)
-  const readable = useStore($hpcJobsReadable)
-  const overview = useStore($expeditionOverview)
-
-  useStore($jobsClock)
-
-  const jobs = chats ? projectJobs(chats.has, { readable, view }, overview) : []
+  const jobs = useProjectJobs(chats)
 
   if (jobs.length === 0) {
     return chats && <NothingRuns />

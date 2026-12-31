@@ -14,6 +14,32 @@ export const linesOf = (text: string): string[] =>
     .map(line => line.trim())
     .filter(Boolean)
 
+/** The longest time a ticket may say, as the plugin has it: a week. */
+export const MOST_MINUTES = 7 * 24 * 60
+
+const two = (part: number): string => String(part).padStart(2, '0')
+
+/** "2027-03-31", in the user's own time. */
+export function dateText(seconds: number): string {
+  const date = new Date(seconds * 1000)
+
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
+}
+
+/** The end of the day that is written, in seconds; undefined when it is no day. */
+export function dayOf(text: string): number | undefined {
+  const parts = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text)?.slice(1).map(Number)
+
+  if (!parts) {
+    return undefined
+  }
+
+  const date = new Date(parts[0]!, parts[1]! - 1, parts[2]!, 23, 59)
+
+  // The 31st of a month without one is another day.
+  return date.getMonth() === parts[1]! - 1 && date.getDate() === parts[2]! ? Math.floor(date.getTime() / 1000) : undefined
+}
+
 export function TicketFormDialog({
   children,
   onClose,

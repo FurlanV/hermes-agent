@@ -1,0 +1,108 @@
+/**
+ * What goes on without the user in a project (F39 slice 06): "Athena, meanwhile" on the Overview. Pure.
+ *
+ * `KINDS` is the list of what there is, in the order it is shown: a slice with something else that Athena does adds a
+ * function there. A filled dot is for what runs, an empty one for what waits, and the words say it too.
+ */
+
+import type { ProjectJob } from '../folders/project-running'
+import type { HpcJobsView } from '../managed/hpc-jobs-view'
+import { JOB_CARD } from '../managed/job-card-words'
+import { hpcJobKey } from '../managed/job-output-seen'
+
+import { named, unblockedWords } from './backlog-words'
+import { DAY_TEXT, queuedWords, runningWords, UNDO_TEXT } from './day-words'
+import { jobClock } from './job-clock'
+import { unsettledWords } from './words'
+import { activeRun, isUnsettledRun, type WorkItem } from './work-types'
+
+export interface Doing {
+  id: string
+  /** A job of a chat, which opens at its card. Anything else is a ticket. */
+  job?: ProjectJob
+  runs: boolean
+  ticket?: string
+  title: string
+  words: string
+}
+
+export interface DoingContext {
+  items: readonly WorkItem[]
+  /** Of the project's chats. */
+  jobs: readonly ProjectJob[]
+  now: number
+  /** What came free since then is told, in seconds. */
+  since: null | number
+  view: HpcJobsView
+}
+
+const ofTicket = (item: WorkItem, runs: boolean, words: string): Doing => ({
+  id: item.id,
+  runs,
+  ticket: item.id,
+  title: named(item),
+  words
+})
+
+/** The tickets with a job that is not over: running, being cancelled, in the queue, or not confirmed. */
+const jobsOfTickets = ({ items, now, view }: DoingContext): Doing[] => {
+  const all = items.flatMap(item => {
+    const run = activeRun(item)
+
+    if (!run) {
+      return []
+    }
+
+    if (item.undo?.asked) {
+      return [ofTicket(item, run.state === 'running', UNDO_TEXT.asked)]
+    }
+
+    if (isUnsettledRun(run)) {
+      return [ofTicket(item, false, `${unsettledWords(run)}.`)]
+    }
+
+    const { endsBy, ran } = jobClock(run, view, now)
+
+    return [
+      run.state === 'running'
+        ? ofTicket(item, true, runningWords(ran, endsBy, new Date(now)))
+        : ofTicket(item, false, queuedWords(run))
+    ]
+  })
+
+  return [...all.filter(({ runs }) => runs), ...all.filter(({ runs }) => !runs)]
+}
+
+/** The jobs that chats started. One that belongs to a ticket is told there. */
+const jobsOfChats = ({ items, jobs }: DoingContext): Doing[] => {
+  const known = new Set(items.flatMap(item => item.runs.flatMap(run => (run.job_id ? [hpcJobKey(run.job_id)] : []))))
+
+  return jobs
+    .filter(({ key }) => !known.has(key))
+    .map(job => ({
+      id: job.key,
+      job,
+      runs: !job.waiting,
+      title: job.name,
+      words: `${JOB_CARD.place[job.place]}, ${job.time}.`
+    }))
+}
+
+const planning = ({ items }: DoingContext): Doing[] =>
+  items.filter(({ status }) => status === 'planning').map(item => ofTicket(item, true, DAY_TEXT.planning))
+
+const goAhead = ({ items }: DoingContext): Doing[] =>
+  items
+    .filter(item => item.status === 'needs_you' && item.ask?.kind === 'fix' && !activeRun(item))
+    .map(item => ofTicket(item, false, DAY_TEXT.goAhead))
+
+const unblocked = ({ items, since }: DoingContext): Doing[] =>
+  items.flatMap(item =>
+    item.group === 'ready' && item.unblocked && since !== null && item.unblocked.at >= since
+      ? [ofTicket(item, false, `${unblockedWords(item.unblocked.why)}.`)]
+      : []
+  )
+
+const KINDS: readonly ((context: DoingContext) => Doing[])[] = [jobsOfTickets, jobsOfChats, planning, unblocked, goAhead]
+
+export const doingNow = (context: DoingContext): Doing[] => KINDS.flatMap(kind => kind(context))

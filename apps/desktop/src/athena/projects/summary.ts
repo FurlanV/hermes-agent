@@ -17,7 +17,8 @@ import { $projectTreeOwner } from '../folders/new-chat-scope'
 import { foldersRequest } from '../folders/store'
 
 import { $projectTabsOn } from './gate'
-import { noSuchCall, projectsApi, WORK_RPC } from './store'
+import { noSuchCall, projectsApi, refreshWork, WORK_RPC } from './store'
+import { comeTo, leave } from './visit'
 
 /** Jobs of tickets by the place they run on. */
 export type JobsByPlace = Readonly<Record<string, number>>
@@ -100,10 +101,26 @@ onMount($workSummary, () => {
   }
 })
 
-/** Tell the plugin that the user looks at the project. Once for each time its page opens, whatever the tabs do. */
+/** Tell the plugin that the user looks at the project (visit.ts). Once when its page opens, whatever the tabs do. */
 export function useProjectVisit(projectId: string): void {
   useEffect(() => {
-    // It only feeds "since you left": a page must not fail without it.
-    void foldersRequest(WORK_RPC.visit, { project_id: projectId }).catch(() => undefined)
+    const look = () => {
+      // The tickets were read for the visit before.
+      if (comeTo(projectId)) {
+        void refreshWork(projectId).catch(() => undefined)
+      }
+    }
+
+    const away = () => leave(projectId)
+
+    comeTo(projectId)
+    window.addEventListener('focus', look)
+    window.addEventListener('blur', away)
+
+    return () => {
+      window.removeEventListener('focus', look)
+      window.removeEventListener('blur', away)
+      away()
+    }
   }, [projectId])
 }

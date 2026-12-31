@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 
 import { tickCheck, type TicketText } from './backlog-store'
 import { DECIDE_TEXT, refusalWords } from './backlog-words'
+import { UNDO_TEXT } from './day-words'
 import { TICKET_TEXT } from './words'
 import type { WorkItem } from './work-types'
 
@@ -91,6 +92,21 @@ export function Decided({ item }: { item: WorkItem }) {
   return words ? (
     <Part title={DECIDE_TEXT.decided}>
       <p className="text-body break-words text-(--ui-text-secondary)">{words}</p>
+    </Part>
+  ) : null
+}
+
+/** The jobs whose start was undone. What they wrote is still where they wrote it, so they are not hidden. */
+export function NotUsed({ item }: { item: WorkItem }) {
+  const runs = item.runs.filter(run => run.state === 'ended' && !run.used)
+
+  return runs.length > 0 ? (
+    <Part title={UNDO_TEXT.notUsedTitle}>
+      {runs.map(run => (
+        <p className="text-body break-words text-(--ui-text-secondary)" key={run.token}>
+          {UNDO_TEXT.notUsed(run.job_id)}
+        </p>
+      ))}
     </Part>
   ) : null
 }

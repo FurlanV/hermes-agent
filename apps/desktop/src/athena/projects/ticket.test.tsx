@@ -389,7 +389,9 @@ describe('a result to check', () => {
     fireEvent.click(button(TICKET_TEXT.back(PROJECT_NAME)))
     await screen.findByRole('textbox', { name: 'Message' })
     await settle()
-    expect(screen.queryByTestId('athena-needs-you')).toBeNull()
+    // The Overview has it as answered on this visit.
+    expect(screen.queryByRole('button', { name: /^Check the result/ })).toBeNull()
+    expect(screen.getByTestId('athena-you-row').textContent).toContain('Decided: Done')
   })
 
   test('an end that Slurm no longer knows is not told as a good one', async () => {

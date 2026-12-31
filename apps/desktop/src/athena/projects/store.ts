@@ -7,6 +7,8 @@
  * - `refreshWork(id)`: asks again. One call is under way at a time; calls made meanwhile become one more.
  * - `useProjectWork(id)`: what a page shows, asked when it opens, when the window gets the focus, when `projects.db`
  *   changed (hermes's `projects.changed`) and when main's record of runs changed.
+ * - `$projectDays`: what the Overview starts with, from the same answer: the news and the plugin's order of what the user
+ *   can do. It is measured from the visit (visit.ts), which the call waits for.
  * - `$workMissing`: the gateway has no such plugin (an older one, or it is off). The page is then as it was, and nothing
  *   is asked until a page opens again.
  * - `submitRun`, `cancelRun`, `readRunLog` and, for a run nobody has confirmed (slice 02), `readCandidates` and
@@ -34,13 +36,15 @@ import type {
 import { foldersRequest } from '../folders/store'
 
 import { $projectWorkOn } from './gate'
-import type { NoAnswer, WorkItem } from './work-types'
+import { VISIT_RPC, visitOf } from './visit'
+import type { NoAnswer, ProjectDay, WorkItem } from './work-types'
 
 export const WORK_RPC = {
   answer: 'plugin.athena_projects.ask.answer',
   get: 'plugin.athena_projects.work.get',
   summary: 'plugin.athena_projects.work.summary',
-  visit: 'plugin.athena_projects.visit'
+  undo: 'plugin.athena_projects.event.undo',
+  visit: VISIT_RPC
 } as const
 
 /** A change the plugin refused, by its code. */
@@ -55,6 +59,7 @@ export class WorkRefusal extends Error {
 }
 
 export const $projectWork = atom<Readonly<Record<string, readonly WorkItem[]>>>({})
+export const $projectDays = atom<Readonly<Record<string, ProjectDay>>>({})
 export const $workMissing = atom(false)
 /** Main's runs by token: the folder and the script of a job. */
 export const $projectRuns = atom<ReadonlyMap<string, ProjectRunView>>(new Map())
@@ -95,6 +100,7 @@ const readItem = (item: WorkItem): WorkItem => ({
   ask: item.ask ? { ...item.ask, options: list(item.ask.options) } : null,
   checks: list(item.checks),
   decided: item.decided ?? null,
+  doer: item.doer ?? 'both',
   due_at: item.due_at ?? null,
   file: item.file ?? null,
   fixes: list(item.fixes),
@@ -102,9 +108,10 @@ const readItem = (item: WorkItem): WorkItem => ({
   happened: item.happened ?? null,
   reason: item.reason ?? null,
   ref: item.ref ?? null,
-  runs: list(item.runs),
+  runs: list(item.runs).map(run => ({ ...run, used: run.used ?? true })),
   unblocked: item.unblocked ?? null,
   unblocks: list(item.unblocks),
+  undo: item.undo ?? null,
   waits_for: list(item.waits_for)
 })
 
@@ -130,6 +137,21 @@ export function keepOne(item: WorkItem): void {
   keep(item.project_id, others.some(other => other.id === item.id) ? others.map(old => (old.id === item.id ? item : old)) : [...others, item])
 }
 
+interface WorkAnswer {
+  items?: WorkItem[]
+  news?: null | string[]
+  you?: Pick<ProjectDay, 'rows' | 'times'>
+}
+
+function keepDay(projectId: string, { news, you }: WorkAnswer): void {
+  const next: ProjectDay = { news: news ?? null, rows: list(you?.rows), times: list(you?.times) }
+  const days = $projectDays.get()
+
+  if (JSON.stringify(days[projectId]) !== JSON.stringify(next)) {
+    $projectDays.set({ ...days, [projectId]: next })
+  }
+}
+
 let last: Promise<unknown> = Promise.resolve()
 const waiting = new Map<string, Promise<void>>()
 
@@ -144,7 +166,11 @@ export function refreshWork(projectId: string): Promise<void> {
     waiting.delete(projectId)
 
     if ($projectWorkOn.get() && !$workMissing.get()) {
-      keep(projectId, list((await askPlugin<{ items?: WorkItem[] }>(WORK_RPC.get, { project_id: projectId })).items))
+      const visit = await visitOf(projectId)
+      const answer = await askPlugin<WorkAnswer>(WORK_RPC.get, { project_id: projectId, ...visit })
+
+      keep(projectId, list(answer.items))
+      keepDay(projectId, answer)
     }
   })
 
@@ -167,6 +193,19 @@ export async function change(item: WorkItem, method: string, params: Record<stri
 
 export const answerAsk = (item: WorkItem, askId: string, answer: string): Promise<void> =>
   change(item, WORK_RPC.answer, { answer, ask_id: askId, rev: item.rev })
+
+/**
+ * Take back what the user did last. `jobCancelled`: main has cancelled the job it started, and Slurm has yet to say so.
+ * What waited for the ticket waits again, so all of them are read again.
+ */
+export async function undoAnswer(item: WorkItem, eventId: number, jobCancelled = false): Promise<void> {
+  await change(item, WORK_RPC.undo, {
+    event_id: eventId,
+    rev: item.rev,
+    ...(jobCancelled ? { job_cancelled: true } : {})
+  })
+  await refreshWork(item.project_id).catch(() => undefined)
+}
 
 // ── Main ────────────────────────────────────────────────────────────────────
 

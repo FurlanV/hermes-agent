@@ -23,7 +23,7 @@ import { useStoreSelector } from '@/lib/use-session-slice'
 import { cn } from '@/lib/utils'
 import { $pinnedSessionIds, pinSession, unpinSession } from '@/store/layout'
 import { notifyError } from '@/store/notifications'
-import { $projectTree, requestStartWorkSession } from '@/store/projects'
+import { $projectTree } from '@/store/projects'
 import { requestRoute } from '@/store/recovery-requests'
 import { sessionPinId } from '@/store/session'
 import { $sessionDotStateById } from '@/store/session-dot-state'
@@ -31,7 +31,6 @@ import { $removedSessionIds } from '@/store/session-removal'
 import { sessionTileDelegate } from '@/store/session-states'
 import { markSessionUnread } from '@/store/session-unread-remote'
 
-import { folderGone } from '../folders/folder-gone'
 import { projectChatsStore } from '../folders/project-chats'
 import { $managedFolders } from '../folders/store'
 import { type ChatJobs, type ChatRowMark, chatRowMark } from '../managed/job-attention'
@@ -40,6 +39,7 @@ import { JOB_CARD } from '../managed/job-card-words'
 import { leaveProjectOf } from '../panel/scope'
 
 import { useProjectChatList } from './chat-list'
+import { newProjectChat } from './new-chat'
 import type { ProjectTabProps } from './tabs'
 
 export const CHATS_TAB = {
@@ -216,12 +216,6 @@ export function ChatsTab({ projectId }: ProjectTabProps) {
     [chats, wanted]
   )
 
-  const newChat = async () => {
-    if (path && !(await folderGone(path))) {
-      requestStartWorkSession(path)
-    }
-  }
-
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <div className="flex min-h-7 items-center justify-between gap-4">
@@ -236,7 +230,7 @@ export function ChatsTab({ projectId }: ProjectTabProps) {
         ) : (
           <span />
         )}
-        <Button className="shrink-0" disabled={!path} onClick={() => void newChat()} size="sm" type="button">
+        <Button className="shrink-0" disabled={!path} onClick={() => void newProjectChat(path)} size="sm" type="button">
           {CHATS_TAB.newChat}
         </Button>
       </div>

@@ -91,8 +91,13 @@ export interface NewTicket {
 
 export interface TicketEdit {
   checks?: readonly { id?: string; text: string }[]
+  doer?: 'both' | 'user'
+  /** In seconds; null for no date. */
+  due_at?: null | number
   /** Empty: the text of the file again. */
   goal?: string
+  /** Null: what Athena assumes. */
+  minutes?: null | number
   title?: string
 }
 

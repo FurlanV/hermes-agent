@@ -158,11 +158,11 @@ describe('while main asks the HPC', () => {
     expect($routeRequest.get()?.path).toBe(HPC_PAGE_ROUTE)
   })
 
-  test('"Needs you" says it in place of why the last job stopped', async () => {
+  test('the Overview says it in place of why the last job stopped', async () => {
     fakeAthena(activeGateway, [lastRun('intended')])
     renderProject()
 
-    const row = await screen.findByTestId('athena-needs-you-item')
+    const row = await screen.findByTestId('athena-you-row')
 
     expect(row.textContent).toContain('Checking whether this was submitted')
     expect(row.textContent).not.toContain('Ran out of memory')

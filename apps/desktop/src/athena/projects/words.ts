@@ -104,7 +104,7 @@ export const memoryWords = (mb: number): string =>
   mb < 1024 ? `${mb} MB` : `${Number((mb / 1024).toFixed(1)).toLocaleString('en-US')} GB`
 
 /** "8 hours"; a time that is not whole hours is "1 h 30 min". */
-const limitWords = (seconds: number): string =>
+export const limitWords = (seconds: number): string =>
   seconds % 3600 === 0 && seconds < 86_400 ? plural(seconds / 3600, 'hour') : timeWords(seconds)
 
 /** "128 GB, 16 CPUs, no GPU"; for an array "11 tasks, each 32 GB, 4 CPUs, no GPU". */
