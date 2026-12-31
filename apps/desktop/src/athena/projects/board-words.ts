@@ -47,7 +47,8 @@ export const BOARD_TEXT = {
   noMoves: 'Nothing has moved yet.',
   show: 'Show tickets',
   start: 'Start',
-  tryAgain: 'Try again'
+  tryAgain: 'Try again',
+  wouldStart: 'Athena would start this job'
 } as const satisfies Record<string, unknown>
 
 /** Places of the menu beside the columns. */
@@ -80,6 +81,8 @@ export function actionOf(item: WorkItem): string {
       return 'Review'
 
     case 'decide':
+
+    case 'start':
       return 'Decide'
 
     case 'fix':
@@ -134,7 +137,7 @@ export function noteOf(item: WorkItem, view: HpcJobsView, now: Date): null | str
 
   return sentences(
     item.happened?.words,
-    usableFixes(item.fixes).length > 0 ? 'A fix is ready to run' : null,
+    item.ask?.kind === 'start' ? BOARD_TEXT.wouldStart : usableFixes(item.fixes).length > 0 ? 'A fix is ready to run' : null,
     item.due_at === null ? null : `Due on ${shortDay(item.due_at)}`
   )
 }

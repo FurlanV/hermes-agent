@@ -668,7 +668,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
             {repeats ? EXPEDITION_SUBMIT_DIALOG.repeats(repeats) : EXPEDITION_SUBMIT_DIALOG.once}
           </p>
         </HpcFieldGroup>
-        {repeating || changing ? null : (
+        {repeating || changing || request.alwaysAsk ? null : (
           <label className="flex items-start gap-2 text-label text-foreground">
             <Checkbox
               checked={dontAskAgain}
@@ -701,7 +701,7 @@ function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiti
   const [cpu, memory] = size.split('|').map(Number)
   const sizes = { cpu, gpu: Number(gpu), memory }
   // "Do not ask again" covers new runs of Athena's own jobs that do not run again by themselves.
-  const offerDontAsk = job.athena && !expeditionJobRepeats(job.current)
+  const offerDontAsk = !request.alwaysAsk && job.athena && !expeditionJobRepeats(job.current)
   const repeats = expeditionRepeatText(job.current)
   const maxGpu = expeditionMaxGpu(options)
   const currentSize = sizeKey(job.current.cpu, job.current.memory)

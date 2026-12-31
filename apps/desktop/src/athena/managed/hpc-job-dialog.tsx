@@ -378,18 +378,20 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
             {HPC_JOB_DIALOG.totals}: <span className="font-normal">{totals ?? HPC_JOB_DIALOG.totalsUnknown}</span>
           </p>
         </div>
-        <label className="flex items-start gap-2 text-label text-foreground">
-          <Checkbox
-            checked={dontAskAgain}
-            data-testid="athena-hpc-job-dont-ask"
-            disabled={busy}
-            onCheckedChange={value => setDontAskAgain(value === true)}
-          />
-          <span className="grid gap-0.5">
-            {HPC_JOB_DIALOG.dontAskAgain}
-            <span className="text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.dontAskAgainHint}</span>
-          </span>
-        </label>
+        {request.alwaysAsk ? null : (
+          <label className="flex items-start gap-2 text-label text-foreground">
+            <Checkbox
+              checked={dontAskAgain}
+              data-testid="athena-hpc-job-dont-ask"
+              disabled={busy}
+              onCheckedChange={value => setDontAskAgain(value === true)}
+            />
+            <span className="grid gap-0.5">
+              {HPC_JOB_DIALOG.dontAskAgain}
+              <span className="text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.dontAskAgainHint}</span>
+            </span>
+          </label>
+        )}
       </div>
       <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
         {failed ? (

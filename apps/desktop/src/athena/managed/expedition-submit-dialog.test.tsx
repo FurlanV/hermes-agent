@@ -445,6 +445,23 @@ describe('the Expedition job dialog', () => {
     expect(screen.queryByTestId('athena-expedition-submit-dont-ask')).toBeNull()
   })
 
+  // F39 slice 05: a project whose level is "Prepares, then asks" asks for each job and each run.
+  test('in a project that asks each time there is no "Do not ask again"', async () => {
+    const job = { athena: true, current: VALUES, id: 'job1-aaaa', lastRun: null, name: 'Monthly counts', script: 'count.py' }
+
+    for (const shownFor of [request('r1'), { ...request('r2'), job, kind: 'run' as const }]) {
+      open(fakeMain([shownFor]))
+      await shown()
+      expect(screen.getByTestId('athena-expedition-submit-dont-ask')).toBeTruthy()
+      cleanup()
+
+      open(fakeMain([{ ...shownFor, alwaysAsk: true }]))
+      await shown()
+      expect(screen.queryByTestId('athena-expedition-submit-dont-ask')).toBeNull()
+      cleanup()
+    }
+  })
+
   test('slice 33: a change shows each changed field`s old and new value, environment names only, no "Do not ask"', async () => {
     const current = { ...VALUES, memory: 2, schedule: '0 2 * * *' }
 

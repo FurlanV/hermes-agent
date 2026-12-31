@@ -9,9 +9,13 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { cn } from '@/lib/utils'
 
+import { COMPUTE_TAB } from './compute'
+import { levelSentence } from './compute-words'
+import { useProjectLevel } from './level'
 import { useProjectTabs } from './tabs'
 
 export const PROJECT_TABS_LABEL = 'Project'
+export const PROJECT_LEVEL_LINK = (level: string): string => `Athena ${level}. Open what it may do here`
 
 /** The panel under the tabs, and the tab that names it. */
 export const PROJECT_PANEL_ID = 'athena-project-panel'
@@ -112,11 +116,33 @@ function ProjectTabs({ active, onOpen, onPage = false, projectId }: Omit<Project
   )
 }
 
+/** How far Athena may go here, on every tab: it leads to where the user sets it (slice 05). */
+function LevelLink({ onOpen, projectId }: Pick<ProjectHeaderProps, 'onOpen' | 'projectId'>) {
+  const { view } = useProjectLevel(projectId)
+
+  return (
+    view && (
+      <button
+        aria-label={PROJECT_LEVEL_LINK(levelSentence(view.level))}
+        className="shrink-0 cursor-pointer rounded-lg border border-(--ui-stroke-secondary) px-3 py-1.5 text-label text-(--ui-text-tertiary) outline-none [-webkit-app-region:no-drag] hover:bg-(--ui-row-hover-background) focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={() => onOpen(COMPUTE_TAB)}
+        role="link"
+        type="button"
+      >
+        Athena <span className="ml-1 font-medium text-foreground">{levelSentence(view.level)}</span>
+      </button>
+    )
+  )
+}
+
 export function ProjectHeader({ name, ...tabs }: ProjectHeaderProps) {
   return (
     <header className="shrink-0 border-b border-(--ui-stroke-tertiary)" data-slot="athena-project-header">
       <div className="mx-auto w-full max-w-320 ps-8 pe-6">
-        <h1 className="text-page-title break-words text-foreground">{name}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pe-2">
+          <h1 className="min-w-0 text-page-title break-words text-foreground">{name}</h1>
+          <LevelLink {...tabs} />
+        </div>
         <div className="mt-2">
           <ProjectTabs {...tabs} />
         </div>

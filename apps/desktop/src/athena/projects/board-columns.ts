@@ -115,7 +115,8 @@ export type Meaning =
 const ofStart = (item: WorkItem): Meaning =>
   item.waits_for.length > 0
     ? 'blocked'
-    : usableFixes(item.fixes).length > 0 || item.ask?.kind === 'fix'
+    : // A job Athena would start (slice 05) has not run yet: it is no rerun.
+      item.ask?.kind !== 'start' && (usableFixes(item.fixes).length > 0 || item.ask?.kind === 'fix')
       ? 'reruns'
       : item.ask
         ? 'asks'

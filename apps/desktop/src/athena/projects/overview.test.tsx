@@ -12,8 +12,10 @@ import { applyFoldersConfig } from '../folders/folders-fixture'
 import { backlogTicket } from './backlog-fixture'
 import { DAY_TEXT, UNDO_TEXT } from './day-words'
 import { $projectWork } from './store'
+import { TICKET_TEXT } from './words'
 import {
   asked,
+  asksToMove,
   connectionIs,
   fakeAthena,
   type FakeAthena,
@@ -22,6 +24,7 @@ import {
   noFix,
   outOfMemory,
   PROJECT,
+  proposed,
   question,
   refusedBy,
   renderProject,
@@ -323,6 +326,31 @@ describe('an answer', () => {
 
     expect(await screen.findByText(why)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull()
+  })
+})
+
+// F39 slice 05: where Athena only suggests.
+describe('a project that takes only suggestions', () => {
+  test('a job Athena proposes is a row that opens its ticket, where the Submit is', async () => {
+    const fake = fakeAthena(activeGateway, [proposed()])
+    renderProject()
+    expect((await row('Start fit.sh?')).textContent).toContain('Fits the model of the first batch.')
+
+    press('Look at the job: fit.sh')
+    expect(await screen.findByRole('heading', { name: TICKET_TEXT.proposed })).toBeTruthy()
+    expect(fake.projects.submit).not.toHaveBeenCalled()
+  })
+
+  test('the end of a job asks whether its ticket moves, with the answers in the row', async () => {
+    const fake = fakeAthena(activeGateway, [asksToMove()])
+    renderProject()
+    expect((await row('count.sh')).textContent).toContain('The job ended. Move this ticket to Needs you?')
+
+    press('Move to Needs you')
+    await waitFor(() =>
+      expect(asked(fake, 'ask.answer')).toEqual([expect.objectContaining({ answer: 'move', ask_id: 'a_move' })])
+    )
+    await settle()
   })
 })
 

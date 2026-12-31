@@ -228,6 +228,18 @@ describe('the HPC job dialog', () => {
     expect(main.answers[1]).toMatchObject({ action: 'submit', dontAskAgain: true, id: 'j2' })
   })
 
+  // F39 slice 05: a project whose level is "Prepares, then asks" asks for each job.
+  test('in a project that asks each time there is no "Do not ask again"', async () => {
+    const main = fakeMain([{ ...request('j1'), alwaysAsk: true }])
+
+    open(main)
+    await shown()
+    expect(screen.queryByTestId('athena-hpc-job-dont-ask')).toBeNull()
+    submit()
+    await waitFor(() => expect(main.answers).toHaveLength(1))
+    expect(main.answers[0]).toMatchObject({ action: 'submit', dontAskAgain: false, id: 'j1' })
+  })
+
   test('a value the dialog`s own rules refuse is said at its field, and nothing is sent', async () => {
     const main = fakeMain([request('j1')])
 

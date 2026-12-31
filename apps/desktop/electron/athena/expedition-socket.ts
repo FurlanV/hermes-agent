@@ -63,6 +63,7 @@ import type { AthenaClientConfig } from './client-config'
 import type { Expedition } from './expedition'
 import {
   type ExpeditionAgentSessions,
+  expeditionChatOf,
   expeditionSessionGate,
   type ExpeditionSocketCall
 } from './expedition-agent-session'
@@ -91,6 +92,8 @@ import { type HpcModelRoute, type HpcModelRouteState, profileGatewayUrl, routeMo
 import { HpcSocketServer, type HpcSocketTimings } from './hpc-socket'
 import type { HpcSocketErrorTexts, HpcSocketFiles, HpcSocketOp, HpcSocketRequest } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
+import { projectAnswer } from './project-rule-types'
+import { projectRules, type ProjectRules } from './project-rules'
 
 /** The Expedition socket's files: `expedition-socket.json` and `expedition.sock`, and the stem of the others. */
 export const EXPEDITION_SOCKET_FILES: HpcSocketFiles = Object.freeze({
@@ -133,6 +136,13 @@ export interface ExpeditionSocketOp extends HpcSocketOp {
    * runs. It is then given the session (`call.session`). An operation that declares none needs no session.
    */
   session?: ExpeditionSessionNeed
+  /**
+   * It writes to the workbench, or may (`args` say): in a chat of an Athena project whose level does not let Athena do
+   * that it answers `project_level` before anything else is looked at (F39 slice 05). The hook's question about such a
+   * call is answered the same, so no card is shown for it; where the project lets Athena ask, that question is answered
+   * `ask_project` in place of `go`, so each write has its card.
+   */
+  writes?: 'upload' | true
   /** The agent's tool it serves, as the plugin names it: what a refusal is recorded under. */
   tool: `expedition_${string}`
   run: (args: Record<string, unknown>, call: ExpeditionSocketCall) => Promise<Record<string, unknown>>
@@ -228,18 +238,18 @@ export function expeditionSocketOps(
     files_read: { ...files.read, level: 'read', session: 'read', tool: 'expedition_files' },
     // Slice 24: write a file into the project, where the session allows writing. Over a file that exists the
     // plugin's hook shows a card first, when `files_ask` says so; the card is not a boundary.
-    files_write: { ...files.write, level: 'full', session: 'write', tool: 'expedition_files' },
-    files_ask: { ...files.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_files' },
+    files_write: { ...files.write, level: 'full', session: 'write', tool: 'expedition_files', writes: true },
+    files_ask: { ...files.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_files', writes: true },
     // Slice 25: delete moves an item to the project's trash (a card first, the hook's), restore moves it back where
     // the trash recorded. No operation empties the trash: only the user does, from the window.
-    files_delete: { ...files.delete, level: 'full', session: 'write', tool: 'expedition_files' },
-    files_restore: { ...files.restore, level: 'full', session: 'write', tool: 'expedition_files' },
+    files_delete: { ...files.delete, level: 'full', session: 'write', tool: 'expedition_files', writes: true },
+    files_restore: { ...files.restore, level: 'full', session: 'write', tool: 'expedition_files', writes: true },
     // Slice 27: copy one file up or down, up to 100 MB, where the session allows writing. Over a file that exists the
     // plugin's hook shows a card first, when `transfer_ask` says so; the card is not a boundary.
     ...(transfer
       ? {
-          transfer: { ...transfer.transfer, level: 'full', session: 'write', tool: 'expedition_transfer' },
-          transfer_ask: { ...transfer.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_transfer' }
+          transfer: { ...transfer.transfer, level: 'full', session: 'write', tool: 'expedition_transfer', writes: 'upload' },
+          transfer_ask: { ...transfer.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_transfer', writes: 'upload' }
         }
       : {}),
     // Slice 28: a project's jobs and runs, one job, or one run with its failure reason; Athena's jobs marked. Level
@@ -257,7 +267,7 @@ export function expeditionSocketOps(
     // Slice 30: propose a new job and its first run; only the user's Submit in the Athena window creates it. Level
     // `full`, in a project the session lets the agent write.
     ...(options.submits
-      ? { submit: { ...forgetting(options.submits.op()), level: 'full', session: 'write', tool: 'expedition_submit' } }
+      ? { submit: { ...forgetting(options.submits.op()), level: 'full', session: 'write', tool: 'expedition_submit', writes: true } }
       : {}),
     // Slice 34: stop one of the user's runs, confirmed on the workbench; a run of a job Athena created goes with no
     // card, any other after the plugin's hook's card, when `cancel_ask` says so. Level `full`; no session, as
@@ -283,6 +293,39 @@ export const EXPEDITION_FORGET_CHAT_OP = 'forget_chat'
  */
 export function expeditionRouteModel(route: HpcModelRoute | null, state: HpcModelRouteState): null | string {
   return routeModelOf(route, state, expeditionConfig(state.snapshot)?.allowedModels ?? [])
+}
+
+/**
+ * An operation that writes to the workbench, behind the level of the chat's Athena project (F39 slice 05). Where the
+ * project does not let Athena write there it answers `project_level` with the project's name, and nothing is done. Where
+ * Athena asks first, the hook's question is answered `ask_project` when there was no reason of its own to ask; a delete
+ * of nothing stays `go`. The hook asks about a restore too, for this alone. In a chat of no project the operation is as it
+ * was.
+ */
+export function expeditionProjectGate(op: ExpeditionSocketOp, rules: Pick<ProjectRules, 'forChat'>): ExpeditionSocketOp {
+  if (!op.writes) {
+    return op
+  }
+
+  return {
+    ...op,
+    run: async (args, call) => {
+      const rule = args.direction === 'download' && op.writes === 'upload' ? null : rules.forChat(expeditionChatOf(args))
+      const answer = rule ? projectAnswer(rule.level, 'expedition') : 'own'
+      const project = rule?.project?.name ?? ''
+
+      if (answer === 'never') {
+        return { project, status: 'project_level' }
+      }
+
+      // Nothing but the project's level makes a restore ask: it never writes over anything.
+      const result = op.ask && args.action === 'restore' ? { status: 'go' } : await op.run(args, call)
+
+      return op.ask && answer === 'asks' && result.status === 'go' && args.action !== 'delete'
+        ? { project, status: 'ask_project' }
+        : result
+    }
+  }
 }
 
 export interface InstallExpeditionSocketOptions {
@@ -372,10 +415,16 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
   }
 
   // Slice 21: what works in a project runs only with the chat's accepted session, and only what its permission allows.
+  // F39 slice 05: and before that, only what the level of the chat's Athena project allows.
+  const rules = projectRules(options)
+
   const ops: ExpeditionSocketOps = Object.fromEntries(
     Object.entries(declared).map(([name, op]) => [
       name,
-      op.session ? { ...op, ...expeditionSessionGate(op, op.session, options.sessions ?? null) } : op
+      expeditionProjectGate(
+        op.session ? { ...op, ...expeditionSessionGate(op, op.session, options.sessions ?? null) } : op,
+        rules
+      )
     ])
   )
 

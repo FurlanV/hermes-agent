@@ -5,7 +5,7 @@ import { $hpcJobsView, type HpcJobsView } from '../managed/hpc-jobs-view'
 
 import { moveOf, onBoard, running } from './board-fixture'
 import { actionOf, jobWords, moveWords, noteOf, timeUsed, whenWords, whoWords } from './board-words'
-import { noFix, outOfMemory, question, toCheck } from './work-fixture'
+import { asksToMove, noFix, outOfMemory, proposed, question, toCheck } from './work-fixture'
 
 /** Nothing was read of the queue yet. */
 const UNREAD = $hpcJobsView.get()
@@ -47,6 +47,12 @@ describe('a ticket', () => {
 
   test('names one thing to do for what it asks', () => {
     expect([question(), outOfMemory(), noFix(), toCheck()].map(actionOf)).toEqual(['Decide', 'Choose a fix', 'Open', 'Review'])
+  })
+
+  test('says of a job Athena only suggests that nothing stopped', () => {
+    expect(actionOf(proposed())).toBe('Decide')
+    expect(noteOf(proposed(), UNREAD, NOW)).toBe('Athena would start this job.')
+    expect(noteOf(asksToMove(), UNREAD, NOW)).toMatch(/^Reached its time limit/)
   })
 
   test('says who does it, and where', () => {

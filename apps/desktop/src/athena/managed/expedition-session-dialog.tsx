@@ -56,6 +56,7 @@ import {
   type ExpeditionSessionRequest
 } from './expedition-session'
 import { HpcCallout, HpcFieldGroup, HpcFieldRow } from './hpc-field'
+import { SessionProjectNote } from './session-project-note'
 
 export const EXPEDITION_SESSION_DIALOG = {
   accept: 'Accept',
@@ -250,6 +251,7 @@ function SessionFrame({
   failed,
   intro,
   note,
+  request,
   waiting
 }: {
   body: ReactNode
@@ -257,6 +259,7 @@ function SessionFrame({
   failed: boolean
   intro: string
   note?: string
+  request: ExpeditionSessionRequest
   waiting: number
 }) {
   return (
@@ -266,6 +269,7 @@ function SessionFrame({
         <DialogDescription className="text-body text-(--ui-text-secondary)">
           {intro}
           {note ? <span className="block text-(--ui-text-tertiary)">{note}</span> : null}
+          <SessionProjectNote request={request} testId="athena-expedition-session-project" />
         </DialogDescription>
       </DialogHeader>
       <div
@@ -359,6 +363,7 @@ function SameAsLast({
         }
         failed={failed}
         intro={EXPEDITION_SESSION_DIALOG.sameIntro}
+        request={request}
         waiting={waiting}
       />
     </div>
@@ -582,6 +587,7 @@ function SessionForm({ request, waiting }: { request: ExpeditionSessionRequest; 
         failed={failed}
         intro={EXPEDITION_SESSION_DIALOG.intro}
         note={EXPEDITION_SESSION_DIALOG.introNote}
+        request={request}
         waiting={waiting}
       />
     </form>

@@ -105,6 +105,8 @@ export interface HpcShellRun {
   nice: boolean
   /** Aborts when whoever asked for the command left: the waiting stops, the command goes on. */
   signal: AbortSignal
+  /** Whether Slurm is off for the command: the agent's own, in a chat of a project (F39 slice 05, hpc-slurm-off.ts). */
+  slurmOff?: boolean
   start: HpcShellStart
   /** How long to wait for the command to end before answering `running`. */
   waitMs: number
@@ -311,6 +313,7 @@ export class HpcShell {
       folder: run.start.folder,
       key: run.key,
       nice: run.nice,
+      slurmOff: run.slurmOff,
       token
     })
 

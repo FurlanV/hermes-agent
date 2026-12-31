@@ -46,6 +46,7 @@ export const TICKET_TEXT = {
   lastNotSubmitted: 'The last run was not submitted. You can submit it again.',
   logTitle: (job: null | string) => (job ? `Log of job ${job}` : 'Log of the job'),
   lookingForJobs: 'Looking for your jobs…',
+  moveTicket: 'Move the ticket',
   memory: 'Memory per node',
   memoryHint: 'Such as 16G or 500M.',
   nextRun: 'Next run',
@@ -59,6 +60,10 @@ export const TICKET_TEXT = {
   openChat: 'Open the chat',
   openHpc: 'Open the HPC page',
   partition: 'Slurm partition',
+  proposed: 'Proposed job',
+  proposedHint:
+    'Athena would start this job. When it asked, this project was set to “Only suggests”, so nothing was submitted. You can submit it here.',
+  proposedLegend: 'What Athena proposes',
   queued: 'The job waits in the queue.',
   reads: 'Reads',
   readsHint: 'It can read every file your account can.',
@@ -72,6 +77,7 @@ export const TICKET_TEXT = {
   submittedOnly: 'Submitted.',
   submitting: 'Submitting…',
   then: 'When the job ends, the ticket moves back to Needs you. If it fails again, Athena stops and asks.',
+  thenAsks: 'When the job ends, Athena asks you whether to move the ticket.',
   thisRun: 'This run',
   time: 'Time limit',
   timeHint: 'Such as 8:00:00, for 8 hours.',
@@ -91,6 +97,8 @@ export const TICKET_TEXT = {
 export const NEEDS_YOU_TEXT = {
   check: 'Check the result',
   decide: 'Decide',
+  move: 'Answer',
+  start: 'Look at the job',
   label: (action: string, title: string) => `${action}: ${title}`,
   minutes: (count: number) => `${count} min`,
   see: 'See what happened',
@@ -172,6 +180,10 @@ export function ticketState(item: WorkItem): { look: JobLook | null; text: strin
 
   if (isUnsettledRun(run)) {
     return { look: 'waiting', text: unsettledWords(run) }
+  }
+
+  if (!run && item.ask?.kind === 'move') {
+    return { look: 'waiting', text: `${text}, the job ended` }
   }
 
   switch (item.status) {

@@ -78,7 +78,8 @@ export interface WorkUndo {
 
 export interface WorkAsk {
   id: string
-  kind: 'check' | 'decide' | 'fix' | 'foreign_job' | 'review'
+  /** `start`: whether to start a job Athena proposed. `move`: whether the ticket moves now that its job ended. */
+  kind: 'check' | 'decide' | 'fix' | 'foreign_job' | 'move' | 'review' | 'start'
   minutes: null | number
   options: readonly { id: string; label: string }[]
   question: string
@@ -157,6 +158,8 @@ export interface WorkItem {
   /** The ticket a suggestion says the same as. */
   overlaps: null | WorkOther
   project_id: string
+  /** The job Athena would start here and may not (slice 05), while the ticket asks about it. Its values are the fix's. */
+  proposal: { folder: null | string; script: string; token: string } | null
   quotes: readonly WorkQuote[]
   /** Why it is decided against, or for later. */
   reason: null | string
@@ -271,3 +274,19 @@ export const activeRun = (item: WorkItem): null | WorkRun => item.runs.find(isAc
 /** The last job that ended: the one "What happened" is about and a fix repeats. One whose start was undone is not. */
 export const endedRun = (item: WorkItem): null | WorkRun =>
   item.runs.find(run => run.state === 'ended' && run.used) ?? null
+
+/** The job Athena proposes (slice 05), as the run its Submit starts from; null when the ticket asks no such thing. */
+export const proposedRun = (item: WorkItem): null | WorkRun =>
+  item.proposal && {
+    asked_for: item.fixes[0]?.values ?? {},
+    end_state: null,
+    ended_at: null,
+    job_id: null,
+    place: 'hpc',
+    previous: null,
+    slice_id: null,
+    state: 'not_submitted',
+    submitted_at: null,
+    token: item.proposal.token,
+    used: true
+  }

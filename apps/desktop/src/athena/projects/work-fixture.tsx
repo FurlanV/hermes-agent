@@ -19,6 +19,12 @@ import { $routeRequest } from '@/store/recovery-requests'
 import { $gatewayState } from '@/store/session'
 
 import type {
+  ProjectFolderJobsResult,
+  ProjectLevelResult,
+  ProjectLevelView,
+  ProjectRulesApi
+} from '../../../electron/athena/project-rule-types'
+import type {
   AthenaProjectsApi,
   ProjectRunCancelResult,
   ProjectRunCandidatesResult,
@@ -36,6 +42,7 @@ import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
 
 import { $lastPage } from './address'
 import { $dayTime } from './day-head'
+import { $projectLevels } from './level'
 import { $projectBoards, $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
 import { $inboxOpened, $openQuestions, $summaryError, $workSummary, type WorkSummary } from './summary'
 import { forgetVisits } from './visit'
@@ -46,6 +53,7 @@ export const PROJECT_NAME = 'Cohort study'
 export const RUN_FOLDER = '/hpf/projects/lab/cohort'
 export const NEW_TOKEN = 'ffff000000000001'
 export const UNSETTLED_TOKEN = 'ffff000000000002'
+export const PROPOSAL_TOKEN = 'ffff000000000003'
 const PATH = '/Users/someone/Documents/Athena/Cohort study'
 
 const values = (over: ProjectRunValues = {}): ProjectRunValues => ({
@@ -98,6 +106,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   origin: 'job',
   overlaps: null,
   project_id: PROJECT,
+  proposal: null,
   quotes: [],
   reason: null,
   ref: null,
@@ -245,9 +254,49 @@ export const lastRun = (state: 'intended' | 'not_submitted' | 'unknown'): WorkIt
 
 const folder = { created_at: 1, location: '~/Documents/Athena', path: PATH, project_id: PROJECT }
 
+/** A job that Athena proposes and may not start (slice 05), on a ticket of its own. */
+export const proposed = (over: Partial<WorkItem> = {}): WorkItem =>
+  ticket({
+    ask: {
+      id: 'a_start',
+      kind: 'start',
+      minutes: null,
+      options: [
+        { id: 'start', label: 'Start this job' },
+        { id: 'done', label: 'Close without starting it' }
+      ],
+      question: 'Start fit.sh?',
+      state: 'open'
+    },
+    fixes: [{ id: 'start', text: 'Fits the model of the first batch.', title: 'Start this job', values: values({ time: '06:00:00' }) }],
+    id: 'w_proposed',
+    proposal: { folder: RUN_FOLDER, script: `${RUN_FOLDER}/fit.sh`, token: PROPOSAL_TOKEN },
+    title: 'fit.sh',
+    ...over
+  })
+
+/** A ticket whose job ended where Athena only suggests: it asks whether the ticket moves (slice 05). */
+export const asksToMove = (): WorkItem => ({
+  ...working(),
+  ask: {
+    id: 'a_move',
+    kind: 'move',
+    minutes: null,
+    options: [
+      { id: 'move', label: 'Move to Needs you' },
+      { id: 'stay', label: 'Leave it in Working' }
+    ],
+    question: 'The job ended. Move this ticket to Needs you?',
+    state: 'open'
+  },
+  runs: [run({ end_state: 'COMPLETED', job_id: '4104', token: '0000000000000004' })]
+})
+
 export interface FakeAthena {
   /** The projects that are archived, by their ids. */
   archived: Set<string>
+  /** The jobs in the project's folders on the HPC. */
+  inFolders: ProjectFolderJobsResult
   /** The tickets, as the plugin has them now. */
   items: WorkItem[]
   /** What main has beside the tickets' runs, or says more of one of them, by its token. */
@@ -256,7 +305,11 @@ export interface FakeAthena {
   mainChanged: () => void
   /** What changed since the user was there, as the plugin says it. */
   news: string[]
-  projects: {
+  /** What main says of the project's level; `refuses` instead of it. */
+  level: ProjectLevelView & { refuses?: Exclude<ProjectLevelResult, { status: 'ok' }> }
+  /** The level changed elsewhere: in another window, or by an admin. */
+  levelChanged: () => void
+  projects: { [Call in keyof ProjectRulesApi]: Mock<ProjectRulesApi[Call]> } & {
     cancel: Mock<(run: { token: string }) => Promise<ProjectRunCancelResult>>
     candidates: Mock<(run: { token: string }) => Promise<ProjectRunCandidatesResult>>
     log: Mock<(run: { token: string }) => Promise<ProjectRunLogResult>>
@@ -290,7 +343,7 @@ export const question = (over: Partial<WorkItem> = {}): WorkItem =>
   })
 
 const TIMES = [30, 120, 480]
-const MINUTES: Readonly<Record<string, number>> = { check: 10, decide: 5, fix: 2, task: 45 }
+const MINUTES: Readonly<Record<string, number>> = { check: 10, decide: 5, fix: 2, move: 1, start: 5, task: 45 }
 
 /** The plugin's list, in the order of the tickets. Its rules are tested in the plugin (order.py). */
 function rowsOf(items: readonly WorkItem[], opened: number): DayRow[] {
@@ -299,8 +352,9 @@ function rowsOf(items: readonly WorkItem[], opened: number): DayRow[] {
   return items.flatMap(({ ask, doer, id, kind: sort, minutes, status, unblocks, undo }) => {
     const answered = Boolean(undo && undo.at >= opened)
     const kind = ask?.kind ?? (doer === 'user' ? 'task' : 'decide')
+    const waits = status === 'needs_you' || kind === 'move'
 
-    if (sort === 'suggestion' || (status !== 'needs_you' && !answered && doer !== 'user')) {
+    if (sort === 'suggestion' || (!waits && !answered && doer !== 'user')) {
       return []
     }
 
@@ -343,7 +397,9 @@ export const undoOf = (over: Partial<WorkUndo>): WorkUndo => ({
 const summaryOf = (items: readonly WorkItem[]): WorkSummary[] =>
   [...new Set(items.map(({ project_id }) => project_id))].map(project => ({
     active_at: null,
-    needs_you: items.filter(({ project_id, status }) => project_id === project && status === 'needs_you').length,
+    needs_you: items.filter(
+      ({ ask, project_id, status }) => project_id === project && (status === 'needs_you' || ask?.kind === 'move')
+    ).length,
     project_id: project,
     queued: {},
     running: {}
@@ -385,20 +441,38 @@ export function fakeAthena(
         : item
     })
 
+  const levelListeners = new Set<() => void>()
+
+  const level = (): ProjectLevelResult => {
+    const { refuses, ...view } = fake.level
+
+    return refuses ?? { status: 'ok', ...view }
+  }
+
   const fake: FakeAthena = {
     archived: new Set(),
+    inFolders: { jobs: [], status: 'ok' },
     items,
     kept: [],
+    level: { level: 'asks', off: { small: 'not_yet' } },
+    levelChanged: () => levelListeners.forEach(listener => listener()),
     mainChanged: () => listeners.forEach(listener => listener()),
     news: [],
     projects: {
       cancel: vi.fn(async () => ({ status: 'cancelled' as const })),
       candidates: vi.fn(async () => ({ jobs: [], status: 'ok' as const })),
+      folderJobs: vi.fn(async () => fake.inFolders),
+      level: vi.fn(async () => level()),
       log: vi.fn(async () => ({ status: 'ok' as const, text: 'the end of the log', truncated: false })),
       onChanged: vi.fn(listener => {
         listeners.add(listener)
 
         return () => void listeners.delete(listener)
+      }),
+      onLevelChanged: vi.fn(listener => {
+        levelListeners.add(listener)
+
+        return () => void levelListeners.delete(listener)
       }),
       runs: vi.fn(async () => {
         const kept = new Map(fake.kept.map(run => [run.token, run]))
@@ -414,6 +488,19 @@ export function fakeAthena(
         )
 
         return [...fake.kept.filter(({ token }) => !runs.some(run => run.token === token)), ...runs] as never
+      }),
+      setLevel: vi.fn(async choice => {
+        const why = fake.level.off[choice.level]
+
+        if (why) {
+          return { status: 'off' as const, why }
+        }
+
+        if (!fake.level.refuses) {
+          fake.level = { ...fake.level, level: choice.level }
+        }
+
+        return level()
       }),
       settle: vi.fn(async answer => {
         const jobId = 'jobId' in answer ? answer.jobId : null
@@ -439,6 +526,7 @@ export function fakeAthena(
                 ...item,
                 ask: null,
                 fixes: [],
+                proposal: null,
                 rev: item.rev + 1,
                 runs: [
                   run({
@@ -515,6 +603,9 @@ export function fakeAthena(
           return next
         }
 
+        case 'plugin.athena_projects.location.list':
+          return { locations: [], project_id: params?.project_id }
+
         case 'plugin.athena_projects.visit':
           return { now: 1, seen_at: null }
         case 'plugin.athena_projects.work.summary': {
@@ -589,6 +680,7 @@ export function setUpProject(): () => void {
 
   return () => {
     connection.set(noConnection)
+    $projectLevels.set({})
     $projectRuns.set(new Map())
     $projectBoards.set({})
     $projectDays.set({})

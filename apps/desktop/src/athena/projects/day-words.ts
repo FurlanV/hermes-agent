@@ -29,6 +29,7 @@ export const DAY_TEXT = {
   sending: 'Submitting…',
   /** After a button's words: the script is another one than the last run's, and main said so. */
   withChanged: ', with the changed script',
+  started: 'Decided: start the job',
   takeLonger: (count: number) => (count === 1 ? 'One more takes longer.' : `${count} more take longer.`),
   tryAgain: 'Try again',
   you: 'You'
@@ -181,7 +182,8 @@ export function decidedWords(item: WorkItem, undo: WorkUndo): string {
   if (run && undo.job) {
     const previous = item.runs.find(({ token }) => token === run.previous) ?? null
 
-    return `Decided: ${asSaid(rerunLabel({ asked_for: run.asked_for, previous }))}`
+    // A job with none before it is one Athena proposed (slice 05).
+    return previous ? `Decided: ${asSaid(rerunLabel({ asked_for: run.asked_for, previous }))}` : DAY_TEXT.started
   }
 
   return undo.label ? `Decided: ${undo.label}` : (SORTED[undo.kind] ?? MOVED[undo.to] ?? 'Changed by you')

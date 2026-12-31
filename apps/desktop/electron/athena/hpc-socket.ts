@@ -81,7 +81,11 @@ import { hpcTransferOp } from './hpc-transfer'
 import { hpcViewChannel, hpcViewOn, installAthenaHpcView } from './hpc-view'
 import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 import { onMainPoliciesChanged } from './main-policy'
+import { installProjectFolderJobs } from './project-folder-jobs'
 import { installHpcLocationCheck } from './project-locations'
+import { projectProposer } from './project-proposals'
+import { projectRules } from './project-rules'
+import { installAthenaProjectRules } from './project-rules-ipc'
 import { type RunStop, runStopFromEnv } from './project-run-dev'
 import { installAthenaProjectRuns, type ProjectRunTimings } from './project-runs'
 
@@ -648,6 +652,16 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // job proposal asks, while row F23 is on.
   const tiers = new HpcTierReader({ on: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null) })
 
+  // How far Athena may go in a chat's project, and which project that is (F39 slice 05): main's own answer to both.
+  const rules = projectRules(options)
+
+  const level = installAthenaProjectRules({
+    allWindows: options.allWindows,
+    clientConfig: options.clientConfig,
+    ipcMain: options.ipcMain,
+    rules
+  })
+
   // The sessions the user accepts for the agent (slice 19): proposed over the socket, accepted only in a window.
   const sessions = installAthenaHpcAgentSessions({
     allWindows: options.allWindows,
@@ -673,6 +687,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
 
       return refusal !== null
     },
+    rules,
     shell,
     timings: options.sessionTimings
   })
@@ -688,6 +703,16 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     deniedPaths,
     ipcMain: options.ipcMain,
     log: options.log,
+    rules: {
+      forbids: (chat, action) => rules.forbids(chat, action),
+      forChat: chat => rules.forChat(chat),
+      propose: projectProposer({
+        athenaDir: options.athenaDir,
+        log: options.log,
+        projectOf: chat => rules.forChat(chat)?.project?.id ?? null,
+        told: () => runs.proposed()
+      })
+    },
     // Every job is in the record of the projects' runs too, while row F39 is on (project-runs.ts), and is written down
     // there before it reaches the cluster.
     runs: {
@@ -790,6 +815,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     deniedPaths,
     ipcMain: options.ipcMain
   })
+  installProjectFolderJobs(options)
 
   // Each time the connection is up (F39 slice 02): what became of a run whose answer was lost, and of the jobs that went
   // on while the laptop was closed. Nothing is asked while row F39 is off, or without the row the socket is behind.
@@ -899,7 +925,9 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
           // `chmod`, `chown` and `setfacl` are refused outside the write folders of the chat's session (slice 22).
           writeFolders
         }),
-        sessions
+        sessions,
+        // F39 slice 05: a script that calls `sbatch` fails in a chat of a project.
+        slurmOff: chat => rules.forChat(chat) !== null
       }),
       session: sessions.op(),
       // A job with the resources the user approved (slice 27).
@@ -987,6 +1015,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     unsubscribe()
     disconnect()
     runs.close()
+    level.close()
     unpause()
     server.stop()
     watch.stop()

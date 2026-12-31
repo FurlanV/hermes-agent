@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 
 import { afterOf, type ColumnId, COLUMNS, columnsOf, meaningOf, openTo, placeOf, weekStart } from './board-columns'
 import { boardTickets, onBoard, running } from './board-fixture'
-import { lastRun, noFix, outOfMemory, question, toCheck } from './work-fixture'
+import { asksToMove, lastRun, noFix, outOfMemory, proposed, question, toCheck } from './work-fixture'
 import type { WorkItem } from './work-types'
 
 const ids = (columns: Readonly<Record<ColumnId, readonly WorkItem[]>>) =>
@@ -86,6 +86,8 @@ describe('what a move means', () => {
     ['one whose job stopped, with none', noFix(), 'working', 'reruns'],
     ['one put back with its fix', outOfMemory({ ask: null, status: 'todo' }), 'working', 'reruns'],
     ['a question', question(), 'working', 'asks'],
+    ['a job Athena would start', proposed(), 'working', 'asks'],
+    ['one that asks whether it moves, to Done', asksToMove(), 'done', 'goes'],
     ['a result to check', toCheck(), 'working', 'asks'],
     ['a stopped job to To do', outOfMemory(), 'todo', 'goes'],
     ['a running job to To do', running(), 'todo', 'runs'],

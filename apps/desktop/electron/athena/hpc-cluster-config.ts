@@ -24,11 +24,15 @@
 // hpc-cluster.ts); the file tool refuses a path under one (hpc-files.ts); and a command whose text names one is
 // refused (hpc-deny-list.ts). An entry that is not a full path as the schema takes one is dropped. The bundled
 // default states none, so with no verified config nothing is denied.
+//
+// `hpc.max_project_level` (F39 slice 05) is the highest level a user can choose for a project (project-rules.ts), read
+// the same way. With none stated there is no such limit.
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import type { ClientConfigSnapshot } from './client-config-types'
 import { deniedPath, HPC_MAX_DENIED_PATHS } from './hpc-cluster-types'
 import { HPC_MAX_DENIED_COMMANDS, HPC_PROGRAM_NAME } from './hpc-deny-list'
+import { PROJECT_LEVELS, type ProjectLevel } from './project-rule-types'
 
 export interface HpcClusterLogin {
   host: string
@@ -92,6 +96,18 @@ export function hpcAskFirstCommands(snapshot: null | Pick<ClientConfigSnapshot, 
   const names = listed.filter((name): name is string => typeof name === 'string' && HPC_PROGRAM_NAME.test(name))
 
   return [...new Set(names)].slice(0, HPC_MAX_DENIED_COMMANDS)
+}
+
+/**
+ * The highest level an admin lets a project have (`hpc.max_project_level`). A value that is there and is no level counts
+ * as `suggests`: an admin meant to limit something.
+ */
+export function hpcMaxProjectLevel(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): ProjectLevel {
+  const stated = isRecord(snapshot?.config.hpc) ? snapshot.config.hpc.max_project_level : undefined
+
+  return stated === undefined || stated === null
+    ? 'small'
+    : (PROJECT_LEVELS.find(level => level === stated) ?? 'suggests')
 }
 
 // F26: which models may call the HPC tools. In a module of its own, with no imports, so the renderer can use it.

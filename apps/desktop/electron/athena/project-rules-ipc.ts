@@ -1,0 +1,62 @@
+// Athena's Project section (F39 slice 05): the channels of a project's level (project-rules.ts). They are row F39's: not
+// registered while it is off, and each call asks the row again and must come from the main frame of one of the app's own
+// windows. This is the only way a level is set.
+
+import type { BrowserWindow, IpcMain } from 'electron'
+
+import type { AthenaClientConfig } from './client-config'
+import { hpcWindowChannel } from './hpc-agent-session'
+import { onMainPoliciesChanged } from './main-policy'
+import { PROJECT_RULE_CHANNELS } from './project-rule-types'
+import type { ProjectRules } from './project-rules'
+import { PROJECTS_FEATURE } from './project-run-types'
+
+export interface InstallProjectRulesOptions {
+  allWindows: () => readonly Pick<BrowserWindow, 'isDestroyed' | 'webContents'>[]
+  clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
+  ipcMain: Pick<IpcMain, 'handle'>
+  rules: ProjectRules
+}
+
+export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, rules }: InstallProjectRulesOptions): {
+  close: () => void
+} {
+  const live = () => allWindows().filter(win => !win.isDestroyed() && !win.webContents.isDestroyed())
+  const guarded = hpcWindowChannel(clientConfig, live, PROJECTS_FEATURE)
+
+  const tell = () => {
+    if (rules.on()) {
+      for (const win of live()) {
+        // No level: the window asks for the project it shows.
+        win.webContents.send(PROJECT_RULE_CHANNELS.changed, null)
+      }
+    }
+  }
+
+  ipcMain.handle(
+    PROJECT_RULE_CHANNELS.read,
+    guarded(PROJECT_RULE_CHANNELS.read, payload => rules.view(payload))
+  )
+  ipcMain.handle(
+    PROJECT_RULE_CHANNELS.set,
+    guarded(PROJECT_RULE_CHANNELS.set, payload => {
+      const answer = rules.set(payload)
+
+      if (answer.status === 'ok') {
+        tell()
+      }
+
+      return answer
+    })
+  )
+
+  rules.tellMax()
+
+  return {
+    // The admin's highest level may have changed.
+    close: onMainPoliciesChanged(() => {
+      rules.tellMax()
+      tell()
+    })
+  }
+}

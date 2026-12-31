@@ -27,7 +27,7 @@ import { HPC_JOB_DIALOG, HPC_JOB_PROBLEMS } from '../managed/hpc-job-dialog'
 
 import { $projectRuns } from './store'
 import { asksForWords, TICKET_TEXT, worstCaseWords } from './words'
-import { jobValues, wireName, type WorkFix, type WorkRun } from './work-types'
+import { jobValues, wireName, type WorkFix, type WorkItem, type WorkRun } from './work-types'
 
 /** The values the user may change here. The others are the fix's. */
 const EDITABLE = ['memory', 'time', 'cpusPerTask'] as const satisfies readonly HpcJobField[]
@@ -50,12 +50,15 @@ function Row({ children, hint, label, mono }: { children: ReactNode; hint?: stri
   )
 }
 
+/** The script and the folder of a job that main has no run of: one that Athena proposes (slice 05). */
+type JobPlace = NonNullable<WorkItem['proposal']>
+
 /** What a job asks for and where it runs. `values` null: a number is not one the cluster takes. */
-export function RunRows({ run, values }: { run: WorkRun; values: HpcJobValues | null }) {
+export function RunRows({ job, run, values }: { job?: JobPlace; run: WorkRun; values: HpcJobValues | null }) {
   const { username } = useStore($hpcConnection)
   const runs = useStore($projectRuns)
   // A run has the script and the folder of the one it repeats.
-  const kept = runs.get(run.token) ?? runs.get(run.previous ?? '')
+  const kept = job ?? runs.get(run.token) ?? runs.get(run.previous ?? '')
   const { account, partition } = values ?? run.asked_for
 
   return (
@@ -143,15 +146,20 @@ const textsOf = (fix: WorkFix): Record<HpcJobField, string> => hpcJobTexts(jobVa
 export function NextRunForm({
   children,
   fixes,
+  job,
+  legend = TICKET_TEXT.ways(fixes.length),
   onSubmit,
   refusal,
   refused,
   run,
-  submitLabel = TICKET_TEXT.submit
+  submitLabel = TICKET_TEXT.submit,
+  then
 }: {
   /** Beside Submit. */
   children?: ReactNode
   fixes: readonly WorkFix[]
+  job?: JobPlace
+  legend?: string
   /** Hands the values to main; resolves when it answered. */
   onSubmit: (values: ProjectRunValues) => Promise<void>
   /** What main said of the last Submit. */
@@ -161,6 +169,8 @@ export function NextRunForm({
   /** The job that is repeated. */
   run: WorkRun
   submitLabel?: string
+  /** What happens after it. */
+  then: string
 }) {
   const [chosen, setChosen] = useState(fixes[0]!.id)
   const fix = fixes.find(({ id }) => id === chosen) ?? fixes[0]!
@@ -228,7 +238,7 @@ export function NextRunForm({
 
   return (
     <form className="grid min-w-0 gap-4" noValidate onSubmit={event => void submit(event)} ref={form}>
-      <Choices choices={fixes} chosen={fix.id} disabled={busy} legend={TICKET_TEXT.ways(fixes.length)} onChoose={choose} />
+      <Choices choices={fixes} chosen={fix.id} disabled={busy} legend={legend} onChoose={choose} />
       <div className="grid gap-x-4 gap-y-3 @min-[26rem]/run:grid-cols-3">
         {EDITABLE.map(field => (
           <HpcField
@@ -245,7 +255,7 @@ export function NextRunForm({
           />
         ))}
       </div>
-      <RunRows run={run} values={'values' in checked ? checked.values : null} />
+      <RunRows job={job} run={run} values={'values' in checked ? checked.values : null} />
       {refusal}
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={busy} ref={submitButton} type="submit">
@@ -253,7 +263,7 @@ export function NextRunForm({
         </Button>
         {children}
       </div>
-      <p className="text-label text-(--ui-text-tertiary)">{TICKET_TEXT.then}</p>
+      <p className="text-label text-(--ui-text-tertiary)">{then}</p>
     </form>
   )
 }

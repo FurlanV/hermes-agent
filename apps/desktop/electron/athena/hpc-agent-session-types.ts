@@ -18,6 +18,7 @@
 // is submitted (slice 27, hpc-job-types.ts).
 
 import { folderList, type HpcSettingsProblem, projectFolder, slurmName } from './hpc-cluster-types'
+import type { ChatProjectShown } from './project-rule-types'
 
 export const HPC_SESSION_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can accept a session. */
@@ -68,15 +69,13 @@ export type HpcSessionProblems = Partial<Record<HpcSessionField, HpcSessionProbl
 /** The longest environment setup, in bytes: a few lines of `module load` and an activation. */
 export const HPC_SESSION_MAX_SETUP_BYTES = 4096
 
-/** One proposed session waiting for the user in the Athena window. */
-export interface HpcSessionRequest {
+/**
+ * One proposed session waiting for the user in the Athena window. With row F39 on it names the project the chat is in,
+ * and Accept ties the session to that project (F39 slice 05).
+ */
+export interface HpcSessionRequest extends ChatProjectShown {
   /** Made by main for this request; an answer names it. */
   id: string
-  /**
-   * The project whose folder on the cluster the working directory was proposed from (F39 slice 04): the chat works in
-   * that project and named no folder. Only with row F39 on. It is shown, and permits nothing.
-   */
-  project?: string
   /**
    * Whether these are the values last accepted in this working directory, proposed again in a chat that has no
    * session yet (slice 20): the dialog then opens as one line, "Same as last time", with Use and Edit.

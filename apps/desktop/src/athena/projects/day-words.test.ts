@@ -15,7 +15,7 @@ import {
   untilWords,
   whyWords
 } from './day-words'
-import { outOfMemory, question, twoFixes, working } from './work-fixture'
+import { outOfMemory, PROPOSAL_TOKEN, question, twoFixes, working } from './work-fixture'
 
 const NOW = new Date(2027, 0, 8, 9, 0)
 const at = (day: number, hour: number, minute = 0) => new Date(2027, 0, day, hour, minute).getTime()
@@ -132,6 +132,9 @@ test('what the user did', () => {
   const [again, first] = working().runs
   const item = { ...working(), runs: [{ ...again!, asked_for: { ...again!.asked_for, memory: '128G' } }, { ...first!, asked_for: again!.asked_for }] }
   expect(decidedWords(item, { ...undo, job: 'waiting', kind: 'run', run: again!.token })).toBe('Decided: rerun with 128 GB')
+  // One with no job before it: Athena proposed it.
+  const only = { ...item, runs: [{ ...again!, previous: PROPOSAL_TOKEN }] }
+  expect(decidedWords(only, { ...undo, job: 'waiting', kind: 'run', run: again!.token })).toBe('Decided: start the job')
 })
 
 test('an undo says what it does about the job', () => {

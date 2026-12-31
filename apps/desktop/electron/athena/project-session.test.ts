@@ -1,6 +1,7 @@
 // F39 slice 04: a session proposed in a chat of a project, over the socket and the window's channels in main as they are
-// installed. The plugin gives the project's folder on the cluster and its name; the dialog names the project. The name
-// permits nothing: the session is still the user's to accept. With row F39 off it is not shown.
+// installed. The plugin gives the project's folder on the cluster and its name; the dialog names the project as main itself
+// knows it (slice 05), and says that the folder is the project's when the plugin named the same one. The name permits
+// nothing: the session is still the user's to accept. With row F39 off it is not shown.
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
@@ -11,6 +12,7 @@ import { installAthenaHpcSocket } from './hpc-socket'
 import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
+import { hermesPlaces } from './project-rules.test-helper'
 
 const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
 
@@ -40,6 +42,12 @@ async function start(row: 'off' | 'on') {
 
   closers.push(() => h.close())
   h.setUp()
+
+  const at = hermesPlaces(h.athenaDir)
+
+  at.project('p_1', 'Pilot study', [at.folder('pilot')])
+  at.chat('chat-1', at.folder('pilot'))
+  at.chat('chat-2', at.folder('other'))
 
   const config = {
     ...bundled,
@@ -76,7 +84,7 @@ test.skipIf(process.platform === 'win32')('the dialog names the project, and not
   const asked = propose({ project: '  Pilot study ', working_directory: `${h.project}/pilot` })
   const shown = await waitForRequest(window)
 
-  expect(shown).toMatchObject({ project: 'Pilot study', values: { workingDirectory: `${h.project}/pilot`, writeFolders: [] } })
+  expect(shown).toMatchObject({ project: 'Pilot study', projectFolder: true, values: { workingDirectory: `${h.project}/pilot`, writeFolders: [] } })
   window.answer({ action: 'cancel', id: shown.id })
 
   const result = (await asked).result?.result as Record<string, unknown>
@@ -85,7 +93,8 @@ test.skipIf(process.platform === 'win32')('the dialog names the project, and not
   expect((await propose({ project: 7 })).result).toMatchObject({ error: 'bad_request', ok: false })
   expect((await propose({ project: 'x'.repeat(300) })).result).toMatchObject({ error: 'bad_request', ok: false })
 
-  const plain = propose({})
+  // In a chat of no project the name is nothing.
+  const plain = propose({ chat: 'chat-2', project: 'Pilot study' })
 
   expect(await waitForRequest(window)).not.toHaveProperty('project')
   window.answer({ action: 'cancel', id: (await waitForRequest(window)).id })

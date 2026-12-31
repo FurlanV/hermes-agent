@@ -115,8 +115,10 @@ const Failure = ({ children }: { children: string }) => (
   </p>
 )
 
-function DecideRow({ failure, item, onAnswering, onOpen, row }: TicketRowProps) {
+/** `about`: the question does not say which ticket it is of. */
+function DecideRow({ about = false, failure, item, onAnswering, onOpen, row }: TicketRowProps & { about?: boolean }) {
   const { ask } = item
+  const question = ask?.question ?? item.title
 
   const answer = async (id: string, label: string) => {
     onAnswering({ failure: null, words: `Decided: ${label}` })
@@ -132,7 +134,11 @@ function DecideRow({ failure, item, onAnswering, onOpen, row }: TicketRowProps) 
   }
 
   return (
-    <OpenRow row={row} title={ask?.question ?? item.title} words={[whyWords(row.why, item.unblocks)]}>
+    <OpenRow
+      row={row}
+      title={about ? item.title : question}
+      words={[about ? question : null, whyWords(row.why, item.unblocks)]}
+    >
       {ask?.options.map(({ id, label }) => (
         <Button key={id} onClick={() => void answer(id, label)} size="sm" type="button" variant="outline">
           {label}
@@ -221,6 +227,19 @@ function FixRow({ item: now, onAnswering, onOpen, row }: TicketRowProps) {
   )
 }
 
+/** A job Athena proposes (slice 05): what it asks for is on its ticket, with the Submit. */
+function StartRow({ item, onOpen, row }: TicketRowProps) {
+  return (
+    <OpenRow
+      row={row}
+      title={item.ask?.question ?? item.title}
+      words={[item.fixes[0]?.text, whyWords(row.why, item.unblocks)]}
+    >
+      <OpenTicket item={item} label={NEEDS_YOU_TEXT.start} onOpen={onOpen} />
+    </OpenRow>
+  )
+}
+
 function CheckRow({ item, onOpen, row }: TicketRowProps) {
   return (
     <OpenRow
@@ -271,6 +290,8 @@ const ROWS: Readonly<Record<string, (props: RowProps) => ReactNode>> = {
   check: ofTicket(CheckRow),
   decide: ofTicket(DecideRow),
   fix: ofTicket(FixRow),
+  move: ofTicket(props => <DecideRow {...props} about />),
+  start: ofTicket(StartRow),
   suggestions: SuggestionsRow
 }
 

@@ -19,6 +19,7 @@ import { HPC_JOB_OUTPUT_FAILURES } from '../managed/hpc-jobs-section'
 import { TICKET_TEXT } from './words'
 import {
   asked,
+  asksToMove,
   connectionIs,
   type FakeAthena,
   fakeAthena,
@@ -26,6 +27,8 @@ import {
   outOfMemory,
   PROJECT,
   PROJECT_NAME,
+  PROPOSAL_TOKEN,
+  proposed,
   refusedBy,
   renderProject,
   RUN_FOLDER,
@@ -307,6 +310,68 @@ describe('the next run', () => {
     expect(asked(fake, 'ask.answer')).toMatchObject([{ answer: 'done', ask_id: 'a_none', rev: 1 }])
     await waitFor(() => expect(state().textContent).toContain('Done'))
   })
+})
+
+// F39 slice 05: where Athena only suggests, a job it would start is a ticket, and the user starts it.
+describe('a job that Athena proposes', () => {
+  test('is shown with its script and what it asks for, and says that nothing was submitted', async () => {
+    await open(proposed())
+
+    expect(screen.getByRole('heading', { name: TICKET_TEXT.proposed })).toBeTruthy()
+    expect(screen.getByText(TICKET_TEXT.proposedHint)).toBeTruthy()
+    expect(screen.getByRole('group', { name: TICKET_TEXT.proposedLegend })).toBeTruthy()
+    expect(facts()).toMatchObject({
+      'Asks for': '1 GB, 4 CPUs, no GPU',
+      'Job script': `${RUN_FOLDER}/fit.sh`,
+      'Runs from': RUN_FOLDER,
+      'Worst case': '6 hours, 24 CPU hours'
+    })
+  })
+
+  test('starts with the user’s own Submit, by the token of the proposal, with the numbers the page showed', async () => {
+    const fake = await open(proposed())
+    type(TICKET_TEXT.memory, '4G')
+    await press(TICKET_TEXT.submit)
+
+    expect(fake.projects.submit).toHaveBeenCalledExactlyOnceWith({
+      item: 'w_proposed',
+      previous: PROPOSAL_TOKEN,
+      project: PROJECT,
+      values: expect.objectContaining({ memory: '4G', time: '06:00:00' })
+    })
+    await waitFor(() => expect(said().textContent).toBe('Submitted. The ticket moved to Working.'))
+  })
+
+  test('is closed without starting it', async () => {
+    const fake = await open(proposed())
+    await press('Close without starting it')
+
+    expect(asked(fake, 'ask.answer')).toMatchObject([{ answer: 'done', ask_id: 'a_start', rev: 1 }])
+    expect(fake.projects.submit).not.toHaveBeenCalled()
+  })
+})
+
+test('where Athena only suggests, the ticket of a job that ended asks whether it moves', async () => {
+  const fake = await open(asksToMove())
+
+  expect(state().textContent).toContain('Working, the job ended')
+  expect(screen.getByRole('heading', { name: TICKET_TEXT.moveTicket })).toBeTruthy()
+  expect(button('Leave it in Working')).toBeTruthy()
+  await press('Move to Needs you')
+  expect(asked(fake, 'ask.answer')).toMatchObject([{ answer: 'move', ask_id: 'a_move', rev: 1 }])
+})
+
+test('what the ticket says will happen after the job is what the level makes of it', async () => {
+  await open(outOfMemory())
+  expect(screen.getByText(TICKET_TEXT.then)).toBeTruthy()
+  cleanup()
+
+  const fake = fakeAthena(activeGateway, [outOfMemory()])
+  fake.level = { level: 'suggests', off: {} }
+  renderProject('w_memory')
+  expect(await screen.findByText(TICKET_TEXT.thenAsks)).toBeTruthy()
+  expect(screen.queryByText(TICKET_TEXT.then)).toBeNull()
+  await settle()
 })
 
 describe('after Submit', () => {

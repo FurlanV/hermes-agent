@@ -36,6 +36,7 @@ import {
   hpcSessionSummaryRows
 } from './hpc-session-dialog'
 import { LUNA, managedSnapshot } from './managed-models-fixture'
+import { SESSION_PROJECT } from './session-project-note'
 
 const FOLDER = '/hpf/largeprojects/tcagstor/users/researcher1'
 
@@ -572,16 +573,33 @@ describe('the HPC session dialog, same as last time', () => {
   })
 })
 
-// F39 slice 04: main names the project the working directory was taken from, only with row F39 on.
+// F39 slices 04 and 05: main names the project the chat is in, only with row F39 on.
 test.each([false, true])('a session of a project names it (same as last time: %s)', async same => {
   const main = fakeMain([{ ...request('r1', {}, same), project: 'Cohort study' }])
 
   open(main)
   await shown()
-  expect(screen.getByTestId('athena-hpc-session-project').textContent).toBe(HPC_SESSION_DIALOG.project('Cohort study'))
+  expect(screen.getByTestId('athena-hpc-session-project').textContent).toBe(SESSION_PROJECT.is('Cohort study'))
 
   act(() => main.push([request('r2', {}, same)]))
   expect(screen.queryByTestId('athena-hpc-session-project')).toBeNull()
+})
+
+test('a session of a project says what else main knows of it', async () => {
+  const main = fakeMain([{ ...request('r1'), project: 'Cohort study', projectBefore: 'Old study', projectFolder: true }])
+  const said = () => screen.getByTestId('athena-hpc-session-project').textContent
+
+  open(main)
+  await shown()
+  expect(said()).toBe(
+    [SESSION_PROJECT.is('Cohort study'), SESSION_PROJECT.folder, SESSION_PROJECT.before('Old study')].join(' ')
+  )
+
+  // The chat left its project; and one whose project main could not find out.
+  act(() => main.push([{ ...request('r2'), projectBefore: 'Old study' }]))
+  expect(said()).toBe(SESSION_PROJECT.before('Old study'))
+  act(() => main.push([{ ...request('r3'), projectUnknown: true }]))
+  expect(said()).toBe(SESSION_PROJECT.unknown)
 })
 
 describe('the HPC session dialog: how it reads', () => {

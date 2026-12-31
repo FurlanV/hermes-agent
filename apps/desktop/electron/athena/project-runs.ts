@@ -91,6 +91,7 @@ import { statusOf } from './hpc-status'
 import { hpcViewJobCancel, type HpcViewJobOptions, hpcViewJobOutput } from './hpc-view-job'
 import { onMainPoliciesChanged } from './main-policy'
 import { policyRefusalMessage } from './policy-seams'
+import { proposedRun } from './project-proposals'
 import { findLostRuns, type LostRunsAsk, runCandidates, type RunFinding } from './project-run-lost'
 import {
   PROJECT_RUN_CHANNELS,
@@ -612,6 +613,11 @@ export class ProjectRuns implements HpcRunRecord {
         this.keep(run, run.jobId)
       }
     }
+  }
+
+  /** A job was proposed for a ticket (project-proposals.ts): the windows ask again. */
+  proposed(): void {
+    this.options.onChange?.()
   }
 
   // ── A submission, as hpc-jobs.ts makes it (`HpcRunRecord`) ───────────────
@@ -1277,7 +1283,9 @@ export class ProjectRuns implements HpcRunRecord {
       return submitAnswer(this.notRecorded(error), '')
     }
 
-    const previous = runs.find(run => run.token === request.previous)
+    // F39 slice 05: or a job Athena proposed and did not start (project-proposals.ts).
+    const previous =
+      runs.find(run => run.token === request.previous) ?? proposedRun(this.options.athenaDir, request.previous)
 
     // A chat's job names no ticket yet; another ticket's run is not this one's to repeat.
     if (!previous || (previous.item ?? item) !== item || (previous.project ?? project) !== project) {

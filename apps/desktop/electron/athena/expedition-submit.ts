@@ -61,6 +61,10 @@
 //
 // - "Pause Expedition access" closes the open dialogs (`closed`) and no answer is taken while it is on; removing the
 //   key and row F28 going off close them and forget what "Do not ask again" allowed (`drop`).
+// - A chat of an Athena project (F39 slice 05, project-rules.ts): "Do not ask again" is not offered, and what was allowed
+//   before the chat came to the project does not count, so the dialog opens each time. Where the project does not let
+//   Athena write to Expedition no dialog opens: the socket answers `project_level` before this is asked
+//   (expedition-socket.ts), and an answer given after the level went down creates nothing.
 // - The log says that a job was proposed, created or declined, with its id once created; never a value.
 // - The key is in none of this: a reason, a script, a name or arguments that hold it are refused.
 
@@ -108,6 +112,8 @@ import { featureStates } from './feature-registry'
 import { hpcTrashStamp } from './hpc-files'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
+import { projectAnswer } from './project-rule-types'
+import { projectRules, type ProjectRules } from './project-rules'
 
 export interface ExpeditionSubmitTimings {
   /** How long the operation waits for the user's answer before it closes the dialog. */
@@ -347,13 +353,18 @@ export type ExpeditionSubmitResult =
   /** Slice 31: the job to run after is not a job of the session's project (another project's, or none). */
   | { problem: 'not_in_project'; runs_after: string; status: 'parent_refused' }
   | { problems: Record<string, string>; status: 'invalid' }
+  /** The level of the chat's Athena project went down while the dialog was open (F39 slice 05): nothing was done. */
+  | { project: string; status: 'project_level' }
   | { status: 'closed' | 'declined' | 'no_window' | 'session_required' | 'timed_out' | 'too_many_dialogs' }
   | { status: ExpeditionCallFailure }
 
 type Settled = { closed: 'closed' | 'declined' } | { dontAskAgain: boolean; values: ExpeditionJobValues }
 
 interface Open extends ExpeditionSubmitRequest {
+  chat: null | string
   key: string
+  /** The Athena project the chat was in when the dialog opened (F39 slice 05); null for none. */
+  project: null | string
   settle: (how: Settled) => void
   settled: Promise<Settled>
 }
@@ -383,6 +394,8 @@ export interface ExpeditionSubmitsOptions {
   onChange?: (requests: ExpeditionSubmitRequest[]) => void
   /** Slice 32: a refusal of the rules, recorded as a policy decision (another user's job). */
   onRefused?: (tool: 'expedition_submit', refusal: { code: string; subject: string }) => void
+  /** The projects' rules (F39 slice 05). Default: none, and every chat is as one in no project. */
+  rules?: Pick<ProjectRules, 'forChat'>
   timings?: Partial<ExpeditionSubmitTimings>
 }
 
@@ -488,8 +501,9 @@ export class ExpeditionSubmits {
   /** The requests waiting for the user, as the windows are told them. */
   requests(): ExpeditionSubmitRequest[] {
     return [...this.open.values()].map(
-      ({ id, job, kind, options, projectId, projectName, reason, script, session, values }) => ({
+      ({ alwaysAsk, id, job, kind, options, projectId, projectName, reason, script, session, values }) => ({
         id,
+        ...(alwaysAsk ? { alwaysAsk } : {}),
         ...(kind ? { kind } : {}),
         ...(job ? { job } : {}),
         options,
@@ -553,8 +567,10 @@ export class ExpeditionSubmits {
     // Slice 31: "Do not ask again" never covers a job that runs again by itself; ticked on one, it allows nothing.
     // Slice 32: nor a job Athena did not create.
     // Slice 33: nor a change to a job, ever.
+    // F39 slice 05: nor anything in a chat of an Athena project.
     const dontAskAgain =
       given.dontAskAgain === true &&
+      !request.alwaysAsk &&
       request.kind !== 'change' &&
       !expeditionJobRepeats(checked.values) &&
       (!request.job || request.job.athena)
@@ -1231,8 +1247,7 @@ export class ExpeditionSubmits {
       script: scrub(text(body.script) ?? '')
     }
 
-    const key = proposal.chat ?? PROFILE
-    const allowed = this.allowed.get(key)
+    const allowed = this.allowedIn(proposal.chat)
 
     // "Do not ask again" covers a new run of Athena's own job only, as it does a new job (never one that repeats).
     if (
@@ -1246,7 +1261,7 @@ export class ExpeditionSubmits {
       return this.runAgain(projectId, job, kept, values.values, values.values, false)
     }
 
-    const request = this.ask(key, {
+    const request = this.ask(proposal.chat, {
       job,
       kind: 'run',
       options,
@@ -1408,8 +1423,6 @@ export class ExpeditionSubmits {
       throw new HpcSocketError('paused')
     }
 
-    const key = proposal.chat ?? PROFILE
-
     const job = {
       chat: proposal.chat,
       jobs: options.jobs,
@@ -1420,7 +1433,7 @@ export class ExpeditionSubmits {
     }
 
     // "Do not ask again": a job at or under what the user allowed in this chat and project goes without a dialog.
-    const allowed = this.allowed.get(key)
+    const allowed = this.allowedIn(proposal.chat)
 
     // Slice 31: never for a job that runs again by itself (`expeditionJobWithin` says no for one).
     if (allowed && allowed.projectId === projectId && expeditionJobWithin(values.values, allowed.values)) {
@@ -1429,7 +1442,7 @@ export class ExpeditionSubmits {
       return this.create(job, values.values, false)
     }
 
-    const request = this.ask(key, {
+    const request = this.ask(proposal.chat, {
       options,
       projectId,
       projectName: session.projectName,
@@ -1478,7 +1491,25 @@ export class ExpeditionSubmits {
       return { status: settled.closed }
     }
 
-    return settled
+    return this.changedMeanwhile(request) ?? settled
+  }
+
+  /** While the dialog was open the chat came to another Athena project, or its project's level went down. */
+  private changedMeanwhile(request: Open): null | { project: string; status: 'project_level' } | { status: 'session_required' } {
+    const rule = this.options.rules?.forChat(request.chat) ?? null
+
+    if ((rule?.project?.id ?? null) !== request.project) {
+      return { status: 'session_required' }
+    }
+
+    return rule && projectAnswer(rule.level, 'expedition') === 'never'
+      ? { project: rule.project?.name ?? '', status: 'project_level' }
+      : null
+  }
+
+  /** What the user allowed in the chat with "Do not ask again". Nothing in an Athena project (F39 slice 05). */
+  private allowedIn(chat: null | string): undefined | { projectId: string; values: ExpeditionJobValues } {
+    return this.options.rules?.forChat(chat) ? undefined : this.allowed.get(chat ?? PROFILE)
   }
 
   /**
@@ -1589,7 +1620,7 @@ export class ExpeditionSubmits {
   }
 
   /** Open a request for the user. */
-  private ask(key: string, shown: Omit<ExpeditionSubmitRequest, 'id'>): ExpeditionSubmitResult | Open {
+  private ask(chat: null | string, shown: Omit<ExpeditionSubmitRequest, 'id'>): ExpeditionSubmitResult | Open {
     if (!this.options.hasWindow()) {
       return { status: 'no_window' }
     }
@@ -1604,7 +1635,18 @@ export class ExpeditionSubmits {
       settle = resolve
     })
 
-    const request: Open = { ...shown, id: randomBytes(16).toString('hex'), key, settle, settled }
+    const rule = this.options.rules?.forChat(chat) ?? null
+
+    const request: Open = {
+      ...shown,
+      ...(rule ? { alwaysAsk: true as const } : {}),
+      chat,
+      id: randomBytes(16).toString('hex'),
+      key: chat ?? PROFILE,
+      project: rule?.project?.id ?? null,
+      settle,
+      settled
+    }
 
     this.open.set(request.id, request)
     this.log('[athena] expedition job: proposed, waiting in the Athena window')
@@ -1646,6 +1688,7 @@ export function installAthenaExpeditionSubmits(options: InstallExpeditionSubmits
     log: options.log,
     // Slice 32: another user's job is refused, and the refusal recorded with surface `expedition`.
     onRefused: (tool, refusal) => recordRefusal(tool, refusal),
+    rules: projectRules(options),
     onChange: requests => {
       for (const win of live()) {
         win.webContents.send(EXPEDITION_SUBMIT_CHANNELS.changed, requests)

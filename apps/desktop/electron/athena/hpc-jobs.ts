@@ -62,6 +62,11 @@
 // - **The script that was read is the one that is submitted.** Its SHA-256 is compared on the cluster just before
 //   `sbatch`, with row F39 on or off. One that changed since is read and checked again, a few times; a ticket's Submit is
 //   answered `script_changed`, as when the script is not the one of the job it repeats.
+// - **A chat of a project** (F39 slice 05, project-rules.ts). A project at "Only suggests" gets no dialog and no job: the
+//   answer is `project_level`, and the job goes on the project's page as a proposal (project-proposals.ts), where the
+//   user can submit it. At every other level the dialog opens each time: "Do not ask again" is not offered, and what was
+//   allowed before the chat came to the project does not count. A ticket's Submit is the user's own act: no level stops
+//   it.
 
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -112,6 +117,7 @@ import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { type HpcStatusWord, statusOf } from './hpc-status'
 import type { HpcClusterTiers } from './hpc-tier-types'
 import type { HpcTierReader } from './hpc-tiers'
+import type { ProjectRules } from './project-rules'
 import { NO_RUN_STOP, type RunStop } from './project-run-dev'
 import type { ProjectRecordProblem } from './project-run-types'
 
@@ -310,6 +316,11 @@ export type HpcSubmitResult =
   | { message: string; record?: ProjectRecordProblem; status: 'not_recorded'; where: 'cluster' | 'computer' }
   /** A ticket's: the script is not the one of the run it repeats, nor the one the user confirmed. */
   | { script: string; sha256: string; status: 'script_changed' }
+  /**
+   * The chat's project does not let Athena start jobs (F39 slice 05): no dialog, and nothing submitted. `project`: its
+   * name. `proposed`: the job is on the project's page, where the user can submit it.
+   */
+  | { project: string; proposed: boolean; status: 'project_level' }
   | { status: Exclude<HpcStatusWord, 'connected'> }
   // A workflow run (slice 28): refused by the deny list; started and still running; or already over.
   | { code: string; message: string; program: null | string; status: 'refused' }
@@ -456,6 +467,12 @@ interface Open extends HpcJobRequest {
   settled: Promise<Settled>
 }
 
+/** What a chat's project lets Athena do (F39 slice 05, project-rules.ts), and where a job it may not start is put. */
+export interface HpcJobRules extends Pick<ProjectRules, 'forbids' | 'forChat'> {
+  /** Put a job the agent asked for on the project's page. Answers whether it is there. */
+  propose: (job: { chat: null | string; folder: null | string; reason: string; script: string; values: HpcWireJob }) => boolean
+}
+
 export interface HpcJobsOptions {
   /** `$HERMES_HOME/athena`: names the Profile, and holds the kept jobs. */
   athenaDir: string
@@ -476,6 +493,8 @@ export interface HpcJobsOptions {
   onChange?: (requests: HpcJobRequest[]) => void
   /** Whether the user has paused the agent's cluster access (default: never). */
   paused?: () => boolean
+  /** The projects' rules (F39 slice 05). Default: none, and every chat is as one in no project. */
+  rules?: HpcJobRules
   /** The record of the projects' runs (F39): default none, and jobs are submitted as before F39. */
   runs?: HpcRunRecord
   /** Where a submission waits, in development (project-run-dev.ts; default: nowhere). */
@@ -653,9 +672,10 @@ export class HpcJobs {
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcJobRequest[] {
     return [...this.open.values()].map(
-      ({ earlier, id, offersScratch, reason, script, tiers, values, workflow, workingDirectory }) => ({
+      ({ alwaysAsk, earlier, id, offersScratch, reason, script, tiers, values, workflow, workingDirectory }) => ({
         ...(earlier ? { earlier } : {}),
         id,
+        ...(alwaysAsk ? { alwaysAsk } : {}),
         ...(offersScratch ? { offersScratch } : {}),
         reason,
         script,
@@ -711,7 +731,8 @@ export class HpcJobs {
       return { ok: false, problems: checked.problems }
     }
 
-    const dontAskAgain = given.dontAskAgain === true
+    // In a project each job is asked for (F39 slice 05): its dialog has no such box.
+    const dontAskAgain = given.dontAskAgain === true && !request.alwaysAsk
 
     if (dontAskAgain) {
       this.allowed.set(request.key, checked.values)
@@ -796,7 +817,7 @@ export class HpcJobs {
   }
 
   /** What is wrong with the reason, and with the values the agent proposed; or the values with the session's filled in. */
-  private check(proposal: Proposal, session: HpcSessionValues): { problems: Record<string, string> } | { values: HpcJobValues } {
+  private check(proposal: Proposal, session: Pick<HpcSessionValues, 'account' | 'partition'> & { workingDirectory?: string }): { problems: Record<string, string> } | { values: HpcJobValues } {
     const problems: Record<string, string> = {}
     const scrubber = this.options.cluster.scrubber()
     const { reason, script } = proposal
@@ -841,7 +862,7 @@ export class HpcJobs {
 
       if (
         workflow.configFile !== null &&
-        (hpcFilePath(workflow.configFile, session.workingDirectory) === null ||
+        (hpcFilePath(workflow.configFile, session.workingDirectory ?? '') === null ||
           scrubber.text(workflow.configFile) !== workflow.configFile)
       ) {
         problems.config_file = 'invalid'
@@ -1047,6 +1068,12 @@ export class HpcJobs {
     }
 
     const key = hpcChatKey(this.options.athenaDir, proposal.chat)
+    const forbidden = this.forbidden(proposal.chat, proposal)
+
+    if (forbidden) {
+      return forbidden
+    }
+
     const first = await this.ready(key)
 
     if ('status' in first) {
@@ -1099,8 +1126,8 @@ export class HpcJobs {
     const earlier = repeated && 'earlier' in repeated ? repeated.earlier : null
 
     // "Do not ask again" (slice 33): a job at or under what the user allowed in this chat goes without a dialog; but not
-    // one whose earlier try may be running, which they did not know when they allowed it.
-    const allowed = this.allowed.get(key)
+    // one whose earlier try may be running, which they did not know when they allowed it. Never in a project (F39 slice 05).
+    const allowed = this.options.rules?.forChat(proposal.chat) ? undefined : this.allowed.get(key)
 
     if (allowed && !earlier && hpcJobWithin(checked.values, allowed)) {
       this.log('[athena] hpc job: within what the user allowed in this chat; no dialog')
@@ -1186,6 +1213,48 @@ export class HpcJobs {
       : script
   }
 
+  /**
+   * The refusal of a chat's job that its project does not let Athena start (F39 slice 05); null when it may be asked for.
+   * Asked before the dialog, with the proposal, which goes on the project's page; and again before the job is sent: the
+   * user may have changed the level while the dialog was open.
+   */
+  private forbidden(chat: null | string, proposal: null | Proposal = null): HpcSubmitResult | null {
+    const rule = this.options.rules?.forbids(chat, 'large_job')
+
+    if (!rule) {
+      return null
+    }
+
+    this.log('[athena] hpc job: the project does not let Athena start jobs; refused')
+
+    return {
+      project: rule.project?.name ?? '',
+      proposed: proposal !== null && this.suggest(proposal),
+      status: 'project_level'
+    }
+  }
+
+  /** Put a job script with usable values on the project's page. A workflow run has no ticket to submit it from. */
+  private suggest(proposal: Proposal): boolean {
+    const session = this.options.sessions.values(hpcChatKey(this.options.athenaDir, proposal.chat))
+    const checked = this.check(proposal, session ?? { account: null, partition: null })
+    // With no session yet, a script that is not named by its full path is nowhere.
+    const placed = proposal.script !== null && (session !== null || proposal.script.trim().startsWith('/'))
+    const script = placed ? hpcFilePath(proposal.script!, session?.workingDirectory ?? '') : null
+
+    return (
+      'values' in checked &&
+      script !== null &&
+      this.options.rules!.propose({
+        chat: proposal.chat,
+        folder: session?.workingDirectory ?? null,
+        reason: proposal.reason,
+        script,
+        values: wire(checked.values)
+      })
+    )
+  }
+
   /** The user's answer to an open request, or the answer when there is none: declined, closed, or not in time. */
   private async wait(request: Open, signal: AbortSignal): Promise<HpcSubmitResult | { values: HpcJobValues }> {
     const settled = await Promise.race([
@@ -1251,9 +1320,10 @@ export class HpcJobs {
     }
 
     const ready = await this.ready(key)
+    const forbidden = this.forbidden(proposal.chat)
 
-    if ('status' in ready) {
-      return ready
+    if (forbidden || 'status' in ready) {
+      return forbidden ?? (ready as HpcSubmitResult)
     }
 
     if (!('start' in ready.ready)) {
@@ -1327,9 +1397,10 @@ export class HpcJobs {
     ticket: HpcTicketRun | null = null
   ): Promise<'changed' | HpcSubmitResult> {
     const second = await this.ready(key)
+    const forbidden = ticket ? null : this.forbidden(chat)
 
-    if ('status' in second) {
-      return second
+    if (forbidden || 'status' in second) {
+      return forbidden ?? (second as HpcSubmitResult)
     }
 
     if (!('start' in second.ready)) {
@@ -1713,6 +1784,7 @@ export class HpcJobs {
       ...(earlier ? { earlier } : {}),
       id: randomBytes(16).toString('hex'),
       key,
+      ...(this.options.rules?.forChat(proposal.chat) ? { alwaysAsk: true as const } : {}),
       // The scratch line, for a job script while row F23 is on (F23 slice 04).
       ...(workflow === null && this.facts() ? { offersScratch: true as const } : {}),
       reason: proposal.reason,
@@ -1748,6 +1820,7 @@ export interface InstallHpcJobsOptions {
   deniedPaths?: () => readonly string[]
   ipcMain: Pick<IpcMain, 'handle'>
   log: (line: string) => void
+  rules?: HpcJobRules
   runs?: HpcRunRecord
   runStop?: RunStop
   sessions: HpcJobSessions
@@ -1776,6 +1849,7 @@ export function installAthenaHpcJobs(options: InstallHpcJobsOptions): HpcJobs {
       }
     },
     paused: () => options.cluster.paused,
+    rules: options.rules,
     runs: options.runs,
     runStop: options.runStop,
     sessions: options.sessions,

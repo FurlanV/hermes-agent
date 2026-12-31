@@ -141,6 +141,8 @@ export interface ExpeditionSubmitJob {
 
 /** One proposed job waiting for the user in the Athena window. */
 export interface ExpeditionSubmitRequest {
+  /** The chat is in a project (F39 slice 05): the dialog opens each time, and has no "Do not ask again". */
+  alwaysAsk?: true
   /** Made by main for this request; an answer names it. */
   id: string
   /** Slice 32: what it asks; left out, a new job. */

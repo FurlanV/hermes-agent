@@ -115,6 +115,7 @@ export const readItem = (item: WorkItem): WorkItem => ({
   happened: item.happened ?? null,
   merged_into: item.merged_into ?? null,
   overlaps: item.overlaps ?? null,
+  proposal: item.proposal ?? null,
   quotes: list(item.quotes),
   reason: item.reason ?? null,
   ref: item.ref ?? null,
@@ -355,6 +356,6 @@ export function useProjectWork(projectId: string): ProjectWork {
   return { error, items: on ? items : null, on, reload: () => setAsked(count => count + 1) }
 }
 
-/** The tickets that wait for the user, in the plugin's order. */
+/** The tickets that wait for the user, in the plugin's order. One in Working may ask whether it moves (slice 05). */
 export const needsYou = (items: null | readonly WorkItem[]): readonly WorkItem[] =>
-  (items ?? []).filter(item => item.kind === 'ticket' && item.status === 'needs_you')
+  (items ?? []).filter(item => item.kind === 'ticket' && (item.status === 'needs_you' || item.ask?.kind === 'move'))

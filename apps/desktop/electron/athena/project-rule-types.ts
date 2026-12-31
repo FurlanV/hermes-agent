@@ -1,0 +1,93 @@
+// Athena's Project section (F39 slice 05): how far Athena may go in a project, as main and the renderer both name it. No
+// runtime imports, so the renderer and the sandboxed preload can use these. What main does with them is in
+// project-rules.ts.
+
+/**
+ * How far Athena may go in a project: `suggests` ("Only suggests"), `asks` ("Prepares, then asks", what a project has
+ * until the user says otherwise) and `small` ("Runs small jobs", which this version does not have yet).
+ */
+export type ProjectLevel = 'asks' | 'small' | 'suggests'
+
+/** From the least to the most. */
+export const PROJECT_LEVELS: readonly ProjectLevel[] = Object.freeze(['suggests', 'asks', 'small'])
+
+/** The level of a project nobody set one for, and of one whose level cannot be read. */
+export const PROJECT_DEFAULT_LEVEL: ProjectLevel = 'asks'
+
+/** What Athena does by itself, asks for, or never does. */
+export type ProjectAnswer = 'asks' | 'never' | 'own'
+
+export type ProjectAction = 'expedition' | 'large_job' | 'move' | 'outside' | 'read' | 'script' | 'small_job'
+
+/**
+ * The rules, in the order they are shown. The one place they are written down: main asks it before a job and before a
+ * write to Expedition, and the Compute tab shows it. The plugin (athena_projects) asks about a move, and the Guard
+ * about a job script, by the level alone.
+ */
+export const PROJECT_RULES: readonly { action: ProjectAction; answers: Readonly<Record<ProjectLevel, ProjectAnswer>> }[] =
+  Object.freeze([
+    { action: 'read', answers: { asks: 'own', small: 'own', suggests: 'own' } },
+    { action: 'move', answers: { asks: 'own', small: 'own', suggests: 'asks' } },
+    { action: 'script', answers: { asks: 'own', small: 'own', suggests: 'asks' } },
+    { action: 'small_job', answers: { asks: 'asks', small: 'own', suggests: 'never' } },
+    { action: 'large_job', answers: { asks: 'asks', small: 'asks', suggests: 'never' } },
+    { action: 'expedition', answers: { asks: 'asks', small: 'asks', suggests: 'never' } },
+    { action: 'outside', answers: { asks: 'never', small: 'never', suggests: 'never' } }
+  ])
+
+export const projectAnswer = (level: ProjectLevel, action: ProjectAction): ProjectAnswer =>
+  PROJECT_RULES.find(rule => rule.action === action)!.answers[level]
+
+/** The channels (mirrored in preload-bridge.ts). Row F39's wildcard (`athena:projects:*`) registers them. */
+export const PROJECT_RULE_CHANNELS = Object.freeze({
+  /** main → every window, no payload: the level of a project changed, or the highest an admin allows. */
+  changed: 'athena:projects:level-changed',
+  /** renderer → main: the user's jobs that run in these folders on the HPC (project-folder-jobs.ts). It only reads. */
+  folderJobs: 'athena:projects:folder-jobs',
+  /** renderer → main: a project's level. */
+  read: 'athena:projects:level',
+  /** renderer → main: the user sets a project's level. The only way it is set. */
+  set: 'athena:projects:level-set'
+} as const)
+
+/** Why a level cannot be chosen: this version does not have it, or an admin set a lower highest one. */
+export type ProjectLevelOff = 'admin' | 'not_yet'
+
+export interface ProjectLevelView {
+  /** The level that counts: the user's choice, or the highest the admin allows when that is lower. */
+  level: ProjectLevel
+  /** The levels that cannot be chosen now, with why. */
+  off: Partial<Record<ProjectLevel, ProjectLevelOff>>
+}
+
+export type ProjectLevelResult =
+  | { status: 'bad_request' | 'not_saved' | 'unknown_project' }
+  | { status: 'off'; why: ProjectLevelOff }
+  | ({ status: 'ok' } & ProjectLevelView)
+
+/** The ids of the user's jobs that wait or run in some folders on the HPC. */
+export type ProjectFolderJobsResult =
+  | { jobs: string[]; status: 'ok' }
+  | { status: 'bad_request' | 'no_answer' | 'not_connected' }
+
+/** What a session dialog says of the project the chat is in (hpc-agent-session.ts, expedition-agent-session.ts). */
+export interface ChatProjectShown {
+  /** The chat's project, by its name, as main worked it out. Accept ties the session to it. */
+  project?: string
+  /** The chat was in this project when its last session was accepted, and is not any more. */
+  projectBefore?: string
+  /** The working directory was taken from the project's folders. */
+  projectFolder?: true
+  /** Main could not tell whether the chat is in a project. */
+  projectUnknown?: true
+}
+
+/** What `window.athenaDesktop.projects` has for the level (preload-bridge.ts). Refused while row F39 is off. */
+export interface ProjectRulesApi {
+  /** The jobs in these folders on the HPC, whoever started them. Row F19 too. */
+  folderJobs: (ask: { folders: string[] }) => Promise<ProjectFolderJobsResult>
+  level: (ask: { project: string }) => Promise<ProjectLevelResult>
+  /** A project's level changed, here or in another window. Returns the unsubscribe. */
+  onLevelChanged: (callback: () => void) => () => void
+  setLevel: (choice: { level: ProjectLevel; project: string }) => Promise<ProjectLevelResult>
+}

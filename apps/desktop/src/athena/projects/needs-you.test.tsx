@@ -16,11 +16,13 @@ import { refreshWork } from './store'
 import { NEEDS_YOU_TEXT } from './words'
 import {
   asked,
+  asksToMove,
   fakeAthena,
   lastRun,
   noFix,
   outOfMemory,
   PROJECT,
+  proposed,
   renderProject,
   settle,
   setUpProject,
@@ -92,6 +94,19 @@ describe('the list', () => {
     expect(screen.getByRole('button', { name: 'See what happened: align.sh' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Check the result: plot.sh' })).toBeTruthy()
     expect(screen.getByRole('heading', { level: 2, name: NEEDS_YOU_TEXT.title })).toBeTruthy()
+  })
+
+  // F39 slice 05: where Athena only suggests.
+  test('has a proposed job and a ticket that asks whether it moves, each with its question', async () => {
+    fakeAthena(activeGateway, [proposed(), asksToMove(), working()])
+    renderProject()
+
+    expect((await rows()).map(row => row.textContent)).toEqual([
+      expect.stringContaining('Start fit.sh?'),
+      expect.stringContaining('The job ended. Move this ticket to Needs you?')
+    ])
+    expect(screen.getByRole('button', { name: 'Look at the job: fit.sh' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Answer: count.sh' })).toBeTruthy()
   })
 
   test('says how long it takes only when that is known, and adds it up only when it is known of every ticket', async () => {

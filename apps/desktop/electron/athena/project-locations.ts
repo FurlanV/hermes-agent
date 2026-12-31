@@ -226,18 +226,18 @@ export async function expeditionProjectList(
 
 type Window = Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
 
-interface InstallOptions {
+export interface InstallOptions {
   allWindows: () => readonly Window[]
   /** The running client-config source: its snapshot says whether the rows are on. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   ipcMain: Pick<IpcMain, 'handle'>
 }
 
-const liveWindows = (options: InstallOptions) => () =>
+export const liveWindows = (options: InstallOptions) => () =>
   options.allWindows().filter(win => !win.isDestroyed() && !win.webContents.isDestroyed())
 
 /** Run a call only while this other row is on too. */
-function whileRow<T>(options: InstallOptions, feature: string, channel: string, run: (payload: unknown) => T) {
+export function whileRow<T>(options: InstallOptions, feature: string, channel: string, run: (payload: unknown) => T) {
   return (payload: unknown): T => {
     const current = options.clientConfig()?.snapshot() ?? null
 

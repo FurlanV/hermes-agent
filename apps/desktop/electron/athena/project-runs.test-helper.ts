@@ -66,6 +66,12 @@ export const S = '\u001f'
 export const DAY = 86_400_000
 export const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
 
+/** Each program reads its settings where the variable says, as Slurm's do, and does nothing when no file is there. */
+const SETTINGS = String.raw`if [ -n "$SLURM_CONF" ] && [ ! -e "$SLURM_CONF" ]; then
+  echo "${"$"}{0##*/}: error: s_p_parse_file: unable to status file $SLURM_CONF: No such file or directory" >&2; exit 1
+fi
+`
+
 /**
  * `sbatch`: each call is a block of `sbatch.log`, the folder it ran in and its arguments. A job of 999 GB is refused by
  * `--test-only`; `sbatch.fail` makes the real one fail, `sbatch.odd` makes it say no id, and `sbatch.slow` makes it slow.
@@ -75,7 +81,7 @@ export const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
  */
 export const SBATCH = String.raw`#!/bin/bash
 # Written at once: two chats may ask at the same time.
-cat <<< "$(printf '%s\n' "--- $PWD" "$@")" >> "$HOME/sbatch.log"
+${SETTINGS}cat <<< "$(printf '%s\n' "--- $PWD" "$@")" >> "$HOME/sbatch.log"
 comment='(null)'
 for a in "$@"; do case $a in --test-only) test=1 ;; --mem=999G) big=1 ;; --comment=*) comment=${"$"}{a#--comment=} ;; esac; done
 if [ -n "$big" ]; then echo "sbatch: error: Memory specification can not be satisfied" >&2; exit 1; fi
@@ -102,7 +108,7 @@ echo "$n"
  * and the comment alone when only they are. It does not answer while `squeue.down` is there, or `squeue.hangs`.
  */
 export const SQUEUE = String.raw`#!/bin/bash
-echo "squeue $*" >> "$HOME/slurm.log"
+${SETTINGS}echo "squeue $*" >> "$HOME/slurm.log"
 [ -e "$HOME/squeue.down" ] && exit 1
 [ -e "$HOME/squeue.hangs" ] && exec sleep 5
 u=; j=; f=
@@ -122,7 +128,7 @@ awk -F "$(printf '\037')" -v OFS="$(printf '\037')" -v u="$u" -v j="$j" -v f="$f
  * `sacct.hangs` is there.
  */
 export const SACCT = String.raw`#!/bin/bash
-echo "sacct $*" >> "$HOME/slurm.log"
+${SETTINGS}echo "sacct $*" >> "$HOME/slurm.log"
 [ -e "$HOME/sacct.down" ] && exit 1
 [ -e "$HOME/sacct.hangs" ] && exec sleep 5
 if [ "$1" = --helpformat ]; then echo "JobID User State"; cat "$HOME/sacct.fields" 2>/dev/null; exit 0; fi
@@ -139,7 +145,7 @@ awk -F "$(printf '\037')" -v OFS="$(printf '\037')" -v j=",$j," -v o="$o" '
 `
 
 export const SCANCEL = String.raw`#!/bin/bash
-echo "scancel $*" >> "$HOME/slurm.log"
+${SETTINGS}echo "scancel $*" >> "$HOME/slurm.log"
 [ -e "$HOME/scancel.fail" ] && exit 1
 for id; do :; done
 grep -v "^$id$(printf '\037')" "$HOME/squeue.txt" > "$HOME/squeue.new"; mv "$HOME/squeue.new" "$HOME/squeue.txt"
@@ -147,7 +153,7 @@ grep -v "^$id$(printf '\037')" "$HOME/squeue.txt" > "$HOME/squeue.new"; mv "$HOM
 
 /** `scontrol show job -o <id>`: where the job runs, which `sbatch` wrote down, and its output there. */
 export const SCONTROL = String.raw`#!/bin/bash
-d=$(cat "$HOME/workdir.$4") || exit 1
+${SETTINGS}d=$(cat "$HOME/workdir.$4") || exit 1
 echo "JobId=$4 JobName=job WorkDir=$d StdErr=$d/slurm-$4.out StdIn=/dev/null StdOut=$d/slurm-$4.out Power="
 `
 
@@ -266,6 +272,8 @@ export interface Setup {
   jobTimings?: Partial<HpcJobsTimings>
   /** The start of the app (default: the harness's own). */
   launch?: Launch
+  /** The highest level the admin allows (F39 slice 05; default: none stated). */
+  maxLevel?: string
   /** How often the watch of the jobs looks (default: every 100 ms). */
   paceMs?: number
   runStop?: RunStop
@@ -280,11 +288,17 @@ export async function main(h: ShellHarness, setup: Setup = {}) {
   const quit: (() => void)[] = []
   let features: Record<string, string> = { F19: 'on', F20: 'on', F39: 'on', ...setup.features }
   let denied = setup.denied ?? []
+  let maxLevel = setup.maxLevel
 
   const config = () => ({
     ...bundled,
     features: { ...(bundled.features as object), ...features },
-    hpc: { denied_paths: denied, login_host: '127.0.0.1', login_port: h.node.port },
+    hpc: {
+      denied_paths: denied,
+      login_host: '127.0.0.1',
+      login_port: h.node.port,
+      ...(maxLevel === undefined ? {} : { max_project_level: maxLevel })
+    },
     managed: { ...(bundled.managed as object), features: 'enforce' }
   })
 
@@ -353,6 +367,11 @@ export async function main(h: ShellHarness, setup: Setup = {}) {
     invoke,
     cluster,
     log: (payload: unknown) => invoke(PROJECT_RUN_CHANNELS.log, payload) as Promise<ProjectRunLogResult>,
+    /** The admin sets another highest level. */
+    limit: (level: string | undefined) => {
+      maxLevel = level
+      applyMainPolicies(snapshot())
+    },
     rows: (next: Record<string, 'off' | 'on'>) => {
       features = { ...features, ...next }
       applyMainPolicies(snapshot())

@@ -27,6 +27,8 @@
 // - The user can stop a chat's command in the Athena window (F20 slice 08, hpc-view-sessions.ts): the answer is then
 //   `interrupted` with `by: 'user'`. And they can end the chat's session there: the chat's next request that needs
 //   one is answered `session_required` with `ended_by: 'user'`, once (`hpcToldEnded` in hpc-agent-session.ts).
+// - In a chat of a project (F39 slice 05) Slurm is off for the command: a script that calls `sbatch` fails with a line
+//   that names `hpc_submit`, and `squeue` and the like work (hpc-slurm-off.ts).
 // - Each request is told to `HpcRunOptions.record`, with how it went and never with its output: where the list of
 //   what the agent did is written from.
 
@@ -99,9 +101,9 @@ export interface HpcRunSessions {
   prepare: (key: string, client: Client) => Promise<HpcShellReady>
   /**
    * Whether the user ended the chat's session in the Athena window and its agent was not told yet (F20 slice 08).
-   * Asking is telling: it answers true once.
+   * Asking is telling: it answers true once. `moved`: it is over because the chat is in another project (F39 slice 05).
    */
-  toldEnded?: (key: string) => boolean
+  toldEnded?: (key: string) => 'moved' | boolean
 }
 
 export interface HpcRunOptions {
@@ -119,6 +121,8 @@ export interface HpcRunOptions {
   record?: (entry: HpcRunRecord) => void
   /** The sessions the user accepted: no chat runs a command without one. */
   sessions: HpcRunSessions
+  /** Whether Slurm is off for a chat's commands: it is in a project (F39 slice 05). Default: for none. */
+  slurmOff?: (chat: null | string) => boolean
 }
 
 /** The `result` of a `run` request. */
@@ -138,8 +142,11 @@ export type HpcRunResult =
     }
   | { code: string; message: string; program: null | string; status: 'refused' }
   | { exit_code: null | number; output: string; status: 'session_setup_failed' }
-  /** `ended_by: 'user'`: the chat had a session, and the user ended it in the Athena window. Said once. */
-  | { ended_by?: 'user'; status: 'session_required' }
+  /**
+   * `ended_by`: the chat had a session, and the user ended it in the Athena window, or the chat is in another project
+   * now (`moved`). Said once.
+   */
+  | { ended_by?: 'moved' | 'user'; status: 'session_required' }
   | { status: 'busy' | 'connection_lost' | 'failed_to_start' | 'no_command' | 'too_many' }
   | { status: 'start_folder_missing'; working_directory: string }
   | { status: Exclude<HpcStatusWord, 'connected'> }
@@ -257,8 +264,10 @@ export function hpcRunOp(
 
     // Asked before the connection: a chat with no session is told to propose one, whatever else is wrong.
     if (!options.sessions.accepted(key)) {
-      return options.sessions.toldEnded?.(key)
-        ? { ended_by: 'user', status: 'session_required' }
+      const ended = options.sessions.toldEnded?.(key)
+
+      return ended
+        ? { ended_by: ended === 'moved' ? ended : 'user', status: 'session_required' }
         : { status: 'session_required' }
     }
 
@@ -280,6 +289,7 @@ export function hpcRunOp(
       key,
       nice: options.nice ?? false,
       signal,
+      slurmOff: options.slurmOff?.(request.chat) ?? false,
       start: ready.start,
       waitMs: request.waitMs
     })

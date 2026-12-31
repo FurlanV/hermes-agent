@@ -121,6 +121,8 @@ export interface HpcJobRequest {
    * whether that one was submitted. The dialog says that it may be running.
    */
   earlier?: string
+  /** The chat is in a project (F39 slice 05): the dialog opens each time, and has no "Do not ask again". */
+  alwaysAsk?: true
   /** Made by main for this request; an answer names it. */
   id: string
   /**

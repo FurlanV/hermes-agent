@@ -15,6 +15,7 @@ import { BACKLOG_TAB, BOARD_TAB, CHATS_TAB_ID, FIRST_TAB } from './address'
 import { BacklogTab } from './backlog'
 import { BoardTab } from './board'
 import { ChatCount, ChatsTab } from './chats'
+import { COMPUTE_TAB, ComputeTab } from './compute'
 import { FilesTab } from './files'
 import { $projectBoardOn } from './gate'
 import { OverviewTab } from './overview'
@@ -55,6 +56,7 @@ export const PROJECT_TABS: readonly ProjectTab[] = [
     label: 'Chats',
     Page: props => <ChatsTab {...props} />
   },
+  { id: COMPUTE_TAB, label: 'Compute', Page: props => <ComputeTab {...props} /> },
   { id: 'files', label: 'Files', Page: props => <FilesTab {...props} /> }
 ]
 

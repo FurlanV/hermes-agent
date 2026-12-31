@@ -83,6 +83,11 @@ const PROJECT_RUNS_CHANGED = 'athena:projects:changed'
 // Mirrors PROJECT_LOCATION_CHANNELS in project-location-types.ts (F39 slice 04: the folders of a project).
 const PROJECT_LOCATION_CHECK = 'athena:projects:location-check'
 const PROJECT_LOCATION_EXPEDITION = 'athena:projects:location-expedition'
+// Mirrors PROJECT_RULE_CHANNELS in project-rule-types.ts (F39 slice 05: how far Athena may go in a project).
+const PROJECT_LEVEL = 'athena:projects:level'
+const PROJECT_LEVEL_SET = 'athena:projects:level-set'
+const PROJECT_LEVEL_CHANGED = 'athena:projects:level-changed'
+const PROJECT_FOLDER_JOBS = 'athena:projects:folder-jobs'
 // Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
 const UPDATE_STATUS = 'athena:update:status'
 const UPDATE_CHECK = 'athena:update:check'
@@ -437,6 +442,20 @@ export function exposeAthenaBridge(): void {
         }),
       expeditionProjects: (ask?: { search?: string }) =>
         ipcRenderer.invoke(PROJECT_LOCATION_EXPEDITION, { search: String(ask?.search ?? '') }),
+      // Slice 05: how far Athena may go in a project. The user sets it here and nowhere else.
+      level: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_LEVEL, { project: String(ask?.project) }),
+      setLevel: (choice: { level: string; project: string }) =>
+        ipcRenderer.invoke(PROJECT_LEVEL_SET, { level: String(choice?.level), project: String(choice?.project) }),
+      folderJobs: (ask: { folders: string[] }) =>
+        ipcRenderer.invoke(PROJECT_FOLDER_JOBS, { folders: Array.isArray(ask?.folders) ? ask.folders.map(String) : [] }),
+      onLevelChanged: (callback: () => void) => {
+        const listener = () => callback()
+        ipcRenderer.on(PROJECT_LEVEL_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_LEVEL_CHANGED, listener)
+        }
+      },
       onChanged: (callback: () => void) => {
         const listener = () => callback()
         ipcRenderer.on(PROJECT_RUNS_CHANGED, listener)

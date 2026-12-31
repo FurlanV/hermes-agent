@@ -36,6 +36,7 @@ import { ConnectedTo } from './connected'
 import { Decide } from './decide'
 import { FileNews } from './file-news'
 import { $projectInboxOn } from './gate'
+import { useProjectLevel } from './level'
 import type { LeftTicket } from './needs-you'
 import { NextRunForm, RunRows, runValues, usableFixes } from './next-run'
 import { Refusal } from './refusal'
@@ -56,7 +57,7 @@ import { TicketActions } from './ticket-actions'
 import { LastAnswer } from './undo-answer'
 import { cannotAsk, LateJob, UnsettledRun } from './unsettled'
 import { cancelRefusal, checkHint, INBOX_TEXT, submitRefusal, TICKET_TEXT, ticketState } from './words'
-import { activeRun, endedRun, isUnsettledRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
+import { activeRun, endedRun, isUnsettledRun, proposedRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
 const LINK = '-ml-2 text-label text-primary hover:text-primary'
 
@@ -153,6 +154,7 @@ function StoppedRun({
 }) {
   const { state } = useStore($hpcConnection)
   const fixes = usableFixes(item.fixes)
+  const asksToMove = useProjectLevel(item.project_id).view?.level === 'suggests'
 
   // Once connected there is nothing left to do about "not connected" but to submit.
   useEffect(() => {
@@ -210,11 +212,14 @@ function StoppedRun({
   return (
     <NextRunForm
       fixes={fixes}
+      job={item.proposal ?? undefined}
+      legend={item.proposal ? TICKET_TEXT.proposedLegend : undefined}
       onSubmit={submit}
       refusal={refusal ? <Refusal item={item} onSettled={() => onRefusal(null)} refusal={refusal} run={run} /> : null}
       refused={refusal?.status === 'invalid' ? refusal.problems : null}
       run={run}
       submitLabel={refusal?.status === 'script_changed' ? TICKET_TEXT.submitChanged : TICKET_TEXT.submit}
+      then={asksToMove ? TICKET_TEXT.thenAsks : TICKET_TEXT.then}
     >
       {/* Its job may be starting: a ticket that is closed would not hear of it. */}
       <Answers disabled={sending} item={item} />
@@ -283,15 +288,15 @@ function Answer({
   )
 }
 
-/** The answers to the question of a ticket. Those that are a fix start with Submit. */
-function Answers({ disabled, item, main }: { disabled?: boolean; item: WorkItem; main?: boolean }) {
+/** The answers to the question of a ticket. Those that are a fix start with Submit. `main`: the id of the first choice. */
+function Answers({ disabled, item, main }: { disabled?: boolean; item: WorkItem; main?: string }) {
   const { ask } = item
   const fixes = new Set(item.fixes.map(({ id }) => id))
 
   return ask?.options
     .filter(({ id }) => !fixes.has(id))
     .map(({ id, label }) => (
-      <Answer disabled={disabled} key={id} main={main} onAnswer={() => answerAsk(item, ask.id, id)}>
+      <Answer disabled={disabled} key={id} main={id === main} onAnswer={() => answerAsk(item, ask.id, id)}>
         {label}
       </Answer>
     ))
@@ -375,17 +380,19 @@ function Side({
   /** The last Submit was refused for a run that is not over. */
   const [already, setAlready] = useState<AlreadyRunning | null>(null)
   const connection = useStore($hpcConnection)
-  const ended = endedRun(item)
+  const proposed = proposedRun(item)
+  /** What the next run starts from. */
+  const last = proposed ?? endedRun(item)
   const active = activeRun(item)
 
   // The plugin may be behind main: the job is submitted all the same, and Submit must not come back.
   const ahead: null | WorkRun =
-    sent && ended && !item.runs.some(({ token }) => token === sent.token)
+    sent && last && !item.runs.some(({ token }) => token === sent.token)
       ? {
-          ...ended,
+          ...last,
           asked_for: sent.values,
           job_id: sent.jobId,
-          previous: ended.token,
+          previous: last.token,
           state: 'submitted',
           token: sent.token
         }
@@ -397,7 +404,8 @@ function Side({
   const check = !run && item.status === 'needs_you' && item.ask?.kind === 'check'
   // The user put it back in work, or in To do: its job can still be run again.
   const again = item.fixes.length > 0 && (item.status === 'todo' || item.status === 'working')
-  const stopped = !run && !check && (again || item.status === 'needs_you') ? ended : null
+  const stopped = !run && !check && (again || item.status === 'needs_you') ? last : null
+  const move = !run && item.ask?.kind === 'move' ? item.ask : null
 
   // The button that had the focus is gone.
   useEffect(() => {
@@ -415,7 +423,7 @@ function Side({
     }
   }, [inTheWay, unsettled])
 
-  if (!run && !check && !stopped) {
+  if (!run && !check && !stopped && !move) {
     return null
   }
 
@@ -442,7 +450,15 @@ function Side({
       data-testid="athena-ticket-run"
     >
       <h2 className="text-section text-foreground outline-none" id="athena-ticket-run" ref={heading} tabIndex={-1}>
-        {run ? TICKET_TEXT.thisRun : check ? TICKET_TEXT.check : TICKET_TEXT.nextRun}
+        {run
+          ? TICKET_TEXT.thisRun
+          : check
+            ? TICKET_TEXT.check
+            : move
+              ? TICKET_TEXT.moveTicket
+              : proposed
+                ? TICKET_TEXT.proposed
+                : TICKET_TEXT.nextRun}
       </h2>
       {run ? <RunRows run={run} values={runValues(run)} /> : null}
       {/* Always there, so that what appears in it is read aloud. */}
@@ -464,11 +480,22 @@ function Side({
       <LateJob item={item} />
       {check ? (
         <>
-          <p className="text-body text-(--ui-text-secondary)">{checkHint(ended)}</p>
+          <p className="text-body text-(--ui-text-secondary)">{checkHint(last)}</p>
           <div className="flex flex-wrap items-center gap-2">
-            <Answers item={item} main />
+            <Answers item={item} main="done" />
           </div>
         </>
+      ) : null}
+      {move ? (
+        <>
+          <p className="text-body text-(--ui-text-secondary)">{move.question}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Answers item={item} main="move" />
+          </div>
+        </>
+      ) : null}
+      {stopped && proposed ? (
+        <p className="text-body text-pretty text-(--ui-text-secondary)">{TICKET_TEXT.proposedHint}</p>
       ) : null}
       {stopped ? (
         <StoppedRun

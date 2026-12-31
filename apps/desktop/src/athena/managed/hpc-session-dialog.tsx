@@ -30,7 +30,8 @@
  *   next lists jobs. It goes to main with Accept or Use; the agent's proposal cannot set it, and it is not kept for
  *   "Same as last time".
  *
- * With row F39 on, a session whose working directory comes from the chat's project names that project (F39 slice 04).
+ * With row F39 on, a session names the project its chat is in, and Accept is for that project (F39 slice 05,
+ * session-project-note.tsx).
  *
  * A session holds no resource numbers: each job's are approved in the job dialog (slice 27, hpc-job-dialog.tsx).
  */
@@ -60,6 +61,7 @@ import { defaultProjectFolder } from '../../../electron/athena/hpc-cluster-types
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
 import { HpcReadSentence } from './hpc-model-note'
 import { $hpcSessionRequests, answerHpcSession, connectHpcSessions, type HpcSessionRequest } from './hpc-session'
+import { SessionProjectNote } from './session-project-note'
 
 export const HPC_SESSION_DIALOG = {
   accept: 'Accept',
@@ -84,7 +86,6 @@ export const HPC_SESSION_DIALOG = {
   more: (count: number) => (count === 1 ? '1 more chat is waiting.' : `${count} more chats are waiting.`),
   partition: 'Slurm partition',
   partitionHint: 'Leave empty unless the HPC team gave you one. The cluster chooses from what a job asks for.',
-  project: (name: string) => `For your project “${name}”. The working directory comes from its folders.`,
   sameAsLast: 'Same as last time',
   sameIntro: 'Athena wants to work on the HPC cluster in this chat. Nothing runs on the cluster until you accept.',
   summaryNone: 'None',
@@ -193,7 +194,7 @@ function SessionFrame({
   failed,
   intro,
   note,
-  project,
+  request,
   waiting
 }: {
   body: ReactNode
@@ -201,7 +202,7 @@ function SessionFrame({
   failed: boolean
   intro: string
   note?: string
-  project?: string
+  request: HpcSessionRequest
   waiting: number
 }) {
   return (
@@ -211,11 +212,7 @@ function SessionFrame({
         <DialogDescription className="text-body text-(--ui-text-secondary)">
           {intro}
           {note ? <span className="block text-(--ui-text-tertiary)">{note}</span> : null}
-          {project ? (
-            <span className="mt-1 block text-foreground" data-testid="athena-hpc-session-project">
-              {HPC_SESSION_DIALOG.project(project)}
-            </span>
-          ) : null}
+          <SessionProjectNote request={request} testId="athena-hpc-session-project" />
         </DialogDescription>
       </DialogHeader>
       <div
@@ -350,7 +347,7 @@ function SameAsLast({ jobNotices, onEdit, request, waiting }: RequestProps & { o
         }
         failed={failed}
         intro={HPC_SESSION_DIALOG.sameIntro}
-        project={request.project}
+        request={request}
         waiting={waiting}
       />
     </div>
@@ -533,7 +530,7 @@ function SessionForm({ jobNotices, request, waiting }: RequestProps) {
         failed={failed}
         intro={HPC_SESSION_DIALOG.intro}
         note={HPC_SESSION_DIALOG.introNote}
-        project={request.project}
+        request={request}
         waiting={waiting}
       />
     </form>
