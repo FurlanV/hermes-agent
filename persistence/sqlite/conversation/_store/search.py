@@ -1,6 +1,7 @@
 """Message search over the FTS5 and trigram indexes with the LIKE fallbacks, and the index rebuild."""
 
 
+import json
 import logging
 import re
 import sqlite3
@@ -188,6 +189,10 @@ SUPERSEDED_ORIGINAL_SQL = (
     "AND twin.id <> m.id AND (twin.active = 1 OR twin.compacted = 1) AND twin.content IS NOT m.content))")
 
 
+# SQLite takes a limited number of bound values (32,766 by default); a longer scope goes as one JSON value.
+_MAX_BOUND_SESSION_IDS = 1000
+
+
 def _search_filter_clauses(
     where: list[str], params: list, *, include_inactive: bool, source_filter: Optional[list[str]],
     exclude_sources: Optional[list[str]], role_filter: Optional[list[str]],
@@ -222,7 +227,10 @@ def _search_filter_clauses(
     if before_ts is not None:
         where.append("s.started_at < ?")
         params.append(int(before_ts))
-    if session_ids is not None:
+    if session_ids is not None and len(session_ids) > _MAX_BOUND_SESSION_IDS:
+        where.append("m.session_id IN (SELECT value FROM json_each(?))")
+        params.append(json.dumps(session_ids))
+    elif session_ids is not None:
         where.append(f"m.session_id IN ({','.join('?' for _ in session_ids) or 'NULL'})")
         params.extend(session_ids)
 

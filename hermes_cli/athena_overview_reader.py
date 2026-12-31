@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import hashlib
 import json
 import logging
 import threading
@@ -46,6 +45,7 @@ from hermes_cli.athena_overview import (
     overview_view,
     places_text,
 )
+from hermes_cli.athena_chat_access import EXPEDITION, HPC, chat_places
 from hermes_cli.athena_overview_writer import Message, NotRead, Reading, Route, ask, turnless, weight
 from hermes_cli.sqlite_util import write_txn
 
@@ -62,12 +62,6 @@ MAX_TRIES = 3
 
 _PEOPLE = frozenset({"local", "desktop", "gui", "tui", "cli", "acp"})
 """The sources of chats a person has with Athena."""
-
-HPC, EXPEDITION = "hpc", "expedition"
-_MARKS = {HPC: ("hpc-cluster-chats.json", "athena-hpc-cluster-chat:"),
-          EXPEDITION: ("expedition-chats.json", "athena-expedition-chat:")}
-"""Where the Desktop marks the chats that used each place, and the prefix of a mark's hash (athena
-``client/athena_hpc/src/athena_hpc/cluster_chats.py``; a test there keeps them equal)."""
 
 
 # ── the models ───────────────────────────────────────────────────────────────
@@ -117,24 +111,6 @@ def _base_url(provider: str) -> str:
 def _used(session_id: str, known: str) -> frozenset[str]:
     """The places a chat used, with the ones already ``known`` from the tools it called."""
     return _places(known) | (chat_places(session_id) or frozenset())
-
-
-def chat_places(session_id: str) -> Optional[frozenset[str]]:
-    """The places the Desktop marked the chat with; ``None`` when a mark cannot be read (then nothing is known)."""
-    from hermes_constants import get_hermes_home
-    found = set()
-    for place, (name, prefix) in _MARKS.items():
-        try:
-            listed = json.loads((get_hermes_home() / "athena" / name).read_text(encoding="utf-8")).get("chats")
-        except FileNotFoundError:
-            continue
-        except (OSError, ValueError, AttributeError):
-            return None
-        if not isinstance(listed, list):
-            return None
-        if hashlib.sha256(f"{prefix}{session_id}".encode()).hexdigest()[:32] in listed:
-            found.add(place)
-    return frozenset(found)
 
 
 # ── the chats ────────────────────────────────────────────────────────────────

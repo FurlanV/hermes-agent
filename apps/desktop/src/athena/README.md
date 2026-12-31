@@ -4124,6 +4124,23 @@ Keep the F37 diff to these, plus `src/athena/**` and `electron/athena/**`. `mana
 | `agent/system_prompt.py` (repo root) | `_context_files_part` adds `project_prompt(cwd)` (slice 32) |
 | `apps/shared/src/gateway-contract.generated.ts`, `apps/shared/src/gateway-contract.openrpc.json`, `tests/hermes_cli/serve_handler_ledger.json`, `website/docs/developer-guide/programmatic-integration.md` (repo root) | Generated again for `folders.check` and the new parameters (slice 32), and for `overview.*` (slice 28) |
 
+## Cluster chats and other chats (F38)
+
+A chat that used the HPC or Expedition is marked by the Desktop (F26 slice 16, F28 slice 44).
+`hermes_cli/athena_chat_access.py` says what such a mark holds for and is the one place that decides which chats a
+chat may read (`chat_access`). A later rule about who reads which chat goes there.
+
+- **Search (slice 10).** `session_search` asks it before it looks: a marked chat is found, listed, read and scrolled
+  only from a chat with the same mark. The search itself gets the list of chats it may look in. The answer says that
+  chats were left out, without a name or a number. Another profile's chats are refused. With no mark, nothing changes.
+
+### Upstream files touched (F38)
+
+| File | Change |
+|---|---|
+| `tools/session_search_tool.py` (repo root) | Every shape takes `access` and asks `_may_read`; `_with_note` adds `left_out`; another profile is refused (slice 10) |
+| `persistence/sqlite/conversation/_store/search.py` (repo root) | A scope of more than 1,000 chats is bound as one JSON value, so that a big store stays under SQLite's limit (slice 10) |
+
 ## The Project section (F39)
 
 A project's own work on its page, its stopped jobs first (okf plan `2026-12-30-project-section`; slice 01 is built). Row F39 is off by default. Off, or with a gateway that has no `athena_projects`, the page is the one F18 and F37 have and nothing is asked. The window's code is in `src/athena/projects/`.
