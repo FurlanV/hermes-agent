@@ -185,6 +185,18 @@ def chat_access(reader: Optional[str], store: Any) -> Optional[ChatAccess]:
     marks = _marks()
     if marks is not None and not any(marks.values()):
         return None
+    ended, flows, same = _tied(store)
+    closed = set(ended)
+    if marks is not None:
+        holds = {place for source in (sources_of(reader, store) if reader else ()) for place in _marked(source, marks)}
+        closed = _reached([sid for sid in closed | set(flows) if _marked(sid, marks) - holds], flows)
+    own = _reached([reader], same) if reader else set()
+    readable = tuple(sid for sid in ended if sid in own or sid not in closed)
+    return ChatAccess(readable, len(ended) - len(readable), LEFT_OUT if marks is not None else MARKS_UNREADABLE)
+
+
+def _tied(store: Any) -> tuple[dict[str, Any], dict[str, set[str]], dict[str, set[str]]]:
+    """Every session of ``store`` with its end reason, which ones the text of each went to, and which are one chat."""
     from persistence.conversation.sessions import SessionQuery, SessionWindow
     rows = [entry.session for entry in store.sessions.list_sessions(
         SessionQuery(include_children=True, include_archived=True, include_hidden=True, include_subagents=True,
@@ -200,13 +212,19 @@ def chat_access(reader: Optional[str], store: Any) -> Optional[ChatAccess]:
             if tie == _SAME:
                 same[source].add(sid)
                 same[sid].add(source)
-    closed = set(ended)
-    if marks is not None:
-        holds = {place for source in (sources_of(reader, store) if reader else ()) for place in _marked(source, marks)}
-        closed = _reached([sid for sid in closed | set(flows) if _marked(sid, marks) - holds], flows)
-    own = _reached([reader], same) if reader else set()
-    readable = tuple(sid for sid in ended if sid in own or sid not in closed)
-    return ChatAccess(readable, len(ended) - len(readable), LEFT_OUT if marks is not None else MARKS_UNREADABLE)
+    return ended, flows, same
+
+
+def places_by_chat(store: Any) -> Optional[dict[str, frozenset[str]]]:
+    """The places whose data each chat of ``store`` may hold, by the marks and by what its text came from; ``None``
+    while a mark cannot be read. A chat that is not there is not in it."""
+    marks = _marks()
+    if marks is None:
+        return None
+    ended, flows, _same = _tied(store)
+    reached = {place: _reached([sid for sid in {*ended, *flows} if place in _marked(sid, marks)], flows)
+               for place, listed in marks.items() if listed}
+    return {sid: frozenset(place for place, chats in reached.items() if sid in chats) for sid in ended}
 
 
 def _reached(starts: Iterable[str], edges: Mapping[str, set[str]]) -> set[str]:

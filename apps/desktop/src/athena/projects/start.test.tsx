@@ -16,8 +16,8 @@ import { BACKLOG_TEXT, REVIEW_TEXT } from './backlog-words'
 import { COMPUTE_TEXT, LEVEL_WORDS } from './compute-words'
 import { LOCATION_TEXT } from './location-words'
 import { setUpElsewhere } from './locations-fixture'
-import { draftOf, type FakeStart, fakeStart, fourLines } from './start-fixture'
-import { START_TEXT } from './start-words'
+import { draftOf, type FakeStart, fakeStart, fourLines, giveModels, unreadFiles } from './start-fixture'
+import { filesFailed, START_TEXT } from './start-words'
 import { asked, connectionIs, fakeAthena, PROJECT, PROJECT_NAME, refusedBy, renderProject, settle, setUpProject } from './work-fixture'
 
 vi.mock('@/store/gateway', async importOriginal => ({
@@ -47,6 +47,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   undo = [applyFoldersConfig(ROWS), setUpElsewhere(), setUpProject()]
+  giveModels()
 })
 
 afterEach(() => {
@@ -146,6 +147,104 @@ describe('which page a project opens on', () => {
     expect(page()).toBeNull()
     expect(asked(fake, 'start.get')).toEqual([])
     expect(asked(fake, 'start.open')).toEqual([])
+    expect(asked(fake, 'start.files')).toEqual([])
+  })
+})
+
+describe('the files of the project', () => {
+  const LUNA = 'GPT-6 Luna, through Athena’s server'
+  const send = () => screen.queryByRole('button', { name: 'Send the text of 2 files to GPT-6 Luna' })
+  const brief = () => screen.getByTestId('athena-start-brief').textContent!
+
+  const openWith = (draft = unreadFiles(), change: (fake: FakeStart) => void = () => {}) =>
+    open(undefined, [], fake => {
+      fake.draft = draft
+      change(fake)
+    })
+
+  test('are named with their number and the model, and not one is sent before the click', async () => {
+    const fake = await openWith()
+
+    expect(under()).toContain(`Athena read this project (1 chat, none of its 12 files) and filled this in. The text was sent to ${LUNA}.`)
+    expect(brief()).toContain(START_TEXT.filesOffer(2, LUNA))
+    expect(document.getElementById(send()!.getAttribute('aria-describedby')!)!.textContent).toContain(LUNA)
+    await press(START_TEXT.filesSee(2))
+    expect(screen.getByTestId('athena-start-files').textContent).toBe('README.mdnotes/count.md')
+    expect(asked(fake, 'start.read_files')).toEqual([])
+  })
+
+  test('a click sends what was shown, and nothing else', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fake = await openWith()
+
+    await press(send()!.textContent!)
+    expect(asked(fake, 'start.read_files')).toMatchObject([
+      { files: ['README.md', 'notes/count.md'], model: 'gpt-6-luna', project_id: PROJECT }
+    ])
+    expect(within(page()!).getByText(START_TEXT.filesSending(2, LUNA)).getAttribute('role')).toBe('status')
+    expect(send()).toBeNull()
+    fake.draft = draftOf()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(2_100)))
+    expect(button(START_TEXT.filesRead(2, LUNA))).toBeTruthy()
+    expect(send()).toBeNull()
+    expect(asked(fake, 'start.read_files')).toHaveLength(1)
+  })
+
+  test('are not offered for a model that was chosen for chats only', async () => {
+    const fake = await openWith(unreadFiles({ file_draft: { asked: 0, model: null, on: false, state: 'none', why: '' } }))
+
+    expect(send()).toBeNull()
+    expect(asked(fake, 'start.files')).toEqual([])
+  })
+
+  test('are not offered by an older gateway', async () => {
+    const fake = await openWith(unreadFiles({ file_draft: undefined, models: undefined }))
+
+    expect(under()).toContain('and filled this in.')
+    expect(send()).toBeNull()
+    expect(asked(fake, 'start.files')).toEqual([])
+  })
+
+  test('that changed since are shown again, and the user is asked again', async () => {
+    const fake = await openWith()
+    const others = fake.request.getMockImplementation()!
+
+    fake.request.mockImplementation(async (method, params) =>
+      method.endsWith('start.read_files')
+        ? { draft: unreadFiles({ file_draft: { asked: 2, model: 'gpt-6-luna', on: true, state: 'failed', why: 'changed' } }) }
+        : others(method, params)
+    )
+    fake.offer = { files: ['notes/new.md'], model: 'qwen', why: '' }
+    await press(send()!.textContent!)
+    await settle()
+
+    expect(within(page()!).getByRole('alert').textContent).toBe(filesFailed({ why: 'changed' }))
+    expect(brief()).toContain('Qwen 3.8 27B, a local model on the HPC')
+    expect(button('Send the text of 1 file to Qwen 3.8 27B')).toBeTruthy()
+  })
+
+  test('are held back while nobody knows which came from the HPC, and the page says so', async () => {
+    await openWith(unreadFiles(), fake => (fake.offer = { files: [], model: 'gpt-6-luna', why: 'places' }))
+
+    expect(within(page()!).getByRole('alert').textContent).toContain('so it sent none')
+    expect(send()).toBeNull()
+  })
+
+  test('a gateway that gives no answer to the click is said, and the button is there again', async () => {
+    const fake = await openWith()
+    const others = fake.request.getMockImplementation()!
+
+    fake.request.mockImplementation(async (method, params) => {
+      if (method.endsWith('start.read_files')) {
+        throw new Error('no answer')
+      }
+
+      return others(method, params)
+    })
+    await press(send()!.textContent!)
+    await settle()
+    expect(within(page()!).getByRole('alert').textContent).toBe('Athena could not read the files.')
+    expect(send()).toBeTruthy()
   })
 })
 
@@ -153,11 +252,11 @@ describe('the brief', () => {
   test('each line says which chat or file it is from, and which files were read is there to see', async () => {
     await open()
 
-    expect(under()).toContain('Athena read this project (1 chat, 2 of its 12 files) and filled this in.')
+    expect(under()).toContain('Athena read this project (1 chat, 2 of its 12 files) and filled this in. The text was sent to GPT-6 Luna, through Athena’s server.')
     expect(part('Question').textContent).toBe('Do herons nest later after a cold spring?From the fileREADME.md')
     expect(part('Now').textContent).toBe('The spring counts are being cleanedFrom the chatClean the counts')
     expect(part('Decided').textContent).toContain('From the filecount.md')
-    await press('The 2 files Athena read')
+    await press('The 2 files Athena read, sent to GPT-6 Luna, through Athena’s server')
     expect(screen.getByTestId('athena-start-files').textContent).toBe('README.mdnotes/count.md')
   })
 
@@ -185,7 +284,7 @@ describe('the brief', () => {
     const fake = await open({}, [], one => (one.draft = draftOf({ chats: 0, files: [], state: 'reading' })))
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(`Set up ${PROJECT_NAME}`)
-    expect(under()).toContain('Athena is reading this project')
+    expect(under()).toContain('Athena sends text of the newest chats of this project')
     Object.assign(fake.brief, lines)
     fake.draft = draftOf()
     await act(async () => void (await vi.advanceTimersByTimeAsync(2_100)))
@@ -264,7 +363,7 @@ describe('the brief', () => {
     await press(START_TEXT.resume)
     await settle()
     expect(fake.request).toHaveBeenCalledWith('overview.pause', expect.objectContaining({ paused: false }))
-    expect(under()).toContain('Athena is reading this project')
+    expect(under()).toContain('Athena sends text of the newest chats of this project')
   })
 
   test('with row F37d off the page has the rest', async () => {

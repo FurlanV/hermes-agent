@@ -3,8 +3,13 @@
 import type { ProjectLevel } from '../../../electron/athena/project-rule-types'
 
 import type { BacklogPick } from './backlog-store'
-import type { FirstDraft, StartContents } from './start-store'
+import type { FileDraft, FirstDraft, StartContents } from './start-store'
 import type { BacklogGroup } from './work-types'
+
+/** For a model this role does not have any more. */
+export const SOME_MODEL = 'a model your administrator chose'
+
+const number = (count: number): string => count.toLocaleString('en-US')
 
 export const START_TEXT = {
   brief: 'Brief',
@@ -14,7 +19,15 @@ export const START_TEXT = {
   correct: 'See each one and correct it',
   editFirst: 'Save or cancel the brief first.',
   empty: 'Start empty instead',
-  filesRead: (count: number) => (count === 1 ? 'The file Athena read' : `The ${count} files Athena read`),
+  filesOffer: (count: number, model: string) =>
+    `Athena can also read ${count === 1 ? 'a README or markdown file' : `${number(count)} README and markdown files`} of this project. ${count === 1 ? 'Its' : 'Their'} text is then sent to ${model}. Nothing of a file is sent before you press the button. A file can hold data about a patient, so look at the list first.`,
+  filesRead: (count: number, model: string) =>
+    `${count === 1 ? 'The file' : `The ${number(count)} files`} Athena read, sent to ${model}`,
+  filesSee: (count: number) => (count === 1 ? 'See the file' : `See the ${number(count)} files`),
+  filesSend: (count: number, model: string) =>
+    `Send the text of ${count === 1 ? '1 file' : `${number(count)} files`} to ${model}`,
+  filesSending: (count: number, model: string) =>
+    `Athena sent the text of ${count === 1 ? '1 file' : `${number(count)} files`} to ${model}, and waits for the answer.`,
   from: 'From',
   fromChat: 'From the chat',
   fromFile: 'From the file',
@@ -47,8 +60,6 @@ export const LEVEL_NOTES: Readonly<Record<ProjectLevel, string>> = {
   suggests: 'You move tickets and start every job.'
 }
 
-const number = (count: number): string => count.toLocaleString('en-US')
-
 /** "4 chats", "3 of its 12 chats", "none of its 12 chats". */
 function part(read: number, all: number, word: string, more = false): string {
   if (read >= all && !more) {
@@ -72,10 +83,29 @@ const EVERY_CHAT = 'Every later chat starts from here.'
 const TYPE = `Click a line to write it yourself. ${EVERY_CHAT}`
 
 const FAILED: Readonly<Record<string, string>> = {
-  folder: 'Athena could not open the project’s folder.',
-  model: 'Athena started to read this project, and the model did not answer.',
-  places: 'Athena could not tell which files came from the HPC or Expedition, so it read none.',
-  refused: 'The model refused what the project’s files say.'
+  model: 'Athena started to read this project, and the model did not answer.'
+}
+
+const FILES_FAILED: Readonly<Record<string, string>> = {
+  changed: 'The files or the model are not those you agreed to any more, so nothing was sent.',
+  folder: 'Athena could not open the project’s folder, so no file was sent.',
+  model: 'The model got the text of the files, or part of it, and gave no answer Athena can use.',
+  places: 'Athena could not tell which files came from the HPC or Expedition, so it sent none.',
+  refused: 'The model got the text of the files and refused to answer.'
+}
+
+export const filesFailed = ({ why }: Pick<FileDraft, 'why'>): string =>
+  FILES_FAILED[why] ?? 'Athena could not read the files.'
+
+/** A model by its id, in words. */
+type Named = (id: string) => string
+
+const inWords = (ids: Iterable<string>, named: Named): string => [...new Set([...ids].map(named))].join(' and to ')
+
+function sentTo({ chats, file_draft, files, models = [] }: FirstDraft, named: Named): string {
+  const ids = new Set([...(chats > 0 ? models : []), ...(files.length > 0 && file_draft?.model ? [file_draft.model] : [])])
+
+  return ids.size > 0 ? ` The text was sent to ${inWords(ids, named)}.` : ''
 }
 
 /** How the brief came to be what the page shows; null before the first answer. */
@@ -96,26 +126,28 @@ export function briefState(draft: FirstDraft | null, lines: number): BriefState 
         : NO_MODEL[draft.model]
 }
 
-/** The sentence under the title. `lines`: how many the brief has now. */
-export function briefWords(draft: FirstDraft | null, lines: number, all: StartContents): string {
+/** The sentence under the title. `lines`: how many the brief has now. `named`: a model by its id, in words. */
+export function briefWords(draft: FirstDraft | null, lines: number, all: StartContents, named: Named): string {
   switch (briefState(draft, lines)) {
     case 'failed':
       return `${FAILED[draft!.why] ?? 'Athena could not read this project.'} Try again, or go on: ${lines > 0 ? 'click any line to correct it' : 'click a line to write it yourself'}.`
 
     case 'filled':
-      return `${readWords(draft!, all)} and filled this in. Click any line to correct it. ${EVERY_CHAT}`
+      return `${readWords(draft!, all)} and filled this in.${sentTo(draft!, named)} Click any line to correct it. ${EVERY_CHAT}`
 
     case 'no_model':
       return `Your administrator chose no model to read projects, so the brief is empty. ${TYPE}`
 
     case 'nothing':
-      return `${readWords(draft!, all)} and found nothing to put here. ${TYPE}`
+      return draft!.chats + draft!.files.length > 0
+        ? `${readWords(draft!, all)} and found nothing to put here.${sentTo(draft!, named)} ${TYPE}`
+        : `Athena read nothing of this project so far. ${TYPE}`
 
     case 'paused':
       return `Athena does not read this project, because its updates are paused. ${TYPE}`
 
     case 'reading':
-      return 'Athena is reading this project, and fills this in as it goes. You can leave and come back.'
+      return `Athena sends text of the newest chats of this project to ${draft!.models?.length ? inWords(draft!.models, named) : SOME_MODEL}, and fills this in as it goes. You can leave and come back.`
 
     case 'waiting':
       return `Athena fills this in once the HPC is connected. ${TYPE}`

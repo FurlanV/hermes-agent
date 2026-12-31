@@ -69,6 +69,7 @@ def draft(athena, monkeypatch):
         said = {"lines": made.lines(given)} if "files" in given else {"changes": _Chosen.answer(given)}
         return {"role": "assistant", "content": json.dumps(said)}
     monkeypatch.setattr(_Chosen, "_reply", classmethod(reply))
+    athena.choose({"id": "small", "reads": [], "files": True})
     made = _Drafts(athena)
     yield made
     assert queue.wait_idle(20)
@@ -96,8 +97,25 @@ class _Drafts:
         return {"project_id": project, "path": str(path)}
 
     def __call__(self, folder, again=False):
+        """The page opens, and the user clicks when files are offered."""
+        self.open(folder, again)
+        if offer := self.offer(folder):
+            self.click(folder, offer)
+        return self.view(folder)
+
+    def open(self, folder, again=False):
         with pdb.connect_closing() as conn:
             start.begin(conn, folder["project_id"], secret, again)
+        assert start.wait_idle(20)
+        return self.view(folder)
+
+    def offer(self, folder):
+        with pdb.connect_closing() as conn:
+            return start.offer(conn, folder["project_id"], secret)
+
+    def click(self, folder, offer):
+        with pdb.connect_closing() as conn:
+            start.read_files(conn, folder["project_id"], secret, offer["model"], offer["files"])
         assert start.wait_idle(20)
         return self.view(folder)
 
@@ -144,13 +162,69 @@ def test_each_line_names_a_file_that_was_read_and_quotes_it(draft, made, caplog)
     assert not any(line["text"] in said for line in lines) and not any(path in said for path in made.read)
 
 
-def test_a_word_file_is_read_by_its_text_copy_and_only_while_it_is_of_the_file(draft, tmp_path):
-    folder = draft.project({"report.docx": "not the text", ".athena/text/report.docx.md": "The mill has 14 owls."})
-    assert draft(folder)["files"] == ["report.docx"]
-    assert _asked()[0]["files"][0]["text"] == "The mill has 14 owls."
-    other = draft.project({"report.docx": "not the text", ".athena/text/report.docx.md": "old"}, name="Old")
-    os.utime(os.path.join(other["path"], ".athena/text/report.docx.md"), (1, 1))
-    assert draft(other)["files"] == [] and len(_asked()) == 1
+def test_only_readme_and_markdown_are_ever_sent_also_when_there_is_a_text_copy(draft):
+    rows = "".join(f"| {NEVER}-{n} | made up |\n" for n in range(900))
+    folder = draft.project({
+        "README.md": "Owls in the mill.", "notes.md": "14 owls.", "cohort.xlsx": "x", ".athena/text/cohort.xlsx.md": rows,
+        "letter.pdf": "x", ".athena/text/letter.pdf.md": NEVER, "report.docx": "x", ".athena/text/report.docx.md": NEVER,
+        "cohort.csv": NEVER, "old.rst": NEVER, "notes.txt": NEVER})
+    assert draft(folder)["files"] == ["README.md", "notes.md"]
+    assert NEVER not in json.dumps(_Chosen.requests)
+
+
+def test_the_plans_athena_wrote_are_not_read(draft):
+    folder = draft.project({"backlog/P1.md": "# Count the owls", "backlog/plans/P1-v1.md": NEVER, "Backlog/Plans/P2-v1.md": NEVER})
+    assert draft(folder)["files"] == ["backlog/P1.md"]
+    assert NEVER not in json.dumps(_Chosen.requests)
+
+
+# ── the click ────────────────────────────────────────────────────────────────
+
+
+def test_opening_the_page_sends_no_file_and_the_offer_says_which_and_to_whom(draft):
+    folder = draft.project({"README.md": "Owls in the mill.", "notes.md": "14 owls.", "a.csv": "1"})
+    draft.lines = lambda given: [_line(given)]
+    view = draft.open(folder)
+    assert (view["state"], view["files"], view["models"]) == ("done", [], ["small"])
+    assert view["file_draft"] == {"on": True, "state": "none", "why": "", "model": None, "asked": 0}
+    assert draft.offer(folder) == {"model": "small", "files": ["README.md", "notes.md"], "why": ""}
+    assert draft.open(folder, again=True) and draft.view(folder) and _Chosen.requests == []
+    view = draft.click(folder, {"model": "small", "files": ["README.md"]})
+    assert (view["files"], view["file_draft"]["state"], view["file_draft"]["model"]) == (["README.md"], "done", "small")
+    [given] = _asked()
+    assert [file["path"] for file in given["files"]] == ["README.md"]  # only what the user agreed to
+    assert draft.offer(folder) is None
+
+
+def test_a_model_ticked_for_chats_alone_gets_no_file(draft):
+    folder = draft.project({"README.md": "Owls."})
+    draft.athena.choose({"id": "small", "reads": []})  # as ticked before files were named
+    view = draft.open(folder)
+    assert view["model"] == "on" and view["file_draft"]["on"] is False and draft.offer(folder) is None
+    view = draft.click(folder, {"model": "small", "files": ["README.md"]})
+    assert (view["file_draft"]["state"], view["file_draft"]["why"], _Chosen.requests) == ("failed", "changed", [])
+
+
+def test_files_go_to_the_first_model_ticked_for_them_and_to_no_other_that_took_its_place(draft):
+    folder = draft.project({"README.md": "Owls."})
+    draft.athena.choose({"id": "small", "reads": []}, {"id": "local", "reads": [], "files": True})
+    offer = draft.offer(folder)
+    assert offer["model"] == "local"
+    draft.athena.choose({"id": "small", "reads": [], "files": True}, {"id": "local", "reads": [], "files": True})
+    assert draft.click(folder, offer)["file_draft"]["why"] == "changed" and _Chosen.requests == []
+    draft.athena.choose({"id": "small", "reads": []}, {"id": "local", "reads": [], "files": True})
+    draft.click(folder, draft.offer(folder))
+    assert [request["model"] for request in _Chosen.requests] == ["local"]
+
+
+def test_a_paused_project_or_one_that_was_started_offers_nothing(draft):
+    folder = draft.project({"README.md": "Owls."})
+    offer = draft.offer(folder)
+    _rpc("overview.pause", {"id": folder["project_id"], "paused": True})
+    assert draft.offer(folder) is None and draft.click(folder, offer)["file_draft"]["why"] == "changed"
+    _rpc("overview.pause", {"id": folder["project_id"], "paused": False})
+    draft.finish(folder)
+    assert draft.offer(folder) is None and draft.click(folder, offer)["files"] == [] and _Chosen.requests == []
 
 
 def test_no_more_than_the_limit_is_sent_and_the_readme_is_first(draft):
@@ -231,7 +305,7 @@ def test_the_newest_chats_are_read_first_and_then_the_files(draft, monkeypatch):
     draft.athena.choose()
     for n in (1, 2, 3):
         draft.athena.say(f"Count owl {n}", f"s-{n}", folder=folder)
-    draft.athena.choose({"id": "small"})
+    draft.athena.choose({"id": "small", "files": True})
     _Chosen.answer = lambda given: _decides(given["new_messages"][0]["text"])(given)
     draft.lines = lambda given: [_line(given)]
     view = draft(folder)
@@ -252,7 +326,7 @@ def test_every_request_has_the_name_that_is_not_kept(draft, monkeypatch):
     folder = draft.project({"README.md": "Owls."})
     draft.athena.choose()
     draft.athena.say("Count the owls", folder=folder)
-    draft.athena.choose({"id": "small"})
+    draft.athena.choose({"id": "small", "files": True})
     draft(folder)
     assert len(_Chosen.requests) == 2 and {task for task in tasks if "overview" in task or "projects" in task} == {
         "athena_projects_start"}
@@ -293,8 +367,10 @@ def test_while_the_marks_cannot_be_read_no_file_is(draft):
     folder = draft.project({"README.md": "Owls."})
     _mark("hpc", "s-9")
     (get_hermes_home() / "athena" / "hpc-cluster-chats.json").write_text("{")
-    view = draft(folder)
-    assert (view["state"], view["why"], _Chosen.requests) == ("failed", "places", [])
+    draft.open(folder)
+    assert draft.offer(folder) == {"model": "small", "files": [], "why": "places"}
+    view = draft.click(folder, {"model": "small", "files": ["README.md"]})
+    assert (view["file_draft"]["state"], view["file_draft"]["why"], _Chosen.requests) == ("failed", "places", [])
 
 
 # ── no model, and a model that fails ─────────────────────────────────────────
@@ -317,12 +393,13 @@ def test_a_model_that_fails_is_said_and_no_other_is_asked(draft, fails):
     draft.lines = lambda given: [_line(given)]
     _Chosen.fails = fails
     view = draft(folder)
-    assert (view["state"], view["why"], view["files"], _lines(folder)) == ("failed", "model", [], [])
+    said = view["file_draft"]
+    assert (said["state"], said["why"], view["files"], _lines(folder)) == ("failed", "model", [], [])
     assert not any("first short overview" in json.dumps(request) for request in _Model.requests)
     asked = len(_Chosen.requests)
-    assert draft(folder)["state"] == "failed" and len(_Chosen.requests) == asked  # not by itself
+    assert draft.open(folder, again=True)["file_draft"]["state"] == "failed" and len(_Chosen.requests) == asked
     _Chosen.fails = 0
-    assert draft(folder, again=True)["state"] == "done" and len(_lines(folder)) == 1
+    assert draft(folder)["file_draft"]["state"] == "done" and len(_lines(folder)) == 1  # the user clicks again
 
 
 def test_a_chat_that_was_not_read_is_an_earlier_chat_again(draft):
@@ -353,9 +430,9 @@ def test_a_draft_that_was_cut_off_goes_on_when_it_is_looked_at(draft):
     with pdb.connect_closing() as conn:
         overview.ensure_schema(conn)
         with conn:
-            start._save(conn, folder["project_id"], "reading")
-    assert draft.view(folder)["state"] == "reading"
-    assert start.wait_idle(20) and draft.view(folder)["state"] == "done" and len(_asked()) == 1
+            start._save(conn, folder["project_id"], state="done", file_state="reading", file_model="small", agreed=["README.md"])
+    assert draft.view(folder)["file_draft"]["state"] == "reading"
+    assert start.wait_idle(20) and draft.view(folder)["file_draft"]["state"] == "done" and len(_asked()) == 1
 
 
 # ── the end of it ────────────────────────────────────────────────────────────
@@ -384,12 +461,12 @@ def test_looks_right_leaves_nothing_to_undo_and_an_answer_that_comes_later_is_no
         return [_line(given)]
     draft.lines = slow
     with pdb.connect_closing() as conn:
-        assert start.begin(conn, folder["project_id"], secret)["state"] == "reading"
+        assert start.read_files(conn, folder["project_id"], secret, "small", ["README.md"])["file_draft"]["state"] == "reading"
     assert asked.wait(20)
     draft.finish(folder)
     go_on.set()
     assert start.wait_idle(20)
-    assert _lines(folder) == [] and draft.view(folder)["state"] == "done"
+    assert _lines(folder) == [] and draft.view(folder)["files"] == []
 
     other = draft.project({"README.md": "The model finds 12 of 14 owls."}, name="Other")
     draft.lines = lambda given: [_line(given)]

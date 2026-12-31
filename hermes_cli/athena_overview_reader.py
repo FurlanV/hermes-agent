@@ -72,12 +72,14 @@ _PEOPLE = frozenset({"local", "desktop", "gui", "tui", "cli", "acp"})
 @dataclass(frozen=True)
 class Model:
     """A model an administrator chose. ``reads``: the places whose chats it may read. ``provider`` is ``""`` while it
-    cannot be reached (a local model, the HPC not connected)."""
+    cannot be reached (a local model, the HPC not connected). ``files``: whether the administrator also lets it read
+    files of a project, for its first overview (F39 slice 15)."""
 
     id: str
     reads: frozenset[str]
     provider: str
     model: str
+    files: bool = False
 
 
 def writer_models() -> Optional[tuple[Model, ...]]:
@@ -93,7 +95,8 @@ def writer_models() -> Optional[tuple[Model, ...]]:
             reads, provider, model = entry.get("reads"), entry.get("provider"), entry.get("model")
             reached = isinstance(provider, str) and isinstance(model, str) and bool(provider and model)
             places = frozenset(map(str, reads)) if isinstance(reads, list) else frozenset()
-            models.append(Model(str(entry["id"]), places, *((str(provider), str(model)) if reached else ("", ""))))
+            models.append(Model(str(entry["id"]), places, *((str(provider), str(model)) if reached else ("", "")),
+                                files=entry.get("files") is True))
     return tuple(models) or None
 
 
@@ -531,10 +534,10 @@ def _may_read(session_id: str, model: Model, called: frozenset[str]) -> bool:
         for chosen in models))
 
 
-def read_chat(key: _Key, task: str = TASK) -> bool:
+def read_chat(key: _Key, task: str = TASK, asked: Callable[[str], None] = lambda _model: None) -> bool:
     """Read what the chat said since it was last read, and change the overview by it. ``False`` when nothing could be
     asked (no model may read it, or none can be reached). Raises :class:`NotRead` when a request failed. ``task``: what
-    the request is called."""
+    the request is called. ``asked`` is told the id of the model, before it is asked."""
     from hermes_cli import projects_db as pdb
     from hermes_cli.athena_overview_lines import apply
     from persistence.conversation.messages import TranscriptRead, TranscriptView
@@ -572,6 +575,8 @@ def read_chat(key: _Key, task: str = TASK) -> bool:
         mine = [message for message in messages if since < message.at <= last]
         fresh = [message for message in mine if message.at > through]
         parts = list(_parts(fresh)) if any(message.role == "user" for message in fresh) else []
+        if parts:
+            asked(model.id)
         for part in parts:
             before = [message for message in mine if message.at < part[0].at][-CONTEXT_MESSAGES:]
             changes = ask(route, Reading(
@@ -640,6 +645,11 @@ class _Queue:
             keys = [key for key, (when, _context) in self._due.items() if when <= soon]
             return any(str(key.db_path) == db_path and key.project_id == project_id
                        for key in (*keys, *((self._running,) if self._running else ())))
+
+    def has(self, key: _Key) -> bool:
+        """Whether ``key`` is planned or being read."""
+        with self._cond:
+            return key in self._due or key == self._running
 
     def wait_idle(self, timeout: Optional[float] = None) -> bool:
         """Wait until nothing is planned or running (tests); ``True`` when idle."""

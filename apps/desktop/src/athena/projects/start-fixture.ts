@@ -6,21 +6,28 @@
 import type { OverviewLine, OverviewResult, OverviewText } from '@hermes/shared'
 
 import { chatSource, fileSource, line, overviewAnswer, YOU } from '../folders/overview-fixture'
+import { $clientConfig } from '../managed/client-config'
 
 import { fakeBacklog, type FakeBacklog } from './backlog-fixture'
 import type { BacklogFile } from './backlog-store'
-import type { FirstDraft, StartContents } from './start-store'
+import type { FilesOffer, FirstDraft, StartContents } from './start-store'
 import { refusedBy } from './work-fixture'
 
 export const draftOf = (over: Partial<FirstDraft> = {}): FirstDraft => ({
   chats: 1,
+  file_draft: { asked: 2, model: 'gpt-6-luna', on: true, state: 'done', why: '' },
   files: ['README.md', 'notes/count.md'],
   model: 'on',
+  models: ['gpt-6-luna'],
   on: true,
   state: 'done',
   why: '',
   ...over
 })
+
+/** As the page is before the user said yes to the files. */
+export const unreadFiles = (over: Partial<FirstDraft> = {}): FirstDraft =>
+  draftOf({ file_draft: { asked: 0, model: null, on: true, state: 'none', why: '' }, files: [], ...over })
 
 export const fromFile = (id: number, text: string, path: string): OverviewLine =>
   line(id, text, { owner: 'athena', sources: [{ ...fileSource(path, text), session_id: null, title: null }] })
@@ -41,6 +48,7 @@ export interface FakeStart extends FakeBacklog {
   /** Null: the project opens on its tabs. */
   contents: null | StartContents
   draft: FirstDraft
+  offer: FilesOffer | null
   /** Of `start.open` with `again`: what the draft is then. */
   second: FirstDraft
 }
@@ -56,6 +64,7 @@ export function fakeStart(
     brief: overviewAnswer(brief),
     contents: { chats: 1, files: 12, more_files: false },
     draft: draftOf(),
+    offer: { files: ['README.md', 'notes/count.md'], model: 'gpt-6-luna', why: '' },
     second: draftOf()
   }) as FakeStart
 
@@ -82,6 +91,9 @@ export function fakeStart(
       case 'start.draft':
         return { draft: fake.draft }
 
+      case 'start.files':
+        return { offer: fake.offer }
+
       case 'start.finish':
         if (params!.empty) {
           fake.brief = { ...fake.brief, ...Object.fromEntries(PARTS.map(part => [part, fake.brief[part].filter(({ owner }) => owner === 'user')])) }
@@ -102,6 +114,16 @@ export function fakeStart(
         fake.draft = params!.again ? fake.second : fake.draft
 
         return { draft: fake.draft }
+      case 'start.read_files': {
+        const { files, model } = params as { files: string[]; model: string }
+
+        fake.draft = {
+          ...fake.draft,
+          file_draft: { asked: files.length, model, on: true, state: 'reading', why: '' }
+        }
+
+        return { draft: fake.draft }
+      }
 
       default:
         return others(method, params)
@@ -109,4 +131,24 @@ export function fakeStart(
   })
 
   return fake
+}
+
+/** The role's models: one of the server, and a local one. After `applyFoldersConfig`, whose cleanup takes them away. */
+export function giveModels(): void {
+  const now = $clientConfig.get()!
+
+  $clientConfig.set({
+    ...now,
+    config: {
+      ...now.config,
+      local_models: { enabled: true, models: { qwen: { name: 'qwen-served' } } },
+      models: {
+        allowed: [
+          { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+          { id: 'qwen', label: 'Qwen 3.8 27B', provider: 'bridge' }
+        ],
+        default: 'gpt-6-luna'
+      }
+    }
+  })
 }

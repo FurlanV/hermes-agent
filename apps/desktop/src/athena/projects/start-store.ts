@@ -5,8 +5,9 @@
  *
  * - `useStart(id)`: whether the project opens on that page, asked once for each time the project is opened. Undefined
  *   until the answer. A gateway that does not know the call has no such page.
- * - `useFirstDraft(id, onOver)`: begins the draft, or goes on with it, and follows it until it is made. The lines are in
- *   the overview, which is read again as they come.
+ * - `useFirstDraft(id, onOver)`: begins the draft from the chats, or goes on with it, and follows it until it is made.
+ *   The lines are in the overview, which is read again as they come. **No text of a file is sent before `sendFiles`**,
+ *   which the button calls with the offer the user saw: the model and the files, and no other.
  * - `finishStart(id, empty)`: the user is done with the page.
  */
 
@@ -21,9 +22,11 @@ import { askPlugin, WorkRefusal } from './store'
 
 export const START_RPC = {
   draft: 'plugin.athena_projects.start.draft',
+  files: 'plugin.athena_projects.start.files',
   finish: 'plugin.athena_projects.start.finish',
   get: 'plugin.athena_projects.start.get',
-  open: 'plugin.athena_projects.start.open'
+  open: 'plugin.athena_projects.start.open',
+  readFiles: 'plugin.athena_projects.start.read_files'
 } as const
 
 /** What the project has. */
@@ -34,17 +37,42 @@ export interface StartContents {
   more_files: boolean
 }
 
+/** The part of the draft that is made from files. */
+export interface FileDraft {
+  /** How many files the user said yes to. */
+  asked: number
+  /** The model they said yes to, by its id in the client config. */
+  model: null | string
+  /** Whether an administrator lets a model read files. */
+  on: boolean
+  state: 'done' | 'failed' | 'none' | 'reading'
+  /** Of a failed one: `changed`, `model`, `refused`, `places`, `folder` or `error`. */
+  why: string
+}
+
+/** What the button would send. */
+export interface FilesOffer {
+  files: readonly string[]
+  model: string
+  /** Why there are no files to offer: `places` or `folder`. */
+  why: string
+}
+
 export interface FirstDraft {
   /** How many chats were read. */
   chats: number
+  /** Not there in an older gateway: then no file is offered. */
+  file_draft?: FileDraft
   /** The files that were read, from the project's folder. */
   files: readonly string[]
+  /** The models that got text of the chats, or the one that will, by their ids in the client config. */
+  models?: readonly string[]
   /** Whether a model can write it: `off`, none is chosen; `waiting`, it cannot be reached. */
   model: 'off' | 'on' | 'paused' | 'waiting'
   /** Row F37d, as the gateway has it. */
   on: boolean
   state: 'done' | 'failed' | 'none' | 'reading'
-  /** Of a failed one: `model`, `refused`, `places`, `folder` or `error`. */
+  /** Of a failed one: `model` or `error`. */
   why: string
 }
 
@@ -108,11 +136,44 @@ export interface FollowedDraft {
   again: () => void
   /** Null until the first answer. */
   draft: FirstDraft | null
+  /** Null while there is nothing to offer. */
+  offer: FilesOffer | null
+  sendFiles: (offer: FilesOffer) => void
+}
+
+/** What a click on the button would send, asked again after each try. Nothing is sent by asking. */
+function useFilesOffer(projectId: string, draft: FirstDraft | null, tries: number): FilesOffer | null {
+  const [offer, setOffer] = useState<FilesOffer | null>(null)
+  const { state: hpc } = useStore($hpcConnection)
+  const { on = false, state } = draft?.file_draft ?? {}
+  const wanted = on && draft?.model === 'on' && (state === 'none' || state === 'failed')
+
+  useEffect(() => {
+    setOffer(null)
+
+    if (!wanted) {
+      return
+    }
+
+    let there = true
+
+    askPlugin<{ offer: FilesOffer | null }>(START_RPC.files, { project_id: projectId }).then(
+      answer => there && setOffer(answer.offer),
+      () => undefined
+    )
+
+    return () => {
+      there = false
+    }
+  }, [hpc, projectId, tries, wanted])
+
+  return offer
 }
 
 /** `onOver`: the page was finished in another window. */
 export function useFirstDraft(projectId: string, onOver: () => void): FollowedDraft {
   const [draft, setDraft] = useState<FirstDraft | null>(null)
+  const [tries, setTries] = useState(0)
   const { state: hpc } = useStore($hpcConnection)
 
   const ask = useCallback(
@@ -124,6 +185,8 @@ export function useFirstDraft(projectId: string, onOver: () => void): FollowedDr
           onOver()
         } else if (method === START_RPC.open) {
           setDraft(NOT_ANSWERED)
+        } else if (method === START_RPC.readFiles) {
+          setDraft(now => now?.file_draft ? { ...now, file_draft: { ...now.file_draft, state: 'failed', why: 'error' } } : now)
         }
       }
 
@@ -137,7 +200,7 @@ export function useFirstDraft(projectId: string, onOver: () => void): FollowedDr
   // Signed in to the HPC, a model there can be asked.
   useEffect(() => void ask(START_RPC.open), [ask, hpc])
 
-  const reading = draft?.state === 'reading'
+  const reading = draft?.state === 'reading' || draft?.file_draft?.state === 'reading'
   const waiting = draft?.model === 'waiting' && draft.state !== 'done'
 
   useEffect(() => {
@@ -153,7 +216,16 @@ export function useFirstDraft(projectId: string, onOver: () => void): FollowedDr
     return () => window.clearInterval(timer)
   }, [ask, reading, waiting])
 
-  return { again: () => void ask(START_RPC.open, { again: true }), draft }
+  const sendFiles = ({ files, model }: FilesOffer) => {
+    void ask(START_RPC.readFiles, { files, model }).then(() => setTries(count => count + 1))
+  }
+
+  return {
+    again: () => void ask(START_RPC.open, { again: true }),
+    draft,
+    offer: useFilesOffer(projectId, draft, tries),
+    sendFiles
+  }
 }
 
 /** `empty`: without what Athena wrote. The user's own lines stay. */

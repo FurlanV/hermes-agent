@@ -1,10 +1,13 @@
 /**
  * The brief on the page a project opens on once (F39 slice 15): the lines of the project's overview, each with where it
- * comes from under it. A click on a line opens the overview's editor. What the user writes is theirs.
+ * comes from under it. A click on a line opens the overview's editor. What the user writes is theirs. Under the brief,
+ * `StartFiles` offers to have files read for it: which, how many and by which model, before anything of them is sent.
  */
 
-import { type Ref, useState } from 'react'
+import { useStore } from '@nanostores/react'
+import { type ReactNode, type Ref, useId, useState } from 'react'
 
+import { Button } from '@/components/ui/button'
 import { DisclosureCaret } from '@/components/ui/disclosure-caret'
 import { cn } from '@/lib/utils'
 
@@ -13,8 +16,13 @@ import { OverviewEditor } from '../folders/overview-editor'
 import { LineSources, PlaceMark } from '../folders/overview-sources'
 import { OVERVIEW_TEXT } from '../folders/overview-text'
 import { Heading, Quiet } from '../folders/project-parts'
+import { $managedModels } from '../managed/model-policy'
 
-import { START_TEXT } from './start-words'
+import { modelParts, modelWords } from './model-words'
+import type { FilesOffer, FirstDraft } from './start-store'
+import { filesFailed, SOME_MODEL, START_TEXT } from './start-words'
+
+const NOTE = 'text-label text-pretty text-(--ui-text-secondary)'
 
 const LINE =
   '-mx-1.5 cursor-text rounded-md px-1.5 text-left break-words hover:bg-(--ui-row-hover-background) focus-visible:outline-2 focus-visible:outline-ring'
@@ -38,12 +46,12 @@ function From({ folder, line }: { folder: null | string; line: OverviewLine }) {
   )
 }
 
-/** The files the draft was made from, by their names. */
-function FilesRead({ files }: { files: readonly string[] }) {
+/** Files by their names, behind a button. */
+function FileList({ files, label }: { files: readonly string[]; label: string }) {
   const [open, setOpen] = useState(false)
 
-  return files.length > 0 ? (
-    <div className="mt-3 text-label text-(--ui-text-tertiary)">
+  return (
+    <div className="text-label text-(--ui-text-tertiary)">
       <button
         aria-expanded={open}
         className="flex cursor-pointer items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -51,7 +59,7 @@ function FilesRead({ files }: { files: readonly string[] }) {
         type="button"
       >
         <DisclosureCaret open={open} />
-        {START_TEXT.filesRead(files.length)}
+        {label}
       </button>
       {open ? (
         <ul className="mt-1.5 grid gap-1 ps-4.5 font-mono" data-testid="athena-start-files">
@@ -63,7 +71,58 @@ function FilesRead({ files }: { files: readonly string[] }) {
         </ul>
       ) : null}
     </div>
-  ) : null
+  )
+}
+
+/** The project's files: the button that sends their text, how far that is, and which were read. */
+export function StartFiles({ draft, offer, onSend }: FilesProps) {
+  const models = useStore($managedModels)
+  const note = useId()
+  const part = draft.file_draft
+  const named = (id: null | string) => modelWords(models, id) ?? SOME_MODEL
+
+  if (draft.files.length > 0) {
+    return <FileList files={draft.files} label={START_TEXT.filesRead(draft.files.length, named(part?.model ?? null))} />
+  }
+
+  if (!part?.on) {
+    return null
+  }
+
+  if (part.state === 'reading') {
+    return (
+      <p className={NOTE} role="status">
+        {START_TEXT.filesSending(part.asked, named(part.model))}
+      </p>
+    )
+  }
+
+  return (
+    <>
+      {part.state === 'failed' || offer?.why ? (
+        <p className={NOTE} role="alert">
+          {filesFailed(part.state === 'failed' ? part : offer!)}
+        </p>
+      ) : null}
+      {offer && offer.files.length > 0 ? (
+        <>
+          <p className={NOTE} id={note}>
+            {START_TEXT.filesOffer(offer.files.length, named(offer.model))}
+          </p>
+          <FileList files={offer.files} label={START_TEXT.filesSee(offer.files.length)} />
+          <Button aria-describedby={note} onClick={() => onSend(offer)} size="sm" type="button" variant="outline">
+            {START_TEXT.filesSend(offer.files.length, modelParts(models, offer.model)?.name ?? SOME_MODEL)}
+          </Button>
+        </>
+      ) : null}
+    </>
+  )
+}
+
+interface FilesProps {
+  draft: FirstDraft
+  offer: FilesOffer | null
+  onSend: (offer: FilesOffer) => void
 }
 
 export function StartBrief({
@@ -76,7 +135,7 @@ export function StartBrief({
 }: {
   /** The button that is always there while nobody writes. */
   edit: Ref<HTMLButtonElement>
-  files: readonly string[]
+  files: ReactNode
   onWrite: (part: null | OverviewPart) => void
   overview: ProjectOverview
   projectId: string
@@ -126,7 +185,7 @@ export function StartBrief({
               </div>
             ))}
           </dl>
-          <FilesRead files={files} />
+          <div className="mt-3 grid justify-items-start gap-2">{files}</div>
         </>
       )}
     </section>

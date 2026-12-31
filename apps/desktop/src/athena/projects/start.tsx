@@ -21,6 +21,7 @@ import { $overviewOn, $projectOverviews, OVERVIEW_PARTS, type OverviewPart, paus
 import { useFreshOverview } from '../folders/overview-fresh'
 import { Heading } from '../folders/project-parts'
 import { $hpcConnection } from '../managed/hpc-connection'
+import { $managedModels } from '../managed/model-policy'
 
 import { BacklogPickList, type BacklogPicks, NotRead, useBacklogPicks } from './backlog-review'
 import {
@@ -35,9 +36,10 @@ import { COMPUTE_TEXT, LEVEL_WORDS } from './compute-words'
 import { chooseLevel, useProjectLevel } from './level'
 import { ActionButton, useReach } from './location-list'
 import { PLACE_WORDS, placeStatus } from './location-words'
-import { StartBrief } from './start-brief'
+import { modelWords } from './model-words'
+import { StartBrief, StartFiles } from './start-brief'
 import { finishStart, type StartContents, useFirstDraft } from './start-store'
-import { briefState, briefWords, LEVEL_NOTES, START_TEXT, ticketWords } from './start-words'
+import { briefState, briefWords, LEVEL_NOTES, SOME_MODEL, START_TEXT, ticketWords } from './start-words'
 
 const RULE = 'mt-1.5 border-t border-(--ui-stroke-tertiary) pt-3'
 const NOTE = 'text-label text-pretty text-(--ui-text-secondary)'
@@ -228,7 +230,8 @@ export function StartPage({ contents, name, onOver, projectId }: StartPageProps)
   const title = useRef<HTMLHeadingElement>(null)
   const section = useRef<HTMLDivElement>(null)
   const edit = useRef<HTMLButtonElement>(null)
-  const { again, draft } = useFirstDraft(projectId, onOver)
+  const { again, draft, offer, sendFiles } = useFirstDraft(projectId, onOver)
+  const models = useStore($managedModels)
   const overviewOn = useStore($overviewOn)
   const overview = useStore($projectOverviews)[projectId]
   const [writing, setWriting] = useState<null | OverviewPart>(null)
@@ -243,7 +246,13 @@ export function StartPage({ contents, name, onOver, projectId }: StartPageProps)
   const lines = overview ? OVERVIEW_PARTS.reduce((sum, part) => sum + overview[part].length, 0) : 0
   const state = briefState(draft, lines)
 
-  useFreshOverview({ on: hasBrief, projectId, section, working: state === 'reading', writing: writing !== null })
+  useFreshOverview({
+    on: hasBrief,
+    projectId,
+    section,
+    working: state === 'reading' || draft?.file_draft?.state === 'reading',
+    writing: writing !== null
+  })
 
   // The page takes the place of the one before it.
   useEffect(() => title.current?.focus(), [])
@@ -300,7 +309,7 @@ export function StartPage({ contents, name, onOver, projectId }: StartPageProps)
           </h1>
           {hasBrief ? (
             <p className="text-body text-pretty text-(--ui-text-secondary)" role="status">
-              {briefWords(draft, lines, contents)}
+              {briefWords(draft, lines, contents, id => modelWords(models, id) ?? SOME_MODEL)}
             </p>
           ) : null}
           {hasBrief && state === 'failed' ? (
@@ -329,7 +338,7 @@ export function StartPage({ contents, name, onOver, projectId }: StartPageProps)
           {hasBrief && overview ? (
             <StartBrief
               edit={edit}
-              files={draft?.files ?? []}
+              files={draft ? <StartFiles draft={draft} offer={offer} onSend={sendFiles} /> : null}
               onWrite={write}
               overview={overview}
               projectId={projectId}

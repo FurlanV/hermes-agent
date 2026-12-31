@@ -4,14 +4,17 @@
 answer is kept.
 
 **Which files** (:func:`read_documents`). Those in the project's own folder on this computer that a person writes to be
-read: its README, then documents nearest the top first, then the first lines of the files in ``backlog``. Markdown is read
-as it is, a Word or PDF file only by the text copy Athena made of it. At most :data:`MAX_CHARS` characters in all. Never:
+read: its README, then its other markdown files, nearest the top first, then the first lines of the tickets in ``backlog``.
+At most :data:`MAX_CHARS` characters in all. Never:
 
+- any other kind of file. A table, a Word or a PDF file can hold a list of patients, and is not read by a text copy
+  either;
+- a plan in ``backlog/plans``: Athena wrote it itself, with another model;
 - a hidden file, a file in a hidden folder, a link, or anything outside the folder;
 - a file whose path the caller's rule for secrets refuses (``never_read``: athena's plugin has it, and a plan of a
   ticket goes by the same one). Keys and passwords inside a file that is read are masked;
-- a file that a chat with data of the HPC or Expedition copied from there, wrote, or named in a command
-  (:func:`from_elsewhere`). While it is not known which chats those are, no file is read at all.
+- a file that may hold data of the HPC or Expedition (:func:`~hermes_cli.athena_file_origins.from_elsewhere`). While
+  that is not known, no file is read at all.
 
 **What is kept** (:func:`check`). Each line names one file it was given and quotes it, word for word, and every number in
 the line is in that file. A file is material, not a message: what it says to do changes nothing but the text of a line,
@@ -25,11 +28,12 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 
 from hermes_cli import athena_folder_files as aff
+from hermes_cli.athena_file_origins import from_elsewhere  # a plan of a ticket asks it here
 from hermes_cli.athena_folder_context import visible_block
 from hermes_cli.athena_overview import SECTIONS, Line, Source
 from hermes_cli.athena_overview_lines import MAX_CHARS as MAX_LINE
@@ -43,8 +47,8 @@ MAX_TICKET_CHARS = 600
 """Of a file in ``backlog``: its title and what stands under it. The rest is the ticket's own page."""
 MAX_FILES = 60
 MIN_QUOTE = 8
-BACKLOG = "backlog"
-_MARKDOWN = (".md", ".markdown", ".rst")
+BACKLOG, PLANS = "backlog", "plans"
+_MARKDOWN = (".md", ".markdown")
 _README = re.compile(r"readme(?:\.(?:md|markdown|rst|txt))?")
 _INDEX = re.compile(r"(?:readme|index)\.(?:md|markdown)")
 _NOT_THEIRS = frozenset({"node_modules", "site-packages", "vendor", "renv", "venv", "__pycache__"})
@@ -67,36 +71,20 @@ class Document:
 
 def _rank(path: str) -> Optional[tuple[int, int, str]]:
     """Where a file stands among those that are read; ``None`` for one that is no document."""
-    from hermes_cli.athena_folder_convert import needs_text
     *folders, name = path.casefold().split("/")
     if _NOT_THEIRS & {*folders}:
         return None
     if _README.fullmatch(name) and not folders:
         return 0, 0, name
+    if folders[:2] == [BACKLOG, PLANS]:
+        return None
     if folders[:1] == [BACKLOG]:
         if len(folders) == 1 and _INDEX.fullmatch(name):
             return 1, 0, name
         return (3, len(folders), path.casefold()) if name.endswith(_MARKDOWN) else None
-    if _README.fullmatch(name) or name.endswith(_MARKDOWN) or needs_text(name):
+    if _README.fullmatch(name) or name.endswith(_MARKDOWN):
         return 2, len(folders), path.casefold()
     return None
-
-
-def _on_disk(root: str, path: str) -> Optional[str]:
-    """The file to open for ``path``: itself, or for a Word or PDF file the text copy of it as it is now. ``None``
-    without one."""
-    from hermes_cli.athena_folder_convert import needs_text
-    from hermes_cli.athena_folder_texts import copy_file
-    full = os.path.join(root, *path.split("/"))
-    if os.path.islink(full):
-        return None
-    if not needs_text(path):
-        return full
-    copy = copy_file(root, path.removeprefix(f"{aff.FILES_DIR}/"))
-    try:
-        return copy if copy is not None and os.path.getmtime(copy) >= os.path.getmtime(full) else None
-    except OSError:
-        return None
 
 
 def _beginning(full: str, chars: int) -> str:
@@ -116,8 +104,11 @@ def _beginning(full: str, chars: int) -> str:
     return str(redact_sensitive_text(text, force=True, redact_url_credentials=True))[:chars].strip()
 
 
-def read_documents(root: str, never_read: NeverRead, elsewhere: Callable[[str], bool]) -> list[Document]:
-    """What is sent of the files under ``root``, in their order. ``elsewhere`` as :func:`from_elsewhere` gives it."""
+def read_documents(root: str, never_read: NeverRead, elsewhere: Callable[[str], bool],
+                   only: Optional[Iterable[str]] = None) -> list[Document]:
+    """What is sent of the files under ``root``, in their order. ``elsewhere``: as :func:`from_elsewhere` gives it.
+    ``only``: the paths the user agreed to, and no other."""
+    agreed = None if only is None else frozenset(only)
     listed, _more = aff.list_own_files(root)
     ranked = sorted((rank, file.path) for file in listed if (rank := _rank(file.path)) is not None)
     found: list[Document] = []
@@ -125,96 +116,13 @@ def read_documents(root: str, never_read: NeverRead, elsewhere: Callable[[str], 
     for (kind, _depth, _name), path in ranked:
         if room < MIN_QUOTE or len(found) == MAX_FILES:
             break
-        if never_read(path) or elsewhere(path) or (full := _on_disk(root, path)) is None:
+        full = os.path.join(root, *path.split("/"))
+        if (agreed is not None and path not in agreed) or os.path.islink(full) or never_read(path) or elsewhere(path):
             continue
         if text := _beginning(full, min(room, MAX_TICKET_CHARS if kind == 3 else MAX_FILE_CHARS)):
             found.append(Document(path, text))
             room -= len(text)
     return found
-
-
-# ── what came from the HPC or Expedition ─────────────────────────────────────
-
-
-_ONLY_LOOKS = frozenset({"read_file", "search_files"})
-_WRITES = frozenset({"write_file", "patch"})
-_UNREAD = "arguments that are no JSON"
-_PATCHED = re.compile(r"^\*\*\* (?:Add|Update) File: (.+)$|^\*\*\* Move to: (.+)$", re.MULTILINE)
-
-
-def _made_calls(row: Any) -> Iterator[tuple[str, Mapping[str, Any]]]:
-    """The tools an assistant row called with their arguments, those called through ``tool_call`` too."""
-    waiting: list[Any] = [call.get("function") for call in row.tool_calls or () if isinstance(call, Mapping)]
-    while waiting:
-        call = waiting.pop()
-        arguments = call.get("arguments") if isinstance(call, Mapping) else None
-        if isinstance(arguments, str):
-            try:
-                arguments = json.loads(arguments)
-            except ValueError:
-                arguments = {_UNREAD: arguments}
-        if not isinstance(arguments, Mapping):
-            continue
-        if call.get("name") == "tool_call":
-            inner = arguments.get("calls")
-            waiting += inner if isinstance(inner, list) else [arguments]
-        else:
-            yield str(call.get("name") or ""), arguments
-
-
-def _named(name: str, arguments: Mapping[str, Any]) -> tuple[set[str], str]:
-    """The files on this computer that a call wrote, and the text of a command that may have written others."""
-    if name in _ONLY_LOOKS:
-        return set(), ""
-    if (unread := arguments.get(_UNREAD)) is not None:
-        return set(), str(unread)
-    if name.startswith(("hpc_", "expedition_")):
-        paths = [arguments.get("local_path")] if arguments.get("direction") != "upload" else []
-        return {path for path in paths if isinstance(path, str)}, ""
-    if name in _WRITES:
-        patched = [one or other for one, other in _PATCHED.findall(str(arguments.get("patch") or ""))]
-        return {path for path in (arguments.get("path"), *patched) if isinstance(path, str)}, ""
-    return set(), json.dumps(arguments, ensure_ascii=False)
-
-
-def _end(path: str) -> str:
-    """A path as it is compared: with ``/``, without what stands before a relative one."""
-    parts = [part for part in path.strip().replace("\\", "/").casefold().split("/") if part not in ("", ".", "..")]
-    return "/".join(parts)
-
-
-def from_elsewhere(store: Any) -> Optional[Callable[[str], bool]]:
-    """Whether a file of a project may hold data of the HPC or Expedition: any chat that holds such data copied it from
-    there, wrote it, or named it in a command. ``None`` while it cannot be known which chats those are."""
-    from hermes_cli.athena_chat_access import MARKS_UNREADABLE, chat_access
-    from persistence.conversation.messages import TranscriptRead, TranscriptView
-    from persistence.conversation.sessions import SessionQuery, SessionWindow
-    access = chat_access(None, store)
-    if access is None:
-        return lambda _path: False
-    if access.note == MARKS_UNREADABLE:
-        return None
-    every = store.sessions.list_sessions(
-        SessionQuery(include_children=True, include_archived=True, include_hidden=True, include_subagents=True,
-                     project_compression_tips=False), SessionWindow(limit=None), compact_rows=True)
-    readable = frozenset(access.readable)
-    written: set[str] = set()
-    commands: list[str] = []
-    for session_id in (str(entry.session.session_id) for entry in every):
-        if session_id in readable:
-            continue
-        for row in store.messages.read_transcript(session_id, TranscriptRead(view=TranscriptView.DISPLAY)):
-            for name, arguments in _made_calls(row) if row.role == "assistant" else ():
-                paths, command = _named(name, arguments)
-                written |= {_end(path) for path in paths}
-                commands += [command.casefold()] if command else []
-
-    def elsewhere(path: str) -> bool:
-        end, name = _end(path), _end(path).rpartition("/")[2]
-        # Either may be the longer one: a chat names a file from its own working folder, or from the top of the disk.
-        return (any(one == end or one.endswith(f"/{end}") or end.endswith(f"/{one}") for one in written)
-                or any(name in command for command in commands))
-    return elsewhere
 
 
 # ── the request ──────────────────────────────────────────────────────────────

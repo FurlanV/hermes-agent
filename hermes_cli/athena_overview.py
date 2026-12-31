@@ -140,7 +140,7 @@ _SCHEMA = (
     PRIMARY KEY (project_id, session_id)
 )""",
     f"CREATE TABLE IF NOT EXISTS {PAUSED} (project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE)",
-    # The first draft of an overview (hermes_cli/athena_overview_start.py). ``files``: the paths that were read.
+    # The first draft of an overview (hermes_cli/athena_overview_start.py): from chats, and from files the user agreed to.
     f"""CREATE TABLE IF NOT EXISTS {DRAFTS} (
     project_id  TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
     state       TEXT NOT NULL,
@@ -150,8 +150,11 @@ _SCHEMA = (
     confirmed   INTEGER NOT NULL DEFAULT 0
 )""",
 )
-_ADDED = ((LINES, "places", "TEXT NOT NULL DEFAULT ''"), (TOLD, "lines", "TEXT"))
-"""Columns the first tables did not have (a store made by an earlier build of this slice)."""
+_ADDED = ((LINES, "places", "TEXT NOT NULL DEFAULT ''"), (TOLD, "lines", "TEXT"),
+          (DRAFTS, "models", "TEXT NOT NULL DEFAULT '[]'"), (DRAFTS, "file_state", "TEXT NOT NULL DEFAULT 'none'"),
+          (DRAFTS, "file_why", "TEXT NOT NULL DEFAULT ''"), (DRAFTS, "file_model", "TEXT"),
+          (DRAFTS, "agreed", "TEXT NOT NULL DEFAULT '[]'"))
+"""Columns the first tables did not have (a store made by an earlier build)."""
 
 
 class OverviewRefused(ValueError):

@@ -187,15 +187,28 @@ CALLBACKS = (("on_session_open", on_session_open), ("pre_llm_call", around_turn)
 """The hooks and what each runs."""
 
 
+def after_tool(**kwargs: Any) -> None:
+    """After each tool, with the Project section on (F39 slice 15): write down which files may hold data of the HPC or
+    Expedition (``hermes_cli/athena_file_origins.py``)."""
+    from hermes_cli import athena_file_origins
+    athena_file_origins.after_tool(**kwargs)
+
+
+def _callbacks() -> tuple[tuple[str, Any], ...]:
+    from hermes_cli.athena_chat_project import section_on
+    return (*CALLBACKS, ("post_tool_call", after_tool)) if section_on() else CALLBACKS
+
+
 def register(manager) -> bool:
-    """Add :data:`CALLBACKS` to ``manager``'s hook table when context files are on; ``True`` when added."""
+    """Add :func:`_callbacks` to ``manager``'s hook table when context files are on; ``True`` when added."""
     try:
         if not sync.context_files_on():
             return False
+        wanted = _callbacks()
     except Exception:  # health: allow BLE001 -- fail-closed: discovery never fails on Athena's switch
         logger.debug("Athena folder hooks not registered", exc_info=True)
         return False
-    for name, callback in CALLBACKS:
+    for name, callback in wanted:
         callbacks = manager._hooks.setdefault(name, [])
         if callback not in callbacks:
             callbacks.append(callback)
