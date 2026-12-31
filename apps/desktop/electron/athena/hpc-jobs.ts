@@ -64,9 +64,9 @@
 //   answered `script_changed`, as when the script is not the one of the job it repeats.
 // - **A chat of a project** (F39 slice 05, project-rules.ts). A project at "Only suggests" gets no dialog and no job: the
 //   answer is `project_level`, and the job goes on the project's page as a proposal (project-proposals.ts), where the
-//   user can submit it. At every other level the dialog opens each time: "Do not ask again" is not offered, and what was
-//   allowed before the chat came to the project does not count. A ticket's Submit is the user's own act: no level stops
-//   it.
+//   user can submit it. At every other level the dialog opens each time. "Do not ask again" is neither offered nor counts
+//   in any chat while there is a project: main has the chat from the request, so an agent in a project could name one
+//   where it was ticked. The dialog says which chat it is for. A ticket's Submit is the user's own act: no level stops it.
 
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -471,7 +471,7 @@ interface Open extends HpcJobRequest {
 }
 
 /** What a chat's project lets Athena do (F39 slice 05, project-rules.ts), and where a job it may not start is put. */
-export interface HpcJobRules extends Pick<ProjectRules, 'forbids' | 'forChat'> {
+export interface HpcJobRules extends Pick<ProjectRules, 'any' | 'forbids' | 'forChat' | 'shown'> {
   /** Put a job the agent asked for on the project's page. Answers whether it is there. */
   propose: (job: {
     chat: null | string
@@ -660,7 +660,9 @@ export class HpcJobs {
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcJobRequest[] {
     return [...this.open.values()].map(
-      ({ alwaysAsk, earlier, id, offersScratch, reason, script, tiers, values, workflow, workingDirectory }) => ({
+      ({ alwaysAsk, chat, chatProject, earlier, id, offersScratch, reason, script, tiers, values, workflow, workingDirectory }) => ({
+        ...(chat ? { chat } : {}),
+        ...(chatProject ? { chatProject } : {}),
         ...(earlier ? { earlier } : {}),
         id,
         ...(alwaysAsk ? { alwaysAsk } : {}),
@@ -719,7 +721,7 @@ export class HpcJobs {
       return { ok: false, problems: checked.problems }
     }
 
-    // In a project each job is asked for (F39 slice 05): its dialog has no such box.
+    // While there is a project each job is asked for (F39 slice 05): the dialog has no such box.
     const dontAskAgain = given.dontAskAgain === true && !request.alwaysAsk
 
     if (dontAskAgain) {
@@ -1190,8 +1192,9 @@ export class HpcJobs {
     const earlier = repeated && 'earlier' in repeated ? repeated.earlier : null
 
     // "Do not ask again" (slice 33): a job at or under what the user allowed in this chat goes without a dialog; but not
-    // one whose earlier try may be running, which they did not know when they allowed it. Never in a project (F39 slice 05).
-    const allowed = this.options.rules?.forChat(proposal.chat) ? undefined : this.allowed.get(key)
+    // one whose earlier try may be running, which they did not know when they allowed it. Never while there is a project
+    // (F39 slice 05): the request names the chat, and an agent in a project can name one outside of it.
+    const allowed = this.options.rules?.any() ? undefined : this.allowed.get(key)
 
     if (allowed && !earlier && hpcJobWithin(checked.values, allowed)) {
       this.log('[athena] hpc job: within what the user allowed in this chat; no dialog')
@@ -1878,7 +1881,8 @@ export class HpcJobs {
       ...(earlier ? { earlier } : {}),
       id: randomBytes(16).toString('hex'),
       key,
-      ...(this.options.rules?.forChat(proposal.chat) ? { alwaysAsk: true as const } : {}),
+      ...(this.options.rules?.any() ? { alwaysAsk: true as const } : {}),
+      ...this.options.rules?.shown(proposal.chat),
       // The scratch line, for a job script while row F23 is on (F23 slice 04).
       ...(workflow === null && this.facts() ? { offersScratch: true as const } : {}),
       reason: proposal.reason,

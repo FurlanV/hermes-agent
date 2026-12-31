@@ -63,6 +63,7 @@ import {
 } from '../../../electron/athena/hpc-job-types'
 import { hpcClusterTiersOf, hpcTierFor, hpcTiersHold, hpcTierTimeText } from '../../../electron/athena/hpc-tier-types'
 
+import { DialogChat } from './dialog-chat'
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
 import { $hpcJobRequests, answerHpcJob, connectHpcJobs, type HpcJobRequest } from './hpc-job'
 import { clockWords } from './job-time'
@@ -292,6 +293,7 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
         <DialogDescription asChild className="text-body text-(--ui-text-secondary)">
           <div>
             {HPC_JOB_DIALOG.intro}
+            <DialogChat request={request} />
             <span className="block text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.introNote}</span>
             {request.earlier ? (
               <div className="mt-3">
@@ -513,6 +515,7 @@ function WorkflowForm({ request, waiting }: { request: HpcJobRequest; waiting: n
         <DialogTitle>{HPC_JOB_DIALOG.workflowTitle}</DialogTitle>
         <DialogDescription className="text-body text-(--ui-text-secondary)">
           {HPC_JOB_DIALOG.workflowIntro}
+          <DialogChat request={request} />
           <span className="block text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.introNote}</span>
         </DialogDescription>
       </DialogHeader>

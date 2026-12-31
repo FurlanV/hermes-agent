@@ -15008,6 +15008,7 @@ installAthenaHpcSocket({
   attention: () => hpcSessionAttention(app, BrowserWindow.getAllWindows()),
   clientConfig: athenaClientConfig,
   cluster: athenaHpcCluster,
+  credentialCipher: electronCredentialCipher(app, safeStorage),
   ipcMain,
   log: rememberLog,
   // Slice 31: a job Athena submitted ended. The user sees this in any app; the chat is told through the primary

@@ -109,7 +109,7 @@ import type { HpcShell } from './hpc-shell'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { type HpcStatusWord, statusOf } from './hpc-status'
 import { policyRefusalMessage } from './policy-seams'
-import { ProjectBindings, type ProjectRules, type ShownProject } from './project-rules'
+import { ProjectBindings, type ProjectPlaces, type ProjectRules, type ShownProject } from './project-rules'
 
 export interface HpcAgentSessionTimings {
   /** How long the operation waits, after an Accept, for the chat's shell to be started from the session. */
@@ -294,7 +294,7 @@ export interface HpcAgentSessionsOptions {
    */
   refuses?: (commands: string, writeFolders: readonly string[]) => boolean
   /** The projects' rules (F39 slice 05): which project a chat is in. Default: none, as with row F39 off. */
-  rules?: Pick<ProjectRules, 'forChat' | 'on' | 'projectOf'>
+  rules?: Pick<ProjectRules, 'forChat'> & ProjectPlaces
   shell: Pick<HpcShell, 'interrupt' | 'reset' | 'run'>
   timings?: Partial<HpcAgentSessionTimings>
 }

@@ -11,7 +11,7 @@ export type ProjectLevel = 'asks' | 'small' | 'suggests'
 /** From the least to the most. */
 export const PROJECT_LEVELS: readonly ProjectLevel[] = Object.freeze(['suggests', 'asks', 'small'])
 
-/** The level of a project nobody set one for, and of one whose level cannot be read. */
+/** The level of a project nobody set one for. */
 export const PROJECT_DEFAULT_LEVEL: ProjectLevel = 'asks'
 
 /** What Athena does by itself, asks for, or never does. */
@@ -61,6 +61,12 @@ export interface ProjectLevelBack {
   job: string
 }
 
+/**
+ * Why the level that counts may not be the one the user chose: what is written down was changed by something else, and the
+ * lower one counts (`changed`); or it cannot be read, or is not what main wrote (`unreadable`). Until the user sets one.
+ */
+export type ProjectLevelProblem = 'changed' | 'unreadable'
+
 export interface ProjectLevelView {
   /** Only at `asks`, and until the user next sets a level. */
   back?: ProjectLevelBack
@@ -68,6 +74,7 @@ export interface ProjectLevelView {
   level: ProjectLevel
   /** The levels that cannot be chosen now, with why. */
   off: Partial<Record<ProjectLevel, ProjectLevelOff>>
+  problem?: ProjectLevelProblem
 }
 
 export type ProjectLevelResult =
@@ -86,10 +93,20 @@ export interface ChatProjectShown {
   project?: string
   /** The chat was in this project when its last session was accepted, and is not any more. */
   projectBefore?: string
+  /** Athena may do more here than where the chat was. Accept allows it. */
+  projectMore?: true
   /** The working directory was taken from the project's folders. */
   projectFolder?: true
   /** Main could not tell whether the chat is in a project. */
   projectUnknown?: true
+}
+
+/** Which chat a dialog of the agent's is for. Absent with row F39 off. */
+export interface ChatShown {
+  /** `known`: false when main found no such chat, or it is over. `title`: null when it has none yet. */
+  chat?: { known: boolean; title: null | string }
+  /** The project the chat is in, by its name. */
+  chatProject?: string
 }
 
 /** What `window.athenaDesktop.projects` has for the level (preload-bridge.ts). Refused while row F39 is off. */

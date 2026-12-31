@@ -589,7 +589,7 @@ export function fakeAthena(
         }
 
         if (!fake.level.refuses) {
-          fake.level = { ...fake.level, level: choice.level }
+          fake.level = { ...fake.level, level: choice.level, problem: undefined }
         }
 
         return level()

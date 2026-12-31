@@ -73,7 +73,7 @@ import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
 import { type HpcSocketCall, HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
-import { ProjectBindings, projectRules, type ProjectRules, type ShownProject } from './project-rules'
+import { ProjectBindings, type ProjectPlaces, projectRules, type ShownProject } from './project-rules'
 
 export interface ExpeditionAgentSessionTimings {
   /** How long the operation waits for the user's answer before it answers `waiting`. */
@@ -168,7 +168,7 @@ export interface ExpeditionAgentSessionsOptions {
   /** Called with the open requests after each change: main sends them to every window. */
   onChange?: (requests: ExpeditionSessionRequest[]) => void
   /** The projects' rules (F39 slice 05): which project a chat is in. Default: none, as with row F39 off. */
-  rules?: Pick<ProjectRules, 'on' | 'projectOf'>
+  rules?: ProjectPlaces
   timings?: Partial<ExpeditionAgentSessionTimings>
 }
 

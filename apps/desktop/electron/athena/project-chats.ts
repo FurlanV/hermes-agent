@@ -13,15 +13,25 @@
 // First by the paths as they are written, then with links resolved, on the active projects; then the same for the
 // archived ones. tests/hermes_cli/test_athena_chat_project_main.py compares the two on the same folders.
 //
-// The answer is a project, `null` for a chat that is in none, or `unknown`: the chat or a file could not be read. The
-// caller treats `unknown` as a project with the level that asks, never as no project.
+// The answer is a project, `null` for a chat that is in none, or `unknown`: the chat or a file could not be read, or the
+// chat is over (`ended_at`): a chat that asks for something is not. The caller holds `unknown` to the strictest rules
+// (project-rules.ts), never to none.
+//
+// The working folder and the repository can be in two projects, and a text file named `.git` is enough to say in which
+// repository a folder is. The answer is then the one hermes gives, with the other in `other`: the caller takes the lower
+// level of the two.
 
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /** The chat's project; null: in none; `unknown`: main could not tell. */
-export type ChatProject = 'unknown' | null | { id: string; name: string }
+export type ChatProject = 'unknown' | null | ({ other?: ProjectNamed } & ProjectNamed)
+
+export interface ProjectNamed {
+  id: string
+  name: string
+}
 
 export const PROJECTS_DB = 'projects.db'
 export const CHATS_DB = 'state.db'
@@ -41,6 +51,7 @@ interface Project {
 
 interface Place {
   cwd: string
+  ended: boolean
   repository: string
 }
 
@@ -72,14 +83,19 @@ function readProjects(file: string): Project[] {
   })
 }
 
+/** The row of a chat. Every column, so that a state.db of another version of hermes answers what it has. */
+const CHAT = 'SELECT * FROM sessions WHERE id = ?'
+
 /** Where a chat works; null when there is no such chat. */
 function readPlace(file: string, chat: string): null | Place {
   return reading(file, db => {
-    const find = db.prepare('SELECT cwd, git_repo_root, parent_session_id FROM sessions WHERE id = ?')
+    const find = db.prepare(CHAT)
     let row = find.get(chat)
+    // One that was made shorter goes on under its id, though its row is ended.
+    const ended = (row?.ended_at ?? null) !== null && row?.end_reason !== 'compression'
 
     for (let step = 0; row && step < MAX_PARENTS; step += 1) {
-      const place = { cwd: text(row.cwd), repository: text(row.git_repo_root) }
+      const place = { cwd: text(row.cwd), ended, repository: text(row.git_repo_root) }
       const parent = text(row.parent_session_id)
 
       if (place.cwd !== '' || place.repository !== '' || parent === '') {
@@ -190,6 +206,43 @@ function holding(projects: readonly Project[], places: readonly string[], read: 
   return best?.project ?? null
 }
 
+/** The project that holds one of these places: an active one first. */
+function projectOf(projects: readonly Project[], places: readonly string[]): null | ProjectNamed {
+  for (const archived of [false, true]) {
+    const some = projects.filter(project => project.archived === archived)
+    const found = holding(some, places, value => value) ?? holding(some, places, real)
+
+    if (found) {
+      return { id: found.id, name: found.name }
+    }
+  }
+
+  return null
+}
+
+/** The name of a chat as hermes shows it: null when it has none yet; undefined when there is no such chat. Never throws. */
+export function chatTitle(hermesHome: string, chat: null | string): null | string | undefined {
+  try {
+    const row = chat === null ? undefined : reading(path.join(hermesHome, CHATS_DB), db => db.prepare(CHAT).get(chat))
+
+    return row && (text(row.title) || null)
+  } catch {
+    return undefined
+  }
+}
+
+/** Every project, archived ones too; null when there is no file, or none that can be read. */
+export function allProjects(hermesHome: string): null | ProjectNamed[] {
+  try {
+    return readProjects(path.join(hermesHome, PROJECTS_DB)).map(({ id, name }) => ({ id, name }))
+  } catch {
+    return null
+  }
+}
+
+/** Whether hermes has a file of projects at all. */
+export const hasProjects = (hermesHome: string): boolean => existsSync(path.join(hermesHome, PROJECTS_DB))
+
 /** The project a chat is in now. `chat`: hermes's id of it; null when a request names none. Never throws. */
 export function projectOfChat(hermesHome: string, chat: null | string): ChatProject {
   const file = path.join(hermesHome, PROJECTS_DB)
@@ -207,22 +260,15 @@ export function projectOfChat(hermesHome: string, chat: null | string): ChatProj
 
     const place = chat === null ? null : readPlace(path.join(hermesHome, CHATS_DB), chat)
 
-    if (!place) {
+    if (!place || place.ended) {
       return 'unknown'
     }
 
     const places = [place.cwd, (place.cwd && mainRepository(place.cwd)) || place.repository]
+    const found = projectOf(projects, places)
+    const other = places.map(one => projectOf(projects, [one])).find(one => one && one.id !== found?.id)
 
-    for (const archived of [false, true]) {
-      const some = projects.filter(project => project.archived === archived)
-      const found = holding(some, places, value => value) ?? holding(some, places, real)
-
-      if (found) {
-        return { id: found.id, name: found.name }
-      }
-    }
-
-    return null
+    return found && { ...found, ...(other ? { other } : {}) }
   } catch {
     return 'unknown'
   }

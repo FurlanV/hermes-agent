@@ -600,6 +600,10 @@ test('a session of a project says what else main knows of it', async () => {
   expect(said()).toBe(SESSION_PROJECT.before('Old study'))
   act(() => main.push([{ ...request('r3'), projectUnknown: true }]))
   expect(said()).toBe(SESSION_PROJECT.unknown)
+  act(() => main.push([{ ...request('r4'), project: 'Cohort study', projectBefore: 'Old study', projectMore: true }]))
+  expect(said()).toBe(
+    [SESSION_PROJECT.is('Cohort study'), SESSION_PROJECT.before('Old study'), SESSION_PROJECT.more].join(' ')
+  )
 })
 
 describe('the HPC session dialog: how it reads', () => {

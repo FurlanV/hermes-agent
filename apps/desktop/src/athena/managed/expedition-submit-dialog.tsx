@@ -66,6 +66,7 @@ import {
   type ExpeditionSubmitOptions
 } from '../../../electron/athena/expedition-submit-types'
 
+import { DialogChat } from './dialog-chat'
 import { EXPEDITION_SESSION_DIALOG, SessionSelect } from './expedition-session-dialog'
 import {
   $expeditionSubmitRequests,
@@ -446,6 +447,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
           {changing
             ? EXPEDITION_CHANGE_DIALOG.intro(changing.name, request.projectName)
             : EXPEDITION_SUBMIT_DIALOG.intro(request.projectName)}
+          <DialogChat request={request} />
           <span className="block text-(--ui-text-tertiary)">
             {changing ? EXPEDITION_CHANGE_DIALOG.introNote : EXPEDITION_SUBMIT_DIALOG.introNote}
           </span>
@@ -782,6 +784,7 @@ function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiti
         <DialogTitle>{EXPEDITION_RUN_DIALOG.title}</DialogTitle>
         <DialogDescription className="text-body text-(--ui-text-secondary)">
           {EXPEDITION_RUN_DIALOG.intro(job.name, request.projectName)}
+          <DialogChat request={request} />
           <span className="block text-(--ui-text-tertiary)">{EXPEDITION_RUN_DIALOG.introNote}</span>
         </DialogDescription>
       </DialogHeader>

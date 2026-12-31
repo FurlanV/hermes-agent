@@ -22,6 +22,7 @@ import { Heading } from '../folders/project-parts'
 
 import { ACTION_WORDS, answerWords, COMPUTE_TEXT, LEVEL_WORDS } from './compute-words'
 import { chooseLevel, useProjectLevel } from './level'
+import { LevelProblem } from './level-problem'
 
 const ANSWER_LOOKS: Readonly<Record<ProjectAnswer, string>> = {
   asks: 'text-(--status-warning)',
@@ -56,7 +57,7 @@ function Levels({ onChoose, view }: { onChoose: (level: ProjectLevel) => void; v
             )}
             key={level}
             onClick={() => {
-              if (!why && level !== view.level) {
+              if (!why && (level !== view.level || view.problem)) {
                 onChoose(level)
               }
             }}
@@ -114,6 +115,7 @@ export function Autonomy({ projectId }: { projectId: string }) {
       {view ? (
         <div className="mt-1.5 border-t border-(--ui-stroke-tertiary)">
           <Levels onChoose={level => void choose(level)} view={view} />
+          <LevelProblem problem={view.problem} />
           {view.back ? (
             <p className="mt-2 text-label text-pretty text-(--ui-text-secondary)" data-testid="athena-project-level-back">
               {COMPUTE_TEXT.levelBack(view.back.job, dayWords(Date.parse(view.back.at) / 1000))}

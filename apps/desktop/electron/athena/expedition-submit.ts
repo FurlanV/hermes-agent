@@ -61,8 +61,8 @@
 //
 // - "Pause Expedition access" closes the open dialogs (`closed`) and no answer is taken while it is on; removing the
 //   key and row F28 going off close them and forget what "Do not ask again" allowed (`drop`).
-// - A chat of an Athena project (F39 slice 05, project-rules.ts): "Do not ask again" is not offered, and what was allowed
-//   before the chat came to the project does not count, so the dialog opens each time. Where the project does not let
+// - With an Athena project (F39 slice 05, project-rules.ts) "Do not ask again" is neither offered nor counts, in any chat:
+//   the dialog opens each time, and says which chat it is for. Where the project of the chat does not let
 //   Athena write to Expedition no dialog opens: the socket answers `project_level` before this is asked
 //   (expedition-socket.ts), and an answer given after the level went down creates nothing.
 // - The log says that a job was proposed, created or declined, with its id once created; never a value.
@@ -360,8 +360,10 @@ export type ExpeditionSubmitResult =
 
 type Settled = { closed: 'closed' | 'declined' } | { dontAskAgain: boolean; values: ExpeditionJobValues }
 
-interface Open extends ExpeditionSubmitRequest {
+interface Open extends Omit<ExpeditionSubmitRequest, 'chat'> {
   chat: null | string
+  /** The chat as the user knows it. */
+  chatShown: ExpeditionSubmitRequest['chat']
   key: string
   /** The Athena project the chat was in when the dialog opened (F39 slice 05); null for none. */
   project: null | string
@@ -395,7 +397,7 @@ export interface ExpeditionSubmitsOptions {
   /** Slice 32: a refusal of the rules, recorded as a policy decision (another user's job). */
   onRefused?: (tool: 'expedition_submit', refusal: { code: string; subject: string }) => void
   /** The projects' rules (F39 slice 05). Default: none, and every chat is as one in no project. */
-  rules?: Pick<ProjectRules, 'forChat'>
+  rules?: Pick<ProjectRules, 'any' | 'forChat' | 'shown'>
   timings?: Partial<ExpeditionSubmitTimings>
 }
 
@@ -501,9 +503,11 @@ export class ExpeditionSubmits {
   /** The requests waiting for the user, as the windows are told them. */
   requests(): ExpeditionSubmitRequest[] {
     return [...this.open.values()].map(
-      ({ alwaysAsk, id, job, kind, options, projectId, projectName, reason, script, session, values }) => ({
+      ({ alwaysAsk, chat: _, chatProject, chatShown, id, job, kind, options, projectId, projectName, reason, script, session, values }) => ({
         id,
         ...(alwaysAsk ? { alwaysAsk } : {}),
+        ...(chatShown ? { chat: chatShown } : {}),
+        ...(chatProject ? { chatProject } : {}),
         ...(kind ? { kind } : {}),
         ...(job ? { job } : {}),
         options,
@@ -1498,7 +1502,7 @@ export class ExpeditionSubmits {
   private changedMeanwhile(request: Open): null | { project: string; status: 'project_level' } | { status: 'session_required' } {
     const rule = this.options.rules?.forChat(request.chat) ?? null
 
-    if ((rule?.project?.id ?? null) !== request.project) {
+    if (rule?.moved || (rule?.project?.id ?? null) !== request.project) {
       return { status: 'session_required' }
     }
 
@@ -1507,9 +1511,9 @@ export class ExpeditionSubmits {
       : null
   }
 
-  /** What the user allowed in the chat with "Do not ask again". Nothing in an Athena project (F39 slice 05). */
+  /** What the user allowed in the chat with "Do not ask again". Nothing while there is an Athena project (F39 slice 05). */
   private allowedIn(chat: null | string): undefined | { projectId: string; values: ExpeditionJobValues } {
-    return this.options.rules?.forChat(chat) ? undefined : this.allowed.get(chat ?? PROFILE)
+    return this.options.rules?.any() ? undefined : this.allowed.get(chat ?? PROFILE)
   }
 
   /**
@@ -1636,11 +1640,14 @@ export class ExpeditionSubmits {
     })
 
     const rule = this.options.rules?.forChat(chat) ?? null
+    const named = this.options.rules?.shown(chat)
 
     const request: Open = {
       ...shown,
-      ...(rule ? { alwaysAsk: true as const } : {}),
+      ...(this.options.rules?.any() ? { alwaysAsk: true as const } : {}),
       chat,
+      chatProject: named?.chatProject,
+      chatShown: named?.chat,
       id: randomBytes(16).toString('hex'),
       key: chat ?? PROFILE,
       project: rule?.project?.id ?? null,

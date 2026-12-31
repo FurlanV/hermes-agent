@@ -455,9 +455,12 @@ describe('the Expedition job dialog', () => {
       expect(screen.getByTestId('athena-expedition-submit-dont-ask')).toBeTruthy()
       cleanup()
 
-      open(fakeMain([{ ...shownFor, alwaysAsk: true }]))
+      open(fakeMain([{ ...shownFor, alwaysAsk: true, chat: { known: true, title: 'Monthly' }, chatProject: 'Pilot' }]))
       await shown()
       expect(screen.queryByTestId('athena-expedition-submit-dont-ask')).toBeNull()
+      expect(screen.getByTestId('athena-dialog-chat').textContent).toBe(
+        'Asked in the chat “Monthly”, which is in your project “Pilot”.'
+      )
       cleanup()
     }
   })

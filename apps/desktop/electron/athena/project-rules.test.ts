@@ -93,8 +93,6 @@ describe('the level of a chat', () => {
 describe('the file', () => {
   test.each([
     ['missing', null],
-    ['no JSON', '{ "v": 1, "projects": { "p_1": { "level": "small"'],
-    ['another version', { projects: { p_1: { level: 'suggests' } }, v: 2 }],
     ['a level nobody knows', { projects: { p_1: { level: 'everything' } }, v: 1 }],
     ['no level', { projects: { p_1: {} }, v: 1 }],
     ['no object', { projects: { p_1: 'small' }, v: 1 }],
@@ -105,6 +103,14 @@ describe('the file', () => {
     }
 
     expect(rules().level('p_1')).toBe('asks')
+  })
+
+  test.each([
+    ['no JSON', '{ "v": 1, "projects": { "p_1": { "level": "small"'],
+    ['another version', { projects: { p_1: { level: 'asks' } }, v: 2 }]
+  ])('%s: every project only suggests, never more than the user chose', (_name, value) => {
+    write(value)
+    expect(rules().view({ project: 'p_1' })).toMatchObject({ level: 'suggests', problem: 'unreadable' })
   })
 
   test('is written whole, for the user only, and keeps what main does not know', () => {
@@ -274,7 +280,7 @@ describe('the binding of a session', () => {
     bindings.accept('k', bindings.show('k', 'out'))
     at.chat('out', at.folder('other'))
     expect(bindings.holds('k', 'out')).toBe(false)
-    expect(bindings.show('k', 'out').shown).toEqual({ projectBefore: 'Pilot' })
+    expect(bindings.show('k', 'out').shown).toEqual({ projectBefore: 'Pilot', projectMore: true })
   })
 
   test('the dialog shown is what is accepted, not where the chat is at that moment', () => {

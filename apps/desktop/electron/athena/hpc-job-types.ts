@@ -21,6 +21,7 @@
 
 import { slurmName } from './hpc-cluster-types'
 import type { HpcClusterTiers } from './hpc-tier-types'
+import type { ChatShown } from './project-rule-types'
 
 export const HPC_JOB_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can submit a job. */
@@ -115,13 +116,13 @@ export interface HpcWorkflowRun {
 export const HPC_WORKFLOW_MAX_JOBS = 10_000
 
 /** One proposed job waiting for the user in the Athena window. */
-export interface HpcJobRequest {
+export interface HpcJobRequest extends ChatShown {
   /**
    * When the chat's earlier try of this script was sent (ISO, F39 slice 02): set, and only then, when main cannot say
    * whether that one was submitted. The dialog says that it may be running.
    */
   earlier?: string
-  /** The chat is in a project (F39 slice 05): the dialog opens each time, and has no "Do not ask again". */
+  /** There is a project (F39 slice 05): the dialog opens each time in every chat, and has no "Do not ask again". */
   alwaysAsk?: true
   /** Made by main for this request; an answer names it. */
   id: string

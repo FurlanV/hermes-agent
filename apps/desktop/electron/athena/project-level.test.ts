@@ -2,7 +2,7 @@
 // the window's channels as main installs them, on a stand-in login node (project-runs.test-helper.ts). What a script can
 // still do is in hpc-slurm-off.test.ts, Expedition's half in project-level-expedition.test.ts.
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -12,6 +12,7 @@ import { HPC_JOB_CHANNELS, type HpcJobRequest, hpcJobTexts } from './hpc-job-typ
 import type { ShellHarness } from './hpc-shell.test-helper'
 import { HPC_SLURM_STARTS_TEXT } from './hpc-slurm-off'
 import { readPointer, request } from './hpc-socket.test-helper'
+import { PROJECTS_DB } from './project-chats'
 import { PROJECT_PROPOSALS_FILE, type ProjectProposal } from './project-proposals'
 import { PROJECT_RULE_CHANNELS, type ProjectLevelResult } from './project-rule-types'
 import { forgetProjectRules, PROJECT_RULES_FILE } from './project-rules'
@@ -72,6 +73,9 @@ const proposals = (): ProjectProposal[] => {
 
   return existsSync(name) ? (JSON.parse(readFileSync(name, 'utf8')) as { proposals: ProjectProposal[] }).proposals : []
 }
+
+/** The Profile has no project, as before the user made the first one. */
+const noProjects = () => rmSync(path.join(path.dirname(h.athenaDir), PROJECTS_DB))
 
 /** Whether anything at all of `sbatch` was called, also its dry run. */
 const sbatchCalled = () => existsSync(path.join(h.clusterHome, 'sbatch.log'))
@@ -238,7 +242,6 @@ describe.skipIf(!posix)('at "Prepares, then asks"', () => {
 
   test.each([
     ['missing', null],
-    ['broken', '{ "v": 1, "projects": '],
     ['set to small by something else', JSON.stringify({ projects: { [PROJECT]: { level: 'small' } }, v: 1 })]
   ])('with a level file that is %s it is this level', async (_name, text) => {
     if (text !== null) {
@@ -275,16 +278,16 @@ describe.skipIf(!posix)('at "Prepares, then asks"', () => {
     await asked
   }, 30_000)
 
-  test('what was allowed before the chat came to the project does not count', async () => {
+  test('what was allowed before there was a project does not count', async () => {
+    noProjects()
+
     const started = await app('chat-2')
     const first = ask('submit', { chat: 'chat-2', script: file, ...JOB })
 
     press(started, await dialog(started), { dontAskAgain: true })
     await first
     expect(await ask('submit', { chat: 'chat-2', script: file, ...JOB })).toMatchObject({ asked: false, status: 'submitted' })
-    at.chat('chat-2', at.folder('pilot'))
-    expect(await ask('submit', { chat: 'chat-2', script: file, ...JOB })).toEqual({ ended_by: 'moved', status: 'session_required' })
-    await started.chat('chat-2')
+    at.project(PROJECT, 'Pilot', [at.folder('pilot')])
 
     const asked = ask('submit', { chat: 'chat-2', script: file, ...JOB })
     const shown = await dialog(started)
@@ -293,6 +296,63 @@ describe.skipIf(!posix)('at "Prepares, then asks"', () => {
     expect((await asked).status).toBe('declined')
     expect(submissions(h)).toHaveLength(2)
   }, 40_000)
+})
+
+describe.skipIf(!posix)('which chat asks', () => {
+  test('a program that names another chat gets that chat`s dialog, with its name and project, and nothing goes unasked', async () => {
+    at.chat('chat-2', at.folder('other'), { title: 'Read counts' })
+    at.chat('chat-3', at.folder('second'), { title: 'Second cohort' })
+
+    const started = await app('chat-2')
+
+    await started.chat('chat-3')
+
+    for (const [chat, words] of [
+      ['chat-2', { chat: { known: true, title: 'Read counts' } }],
+      ['chat-3', { chat: { known: true, title: 'Second cohort' }, chatProject: 'Second' }]
+    ] as const) {
+      // The user ticked it once, before the row was on; and ticks it again now.
+      for (let time = 0; time < 2; time += 1) {
+        const asked = ask('submit', { chat, script: file, ...JOB })
+        const shown = await dialog(started)
+
+        expect(shown).toMatchObject({ alwaysAsk: true, ...words })
+        expect('chatProject' in shown).toBe('chatProject' in words)
+        press(started, shown, { dontAskAgain: true })
+        expect(await asked).toMatchObject({ asked: true, status: 'submitted' })
+      }
+    }
+  }, 40_000)
+
+  test('a chat main does not know, or that is over, has the lowest level of any project', async () => {
+    at.chat('chat-3', at.folder('second'), { ended: 'user_exit' })
+
+    const started = await app()
+
+    level(started, 'suggests')
+
+    for (const chat of ['nobody', 'chat-3']) {
+      expect(await ask('submit', { chat, script: file, ...JOB })).toMatchObject({ proposed: false, status: 'project_level' })
+    }
+
+    expect(dialogs(started)).toEqual([])
+    expect(sbatchCalled()).toBe(false)
+  }, 30_000)
+
+  test('with a level file that cannot be read nothing is submitted, until the user sets the level', async () => {
+    writeFileSync(path.join(h.athenaDir, PROJECT_RULES_FILE), '{ "v": 1, "projects": ')
+
+    const started = await app()
+
+    expect((await ask('submit', { chat: 'chat-1', script: file, ...JOB })).status).toBe('project_level')
+    expect(started.invoke(PROJECT_RULE_CHANNELS.read, { project: PROJECT })).toMatchObject({ level: 'suggests', problem: 'unreadable' })
+    level(started, 'asks')
+
+    const asked = ask('submit', { chat: 'chat-1', script: file, ...JOB })
+
+    press(started, await dialog(started))
+    expect((await asked).status).toBe('submitted')
+  }, 30_000)
 })
 
 describe.skipIf(!posix)('at every level', () => {
@@ -394,24 +454,40 @@ describe.skipIf(!posix)('the session of a chat', () => {
 describe.skipIf(!posix)('as before F39', () => {
   test.each([
     ['in a chat of no project', 'chat-2', { features: { F39: 'on' as const } }],
+    ['with no project at all', 'chat-1', { features: { F39: 'on' as const } }],
     ['with row F39 off', 'chat-1', { features: { F39: 'off' as const } }]
-  ])('%s', async (_name, chat, setup) => {
+  ])('%s', async (name, chat, setup) => {
+    const beside = name === 'in a chat of no project'
+
+    if (name === 'with no project at all') {
+      noProjects()
+    }
+
     const started = await app(chat, setup)
 
     if (setup.features.F39 === 'off') {
       expect(() => level(started, 'suggests')).toThrow()
       writeFileSync(path.join(h.athenaDir, PROJECT_RULES_FILE), JSON.stringify({ projects: { [PROJECT]: { level: 'suggests' } }, v: 1 }))
-    } else {
+    } else if (beside) {
       level(started, 'suggests')
     }
 
     const asked = ask('submit', { chat, script: file, ...JOB })
     const shown = await dialog(started)
 
-    expect(shown).not.toHaveProperty('alwaysAsk')
+    // Where there is a project each job is asked about, in every chat: a request can name any of them.
+    expect(shown.alwaysAsk).toBe(beside || undefined)
+    expect('chat' in shown).toBe(setup.features.F39 === 'on')
     press(started, shown, { dontAskAgain: true })
     expect((await asked).status).toBe('submitted')
-    expect(await ask('submit', { chat, script: file, ...JOB })).toMatchObject({ asked: false, status: 'submitted' })
+
+    const again = ask('submit', { chat, script: file, ...JOB })
+
+    if (beside) {
+      press(started, await dialog(started))
+    }
+
+    expect(await again).toMatchObject({ asked: beside, status: 'submitted' })
 
     // A script that calls sbatch runs, and what the chat's shell has is not touched.
     script(h, 'go.sh', '#!/bin/bash\nsbatch job.sh\n')

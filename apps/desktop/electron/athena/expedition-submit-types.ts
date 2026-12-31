@@ -19,6 +19,7 @@
 //   nothing changes until Submit.
 
 import type { ExpeditionRuntime, ExpeditionSessionOptions } from './expedition-session-types'
+import type { ChatShown } from './project-rule-types'
 
 export const EXPEDITION_SUBMIT_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can create a job. */
@@ -140,8 +141,8 @@ export interface ExpeditionSubmitJob {
 }
 
 /** One proposed job waiting for the user in the Athena window. */
-export interface ExpeditionSubmitRequest {
-  /** The chat is in a project (F39 slice 05): the dialog opens each time, and has no "Do not ask again". */
+export interface ExpeditionSubmitRequest extends ChatShown {
+  /** There is a project (F39 slice 05): the dialog opens each time in every chat, and has no "Do not ask again". */
   alwaysAsk?: true
   /** Made by main for this request; an answer names it. */
   id: string

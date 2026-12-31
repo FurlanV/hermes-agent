@@ -34,6 +34,12 @@ def _main_says(chats):
     return json.loads(asked.stdout)
 
 
+def _written(name, data):
+    folder = get_hermes_home() / "athena"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text(json.dumps(data))
+
+
 def test_main_and_hermes_say_the_same_project(switch, conn, disk, store, tmp_path):
     from persistence.conversation.sessions import NewSession
     main, code = disk("main"), _repo(disk("code"))
@@ -55,6 +61,38 @@ def test_main_and_hermes_say_the_same_project(switch, conn, disk, store, tmp_pat
     assert _main_says(chats) == hermes
 
 
+def test_a_folder_and_a_repository_in_two_projects_have_the_lower_level_in_both(switch, conn, disk, store):
+    lab = pdb.create_project(conn, name="Lab", primary_path=disk("main"))
+    code = _repo(disk("deep/code"))
+    pdb.create_project(conn, name="Code", primary_path=code)
+    _git(code, "worktree", "add", str(Path(disk("main")) / "fix"))
+    chat = _chat(store, "s-1", str(Path(disk("main")) / "fix"))
+    _written("project-rules.json", {"v": 1, "projects": {lab: {"level": "suggests"}}})
+    assert _main_says([chat]) == [{"id": rule_of_chat(chat).project_id, "name": "Code", "other": {"id": lab, "name": "Lab"}}]
+    assert (rule_of_chat(chat).name, rule_of_chat(chat).level) == ("Code", "suggests")
+
+
+def test_a_chat_that_moved_keeps_the_lower_level_until_the_desktop_notes_the_move(switch, conn, disk, store):
+    lab = pdb.create_project(conn, name="Lab", primary_path=disk("main"))
+    free = pdb.create_project(conn, name="Free", primary_path=disk("free"))
+    chats = [_chat(store, "s-1", disk("free")), _chat(store, "s-2", disk("other"))]
+    _written("project-rules.json", {"v": 1, "projects": {lab: {"level": "suggests"}}})
+    assert [rule and rule.level for rule in map(rule_of_chat, chats)] == ["asks", None]
+    _written("project-note.json", {"v": 1, "projects": {}, "chats": dict.fromkeys(chats, lab)})
+    assert [rule_of_chat(chat)[1:] for chat in chats] == [("Free", "suggests"), ("Lab", "suggests")]
+    _written("project-note.json", {"v": 1, "projects": {}, "chats": {chats[0]: free}})
+    assert [rule and rule.level for rule in map(rule_of_chat, chats)] == ["asks", None]
+
+
+def test_without_the_file_of_the_projects_every_chat_has_the_lowest_level(switch, conn, disk, store):
+    lab = pdb.create_project(conn, name="Lab", primary_path=disk("main"))
+    chat = _chat(store, "s-1", disk("main"))
+    pdb.projects_db_path().unlink()
+    assert rule_of_chat(chat) is None
+    _written("project-rules.json", {"v": 1, "projects": {lab: {"level": "asks"}}})
+    assert rule_of_chat(chat).level == "suggests"
+
+
 def test_no_rule_with_the_section_off_and_a_call_with_no_chat_goes_by_its_folder(switch, conn, disk, store):
     pdb.create_project(conn, name="Lab", primary_path=disk("main"))
     chat = _chat(store, "s-1", disk("main"))
@@ -67,7 +105,7 @@ def test_no_rule_with_the_section_off_and_a_call_with_no_chat_goes_by_its_folder
 
 
 @pytest.mark.parametrize("text, level", [
-    (None, "asks"), ("{", "asks"), ("[]", "asks"), ('{"v": 2, "projects": {"p": {"level": "suggests"}}}', "asks"),
+    (None, "asks"), ("{", "suggests"), ("[]", "suggests"), ('{"v": 2, "projects": {"p": {"level": "asks"}}}', "suggests"),
     ('{"v": 1, "projects": {"p": {"level": "suggests"}}}', "suggests"), ('{"v": 1, "projects": {"p": 3}}', "asks"),
     ('{"v": 1, "projects": {"p": {"level": "small"}}}', "asks"), ('{"v": 1, "projects": {}}', "asks"),
     ('{"v": 1, "max": "suggests", "projects": {}}', "suggests"),
@@ -77,4 +115,22 @@ def test_the_level_of_a_project(tmp_path, monkeypatch, text, level):
     (tmp_path / "athena").mkdir()
     if text is not None:
         (tmp_path / "athena" / "project-rules.json").write_text(text)
+    assert level_of("p") == level
+
+
+@pytest.mark.parametrize("rules, note, key, level", [
+    ("asks", "suggests", False, "suggests"), ("suggests", "asks", False, "suggests"), (None, "suggests", False, "suggests"),
+    ("asks", "asks", False, "asks"), ("asks", "asks", True, "suggests"), ("asks", None, True, "suggests"),
+    ("asks", "{", False, "suggests")])
+def test_the_lower_of_the_file_and_the_desktops_note_counts(tmp_path, monkeypatch, rules, note, key, level):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    if rules:
+        _written("project-rules.json", {"v": 1, "projects": {"p": {"level": rules}}})
+    _written("project-note.json", {"v": 1, "projects": {"p": {"level": note, "name": "Lab"}}, "chats": {}})
+    if note in (None, "{"):
+        (tmp_path / "athena" / "project-note.json").unlink()
+    if note == "{":
+        (tmp_path / "athena" / "project-note.json").write_text("{")
+    if key:
+        (tmp_path / "athena" / "project-note-key.bin").write_bytes(b"sealed")
     assert level_of("p") == level

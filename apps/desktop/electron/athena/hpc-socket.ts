@@ -43,6 +43,7 @@ import type { HpcCluster } from './hpc-cluster'
 import { HpcClusterChats } from './hpc-cluster-chats'
 import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
+import type { HpcCredentialCipher } from './hpc-credential'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
 import { hpcFactsOn } from './hpc-facts'
 import { hpcFilesOp } from './hpc-files'
@@ -86,6 +87,7 @@ import { installHpcProjectFiles } from './project-files'
 import { installProjectFolderJobs } from './project-folder-jobs'
 import { installAthenaForeignJobs, projectLevelBack } from './project-foreign-jobs'
 import { installHpcLocationCheck } from './project-locations'
+import { sealProjectNote } from './project-note'
 import { projectProposer } from './project-proposals'
 import { projectRules } from './project-rules'
 import { installAthenaProjectRules } from './project-rules-ipc'
@@ -577,6 +579,8 @@ export interface InstallHpcSocketOptions {
   runTimings?: Partial<ProjectRunTimings>
   /** Where a submission waits (tests; default: where the development switch says, project-run-dev.ts). */
   runStop?: RunStop
+  /** What seals the key of main's note of the projects' levels (F39 slice 05). Without it the note has no signature. */
+  credentialCipher?: HpcCredentialCipher
   /** Which programs of the cluster are Slurm's own (tests; default: those only root may change). */
   slurmTrust?: HpcSlurmTrust
   /** How long a notice's delivery may take (tests). */
@@ -658,6 +662,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   const tiers = new HpcTierReader({ on: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null) })
 
   // How far Athena may go in a chat's project, and which project that is (F39 slice 05): main's own answer to both.
+  sealProjectNote(options.athenaDir, options.credentialCipher)
+
   const rules = projectRules(options)
 
   const level = installAthenaProjectRules({
@@ -712,6 +718,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     ipcMain: options.ipcMain,
     log: options.log,
     rules: {
+      any: () => rules.any(),
       forbids: (chat, action) => rules.forbids(chat, action),
       forChat: chat => rules.forChat(chat),
       propose: projectProposer({
@@ -720,6 +727,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         projectOf: chat => rules.forChat(chat)?.project?.id ?? null,
         told: () => runs.proposed()
       }),
+      shown: chat => rules.shown(chat),
       workflow: (folder, key) => foreign.workflow(folder, key)
     },
     // Every job is in the record of the projects' runs too, while row F39 is on (project-runs.ts), and is written down

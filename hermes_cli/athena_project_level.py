@@ -8,7 +8,11 @@ where the project says so. It writes what the user chose to ``$HERMES_HOME/athen
   is written where the project only suggests;
 - ``athena_projects`` asks before it moves a ticket there.
 
-A file that is missing or broken, a project it does not name and a level nobody knows count as ``asks``.
+**The lower level counts.** The Desktop keeps a note of its own beside that file (``project-note.json``, its
+``project-note.ts``): each level again, and the project it last knew each chat in. It signs the note; here only that
+there is a signature where there is a key for it is looked at, since the key is the Desktop's alone. A project neither
+names, and a level nobody knows, count as ``asks``. A file that is there and cannot be read makes every project
+``suggests`` until the user sets its level in the Desktop.
 """
 
 from __future__ import annotations
@@ -29,21 +33,57 @@ class ChatRule(NamedTuple):
     level: str
 
 
+class _Kept(NamedTuple):
+    """What the Desktop wrote down. ``lost``: some of it is there and cannot be read."""
+    lost: bool
+    highest: str
+    levels: dict[str, str]
+    chats: dict[str, str]
+
+
 def _known(value: object) -> str:
     return SUGGESTS if value == SUGGESTS else ASKS
 
 
-def level_of(project_id: str) -> str:
-    """``suggests`` or ``asks``: the user's choice for the project, or the admin's highest when that is lower."""
+def _lower(*levels: str) -> str:
+    return min(levels, key=_LEVELS.index)
+
+
+def _read(name: str) -> Optional[dict[str, Any]]:
+    """A file of the Desktop's; ``{}`` when it is not there, ``None`` when it cannot be read."""
     from hermes_constants import get_hermes_home
     try:
-        rules = json.loads((get_hermes_home() / "athena" / "project-rules.json").read_text(encoding="utf-8"))
-        if rules["v"] != 1:
-            return ASKS
-        chosen = rules["projects"].get(project_id, {}).get("level")
-        return min(_known(rules.get("max")), _known(chosen), key=_LEVELS.index)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return ASKS
+        read = json.loads((get_hermes_home() / "athena" / name).read_text(encoding="utf-8"))
+        return read if read["v"] == 1 and isinstance(read["projects"], dict) else None
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _note() -> Optional[dict[str, Any]]:
+    from hermes_constants import get_hermes_home
+    note = _read("project-note.json")
+    signed = (get_hermes_home() / "athena" / "project-note-key.bin").exists()
+    return note if note is not None and isinstance(note.get("sig"), str) is signed else None
+
+
+def _kept() -> _Kept:
+    rules, note = _read("project-rules.json"), _note()
+    if rules is None or note is None:
+        return _Kept(True, SUGGESTS, {}, {})
+    levels: dict[str, str] = {}
+    for kept in (rules, note):
+        for project, entry in kept.get("projects", {}).items():
+            levels[project] = _lower(levels.get(project, ASKS), _known(entry.get("level") if isinstance(entry, dict) else None))
+    chats = note.get("chats")
+    return _Kept(False, _known(rules.get("max")), levels, chats if isinstance(chats, dict) else {})
+
+
+def level_of(project_id: str) -> str:
+    """``suggests`` or ``asks``: the user's choice for the project, or the admin's highest when that is lower."""
+    kept = _kept()
+    return SUGGESTS if kept.lost else _lower(kept.highest, kept.levels.get(project_id, ASKS))
 
 
 def _place(chat: str) -> Optional[tuple[str, str]]:
@@ -63,13 +103,25 @@ def _place(chat: str) -> Optional[tuple[str, str]]:
 
 def rule_of_chat(chat: str, folder: str = "") -> Optional[ChatRule]:
     """What holds in a chat; ``None`` in no project, and with the Project section off. ``folder``: where it works, for a
-    call that names no chat hermes knows (a tool that ``execute_code`` calls)."""
+    call that names no chat hermes knows (a tool that ``execute_code`` calls).
+
+    A chat the Desktop last knew in a project that lets Athena do less has that project's level until the user accepts
+    its move there. Hermes never takes ``projects.db`` away: without it, and with a project written down, the level is
+    the lowest."""
     from hermes_cli import projects_db as pdb
     from hermes_cli.athena_chat_project import chat_projects, section_on
-    if not section_on() or not pdb.projects_db_path().exists():
+    if not section_on():
         return None
+    if not pdb.projects_db_path().exists():
+        kept = _kept()
+        return ChatRule("", "unknown", SUGGESTS) if kept.lost or kept.levels or kept.chats else None
     cwd, repo_root = (_place(chat) if chat else None) or (folder, "")
     with pdb.connect_closing() as conn:
-        project_id = chat_projects(conn).of(cwd, repo_root) if cwd or repo_root else None
-        project = pdb.get_project(conn, project_id) if project_id else None
-    return ChatRule(project.id, project.name, level_of(project.id)) if project else None
+        found = chat_projects(conn).all_of(cwd, repo_root) if cwd or repo_root else []
+        before = _kept().chats.get(chat) if chat else None
+        project = pdb.get_project(conn, found[0] if found else before) if found or before else None
+    if before and level_of(before) == SUGGESTS:
+        found.append(before)
+    if not found:
+        return None
+    return ChatRule(project.id if project else before, project.name if project else "unknown", _lower(*map(level_of, found)))

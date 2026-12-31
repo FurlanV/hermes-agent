@@ -18,6 +18,7 @@ import {
 import type { HpcClusterTiers } from '../../../electron/athena/hpc-tier-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
+import { dialogChatWords } from './dialog-chat'
 import { $hpcJobRequests } from './hpc-job'
 import { AthenaHpcJobDialog, HPC_JOB_DIALOG, HPC_JOB_PROBLEMS } from './hpc-job-dialog'
 import { clockWords } from './job-time'
@@ -560,4 +561,24 @@ test('an earlier try of the job may be running: the dialog says since when, befo
 
   act(() => main.push([request('2')]))
   await waitFor(() => expect(screen.queryByTestId('athena-hpc-job-earlier')).toBeNull())
+})
+
+test('the dialog says which chat asks, and its project, in a job and in a workflow run; nothing with row F39 off', async () => {
+  const workflow = { command: 'snakemake --profile slurm', configFile: null, maxJobs: 20 }
+  const known = { chat: { known: true, title: 'Count reads' }, chatProject: 'Pilot' }
+  const said = () => screen.queryByTestId('athena-dialog-chat')?.textContent
+  const main = fakeMain([{ ...request('1'), ...known }])
+
+  open(main)
+  await shown()
+  expect(said()).toBe('Asked in the chat “Count reads”, which is in your project “Pilot”.')
+  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.textContent).toContain(said()!)
+  act(() => main.push([{ ...request('2'), ...known, workflow }]))
+  expect(said()).toBe(dialogChatWords(known))
+  act(() => main.push([{ ...request('3'), chat: { known: false, title: null } }]))
+  expect(said()).toContain('does not know the chat')
+  act(() => main.push([{ ...request('4'), chat: { known: true, title: null } }]))
+  expect(said()).toBe('Asked in a chat that has no name yet.')
+  act(() => main.push([request('5')]))
+  expect(said()).toBeUndefined()
 })

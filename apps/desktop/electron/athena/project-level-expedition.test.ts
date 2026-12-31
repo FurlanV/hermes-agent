@@ -17,6 +17,7 @@ import {
 import { EXPEDITION_SUBMIT_CHANNELS, type ExpeditionSubmitRequest } from './expedition-submit-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { testCipher } from './hpc-cluster.test-helper'
+import { PROJECTS_DB } from './project-chats'
 import { forgetProjectRules, PROJECT_RULES_FILE } from './project-rules'
 import { hermesPlaces, type Places } from './project-rules.test-helper'
 
@@ -210,9 +211,16 @@ describe.skipIf(!posix)('at "Prepares, then asks"', () => {
 describe.skipIf(!posix)('as before F39', () => {
   test.each([
     ['in a chat of no project', 'chat-2', 'on'],
+    ['with no project at all', 'chat-1', 'on'],
     ['with row F39 off', 'chat-1', 'off']
-  ])('%s', async (_name, chat, row) => {
-    level('suggests')
+  ])('%s', async (name, chat, row) => {
+    const beside = name === 'in a chat of no project'
+
+    if (name === 'with no project at all') {
+      rmSync(path.join(home, 'hermes', PROJECTS_DB))
+    } else {
+      level('suggests')
+    }
 
     const { ask, job, jobs, press, session } = await start(chat, row)
     const open = await session()
@@ -224,13 +232,24 @@ describe.skipIf(!posix)('as before F39', () => {
 
     const { asked, shown } = await job()
 
-    expect(shown).not.toHaveProperty('alwaysAsk')
+    // Where there is a project each job is asked about, in every chat: a request can name any of them.
+    expect(shown.alwaysAsk).toBe(beside || undefined)
+    expect('chat' in shown).toBe(row === 'on')
     press(shown)
     expect(await asked).toMatchObject({ status: 'submitted' })
-    // "Do not ask again" covers the same job.
-    expect(await ask('submit', { cpu: 1, memory: 2, name: 'Report', reason: 'A small test.', runtime: PYTHON, script: 'scripts/hello.py' })).toMatchObject({
-      status: 'submitted'
-    })
+
+    if (beside) {
+      const again = await job()
+
+      press(again.shown)
+      expect(await again.asked).toMatchObject({ status: 'submitted' })
+    } else {
+      // "Do not ask again" covers the same job.
+      expect(await ask('submit', { cpu: 1, memory: 2, name: 'Report', reason: 'A small test.', runtime: PYTHON, script: 'scripts/hello.py' })).toMatchObject({
+        status: 'submitted'
+      })
+    }
+
     expect(jobs()).toEqual([])
   }, 30_000)
 })

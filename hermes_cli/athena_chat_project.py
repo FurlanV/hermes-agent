@@ -58,6 +58,16 @@ class ChatProjects:
                 return str(found["id"])
         return None
 
+    def all_of(self, cwd: str, repo_root: str = "") -> list[str]:
+        """The project of a chat, then the other one when its folder and its repository are in two. A text file named
+        ``.git`` is enough to say which repository a folder is in, so a limit is taken from both."""
+        from tui_gateway import git_probe
+        from tui_gateway.project_tree import _session_repo_root
+        root = _session_repo_root({"cwd": cwd, "git_repo_root": repo_root}, git_probe.resolve)
+        places = [next((str(found["id"]) for index, read in self._steps if (found := index.match(read(place))[0])), None)
+                  for place in (cwd, root) if place]
+        return [project for project in dict.fromkeys([self.of(cwd, repo_root), *places]) if project]
+
 
 def chat_projects(conn) -> ChatProjects:
     from hermes_cli import projects_db as pdb

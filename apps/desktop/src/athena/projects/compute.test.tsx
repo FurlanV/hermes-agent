@@ -16,6 +16,7 @@ import { hpcFixtureJob } from '../managed/hpc-view-fixture'
 import { projectPagePath } from './address'
 import { COMPUTE_TAB } from './compute'
 import { ACTION_WORDS, answerWords, COMPUTE_TEXT, LEVEL_WORDS, levelSentence } from './compute-words'
+import { LEVEL_PROBLEM } from './level-problem'
 import { type Location } from './locations'
 import { GIT, homeFolder, onHpc, setUpElsewhere } from './locations-fixture'
 import { PROJECT_LEVEL_LINK, ProjectHeader } from './project-header'
@@ -160,6 +161,24 @@ describe('what Athena may do here', () => {
     expect(chosen()).toEqual(['Only suggests'])
     expect(levelButton('asks').getAttribute('aria-disabled')).toBe('true')
     expect(screen.getByTestId('athena-project-admin-limit').textContent).toContain('“Only suggests”')
+  })
+
+  test('a level that is not what the user chose says so, until the user chooses one, also the same', async () => {
+    const problem = () => screen.queryByTestId('athena-project-level-problem')?.textContent
+    const fake = await open([], fake => void (fake.level = { level: 'suggests', off: {}, problem: 'unreadable' }))
+
+    expect(problem()).toBe(LEVEL_PROBLEM.unreadable)
+    fake.level = { level: 'suggests', off: {}, problem: 'changed' }
+    await act(async () => fake.levelChanged())
+    expect(problem()).toBe(LEVEL_PROBLEM.changed)
+
+    await act(async () => void fireEvent.click(levelButton('suggests')))
+    expect(fake.projects.setLevel).toHaveBeenCalledWith({ level: 'suggests', project: PROJECT })
+    expect(problem()).toBeUndefined()
+
+    // With nothing to settle the chosen level is no choice.
+    await act(async () => void fireEvent.click(levelButton('suggests')))
+    expect(fake.projects.setLevel).toHaveBeenCalledTimes(1)
   })
 
   test('while main does not say the level, the tab says what holds, and the setting is not at the top', async () => {

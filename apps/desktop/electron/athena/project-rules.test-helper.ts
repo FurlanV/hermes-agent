@@ -7,8 +7,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { CHATS_DB, PROJECTS_DB } from './project-chats'
 
 export interface Places {
-  /** A chat works in this folder; null: it has none. Asked again it moves there. */
-  chat: (id: string, cwd: null | string, more?: { parent?: string; repository?: string }) => void
+  /** A chat works in this folder; null: it has none. Asked again it moves there. `ended`: it is over, and why. */
+  chat: (id: string, cwd: null | string, more?: { ended?: string; parent?: string; repository?: string; title?: string }) => void
   /** A folder of the Profile's computer, made. */
   folder: (name: string) => string
   /** A folder of a project on the HPC, as athena_projects keeps it. */
@@ -31,7 +31,9 @@ export function hermesPlaces(athenaDir: string): Places {
       db.exec(`
         CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT, archived INTEGER, created_at INTEGER);
         CREATE TABLE IF NOT EXISTS project_folders (project_id TEXT, path TEXT);
-        CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, cwd TEXT, git_repo_root TEXT, parent_session_id TEXT);
+        CREATE TABLE IF NOT EXISTS sessions (
+          id TEXT PRIMARY KEY, cwd TEXT, git_repo_root TEXT, parent_session_id TEXT, title TEXT, ended_at REAL, end_reason TEXT
+        );
       `)
       db.prepare(sql).run(...values)
     } finally {
@@ -43,11 +45,14 @@ export function hermesPlaces(athenaDir: string): Places {
     chat: (id, cwd, more = {}) =>
       writing(
         CHATS_DB,
-        'INSERT OR REPLACE INTO sessions VALUES (?, ?, ?, ?)',
+        'INSERT OR REPLACE INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?)',
         id,
         cwd,
         more.repository ?? null,
-        more.parent ?? null
+        more.parent ?? null,
+        more.title ?? null,
+        more.ended ? 1 : null,
+        more.ended ?? null
       ),
     folder: name => {
       mkdirSync(path.join(disk, name), { recursive: true })

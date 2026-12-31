@@ -15,12 +15,18 @@
 //   the admin's highest, is in it for them and is left out when there is none. Main goes by the config itself. It reads it once, when it is first asked,
 //   and goes by what it holds from then on: a change of the file by anything else changes nothing here until the app
 //   starts again. Fields main does not know are kept.
-// - **A file that is missing or broken, a project that is not in it and a level this build does not know count as
-//   `asks`**, never as more. A broken file is set aside when the user next sets a level.
+// - **Main's own note** (project-note.ts) has each level too, and the project of each chat. **Where the file and the note
+//   differ the lower level counts**, and the Compute tab says so (`problem`). A project neither knows, and a level this
+//   build does not know, is at `asks`, never at more. With a file that cannot be read, or a note that is not main's own,
+//   every project is at `suggests` until the user sets its level; a broken file is then set aside.
 // - **The highest level** is the admin's, `hpc.max_project_level` of the signed client config, read each time. A higher
 //   choice of the user's is kept and counts as that one. `small` cannot be chosen in this version, and counts as `asks`.
 // - **Which project a chat is in** is main's own answer (project-chats.ts), asked anew for each request. A chat that main
-//   cannot place counts as one in a project at `asks`.
+//   cannot place gets the lowest level any project has; so does every chat when hermes's file of the projects is gone
+//   while a level or a chat of one is written down. Where its folder and its repository are in two projects, the lower
+//   level of the two counts.
+// - **A chat that moved** to where Athena may do more, by any means, keeps the level it had until the user accepts a
+//   session whose dialog says so. The other way the new level counts at once.
 // - **Binding** (`ProjectBindings`). A session of a chat, on the cluster or in Expedition, belongs to the project the
 //   dialog named when the user accepted it. When the chat is in another project by now, or in none, that session is over:
 //   the agent proposes one again and the dialog says from where the chat was moved.
@@ -32,9 +38,11 @@ import path from 'node:path'
 import type { AthenaClientConfig } from './client-config'
 import { featureStates } from './feature-registry'
 import { hpcMaxProjectLevel } from './hpc-cluster-config'
-import { type ChatProject, isProject, projectOfChat } from './project-chats'
+import { allProjects, type ChatProject, chatTitle, hasProjects, isProject, type ProjectNamed, projectOfChat } from './project-chats'
+import { forgetProjectNote, type NotedProject, ProjectNote } from './project-note'
 import {
   type ChatProjectShown,
+  type ChatShown,
   PROJECT_DEFAULT_LEVEL,
   PROJECT_LEVELS,
   type ProjectAction,
@@ -42,6 +50,7 @@ import {
   type ProjectLevel,
   type ProjectLevelBack,
   type ProjectLevelOff,
+  type ProjectLevelProblem,
   type ProjectLevelResult,
   type ProjectLevelView
 } from './project-rule-types'
@@ -58,8 +67,10 @@ const PROJECT_ID = /^[A-Za-z0-9_.:-]{1,128}$/
 /** What holds in a chat of a project. */
 export interface ChatRule {
   level: ProjectLevel
-  /** Null: main could not tell which project the chat is in. */
-  project: null | { id: string; name: string }
+  /** The chat moved here from a project where Athena may do less, and the user has not accepted that yet. */
+  moved?: true
+  /** Null: main could not tell which project the chat is in. For a chat that moved to no project, the one it was in. */
+  project: null | ProjectNamed
 }
 
 export interface ProjectRulesOptions {
@@ -75,6 +86,11 @@ export interface ProjectRulesOptions {
 type Entry = Record<string, unknown>
 
 const isRecord = (value: unknown): value is Entry => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+const FULL = PROJECT_LEVELS.length
+
+/** How far Athena may go: more than any level where there is no project. */
+const rank = (level: null | ProjectLevel): number => (level === null ? FULL : PROJECT_LEVELS.indexOf(level))
 
 const lower = (a: ProjectLevel, b: ProjectLevel): ProjectLevel =>
   PROJECT_LEVELS.indexOf(a) <= PROJECT_LEVELS.indexOf(b) ? a : b
@@ -142,10 +158,17 @@ const held = new Map<string, { broken: boolean; projects: Record<string, Entry> 
 /** The next question reads the file again, as after a start of the app (tests). */
 export const forgetProjectRules = (athenaDir: string): void => {
   held.delete(athenaDir)
+  forgetProjectNote(athenaDir)
 }
 
 export class ProjectRules {
-  constructor(private readonly options: ProjectRulesOptions) {}
+  private readonly hermesHome: string
+  private readonly note: ProjectNote
+
+  constructor(private readonly options: ProjectRulesOptions) {
+    this.hermesHome = path.dirname(options.athenaDir)
+    this.note = new ProjectNote(options.athenaDir, options.log)
+  }
 
   /** Whether row F39 is on. */
   on(): boolean {
@@ -154,11 +177,14 @@ export class ProjectRules {
 
   /** The level that counts for a project. */
   level(project: string): ProjectLevel {
-    const chosen = this.held().projects[project]?.level
-    const known = PROJECT_LEVELS.find(level => level === chosen) ?? PROJECT_DEFAULT_LEVEL
+    if (this.lost()) {
+      return 'suggests'
+    }
+
+    const noted = this.note.get().projects.get(project)?.level ?? PROJECT_DEFAULT_LEVEL
 
     // `small` is not in this version: whoever wrote it, Athena asks.
-    return lower(lower(known, this.options.max()), 'asks')
+    return [noted, this.options.max(), 'asks' as const].reduce(lower, this.inFile(project))
   }
 
   /** What holds in a chat; null when it is in no project, or row F39 is off. */
@@ -167,31 +193,142 @@ export class ProjectRules {
       return null
     }
 
-    const project = this.projectOf(chat)
+    const found = this.projectOf(chat)
 
-    return project === null
-      ? null
-      : project === 'unknown'
-        ? { level: PROJECT_DEFAULT_LEVEL, project: null }
-        : { level: this.level(project.id), project }
+    if (found === 'unknown') {
+      return { level: this.lowest(), project: null }
+    }
+
+    const level = found ? this.levelOf(found) : null
+    const project = found && { id: found.id, name: found.name }
+    const before = this.notedOf(chat)
+
+    if (before && before.id !== project?.id && rank(this.level(before.id)) < rank(level)) {
+      return { level: this.level(before.id), moved: true, project: project ?? before }
+    }
+
+    this.remember(chat, project)
+
+    return project && level && { level, project }
   }
 
-  /** The chat's rule when it lets Athena never do this; null when Athena may, or may ask. */
+  /**
+   * The chat's rule when it lets Athena never do this; null when Athena may, or may ask. A chat that moved and was not
+   * accepted there has no session (`ProjectBindings.holds`): it is asked for one, which is what the user has to say.
+   */
   forbids(chat: null | string, action: ProjectAction): ChatRule | null {
     const rule = this.forChat(chat)
 
-    return rule && projectAnswer(rule.level, action) === 'never' ? rule : null
+    return rule && !rule.moved && projectAnswer(rule.level, action) === 'never' ? rule : null
   }
 
   projectOf(chat: null | string): ChatProject {
-    return projectOfChat(path.dirname(this.options.athenaDir), chat)
+    const found = projectOfChat(this.hermesHome, chat)
+
+    // Hermes never removes the file of the projects: with a level written down there was one.
+    return found === null && !hasProjects(this.hermesHome) && this.remembers() ? 'unknown' : found
+  }
+
+  /** The project a chat moved from, when Athena may do more where it is now, and the user has not accepted that. */
+  movedFrom(chat: null | string): null | ProjectNamed {
+    return this.forChat(chat)?.moved ? this.notedOf(chat) : null
+  }
+
+  /** The user accepted a session that said the chat is in this project; empty: in none. */
+  accepted(chat: null | string, project: ProjectNamed): void {
+    if (chat !== null && this.on() && !this.lost()) {
+      this.keepChat(chat, project.id === '' ? null : project)
+    }
+  }
+
+  /** Whether there is a project. False with row F39 off. */
+  any(): boolean {
+    if (!this.on()) {
+      return false
+    }
+
+    const projects = allProjects(this.hermesHome)
+
+    return projects ? projects.length > 0 : hasProjects(this.hermesHome) || this.remembers()
+  }
+
+  /** The chat of a request as the user knows it, for a dialog. Empty with row F39 off. */
+  shown(chat: null | string): ChatShown {
+    if (!this.on()) {
+      return {}
+    }
+
+    const title = chatTitle(this.hermesHome, chat)
+    const project = this.projectOf(chat)
+
+    return {
+      chat: { known: title !== undefined && project !== 'unknown', title: title ?? null },
+      ...(project && project !== 'unknown' ? { chatProject: project.name } : {})
+    }
+  }
+
+  /** The level of a chat's project: the lower one, where its folder and its repository are in two. */
+  private levelOf({ id, other }: Exclude<ChatProject, 'unknown' | null>): ProjectLevel {
+    return other ? lower(this.level(id), this.level(other.id)) : this.level(id)
+  }
+
+  /** The lowest level any project has. */
+  private lowest(): ProjectLevel {
+    const projects = allProjects(this.hermesHome)
+
+    const ids = projects?.length
+      ? projects.map(({ id }) => id)
+      : [...this.note.get().projects.keys(), ...Object.keys(this.held().projects)]
+
+    return ids.map(id => this.level(id)).reduce(lower, this.lost() ? 'suggests' : PROJECT_DEFAULT_LEVEL)
+  }
+
+  /** Whether the levels are not known: the file cannot be read, or the note is not main's own. */
+  private lost(): boolean {
+    return this.held().broken || this.note.get().bad
+  }
+
+  /** Whether a level or a chat of a project is written down. */
+  private remembers(): boolean {
+    const { chats, projects } = this.note.get()
+
+    return this.lost() || projects.size + chats.size + Object.keys(this.held().projects).length > 0
+  }
+
+  private inFile(project: string): ProjectLevel {
+    const chosen = this.held().projects[project]?.level
+
+    return PROJECT_LEVELS.find(level => level === chosen) ?? PROJECT_DEFAULT_LEVEL
+  }
+
+  /** The project main last knew a chat in. */
+  private notedOf(chat: null | string): null | ProjectNamed {
+    const { chats, projects } = this.note.get()
+    const id = chat === null ? undefined : chats.get(chat)
+
+    return id === undefined ? null : { id, name: projects.get(id)?.name ?? '' }
+  }
+
+  private remember(chat: null | string, project: null | ProjectNamed): void {
+    if (chat !== null && project && !this.lost() && this.note.get().chats.get(chat) !== project.id) {
+      this.keepChat(chat, project)
+    }
+  }
+
+  private keepChat(chat: string, project: null | ProjectNamed): void {
+    const known = project === null || this.note.get().projects.has(project.id)
+
+    this.note.keep({
+      chats: { [chat]: project?.id ?? null },
+      projects: known ? {} : { [project.id]: { level: lower(this.inFile(project.id), 'asks'), name: project.name } }
+    })
   }
 
   /** A project's level, for a window. */
   view(input: unknown): ProjectLevelResult {
     const project = isRecord(input) ? this.known(input.project) : 'bad_request'
 
-    return typeof project === 'string' ? { status: project } : { status: 'ok', ...this.shown(project.id) }
+    return typeof project === 'string' ? { status: project } : { status: 'ok', ...this.seen(project.id) }
   }
 
   /** The user sets a project's level in a window. */
@@ -224,7 +361,7 @@ export class ProjectRules {
 
     this.options.log?.(`[athena] project rules: the user set a level: ${level}`)
 
-    return { status: 'ok', ...this.shown(project.id) }
+    return { status: 'ok', ...this.seen(project.id) }
   }
 
   /**
@@ -232,12 +369,11 @@ export class ProjectRules {
    * project where it only suggests stays there. Never throws.
    */
   fallBack(project: string, job: string): void {
-    const { projects } = this.held()
-
-    if (projects[project]?.level === 'suggests') {
+    if (this.level(project) === 'suggests') {
       return
     }
 
+    const { projects } = this.held()
     const at = new Date().toISOString()
 
     try {
@@ -257,10 +393,27 @@ export class ProjectRules {
       : null
   }
 
-  private shown(project: string): ProjectLevelView {
+  private seen(project: string): ProjectLevelView {
     const back = this.back(project)
+    const problem = this.problem(project)
 
-    return { ...(back ? { back } : {}), level: this.level(project), off: this.off() }
+    return {
+      ...(back ? { back } : {}),
+      level: this.level(project),
+      off: this.off(),
+      ...(problem ? { problem } : {})
+    }
+  }
+
+  /** Why the level that counts may not be the one the user chose. */
+  private problem(project: string): ProjectLevelProblem | undefined {
+    if (this.lost() || this.held().projects[project]?.levelLost === true) {
+      return 'unreadable'
+    }
+
+    const noted = this.note.get().projects.get(project)
+
+    return noted && noted.level !== this.inFile(project) ? 'changed' : undefined
   }
 
   private off(): Partial<Record<ProjectLevel, ProjectLevelOff>> {
@@ -295,7 +448,7 @@ export class ProjectRules {
     const read = readProjectRules(athenaDir)
 
     if (!read) {
-      log?.('[athena] project rules: the file cannot be read; every project asks')
+      log?.('[athena] project rules: the file cannot be read; every project only suggests until its level is set')
     }
 
     const first = { broken: read === null, projects: read ?? {} }
@@ -309,7 +462,8 @@ export class ProjectRules {
   tellMax(): void {
     const max = this.options.max()
 
-    if (!this.on() || (maxInFile(this.options.athenaDir) ?? 'small') === max) {
+    // A file that cannot be read stays as it is until the user sets a level: those that read it take the lowest.
+    if (!this.on() || this.held().broken || (maxInFile(this.options.athenaDir) ?? 'small') === max) {
       return
     }
 
@@ -322,15 +476,26 @@ export class ProjectRules {
 
   private keep(project: string, level: ProjectLevel): void {
     const { projects } = this.held()
-
-    const { levelBack: _, ...entry } = projects[project] ?? {}
+    const { levelBack: _back, levelLost: _lost, ...entry } = projects[project] ?? {}
 
     this.write({ ...projects, [project]: { ...entry, level, levelAt: new Date().toISOString() } })
   }
 
-  private write(projects: Record<string, Entry>): void {
+  /** Write the file, and in the note the levels that are not as they were. */
+  private write(given: Record<string, Entry>): void {
     const { athenaDir } = this.options
-    const { broken } = this.held()
+    const { broken, projects: before } = this.held()
+    const named = allProjects(this.hermesHome) ?? []
+
+    const lost = this.lost()
+      ? Object.fromEntries(
+          [...named.map(({ id }) => id), ...Object.keys(given)]
+            .filter(id => given[id] === before[id])
+            .map(id => [id, { ...given[id], level: 'suggests', levelLost: true }])
+        )
+      : {}
+
+    const projects: Record<string, Entry> = { ...given, ...lost }
 
     if (broken) {
       const file = path.join(athenaDir, PROJECT_RULES_FILE)
@@ -339,7 +504,19 @@ export class ProjectRules {
     }
 
     writeProjectRules(athenaDir, this.options.max(), projects)
+
+    const changed = Object.keys(projects).filter(id => projects[id] !== before[id])
+
     held.set(athenaDir, { broken: false, projects })
+
+    const noted = changed.map((id): [string, NotedProject] => [
+      id,
+      { level: lower(this.inFile(id), 'asks'), name: named.find(project => project.id === id)?.name ?? '' }
+    ])
+
+    if (noted.length > 0 && !this.note.keep({ projects: Object.fromEntries(noted) })) {
+      throw new Error('the note of the levels cannot be read now')
+    }
   }
 }
 
@@ -356,8 +533,12 @@ const NO_PROJECT: Bound = { id: '', name: '' }
 /** What a dialog named, to be bound when the user accepts it. */
 export interface ShownProject {
   bound: Bound
+  chat: null | string
   shown: ChatProjectShown
 }
+
+/** What the bindings ask of the rules. */
+export type ProjectPlaces = Pick<ProjectRules, 'accepted' | 'movedFrom' | 'on' | 'projectOf'>
 
 /** The projects the accepted sessions of one place belong to, by the chat's key there. */
 export class ProjectBindings {
@@ -367,22 +548,26 @@ export class ProjectBindings {
   /** Of those, the ones whose agent was not told yet. */
   private readonly untold = new Set<string>()
 
-  constructor(private readonly rules?: Pick<ProjectRules, 'on' | 'projectOf'>) {}
+  constructor(private readonly rules?: ProjectPlaces) {}
 
   /** What the dialog of a chat's session says. `named`: the project a plugin says the working directory is from. */
   show(key: string, chat: null | string, named: null | string = null): ShownProject {
     if (!this.rules?.on()) {
-      return { bound: NO_PROJECT, shown: {} }
+      return { bound: NO_PROJECT, chat, shown: {} }
     }
 
     const bound = this.now(chat)
-    const before = this.moved.get(key)?.name
+    // Also after a start of the app, which forgets the sessions.
+    const from = this.rules.movedFrom(chat)
+    const before = this.moved.get(key)?.name || from?.name
 
     return {
       bound,
+      chat,
       shown: {
         ...(bound.id === '?' ? { projectUnknown: true as const } : bound.name ? { project: bound.name } : {}),
         ...(before && before !== bound.name ? { projectBefore: before } : {}),
+        ...(from ? { projectMore: true as const } : {}),
         // Another name than main's own answer is no name: it changes nothing and is not shown.
         ...(named && named === bound.name ? { projectFolder: true as const } : {})
       }
@@ -390,7 +575,11 @@ export class ProjectBindings {
   }
 
   /** The user accepted the dialog that showed this. */
-  accept(key: string, { bound }: ShownProject): void {
+  accept(key: string, { bound, chat }: ShownProject): void {
+    if (bound.id !== '?') {
+      this.rules?.accepted(chat, bound)
+    }
+
     this.bound.set(key, bound)
     this.moved.delete(key)
     this.untold.delete(key)
@@ -404,7 +593,7 @@ export class ProjectBindings {
 
     const bound = this.bound.get(key) ?? NO_PROJECT
 
-    if (bound.id === this.now(chat).id) {
+    if (bound.id === this.now(chat).id && !this.rules.movedFrom(chat)) {
       return true
     }
 
