@@ -8,6 +8,7 @@ import { useStore } from '@nanostores/react'
 import { $planningOn } from './gate'
 import { useProjectLevel } from './level'
 import { useModelWords } from './model-words'
+import type { AskedBefore, SentFile } from './plan-store'
 import { PLAN_TEXT, SENT_TEXT, sentWords } from './plan-words'
 import { $planningModel, $planningUses } from './store'
 import type { WorkItem, WorkPlan } from './work-types'
@@ -58,6 +59,29 @@ export function NextSendsNote() {
   return model ? <p className={NOTE}>{SENT_TEXT.next(model)}</p> : null
 }
 
+const SentFiles = ({ files }: { files: readonly SentFile[] }) =>
+  files.length > 0 ? (
+    <ul aria-label={PLAN_TEXT.sentFiles} className="grid list-disc gap-0.5 pl-4">
+      {files.map(({ path, what }) => (
+        <li className="break-words" key={path}>
+          {`${path}: ${sentWords(what)}`}
+        </li>
+      ))}
+    </ul>
+  ) : null
+
+/** What a model got that was asked first and did not answer. */
+export function SentFirst({ asked: { model, sent } }: { asked: AskedBefore }) {
+  const words = usePlanModelWords(model)
+
+  return (
+    <div data-testid="athena-plan-asked-before">
+      <p>{sent.length > 0 ? SENT_TEXT.askedWith(words) : SENT_TEXT.asked(words)}</p>
+      <SentFiles files={sent} />
+    </div>
+  )
+}
+
 /** What had been sent for a plan that was stopped or that failed. */
 export function SentBefore({ failed }: { failed: NonNullable<WorkPlan['failed']> }) {
   const model = usePlanModelWords(failed.model)
@@ -69,17 +93,10 @@ export function SentBefore({ failed }: { failed: NonNullable<WorkPlan['failed']>
       ) : (
         <>
           <p>{failed.sent.length > 0 ? SENT_TEXT.before(model) : SENT_TEXT.onlyTicket(model)}</p>
-          {failed.sent.length > 0 ? (
-            <ul aria-label={PLAN_TEXT.sentFiles} className="grid list-disc gap-0.5 pl-4">
-              {failed.sent.map(({ path, what }) => (
-                <li className="break-all" key={path}>
-                  {`${path}: ${sentWords(what)}`}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <SentFiles files={failed.sent} />
         </>
       )}
+      {failed.asked_before?.map(asked => <SentFirst asked={asked} key={asked.model} />)}
     </div>
   )
 }

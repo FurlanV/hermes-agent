@@ -167,7 +167,9 @@ describe('the page of a plan', () => {
     ])
     const checked = screen.getByTestId('athena-plan-checked').textContent
     expect(checked).toContain(`${PLAN_TEXT.alsoSent}:README.md: its text`)
-    expect(checked).toContain('Not read or sent: files on HPC.')
+    expect(checked).toContain(
+      'The files on the HPC were not read for this plan: no model that can be asked now may be given what is there.'
+    )
     // And to which model, by the administrator's name for it.
     expect(screen.getByTestId('athena-plan-model').textContent).toBe(PLAN_TEXT.sentTo('GPT-6 Sol, through Athena’s server'))
     expect(checked).toContain('Written against commit 0123456.')

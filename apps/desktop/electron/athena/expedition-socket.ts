@@ -94,6 +94,7 @@ import type { HpcSocketErrorTexts, HpcSocketFiles, HpcSocketOp, HpcSocketRequest
 import { onMainPoliciesChanged } from './main-policy'
 import type { ProjectQuestion } from './project-ask-types'
 import { projectAsks } from './project-asks'
+import { expeditionProjectReads, PROJECT_PRINTS_OP } from './project-reads'
 import { projectRules } from './project-rules'
 import { ProjectStops } from './project-stops'
 
@@ -393,6 +394,13 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
           } satisfies ExpeditionSocketOp
         }
       : {}),
+    // What a plan may learn of the files of a project (F39 slice 10): they only read, and no session is asked for.
+    ...Object.fromEntries(
+      Object.entries(expeditionProjectReads(options)).map(([name, op]) => [
+        name,
+        { ...op, level: 'read', tool: 'expedition_files' } satisfies ExpeditionSocketOp
+      ])
+    ),
     ...options.ops
   }
 
@@ -413,11 +421,13 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
   const opOf = (name: string): ExpeditionSocketOp | undefined => (Object.hasOwn(ops, name) ? ops[name] : undefined)
 
   // Slice 17: only a model the verified config allows for Expedition, read anew for every request. Slice 44:
-  // `forget_chat` only removes a deleted chat's mark: it reaches nothing, so any model's chat may send it.
+  // `forget_chat` only removes a deleted chat's mark: it reaches nothing, so any model's chat may send it. No model asks
+  // for `project_prints`, and it answers no text of the workbench (F39 slice 10, project-reads.ts).
   const modelAllowed =
     options.modelAllowed ??
     ((request: HpcSocketRequest) =>
       request.op === EXPEDITION_FORGET_CHAT_OP ||
+      request.op === PROJECT_PRINTS_OP ||
       expeditionRouteModel(request.route, {
         gatewayUrl: profileGatewayUrl(options.athenaDir),
         snapshot: options.clientConfig()?.snapshot() ?? null

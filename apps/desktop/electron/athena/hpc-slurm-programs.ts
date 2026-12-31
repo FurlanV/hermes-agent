@@ -38,7 +38,8 @@ export interface HpcSlurm {
 /** The variables main's own commands get, where the system's profile sets them. */
 const VARIABLES = ['PATH', 'SLURM_CONF', 'LD_LIBRARY_PATH'] as const
 
-const SYSTEM_PATH = '/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin'
+/** The system's own folders of programs. */
+export const SYSTEM_PATH = '/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin'
 
 /** What counts as the system's own. Tests give a stand-in's. */
 export interface HpcSlurmTrust {

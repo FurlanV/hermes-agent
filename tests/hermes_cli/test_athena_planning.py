@@ -149,3 +149,52 @@ def test_an_empty_answer_is_no_answer(scope, monkeypatch):
     monkeypatch.setattr(_Chosen, "_reply", classmethod(lambda _cls, _messages: {"role": "assistant", "content": " "}))
     with pytest.raises(planning.NotRead):
         planning.ask(planning.route(), MESSAGES, FORMAT, 20.0)
+
+
+# ── files of the HPC and Expedition (slice 10) ───────────────────────────────
+
+
+def _ids(scope, *models, **asked):
+    scope(planning={"models": [
+        {"id": name, "reads": reads, **({"provider": "custom:gateway", "model": name} if up else {})}
+        for name, reads, up in models]})
+    found = planning.route(**asked)
+    return found and (planning.id_of(found), set(found.reads))
+
+
+CLOUD, LOCAL, DOWN = ("cloud", [], True), ("local", ["hpc"], True), ("local", ["hpc"], False)
+
+
+def test_a_model_that_may_read_the_place_comes_first_and_the_other_when_it_is_away(scope):
+    assert _ids(scope, CLOUD, LOCAL, wanted={"hpc"}) == ("local", {"hpc"})
+    assert _ids(scope, CLOUD, LOCAL) == ("cloud", set())  # nothing of the project is there: the admin's order
+    assert _ids(scope, CLOUD, DOWN, wanted={"hpc"}) == ("cloud", set())
+    assert _ids(scope, CLOUD, LOCAL, wanted={"hpc"}, passed_over={"local"}) == ("cloud", set())
+    both = ("both", ["hpc", "expedition"], True)
+    assert _ids(scope, LOCAL, both, wanted={"hpc", "expedition"}) == ("both", {"hpc", "expedition"})
+    assert _ids(scope, LOCAL, both, wanted={"hpc"}) == ("local", {"hpc"})
+
+
+def test_words_that_may_hold_data_of_a_place_go_to_no_other_model(scope):
+    assert _ids(scope, CLOUD, LOCAL, holds={"hpc"}) == ("local", {"hpc"})
+    assert _ids(scope, CLOUD, DOWN, holds={"hpc"}) is None
+    assert _ids(scope, CLOUD, LOCAL, holds={"hpc", "expedition"}) is None
+    assert _ids(scope, ("odd", "hpc", True), holds={"hpc"}) is None  # not a list: it may read nothing
+
+
+def test_the_reader_is_the_same_model_under_its_own_task(scope):
+    _ids(scope, LOCAL)
+    to = planning.reader(planning.route(holds={"hpc"}))
+    assert to.task == "athena_projects_read" and planning.ask(to, MESSAGES, FORMAT, 20.0) == "ANSWER"
+    assert [sent["model"] for sent in _Chosen.requests] == ["local"]
+    assert only_chosen_model(aux_task=to.task, model="local", base_url=to.base_url)["message"] == (
+        "Athena reads a script for a plan only with the model chosen for it.")
+
+
+def test_a_model_that_lost_its_right_to_a_place_gets_nothing_more(scope):
+    _ids(scope, LOCAL)
+    to = planning.route(holds={"hpc"})
+    _ids(scope, ("local", [], True))
+    with pytest.raises(planning.NotRead):
+        planning.ask(to, MESSAGES, FORMAT, 20.0)
+    assert _Chosen.requests == []

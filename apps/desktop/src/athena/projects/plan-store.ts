@@ -59,15 +59,39 @@ export interface PlanSlice {
   worst_from: WorstFrom
 }
 
-/** What of a file went to the model: its text, a table's columns and number of rows, or the names of its settings. */
-export type SentKind = 'keys' | 'table' | 'text'
+/** What of a file went to the model: its text, a table's columns and number of rows, or the names of its settings.
+ *  `reading`: the text of a script on the HPC or Expedition, in a request of its own that asked what it does. */
+export type SentKind = 'keys' | 'reading' | 'table' | 'text'
+
+export interface SentFile {
+  path: string
+  what: SentKind
+}
+
+/** A model that was asked before the one that wrote the plan, and what it got besides the ticket and names of files. */
+export interface AskedBefore {
+  model: string
+  sent: readonly SentFile[]
+}
+
+/** A place whose files were not looked at, or not all. `words`: why, such as "it is not connected". */
+export interface PlaceTrouble {
+  place: SlicePlace
+  why: string
+  words: string
+}
 
 /** A file the plan rests on. */
 export interface PlanSource {
+  /** Of a table. */
+  columns?: null | readonly string[]
   /** What the last look found different, in words. */
   found: null | string
   /** What it means for the plan. */
   means: null | string
+  /** What two looks at it are compared by: its content (`sha256`), its size and time (`stat`), or its size and first
+   *  part (`start`). */
+  method?: string
   path: string
   place: SlicePlace
   /** Null for one that was not sent. */
@@ -77,6 +101,7 @@ export interface PlanSource {
 
 export interface Plan {
   asked: null | string
+  asked_before?: readonly AskedBefore[]
   author: 'athena' | 'user'
   /** Why it cannot be approved yet. */
   blocks: readonly string[]
@@ -89,7 +114,10 @@ export interface Plan {
   id: string
   /** The id of the model that wrote it; null for one the user wrote. */
   model: null | string
-  places_not_read: readonly SlicePlace[]
+  /** Where files were not looked at when it was written. */
+  not_read: readonly PlaceTrouble[]
+  /** The places whose data its words may hold: only a model that may be given that gets them. */
+  places: readonly SlicePlace[]
   /** What the checks found. */
   problems: readonly { code: string; slice: null | number; words: string }[]
   question: null | { default: string; options: readonly string[]; text: string }
@@ -97,6 +125,8 @@ export interface Plan {
   slices: readonly PlanSlice[]
   sources: readonly PlanSource[]
   status: 'approved' | 'in_review' | 'rejected' | 'stale' | 'superseded'
+  /** The places that did not answer when its files were last looked at. */
+  unchecked: readonly PlaceTrouble[]
   version: number
 }
 

@@ -219,11 +219,15 @@ function Versions({ item, plan, versions }: { item: WorkItem; plan: Plan; versio
   )
 }
 
-function FileLine({ plan: { file, file_state } }: { plan: Plan }) {
+function FileLine({ plan: { file, file_state, places } }: { plan: Plan }) {
   return file ? (
     <p className="text-label break-words text-(--ui-text-tertiary)">
       {file_state === 'ok' ? (
-        PLAN_TEXT.fileOk(file)
+        places.length > 0 ? (
+          PLAN_TEXT.fileShort(file, places)
+        ) : (
+          PLAN_TEXT.fileOk(file)
+        )
       ) : (
         <span className="text-(--status-warning)">
           {file_state === 'gone' ? PLAN_TEXT.fileGone(file) : PLAN_TEXT.fileChanged(file)}

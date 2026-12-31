@@ -231,6 +231,7 @@ def is_checked(task: Any) -> bool:
 
 
 _WHAT = {TASK: "keeps a project's overview", f"{PROJECT_TASKS}_plan": "plans a ticket",
+         f"{PROJECT_TASKS}_read": "reads a script for a plan",
          f"{PROJECT_TASKS}_start": "drafts a project's first overview"}
 """What a task does, for the words of a refusal; any other of :data:`PROJECT_TASKS` looks for tasks."""
 

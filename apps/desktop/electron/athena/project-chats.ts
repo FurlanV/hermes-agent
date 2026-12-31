@@ -296,6 +296,27 @@ export function projectHpcFolders(hermesHome: string): { folder: string; project
   }
 }
 
+/** Whether a project that is not archived has this place: a folder on the HPC, or a project of Expedition. */
+export function isProjectLocation(hermesHome: string, place: 'expedition' | 'hpc', at: string): boolean {
+  const file = path.join(hermesHome, PROJECTS_DB)
+
+  try {
+    return (
+      existsSync(file) &&
+      reading(file, db =>
+        db
+          .prepare(
+            `SELECT 1 FROM athena_work_locations l JOIN projects p ON p.id = l.project_id
+             WHERE l.place = ? AND l.path = ? AND NOT p.archived`
+          )
+          .get(place, at)
+      ) !== undefined
+    )
+  } catch {
+    return false
+  }
+}
+
 /** Whether there is a project of this id. False also when the file cannot be read. */
 export function isProject(hermesHome: string, id: string): boolean {
   const file = path.join(hermesHome, PROJECTS_DB)

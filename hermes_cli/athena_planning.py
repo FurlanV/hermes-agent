@@ -6,8 +6,13 @@ and ``planner.py``). This module only says which model that may be, and sends:
 - :func:`models` are the ones an administrator chose for it (``projects.planning_models`` of the client config, in
   hermes's managed scope as ``athena.projects.planning.models``; no Profile can change it). With feature row F39c off,
   or none chosen, there is none, so no request.
-- :func:`route` is the first of them that can be reached.
-- :func:`elsewhere` says which files of a folder may hold data of the HPC or Expedition: none of them is sent.
+- :func:`route` is the first of them that can be reached and may have what it is given. A file on the HPC or Expedition,
+  its name too, goes only to a model that the administrator also allows there: the rule for reading a chat
+  (:mod:`~hermes_cli.athena_overview_reader`), with the same lists. Among those that can be reached, one that may read
+  the places a project has files on comes before one that may not (slice 10).
+- :func:`reader` is the same model, for a request that asks what one script of such a place does.
+- :func:`elsewhere` says which files of a folder here may hold data of the HPC or Expedition, and of which: they go by
+  the same rule.
 - :func:`ask` sends the messages to it. Hermes's hook (``athena_folder_hooks.pre_auxiliary_call``) refuses them on any
   other model, and asks again, at that moment, whether this one is still chosen. Without the hook nothing is sent.
 
@@ -16,16 +21,17 @@ Nothing here keeps or logs what is sent or answered.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, replace
 from typing import Any, Optional
 
 from hermes_cli.athena_overview_reader import _base_url, _chat_store
 from hermes_cli.athena_overview_writer import PROJECT_TASKS, NotRead, Route, TextRefused, answer
 
-__all__ = ["NotRead", "Route", "TextRefused", "ask", "elsewhere", "id_of", "models", "planning_on", "route"]
+__all__ = ["NotRead", "Route", "TextRefused", "ask", "elsewhere", "id_of", "models", "planning_on", "reader", "route"]
 
 TASK = f"{PROJECT_TASKS}_plan"
+READ_TASK = f"{PROJECT_TASKS}_read"
 MAX_TOKENS = 16_000
 """Most tokens of one answer, with the model's thinking: what the trial of the models gave them
 (athena ``client/athena_projects/evals/model_client.py``)."""
@@ -33,11 +39,20 @@ MAX_TOKENS = 16_000
 
 @dataclass(frozen=True)
 class Model:
-    """``provider`` is ``""`` while it cannot be reached (a local model, the HPC not connected)."""
+    """``provider`` is ``""`` while it cannot be reached (a local model, the HPC not connected). ``reads``: the places
+    whose data it may be given, ``hpc`` and ``expedition``."""
 
     id: str
     provider: str
     model: str
+    reads: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class PlanRoute(Route):
+    """The model a plan is asked of. ``reads``: as :class:`Model` has it."""
+
+    reads: frozenset[str] = frozenset()
 
 
 def _planning() -> Optional[Mapping[str, Any]]:
@@ -62,16 +77,29 @@ def models() -> tuple[Model, ...]:
         if isinstance(entry, Mapping) and entry.get("id"):
             provider, model = entry.get("provider"), entry.get("model")
             reached = isinstance(provider, str) and isinstance(model, str) and bool(provider and model)
-            found.append(Model(str(entry["id"]), *((str(provider), str(model)) if reached else ("", ""))))
+            reads = entry.get("reads")
+            found.append(Model(str(entry["id"]), *((str(provider), str(model)) if reached else ("", "")),
+                               reads=frozenset(str(place) for place in reads) if isinstance(reads, list) else frozenset()))
     return tuple(found)
 
 
-def route() -> Optional[Route]:
-    """The model to ask now; ``None`` when none was chosen, or none can be reached."""
-    model = next((model for model in models() if model.provider), None)
-    if model is None:
+def route(holds: Collection[str] = (), wanted: Collection[str] = (),
+          passed_over: Collection[str] = ()) -> Optional[PlanRoute]:
+    """The model to ask now; ``None`` when none was chosen, or none can be reached that may have what it is given.
+    ``holds``: the places whose data the ticket's own words may hold; ``wanted``: those with files of the project, where
+    the model that may read most of them is taken; ``passed_over``: ids of models that did not answer."""
+    may = [model for model in models()
+           if model.provider and model.id not in passed_over and frozenset(holds) <= model.reads]
+    if not may:
         return None
-    return Route(model.provider, model.model, _base_url(model.provider), lambda: model in models(), TASK)
+    model = max(may, key=lambda one: len(one.reads & frozenset(wanted)))  # the first of those that are equal
+    return PlanRoute(model.provider, model.model, _base_url(model.provider), lambda: model in models(), TASK,
+                     reads=model.reads)
+
+
+def reader(to: PlanRoute) -> PlanRoute:
+    """The same model, to be asked what one script does."""
+    return replace(to, task=READ_TASK)
 
 
 def id_of(to: Route) -> str:

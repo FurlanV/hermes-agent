@@ -92,6 +92,7 @@ import { installAthenaForeignJobs, projectLevelBack } from './project-foreign-jo
 import { installHpcLocationCheck } from './project-locations'
 import { sealProjectNote } from './project-note'
 import { projectProposer } from './project-proposals'
+import { hpcProjectReads, PROJECT_PRINTS_OP } from './project-reads'
 import { projectRules } from './project-rules'
 import { installAthenaProjectRules } from './project-rules-ipc'
 import { type RunStop, runStopFromEnv } from './project-run-dev'
@@ -601,6 +602,9 @@ const HPC_OP_TOOLS: Readonly<Record<string, HpcRefusedTool>> = {
   cancel_ask: 'hpc_cancel',
   files: 'hpc_files',
   jobs: 'hpc_jobs',
+  project_names: 'hpc_files',
+  project_read: 'hpc_files',
+  project_runs: 'hpc_jobs',
   run: 'hpc_run',
   session: 'hpc_session',
   status: 'hpc_status',
@@ -912,11 +916,13 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
 
   // F26: only a model the signed client config allows may use the cluster. The plugin sends the route it admitted;
   // main checks it against the verified config and the forwards it holds itself, read anew for every request.
-  // `forget_chat` only removes a deleted chat's mark: it reaches nothing, so any model's chat may send it.
+  // `forget_chat` only removes a deleted chat's mark: it reaches nothing, so any model's chat may send it. No model asks
+  // for `project_prints`, and it answers no text of the cluster (F39 slice 10, project-reads.ts).
   const modelAllowed =
     options.modelAllowed ??
     ((request: HpcSocketRequest) =>
       request.op === 'forget_chat' ||
+      request.op === PROJECT_PRINTS_OP ||
       hpcRouteModel(request.route, {
         gatewayUrl: profileGatewayUrl(options.athenaDir),
         snapshot: options.clientConfig()?.snapshot() ?? null
@@ -1041,6 +1047,13 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
           return { forgotten }
         }
       },
+      // What a plan may learn of the files of a project's folder (F39 slice 10).
+      ...hpcProjectReads({
+        athenaDir: options.athenaDir,
+        clientConfig: options.clientConfig,
+        cluster: options.cluster,
+        deniedPaths
+      }),
       // With row F23 on, the cluster's wall-time tiers too (F23 slice 06).
       status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat), tiers }),
       // One file between this computer and the cluster (slice 38): the cluster side inside the session's folders,

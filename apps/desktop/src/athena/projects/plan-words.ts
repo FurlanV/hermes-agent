@@ -2,7 +2,7 @@
 
 import { timeWords } from '../managed/job-time'
 
-import type { Plan, PlanSlice, PlanVersion, SentKind, SlicePlace, WorstFrom } from './plan-store'
+import type { PlaceTrouble, Plan, PlanSlice, PlanSource, PlanVersion, SentKind, SlicePlace, WorstFrom } from './plan-store'
 import { limitWords, memoryWords } from './words'
 import type { WorkItem, WorkPlan } from './work-types'
 
@@ -11,6 +11,9 @@ export const PLACES: Readonly<Record<SlicePlace, string>> = {
   hpc: 'HPC',
   laptop: 'This computer'
 }
+
+/** The same inside a sentence. */
+const AT: Readonly<Record<SlicePlace, string>> = { expedition: 'Expedition', hpc: 'the HPC', laptop: 'this computer' }
 
 const slices = (count: number): string => `${count} slice${count === 1 ? '' : 's'}`
 
@@ -35,14 +38,22 @@ export const PLAN_TEXT = {
   checking: 'Checking…',
   choose: 'Your answers',
   chosen: (option: string) => `You chose “${option}”. This version follows it.`,
+  columns: (names: readonly string[]) =>
+    `Columns: ${names.length > MOST_COLUMNS ? `${names.slice(0, MOST_COLUMNS).join(', ')} and ${(names.length - MOST_COLUMNS).toLocaleString('en-US')} more` : names.join(', ')}.`,
   commit: (commit: string) => `Written against commit ${commit.slice(0, 7)}. `,
   failed: (message: string) => `The plan could not be read: ${message}`,
   fileChanged: (path: string) => `${path} was changed by hand. Athena follows the plan on this page.`,
+  /** The file of a plan with a label does not hold its words. */
+  fileShort: (path: string, places: readonly SlicePlace[]) =>
+    `${path} has only the places and worst cases of this version, because it may hold data of ${listed(places.map(place => AT[place]))}.`,
   fileGone: (path: string) => `${path} is not there any more. The plan is still here.`,
   fileOk: (path: string) => `This version is also in ${path}.`,
   found: 'What the checks found',
   ifChange: 'If these files change before you start, Athena checks the plan again first.',
   isUsed: 'A slice uses it.',
+  /** Whom a plan with a label goes to. */
+  keptWith: (places: readonly SlicePlace[]) =>
+    `This plan may hold data of ${listed(places.map(place => AT[place]))}. Only a model that your administrator allowed for that gets its text, also for a next version.`,
   gone: 'This file is not there any more',
   goal: 'Goal',
   /** What a button says aloud where there are many. */
@@ -53,10 +64,14 @@ export const PLAN_TEXT = {
   noNext: (why: string) => `There is no next version: ${why.charAt(0).toLowerCase()}${why.slice(1)}. This one is as it was.`,
   noSources: 'It rests on no file of the project.',
   none: 'There is no plan for this ticket yet.',
-  notRead: (places: readonly SlicePlace[]) =>
-    `Not read or sent: files on ${listed(places.map(place => PLACES[place]))}. Athena uses only files on this computer for a plan.`,
+  notChecked: ({ place, words }: PlaceTrouble) => `The files on ${AT[place]} were not checked: ${words}.`,
+  notRead: ({ place, why, words }: PlaceTrouble) =>
+    why === 'part'
+      ? `Not all files on ${AT[place]} were looked at for this plan: ${words}.`
+      : `The files on ${AT[place]} were not read for this plan: ${words}.`,
   notStarted: 'Not started',
   nothingRuns: 'Nothing runs before you approve the plan.',
+  nowConnected: 'It is connected now. Check again.',
   open: 'Open plan',
   openTicket: 'Open the ticket',
   planThis: 'Plan this',
@@ -74,6 +89,7 @@ export const PLAN_TEXT = {
   slicesNote: 'Each one runs from data to a result you can see',
   slicesOf: (title: string) => `Slices of ${title}`,
   stale: 'A file this plan rests on changed. Check it again before you start.',
+  staleUnchecked: 'Athena could not check every file this plan rests on. Check again before you go on.',
   stop: 'Stop',
   stopOf: (title: string) => `Stop planning: ${title}`,
   title: 'Plan',
@@ -87,26 +103,32 @@ export const PLAN_TEXT = {
   writeYourself: 'Write it yourself'
 } as const
 
-const SENDS = 'this ticket, names of files, and the text of files of this project on this computer'
+/** Most columns of a table that are named on the page. */
+const MOST_COLUMNS = 12
+
+const SENDS = 'this ticket, names of files, and the text of files of this project'
 
 const AS_IT_IS =
-  'Of a table only the columns and the number of rows are sent, never a value. A document or a note is sent as it is, also when it names a patient.'
+  'Of a table only its columns (name, kind, how much is empty) and the number of rows are sent, never a value. A document or a note is sent as it is, also when it names a patient. What is on the HPC or Expedition, or came from there, goes only to a model that your administrator allowed for it. If that model does not answer, the next one is asked, without that data.'
 
 /** Of what is sent, and to which model. `model`: its name and where it runs. */
 export const SENT_TEXT = {
+  asked: (model: string) => `${model} was asked first and did not answer. It got the ticket and names of files.`,
+  askedWith: (model: string) => `${model} was asked first and did not answer. It got the ticket, names of files and:`,
   before: (model: string) => `Before it ended, the ticket, names of files and these files were sent to ${model}:`,
   keep: (model: string) =>
-    `Keep also starts a plan: Athena reads files of this project on this computer and sends them, with the task, to ${model}. ${AS_IT_IS} A task or a file from a chat that used the HPC or Expedition is not sent.`,
+    `Keep also starts a plan: Athena reads files of this project and sends them, with the task, to ${model}. ${AS_IT_IS}`,
   next: (model: string) => `For another version, this plan, your words and files of this project are sent to ${model}.`,
   nothing: 'Nothing was sent.',
   onlyTicket: (model: string) => `Before it ended, the ticket and names of files were sent to ${model}. No text of a file was.`,
   someModel: 'the model your administrator chose',
   plan: (model: string) => `Athena sends ${SENDS}, to ${model}. ${AS_IT_IS}`,
-  planThis: (model: string) => `“${PLAN_TEXT.planThis}” sends the ticket and files of this project on this computer to ${model}. ${AS_IT_IS}`
+  planThis: (model: string) => `“${PLAN_TEXT.planThis}” sends the ticket and files of this project to ${model}. ${AS_IT_IS}`
 } as const
 
 const SENT: Readonly<Record<SentKind, string>> = {
   keys: 'names of its settings, no value',
+  reading: 'its text, in a request that asked what it does',
   table: 'columns and number of rows, no value',
   text: 'its text'
 }
@@ -116,6 +138,20 @@ export const sentWords = (what: SentKind): string => SENT[what]
 
 /** The same as a sentence, for a file on a plan. */
 export const sentLine = (what: null | SentKind): string => (what ? `Sent: ${sentWords(what)}.` : 'Not sent.')
+
+const READ: Readonly<Record<SentKind, string>> = { keys: 'settings read', reading: 'text read', table: 'columns read', text: 'text read' }
+
+/** Where a file is, and what was read of one that is not here: "HPC, columns read". */
+export const placeWords = ({ place, sent }: PlanSource): string =>
+  place === 'laptop' || !sent ? PLACES[place] : `${PLACES[place]}, ${READ[sent]}`
+
+const COMPARED: Readonly<Record<string, string>> = {
+  start: 'It is large: only its size and its first part are compared.',
+  stat: 'It is large: only its size and time are compared.'
+}
+
+/** Said of a file that is not compared by all of its content. */
+export const comparedWords = ({ method = '' }: PlanSource): null | string => COMPARED[method] ?? null
 
 export const COLUMNS = {
   data: 'Data',
@@ -207,6 +243,8 @@ export function planLine({ plan }: WorkItem): null | string {
   }
 }
 
+const CHANGED: ReadonlySet<PlanSource['state']> = new Set(['changed', 'gone'])
+
 /** The line under the title of the plan's page. `newest`: the number of the newest version. */
 export function statusWords(plan: Plan, newest: number, writing: boolean): string {
   switch (true) {
@@ -215,6 +253,10 @@ export function statusWords(plan: Plan, newest: number, writing: boolean): strin
 
     case plan.status === 'superseded':
       return `This is version ${plan.version}. Version ${newest} is the newest.`
+
+    // Without a look at every file it is never called ready.
+    case plan.unchecked.length > 0 && plan.status !== 'rejected' && !plan.sources.some(({ state }) => CHANGED.has(state)):
+      return PLAN_TEXT.staleUnchecked
 
     case plan.status === 'stale':
       return PLAN_TEXT.stale

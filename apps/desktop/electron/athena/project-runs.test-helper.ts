@@ -322,8 +322,12 @@ export interface Launch {
 }
 
 export interface Setup {
+  /** Check the route of each request, as main does (default: every model may ask). */
+  checkModels?: boolean
   /** How long a question before a cancel waits for the user (project-asks.ts). */
   askWaitMs?: number
+  /** More of the signed client config (default: nothing). */
+  config?: Record<string, unknown>
   denied?: string[]
   features?: Record<string, 'off' | 'on'>
   jobTimings?: Partial<HpcJobsTimings>
@@ -353,6 +357,7 @@ export async function main(h: ShellHarness, setup: Setup = {}) {
 
   const config = () => ({
     ...bundled,
+    ...setup.config,
     features: { ...(bundled.features as object), ...features },
     hpc: {
       denied_paths: denied,
@@ -379,7 +384,7 @@ export async function main(h: ShellHarness, setup: Setup = {}) {
     ipcMain: window.ipcMain,
     jobTimings: setup.jobTimings,
     log: line => h.log.push(line),
-    modelAllowed: everyModel,
+    modelAllowed: setup.checkModels ? undefined : everyModel,
     runStop: setup.runStop,
     runTimings: setup.runTimings,
     slurmTrust: setup.slurmTrust === null ? undefined : (setup.slurmTrust ?? slurmTrust(h)),

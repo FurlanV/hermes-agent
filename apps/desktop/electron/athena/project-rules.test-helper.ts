@@ -13,6 +13,8 @@ export interface Places {
   folder: (name: string) => string
   /** A folder of a project on the HPC, as athena_projects keeps it. */
   onHpc: (project: string, folder: string) => void
+  /** A project of Expedition in a project. */
+  onExpedition: (project: string, id: string) => void
   /** A project with these folders; answers its id. */
   project: (id: string, name: string, folders: readonly string[], archived?: boolean) => string
 }
@@ -41,6 +43,11 @@ export function hermesPlaces(athenaDir: string): Places {
     }
   }
 
+  const located = (project: string, place: string, at: string) => {
+    writing(PROJECTS_DB, 'CREATE TABLE IF NOT EXISTS athena_work_locations (project_id TEXT, place TEXT, path TEXT)')
+    writing(PROJECTS_DB, 'INSERT INTO athena_work_locations VALUES (?, ?, ?)', project, place, at)
+  }
+
   return {
     chat: (id, cwd, more = {}) =>
       writing(
@@ -59,12 +66,8 @@ export function hermesPlaces(athenaDir: string): Places {
 
       return path.join(disk, name)
     },
-    onHpc: (project, folder) => {
-      const table = 'CREATE TABLE IF NOT EXISTS athena_work_locations (project_id TEXT, place TEXT, path TEXT)'
-
-      writing(PROJECTS_DB, table)
-      writing(PROJECTS_DB, "INSERT INTO athena_work_locations VALUES (?, 'hpc', ?)", project, folder)
-    },
+    onExpedition: (project, id) => located(project, 'expedition', id),
+    onHpc: (project, folder) => located(project, 'hpc', folder),
     project: (id, name, folders, archived = false) => {
       writing(PROJECTS_DB, 'INSERT OR REPLACE INTO projects VALUES (?, ?, ?, ?)', id, name, Number(archived), (made += 1))
       writing(PROJECTS_DB, 'DELETE FROM project_folders WHERE project_id = ?', id)

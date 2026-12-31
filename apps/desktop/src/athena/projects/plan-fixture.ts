@@ -48,7 +48,8 @@ export const planOf = (over: Partial<Plan> = {}): Plan => ({
   hash: `hash of ${over.version ?? 1}`,
   id: `p_${over.version ?? 1}`,
   model: 'gpt-6-sol',
-  places_not_read: ['hpc'],
+  not_read: [{ place: 'hpc', why: 'no_model', words: 'no model that can be asked now may be given what is there' }],
+  places: [],
   problems: [],
   question: { default: 'Count them once', options: ['Count them once', 'Leave them out'], text: 'What about visits with two dates?' },
   settled: null,
@@ -59,6 +60,7 @@ export const planOf = (over: Partial<Plan> = {}): Plan => ({
     sourceOf('README.md')
   ],
   status: 'in_review',
+  unchecked: [],
   version: 1,
   ...over
 })
@@ -70,6 +72,8 @@ const COUNTS = ['in_review', 'approved', 'rejected'] as const
 export interface FakePlans extends FakeBacklog {
   /** `sent`: what had gone to the model by then; null when nothing was. */
   fail: (id: string, why: string, words: string, sent?: Failed['sent'] | null) => void
+  /** What the next "Check again" finds. */
+  finds: Partial<Plan>
   /** An administrator chose a model. */
   model: boolean
   /** The one a plan would be sent to. */
@@ -81,7 +85,7 @@ export interface FakePlans extends FakeBacklog {
 }
 
 export function fakePlans(activeGateway: unknown, items: WorkItem[], plans: Record<string, Plan[]> = {}): FakePlans {
-  const fake = Object.assign(fakeBacklog(activeGateway, items), { model: true, uses: 'gpt-6-sol', plans: new Map(Object.entries(plans)) }) as FakePlans
+  const fake = Object.assign(fakeBacklog(activeGateway, items), { finds: {}, model: true, uses: 'gpt-6-sol', plans: new Map(Object.entries(plans)) }) as FakePlans
   const others = fake.request.getMockImplementation()!
   /** Where each ticket was before the planning began, and what was asked. */
   const began = new Map<string, { asked: null | string; from: string; settled: null | string }>()
@@ -243,7 +247,9 @@ export function fakePlans(activeGateway: unknown, items: WorkItem[], plans: Reco
           sources: plan!.sources.map(source =>
             source.state === 'changed' ? { ...source, found: 'It has 12 more lines. Slice 1 reads it.', state: 'same' } : source
           ),
-          status: 'in_review'
+          status: 'in_review',
+          unchecked: [],
+          ...fake.finds
         })
 
         return answer(change(item.id, { status: 'plan_review' }))

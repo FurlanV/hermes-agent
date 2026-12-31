@@ -28,6 +28,7 @@ import { hpcWindowChannel } from './hpc-agent-session'
 import type { HpcCluster } from './hpc-cluster'
 import { deniedFolderOf, HPC_CLUSTER_FEATURE, projectFolder } from './hpc-cluster-types'
 import { type HpcFilesAnswer, hpcFilesStep, lineValue, pathValue } from './hpc-files-node'
+import { SYSTEM_PATH } from './hpc-slurm-programs'
 import { policyRefusalMessage } from './policy-seams'
 import {
   PROJECT_FILE_CHANNELS,
@@ -43,6 +44,7 @@ import {
 } from './project-file-types'
 import { gitOf } from './project-locations'
 import { PROJECTS_FEATURE } from './project-run-types'
+import { inTurn } from './project-turns'
 
 export const PROJECT_FILES_FEATURE = 'F39e'
 
@@ -255,11 +257,12 @@ function hpcResult(answer: HpcFilesAnswer, denied: readonly string[]): ProjectFi
   }
 }
 
-/** What is in a folder on the cluster. Never rejects. */
-async function hpcFiles(
+/** What is in a folder on the cluster. `clean`: with the system's own programs only. Never rejects. */
+export async function hpcFiles(
   cluster: Pick<HpcCluster, 'client' | 'signInQuietly'>,
   asked: Required<ProjectFilesAsk>,
-  deniedPaths: () => readonly string[]
+  deniedPaths: () => readonly string[],
+  clean = false
 ): Promise<ProjectFilesResult> {
   const failure = await cluster.signInQuietly()
   const client = cluster.client
@@ -274,7 +277,12 @@ async function hpcFiles(
     client,
     'tree',
     [asked.path, String(PROJECT_FILES_MAX_NAMES), String(denied.length), ...denied, ...asked.commits],
-    { input: Buffer.from(TREE_PROGRAM), maxBytes: MAX_ANSWER_BYTES, timeoutMs: LOOK_MS }
+    {
+      ...(clean ? { environment: { PATH: SYSTEM_PATH } } : {}),
+      input: Buffer.from(TREE_PROGRAM),
+      maxBytes: MAX_ANSWER_BYTES,
+      timeoutMs: LOOK_MS
+    }
   )
 
   return 'failure' in answer
@@ -282,7 +290,7 @@ async function hpcFiles(
     : hpcResult(answer, denied)
 }
 
-const EXPEDITION_TROUBLES: Readonly<Record<ExpeditionCallFailure, ProjectFilesTrouble>> = {
+export const EXPEDITION_TROUBLES: Readonly<Record<ExpeditionCallFailure, ProjectFilesTrouble>> = {
   key_refused: 'signed_out',
   no_key: 'signed_out',
   not_configured: 'signed_out',
@@ -296,7 +304,7 @@ const leftOut = (name: string, folder: boolean) =>
   folder ? name.startsWith('.') || REMADE.includes(name) : name === '.DS_Store'
 
 /** What is in a project on Expedition. Never rejects. */
-async function expeditionFiles(
+export async function expeditionFiles(
   expedition: Pick<Expedition, 'call'>,
   asked: Required<ProjectFilesAsk>
 ): Promise<ProjectFilesResult> {
@@ -450,7 +458,7 @@ export function installHpcProjectFiles(
   const guarded = hpcWindowChannel(options.clientConfig, liveWindows(options), PROJECT_FILES_FEATURE)
 
   const list = projectFilesTurn(
-    asked => hpcFiles(options.cluster, asked, options.deniedPaths),
+    asked => inTurn(options.cluster, () => hpcFiles(options.cluster, asked, options.deniedPaths)),
     path => 'folder' in projectFolder(path),
     options.now
   )
@@ -469,7 +477,7 @@ export function installExpeditionProjectFiles(
   const guarded = expeditionWindowChannel(options.clientConfig, liveWindows(options), { levels: { [channel]: 'read' } })
 
   const list = projectFilesTurn(
-    asked => expeditionFiles(options.expedition, asked),
+    asked => inTurn(options.expedition, () => expeditionFiles(options.expedition, asked)),
     path => EXPEDITION_PARAMETERS.project_id(path),
     options.now
   )

@@ -11,7 +11,7 @@ import {
 } from '../../../electron/athena/hpc-job-types'
 import type { ProjectRunState, ProjectRunSubmitResult, ProjectRunValues } from '../../../electron/athena/project-run-types'
 
-import type { SentKind } from './plan-store'
+import type { AskedBefore, SentFile } from './plan-store'
 
 /** The name of each value of a job in a run (`ProjectRunValues`). */
 const WIRE: Readonly<Record<HpcJobField, string>> = {
@@ -177,7 +177,13 @@ export interface ForeignJob {
 export interface WorkPlan {
   author: 'athena' | 'user' | null
   /** Why the last try gave no plan, which files had been sent and to which model; null once there is another. */
-  failed: null | { model: null | string; sent: readonly { path: string; what: SentKind }[]; why: string; words: string }
+  failed: null | {
+    asked_before?: readonly AskedBefore[]
+    model: null | string
+    sent: readonly SentFile[]
+    why: string
+    words: string
+  }
   /** The version that counts now; null when there is none. */
   id: null | string
   /** One is being written: it waits for its turn, or these files were read so far. */
