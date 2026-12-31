@@ -87,8 +87,15 @@ fi
  *
  * `--test-only` says what the job would get, as Slurm's does: its processors, or those of `sbatch.procs`, in its partition.
  * With `sbatch.mute` it says nothing.
+ *
+ * With `user_defaults` in `slurm.plugins` it takes more options from `.slurm/defaults`, as Slurm's plugin does: in the home of the
+ * user's id, whatever `HOME` says.
  */
 export const SBATCH = String.raw`#!/bin/bash
+home=${"$"}{0%/bin/*}
+if grep -qs user_defaults "$home/slurm.plugins"; then
+  while IFS=: read -r _ _ option; do set -- "--$option" "$@"; done < <(cat "$home/.slurm/defaults" 2>/dev/null)
+fi
 # Written at once: two chats may ask at the same time.
 ${SETTINGS}cat <<< "$(printf '%s\n' "--- $PWD" "$@")" >> "$HOME/sbatch.log"
 comment='(null)'
@@ -180,9 +187,20 @@ for id; do :; done
 awk -F "$(printf '\037')" -v id="$id" '{ base = $2; sub(/_.*/, "", base) } $1 != id && base != id' "$HOME/squeue.txt" > "$HOME/squeue.new"; mv "$HOME/squeue.new" "$HOME/squeue.txt"
 `
 
-/** `scontrol show job -o <id>`: where the job runs, which `sbatch` wrote down, and its output there. */
+/**
+ * `scontrol show job -o <id>`: where the job runs, which `sbatch` wrote down, and its output there. `show config`: the
+ * plugins of `sbatch`, by `slurm.plugins`; an old Slurm (`slurm.old`) has no such line. It does not answer while
+ * `scontrol.down` is there.
+ */
 export const SCONTROL = String.raw`#!/bin/bash
-${SETTINGS}d=$(cat "$HOME/workdir.$4") || exit 1
+${SETTINGS}if [ "$*" = "show config" ]; then
+  echo "scontrol $*" >> "$HOME/slurm.log"
+  [ -e "$HOME/scontrol.down" ] && { echo "slurm_load_ctl_conf error: Unable to contact slurm controller (connect failure)" >&2; exit 1; }
+  echo "Configuration data as of 2030-01-01T08:00:00"
+  [ -e "$HOME/slurm.old" ] || echo "CliFilterPlugins        = $(cat "$HOME/slurm.plugins" 2>/dev/null || echo '(null)')"
+  echo "ClusterName             = standin"; exit 0
+fi
+d=$(cat "$HOME/workdir.$4") || exit 1
 echo "JobId=$4 JobName=job WorkDir=$d StdErr=$d/slurm-$4.out StdIn=/dev/null StdOut=$d/slurm-$4.out Power="
 `
 

@@ -47,9 +47,10 @@
 // - **A job on Expedition** (F39 slice 18) is in the same record, with its place, and a ticket has one job at a time in
 //   both. What is asked of one goes to expedition-project-runs.ts; nothing here asks the cluster about it.
 // - **A small job of a slice** (slice 17, project-small-jobs.ts): the user started the slice, and the window asks to send its
-//   job (`runSmall`). It names the slice and nothing else: the values are the slice's worst case, with the account and
-//   the partition of a session the user accepted for the project in this run of the app. When it is no small job, nothing
-//   is sent (`asks`) and the window shows the form of a Submit. Its run has `asked: false`, as a chat's small job has.
+//   job (`runSmall`). It names the slice, and the script that was on the screen by its SHA-256: the values are the slice's
+//   worst case, with the account and the partition of a session the user accepted for the project in this run of the app.
+//   It is one try: whatever it answers, another job needs another Start. When it is no small job, nothing is sent (`asks`)
+//   and the window shows the form of a Submit. Its run has `asked: false`.
 // - With the row off nothing is written. No path, value or title is logged: a job's id and the word of the answer only.
 
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -129,7 +130,7 @@ import {
 } from './project-slice-types'
 import type { ProjectSlices } from './project-slices'
 import type { SmallJobWhy } from './project-small-job-types'
-import type { SmallJobs } from './project-small-jobs'
+import type { SmallJobs, SmallStart } from './project-small-jobs'
 import { askOf, isRecord, newRunToken, type PlannedRun, plannedRun, sentScript, shownScript, submitOf, TOKEN } from './project-submit'
 
 /** In `$HERMES_HOME/athena`. */
@@ -426,7 +427,7 @@ export interface ProjectRunsOptions {
   /** What the user approved of the plans' slices (F39 slice 11). Default: nothing is kept, and none is confirmed. */
   approvals?: ProjectApprovals
   /** The small jobs (F39 slice 17). Default: there are none. */
-  small?: Pick<SmallJobs, 'at' | 'showed'>
+  small?: Pick<SmallJobs, 'at' | 'over' | 'seen' | 'settled' | 'showed' | 'start' | 'submitted'>
   timings?: Partial<ProjectRunTimings>
 }
 
@@ -745,6 +746,11 @@ export class ProjectRuns implements HpcRunRecord {
   /** The runs that may have a job on the HPC main does not know of. */
   unsettledRuns(): ProjectRun[] {
     return readProjectRuns(this.options.athenaDir).filter(run => onHpc(run) && unsettled(run))
+  }
+
+  /** The tokens of the runs whose job main looks for, also after the user said that nothing was submitted. */
+  soughtTokens(): ReadonlySet<string> {
+    return new Set(readProjectRuns(this.options.athenaDir).filter(run => onHpc(run) && run.jobId === null && (unsettled(run) || run.saidAt !== undefined)).map(run => run.token))
   }
 
   /** The run that is in the way of a ticket's: the ticket's own, or one of the job it would repeat. */
@@ -1311,6 +1317,7 @@ export class ProjectRuns implements HpcRunRecord {
       updateHpcKeptJobs(this.options.athenaDir, kept => kept.map(job => (told.has(job.id) ? { ...job, told: true } : job)))
     }
 
+    this.options.small?.seen(read, jobId => !jobs.has(jobId) || jobs.get(jobId)!.ended !== undefined)
     void this.lookForResults()
   }
 
@@ -1374,26 +1381,41 @@ export class ProjectRuns implements HpcRunRecord {
 
   /** The user started a slice, and its job is sent without asking when it is a small one (F39 slice 17). */
   async runSmall(input: unknown): Promise<ProjectRunSubmitResult> {
-    const asked = askOf(input)
+    const { small } = this.options
+    const asked = askOf(input, ['sha256'])
+    const { sha256 } = isRecord(input) ? input : {}
 
-    if (!asked?.slice || asked.offer !== undefined) {
+    if (!asked?.slice || asked.offer !== undefined || typeof sha256 !== 'string') {
       return { status: 'bad_request' }
     }
 
-    return this.options.small?.at(asked.project) || this.options.slices?.paused(asked.project)
-      ? this.start({ ...asked, values: {} }, true)
-      : { status: 'asks', why: 'level' }
+    // Used up from here on, whatever comes of it.
+    const start = small?.start(asked.slice, sha256)
+
+    try {
+      return small?.at(asked.project) || this.options.slices?.paused(asked.project)
+        ? await this.start({ ...asked, values: {} }, start ?? 'not_allowed')
+        : { status: 'asks', why: 'level' }
+    } finally {
+      if (start) {
+        small?.over(start)
+      }
+    }
   }
 
   /** The user pressed Submit on a ticket: repeat a run of it, or start one of its slice, with the values they saw. */
   async submit(input: unknown): Promise<ProjectRunSubmitResult> {
     const request = submitOf(input)
 
-    return request ? this.start(request, false) : { status: 'bad_request' }
+    if (request?.slice) {
+      this.options.small?.submitted(request.slice)
+    }
+
+    return request ? this.start(request) : { status: 'bad_request' }
   }
 
-  /** `small`: nobody was asked, so it goes only as a small job. */
-  private async start(request: ProjectRunSubmit, small: boolean): Promise<ProjectRunSubmitResult> {
+  /** `small`: nobody was asked, so it goes only as a small job, by this Start; `not_allowed`: by none that counts. */
+  private async start(request: ProjectRunSubmit, small?: 'not_allowed' | SmallStart): Promise<ProjectRunSubmitResult> {
     const { item, project } = request
     let runs: ProjectRun[]
 
@@ -1444,7 +1466,7 @@ export class ProjectRuns implements HpcRunRecord {
     this.sending.add(run)
 
     try {
-      const answer = await (small ? this.sendSmall(run, planned) : this.send(run, planned, request))
+      const answer = await (small ? this.sendSmall(run, planned, small) : this.send(run, planned, request))
 
       this.options.log(`[athena] project runs: ${small ? 'a small job' : "a ticket's Submit"}: ${answer.status}`)
 
@@ -1623,14 +1645,21 @@ export class ProjectRuns implements HpcRunRecord {
     return this.sendIn(session, folder, { run, script, scriptSha256: request.scriptSha256 ?? sent.expected, values: values.values })
   }
 
-  /** Send the job of a slice without asking. Nothing is copied to the cluster for it: that is for the user to see. */
-  private async sendSmall(run: HpcTicketRun, planned: PlannedRun): Promise<ProjectRunSubmitResult> {
+  /**
+   * Send the job of a slice without asking, with no session's shell: main gives it the project's folder that holds the
+   * script, or the script's own. Nothing is copied to the cluster for it: that is for the user to see.
+   */
+  private async sendSmall(run: HpcTicketRun, planned: PlannedRun, start: 'not_allowed' | SmallStart): Promise<ProjectRunSubmitResult> {
     const { cluster, jobs, sessions, slices } = this.options
     const slice = planned.slice!
     const asks = (why: SmallJobWhy): ProjectRunSubmitResult => ({ status: 'asks', why })
 
     if (slice.place !== 'hpc') {
       return asks('size')
+    }
+
+    if (start === 'not_allowed') {
+      return asks(start)
     }
 
     const accepted = sessions.acceptedIn(run.project)
@@ -1659,18 +1688,30 @@ export class ProjectRuns implements HpcRunRecord {
       return asks('size')
     }
 
-    return this.sendIn(session, slices!.folderOf(run.project, sent.script) ?? session.workingDirectory, {
+    const folder = slices!.folderOf(run.project, sent.script) ?? path.posix.dirname(sent.script)
+
+    if (hpcWriteFolders(session).concat(folder).some(one => deniedFolderOf(one, this.options.deniedPaths()))) {
+      return asks('session')
+    }
+
+    return this.answered(
       run,
-      script: sent.script,
-      // Whether the user approved it, project-small-jobs.ts says.
-      scriptSha256: slice.script?.sha256 ?? '',
-      small: {
-        accepted: () => !cluster.paused && sessions.acceptedIn(run.project).some(now => sameHpcSession(now, session)),
-        session,
-        slice
-      },
-      values: values.values
-    })
+      await jobs.submitTicket({
+        key: hpcShellKey('ticket', run.item),
+        run,
+        script: sent.script,
+        // Whether the user approved it, project-small-jobs.ts says.
+        scriptSha256: slice.script?.sha256 ?? '',
+        small: {
+          accepted: () => !cluster.paused && sessions.acceptedIn(run.project).some(now => sameHpcSession(now, session)),
+          folder,
+          session,
+          slice,
+          start
+        },
+        values: values.values
+      })
+    )
   }
 
   /** Submit it in the ticket's own shell on the cluster, started afresh for each Submit. */
@@ -1688,14 +1729,17 @@ export class ProjectRuns implements HpcRunRecord {
     }
 
     try {
-      const answer = await jobs.submitTicket({ key, ...job })
-      // Another run of the same work came first.
-      const other = answer.status === 'checking' ? this.ofTicket(readProjectRuns(this.options.athenaDir), job.run) : undefined
-
-      return submitAnswer(answer, other?.token ?? job.run.token)
+      return this.answered(job.run, await jobs.submitTicket({ key, ...job }))
     } finally {
       sessions.closeForTicket(key)
     }
+  }
+
+  private answered(run: HpcTicketRun, answer: Awaited<ReturnType<HpcJobs['submitTicket']>>): ProjectRunSubmitResult {
+    // Another run of the same work came first.
+    const other = answer.status === 'checking' ? this.ofTicket(readProjectRuns(this.options.athenaDir), run) : undefined
+
+    return submitAnswer(answer, other?.token ?? run.token)
   }
 
   /**
@@ -1774,6 +1818,8 @@ export class ProjectRuns implements HpcRunRecord {
     }
 
     writeProjectRuns(athenaDir, kept)
+    // What main itself found out now, not what the file said before.
+    this.options.small?.settled(kept.filter(run => !runs.includes(run)))
     this.options.onChange?.()
   }
 

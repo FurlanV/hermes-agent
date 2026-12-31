@@ -89,6 +89,11 @@ export interface HpcSessionRequest extends ChatProjectShown {
   edit?: boolean
   /** With `edit`: whether the session's box "Let the agent go on when a job ends" is ticked now. */
   jobNotices?: boolean
+  /**
+   * The chat's project is at "Runs small jobs" (F39 slice 17): the dialog says that Athena starts small jobs of this
+   * project without asking, and only a session that was accepted in such a dialog lets one go.
+   */
+  smallJobs?: true
 }
 
 /**

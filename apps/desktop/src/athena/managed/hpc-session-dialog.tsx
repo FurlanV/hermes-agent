@@ -31,7 +31,8 @@
  *   "Same as last time".
  *
  * With row F39 on, a session names the project its chat is in, and Accept is for that project (F39 slice 05,
- * session-project-note.tsx).
+ * session-project-note.tsx). In a project that runs small jobs both forms say so (`smallJobs`, slice 17): only a session
+ * that was accepted there lets one go.
  *
  * A session holds no resource numbers: each job's are approved in the job dialog (slice 27, hpc-job-dialog.tsx).
  */
@@ -86,6 +87,8 @@ export const HPC_SESSION_DIALOG = {
   more: (count: number) => (count === 1 ? '1 more chat is waiting.' : `${count} more chats are waiting.`),
   partition: 'Slurm partition',
   partitionHint: 'Leave empty unless the HPC team gave you one. The cluster chooses from what a job asks for.',
+  /** F39 slice 17: main takes it as said, so it stands in both forms. */
+  smallJobs: 'In this project Athena starts small jobs without asking.',
   sameAsLast: 'Same as last time',
   sameIntro: 'Athena wants to work on the HPC cluster in this chat. Nothing runs on the cluster until you accept.',
   summaryNone: 'None',
@@ -213,6 +216,11 @@ function SessionFrame({
           {intro}
           {note ? <span className="block text-(--ui-text-tertiary)">{note}</span> : null}
           <SessionProjectNote request={request} testId="athena-hpc-session-project" />
+          {request.smallJobs ? (
+            <span className="mt-1 block font-medium text-(--status-warning)" data-testid="athena-hpc-session-small-jobs">
+              {HPC_SESSION_DIALOG.smallJobs}
+            </span>
+          ) : null}
         </DialogDescription>
       </DialogHeader>
       <div

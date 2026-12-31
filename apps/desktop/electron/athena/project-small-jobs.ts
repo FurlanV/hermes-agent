@@ -1,33 +1,48 @@
 // Athena's Project section (F39 slice 17): the jobs Athena starts without asking, in a project at "Runs small jobs". Main
-// decides it here, and in no other place: hpc-jobs.ts asks before it would open its dialog, and again in the one step that
-// writes the run down.
+// decides it here, and in no other place: project-runs.ts `runSmall` is the only way in, and the one step that writes the run
+// down asks again.
 //
 // **A job runs without asking only while all of this holds.** Whatever is missing, unknown or cannot be read asks.
 //
 // - Rows F39, F39c, F39d and F19 are on, and no admin turned it off.
-// - The project is at `small` by the file and by main's note (project-rules.ts), is not paused, and the chat is in it by
-//   main's own answer. A chat that moved and was not accepted there has the level it came from.
-// - It is the job of a slice on the HPC that the user started, in an approved plan, within the slice's worst case, and no
-//   run of the ticket is under way (project-slices.ts, project-runs.ts).
-// - **The script is one the user allowed** (`allow`): main showed its text to a window in this run of the app, and the
-//   user then approved or started the plan with it on the screen. Main keeps its SHA-256 and compares it with the plan's,
-//   with the file on the HPC, and, in the command that submits, with the bytes `sbatch` gets. What the plugin's database
-//   says is never enough: a terminal command of the agent's can write to it. One allowance is one job.
+// - The project is at `small` by the file and by main's note (project-rules.ts), and is not paused.
+// - **The user pressed Start** in a window of the app, on the page of an approved plan, with the script on the screen: main
+//   showed its text in this run of the app, and the Start names that text by its SHA-256 (`start`). This is in memory only
+//   and used up by its answer, whatever that is. A Submit of the slice, a pause and a change of the level end it too, and a
+//   Start that is under way with it. **A chat never starts a small job**: what a chat asks for always opens the dialog.
+// - It is the job of a slice on the HPC that starts, in the version of the plan that was started, within the slice's worst
+//   case, and no run of the ticket is under way (project-slices.ts, project-runs.ts). What the plugin's database says is
+//   needed and never enough: a terminal command of the agent's can write to it. The script and the worst case are the ones
+//   of main's own signed record of what the user approved (project-approvals.ts, `confirmed`).
+// - **The script is that one**: main compares its SHA-256 with the plan's, with the file on the HPC, and, in the command that
+//   submits, with the bytes `sbatch` gets.
 // - **It is small** (project-small-script.ts): the values are main's own flags, the script's lines for Slurm are read
-//   strictly, the partition is the one of the session, and the cluster's dry run says the same.
-// - The session of the cluster was accepted in this run of the app.
-// - Fewer than two of these jobs wait or run, and fewer than twenty started in 24 hours, over all projects. Main counts
-//   its own signed record (project-small-record.ts) and the record of the runs, whichever has more. One whose outcome is
-//   unknown counts. With the clock set back there is no count.
+//   strictly, the script has no letters a reader cannot see and names no program that submits, the partition and the account
+//   are the session's, and the cluster's dry run of the same command says the same.
+// - **Slurm adds no option by itself**: the cluster says that its `sbatch` has no plugin that can, such as `user_defaults`,
+//   which takes options from a file of the account's (hpc-slurm-programs.ts `addsNoOptions`).
+// - **It needs no setup**: the session the user accepted has none, and the script takes nothing from one, or from a start
+//   file of the account. The job gets a clean environment that main makes, and the project's folder: nothing of a chat's
+//   shell (hpc-job-environment.ts).
+// - A session of the project was accepted in this run of the app, in a dialog that said that small jobs of this project start
+//   without asking (hpc-agent-session.ts). So a level that old files bring back starts nothing by itself.
+// - Fewer than two of these jobs wait or run, and fewer than twenty started in 24 hours, over all projects of the Profile.
+//   Main counts its own signed record (project-small-record.ts) and the record of the runs, whichever has more. One whose
+//   outcome is unknown counts, and one runs until main itself saw in Slurm that it ended (`seen`). One that Slurm does not
+//   know any more counts as running for the time it asked for.
+// - With the clock set back there is no count. A record that was lost counts as a full day: none starts for 24 hours.
 //
 // The job is written down in both records before `sbatch` runs. When either cannot be written, nothing is sent and the
-// user is asked. **What this does not hold**: what the script does within its job, the files it reads, and the jobs that a
-// program it calls submits. Slice 22 looks for those.
+// user is asked. **What this does not hold**: what the script does within its job, the files and programs it reads, and the
+// jobs that a program it calls submits. Slice 22 looks for those. A clock that is set forward by a day empties the count:
+// that needs an administrator of the computer.
 
 import type { Client } from 'ssh2'
 
 import type { HpcSessionValues } from './hpc-agent-session-types'
 import type { HpcJobValues } from './hpc-job-types'
+import { hpcEndState, NOT_ENDED } from './hpc-job-watch'
+import type { HpcJobsRead } from './hpc-queue'
 import type { ProjectNamed } from './project-chats'
 import type { ProjectRules } from './project-rules'
 import type { ProjectRun } from './project-run-types'
@@ -36,7 +51,6 @@ import type {
   SmallJobLimits,
   SmallJobNotice,
   SmallJobRan,
-  SmallJobsAllowResult,
   SmallJobsLeft,
   SmallJobsResult,
   SmallJobWhy
@@ -54,22 +68,33 @@ const CLOCK_MS = 60_000
 const MAX_SHOWN = 500
 
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/
-const SHA256 = /^[0-9a-f]{64}$/
+
+/** What a run that never reached Slurm ends as, in main's record. */
+const NOT_SUBMITTED = 'NOT_SUBMITTED'
+
+/** One press on Start, with the script that was on the screen. */
+export interface SmallStart {
+  /** The version of the plan that was on the screen; empty when it is not known. */
+  plan: string
+  sha256: string
+  slice: string
+}
 
 /** A job that is about to be asked for. */
 export interface SmallJobAsk {
-  /** Whether the session was accepted in this run of the app, and is not over. Asked again as the job is sent. */
+  /** Whether the session was accepted for small jobs in this run of the app, and is not over. Asked again as it is sent. */
   accepted: () => boolean
-  /** The chat that asks; undefined: the user started the slice in a window. */
-  chat?: null | string
   client: Client
   /** What `sbatch --test-only` said, by Slurm's own program; empty when it said nothing. */
   dryRun: string
+  /** Whether `sbatch` gives the job only the options it is asked for. It asks the cluster. */
+  plain: () => Promise<boolean>
   /** As main read it on the cluster, at the path the cluster resolved. */
   script: { path: string; sha256: string; text: string }
   /** The session the user accepted in this run of the app. */
-  session: Pick<HpcSessionValues, 'account' | 'partition'>
+  session: Pick<HpcSessionValues, 'account' | 'environmentSetup' | 'partition'>
   slice: SliceWork
+  start: SmallStart
   values: HpcJobValues
 }
 
@@ -77,7 +102,6 @@ export interface SmallJobAsk {
 export interface SmallJob {
   /** Asked in the step that writes the run down, with the script that was read for it: why it asks after all, or null. */
   asks: (sha256: string) => null | SmallJobWhy
-  left: () => SmallJobsLeft
   /** It was sent: the user is told. `jobId` null: the cluster has not said that it has it. */
   sent: (token: string, jobId: null | string) => void
   /** Written down, before it is sent. False: it is not, and nothing may be sent. */
@@ -93,7 +117,7 @@ export interface SmallJobsOptions {
   /** A job was sent without asking. */
   onRan?: (notice: SmallJobNotice) => void
   record: SmallJobRecord
-  rules: Pick<ProjectRules, 'forChat' | 'level' | 'paused'>
+  rules: Pick<ProjectRules, 'level' | 'paused'>
   /** Every run of the record, the newest first. Throws when it cannot be read whole. */
   runs: () => ProjectRun[]
   slices: Pick<ProjectSlices, 'findScript' | 'of'>
@@ -108,6 +132,8 @@ const isOurs = (run: ProjectRun): boolean => !run.asked && run.slice !== null
 
 export class SmallJobs {
   private readonly now: () => number
+  /** The Starts that are not answered yet, by their slice. */
+  private readonly starts = new Map<string, SmallStart>()
   /** The scripts main showed in a window in this run of the app, by their slice. */
   private readonly shown = new Map<string, string>()
 
@@ -127,7 +153,7 @@ export class SmallJobs {
     return this.on() && rules.level(project) === 'small' && !rules.paused(project)
   }
 
-  // ── What the user allowed ─────────────────────────────────────────────────
+  // ── The user's Start ──────────────────────────────────────────────────────
 
   /** Main gave a window the text of a slice's script. */
   showed(slice: string, sha256: string): void {
@@ -140,76 +166,88 @@ export class SmallJobs {
   }
 
   /**
-   * The user approves or starts a plan with these scripts on the screen. One is taken when main showed exactly it, and it
-   * is the one the plan was made with.
+   * The user pressed Start with this script on the screen. Null: main did not show exactly it since the last Start or
+   * Submit of the slice. The caller ends it with its answer (`over`).
    */
-  allow(input: unknown): SmallJobsAllowResult {
-    const { item, project, scripts } = isRecord(input) ? input : {}
+  start(slice: string, sha256: string): null | SmallStart {
+    const shown = this.shown.get(slice)
 
-    if (
-      typeof item !== 'string' || typeof project !== 'string' || !ID.test(item) || !ID.test(project) || !isRecord(scripts) ||
-      Object.keys(input as object).length !== 3 ||
-      Object.entries(scripts).some(([slice, sha256]) => !ID.test(slice) || typeof sha256 !== 'string' || !SHA256.test(sha256))
-    ) {
-      return { status: 'bad_request' }
+    this.shown.delete(slice)
+
+    if (shown !== sha256 || this.starts.has(slice)) {
+      return null
     }
 
-    if (!this.on() || this.options.rules.level(project) !== 'small') {
-      return { status: 'off' }
+    const start = { plan: this.sliceOf(slice)?.planId ?? '', sha256, slice }
+
+    this.starts.set(slice, start)
+
+    return start
+  }
+
+  /** It is answered. */
+  over(start: SmallStart): void {
+    if (this.starts.get(start.slice) === start) {
+      this.starts.delete(start.slice)
     }
+  }
 
-    const record = this.options.record.get()
+  /** The user submits the job of this slice: what a Start allowed is used up. */
+  submitted(slice: string): void {
+    this.shown.delete(slice)
+    this.starts.delete(slice)
+  }
 
-    const allowed = Object.entries(scripts).flatMap(([id, sha256]) => {
-      const slice = this.sliceOf(id)
-
-      return slice && slice.item === item && slice.project === project && slice.place === 'hpc' &&
-        (slice.plan === 'approved' || slice.plan === 'in_review') &&
-        this.shown.get(id) === sha256 && slice.script?.sha256 === sha256
-        ? [{ plan: slice.planId, project, sha256: sha256 as string, slice: id }]
-        : []
-    })
-
-    const names = allowed.map(({ slice }) => slice)
-
-    if (!record || !this.options.record.keep({ ...record, allowed: [...record.allowed.filter(({ slice }) => !names.includes(slice)), ...allowed] }, this.now())) {
-      return { status: 'not_saved' }
-    }
-
-    return { allowed: names, status: 'ok' }
+  /** The user paused a project, or let it go on, or changed its level: no Start from before that counts. */
+  changed(): void {
+    this.shown.clear()
+    this.starts.clear()
   }
 
   /**
-   * The user chose "Runs small jobs" in a window: the record is there from now on. One that was no record is made anew
-   * with the jobs of the last day main still knows of; a time that lies ahead counts as now.
+   * The user chose "Runs small jobs" in a window: the record is there from now on. `before`: a project was at it before now.
+   * One that was lost is made anew with the jobs main still knows of, and lets none go for a day: what else ran is not
+   * known. A time that lies ahead counts as now.
    */
-  renew(): void {
+  renew(before: boolean): void {
     const now = this.now()
-    const { allowed = [], ran = [] } = this.options.record.get() ?? {}
-    const known = new Set(ran.map(({ token }) => token))
+    const record = this.options.record.get()
+    const known = new Set(record?.ran.map(({ token }) => token))
     let more: SmallRan[] = []
 
     try {
       more = this.options.runs()
         .filter(run => isOurs(run) && !known.has(run.token))
-        .map(run => ({ at: Date.parse(run.intendedAt) || now, project: run.project ?? '', slice: run.slice!, token: run.token }))
+        .map(run => ({
+          at: Date.parse(run.intendedAt) || now,
+          // How it ended is not known: it counts for the time a job may take.
+          end: isOver(run) ? { at: now, state: '' } : null,
+          job: run.jobId,
+          minutes: this.options.limits()?.minutes ?? 0,
+          project: run.project ?? '',
+          slice: run.slice!,
+          token: run.token
+        }))
         .filter(({ project }) => ID.test(project))
     } catch {
       // The other record says it itself, for each job.
     }
 
-    this.options.record.keep({ allowed, ran: [...more, ...ran].map(one => ({ ...one, at: Math.min(one.at, now) })) }, now)
+    const lost = !record && (before || more.length > 0 || this.options.record.isThere())
+    const from = record ? Math.min(record.from, now + DAY_MS) : lost ? now + DAY_MS : 0
+
+    this.options.record.keep({ from, ran: [...more, ...(record?.ran ?? [])].map(one => ({ ...one, at: Math.min(one.at, now) })) }, now)
   }
 
   // ── A job ─────────────────────────────────────────────────────────────────
 
   /** Whether this job goes without asking, or why not. It asks the cluster for the plan's script. */
   async look(job: SmallJobAsk): Promise<SmallJob | { why: SmallJobWhy }> {
-    const { accepted, chat, client, dryRun, script, session, slice, values } = job
+    const { accepted, client, dryRun, plain, script, session, slice, start, values } = job
     const limits = this.options.limits()
 
     // Without a word on what it would be: the project asks before each job.
-    if (!limits || !this.isLevel(chat, slice)) {
+    if (!limits || !this.at(slice.project)) {
       return { why: 'level' }
     }
 
@@ -225,13 +263,13 @@ export class SmallJobs {
       return { why: 'session' }
     }
 
-    const early = this.asks(chat, slice, script.sha256) ?? scriptAsks(script.text)
+    const early = this.asks(start, slice, script.sha256) ?? scriptAsks(script.text) ?? (session.environmentSetup === '' ? null : 'setup')
 
     if (early) {
       return { why: early }
     }
 
-    if (!dryRunIsSmall(dryRun, values.partition, limits)) {
+    if (!dryRunIsSmall(dryRun, values.partition, limits) || !(await plain())) {
       return { why: 'cluster' }
     }
 
@@ -243,33 +281,28 @@ export class SmallJobs {
 
     return {
       asks: sha256 =>
-        accepted() ? (sha256 === script.sha256 ? this.asks(chat, this.sliceOf(slice.id), sha256) : 'script') : 'session',
-      left: () => this.left() ?? { now: 0, today: 0 },
-      sent: (token, jobId) => this.tell(slice, token, jobId),
-      took: token => this.took(slice, token)
+        accepted() ? (sha256 === script.sha256 ? this.asks(start, this.sliceOf(slice.id), sha256) : 'script') : 'session',
+      sent: (token, jobId) => this.sent(slice, token, jobId),
+      took: token => this.took(slice, token, Math.ceil(values.timeSeconds / 60))
     }
   }
 
   /** What can change while a job is checked, without asking the cluster. */
-  private asks(chat: null | string | undefined, slice: null | SliceWork, sha256: string): null | SmallJobWhy {
-    if (!slice || !this.isLevel(chat, slice)) {
+  private asks(start: SmallStart, slice: null | SliceWork, sha256: string): null | SmallJobWhy {
+    if (!slice || !this.at(slice.project)) {
       return 'level'
     }
 
-    const { plan, planId, script } = slice
-    const record = this.options.record.get()
-
-    if (!record) {
+    if (!this.options.record.get()) {
       return 'record'
     }
 
-    const allowed = record.allowed.find(one => one.slice === slice.id && one.plan === planId && one.project === slice.project)
-
-    if (!allowed || plan !== 'approved' || slice.status !== 'starting') {
+    // The very press: one that ended meanwhile is no other's.
+    if (this.starts.get(slice.id) !== start || slice.planId !== start.plan || slice.plan !== 'approved' || slice.status !== 'starting') {
       return 'not_allowed'
     }
 
-    if (allowed.sha256 !== sha256 || script?.sha256 !== sha256) {
+    if (start.sha256 !== sha256 || slice.script?.sha256 !== sha256) {
       return 'script'
     }
 
@@ -280,22 +313,7 @@ export class SmallJobs {
 
     const left = this.left()
 
-    return typeof left === 'object' && left !== null ? (left.today < 1 ? 'per_day' : left.now < 1 ? 'at_once' : null) : this.stopped()
-  }
-
-  /** The level counts for the slice's own project, and for the chat that asks. */
-  private isLevel(chat: null | string | undefined, { project }: SliceWork): boolean {
-    if (!this.at(project)) {
-      return false
-    }
-
-    if (chat === undefined) {
-      return true
-    }
-
-    const rule = this.options.rules.forChat(chat)
-
-    return rule !== null && rule.level === 'small' && !rule.moved && rule.project?.id === project
+    return left ? (left.today < 1 ? 'per_day' : left.now < 1 ? 'at_once' : null) : this.stopped()
   }
 
   /** How many more may start; null when that cannot be counted. */
@@ -318,19 +336,27 @@ export class SmallJobs {
       record.ran.filter(({ at }) => at > since).length +
       others.filter(run => !(Date.parse(run.intendedAt) <= since)).length
 
-    // One that the other record has lost is taken for one that runs, as long as a small job can take with a day's wait.
-    const now =
-      record.ran.filter(({ at, token }) => {
-        const run = byToken.get(token)
-
-        return run ? !isOver(run) : at > since
-      }).length + others.filter(run => !isOver(run)).length
+    const now = record.ran.filter(one => this.goesOn(one, byToken.get(one.token))).length + others.filter(run => !isOver(run)).length
 
     return { now: Math.max(limits.atOnce - now, 0), today: Math.max(limits.perDay - today, 0) }
   }
 
+  /**
+   * Whether a job waits or runs, by main's own record. `run`: what the other record says, which is not signed, so it only
+   * keeps one going. With no id nobody can look for it in Slurm: it is taken for one that runs, as long as a small job can
+   * take with a day's wait.
+   */
+  private goesOn({ at, end, job, minutes }: SmallRan, run: ProjectRun | undefined): boolean {
+    if (end) {
+      // Slurm does not know it any more, which does not say that it is over.
+      return end.state === '' && this.now() < at + minutes * 60_000
+    }
+
+    return job !== null || at > this.now() - DAY_MS || (run !== undefined && !isOver(run))
+  }
+
   /** Why nothing can be counted; null when it can. */
-  private stopped(): 'clock' | 'record' | null {
+  private stopped(): 'clock' | 'counting' | 'record' | null {
     const record = this.options.record.get()
 
     if (!record) {
@@ -343,23 +369,83 @@ export class SmallJobs {
       return 'record'
     }
 
-    return record.ran.some(({ at }) => at > this.now() + CLOCK_MS) ? 'clock' : null
+    const now = this.now()
+
+    return record.ran.some(({ at }) => at > now + CLOCK_MS) || record.from > now + DAY_MS + CLOCK_MS
+      ? 'clock'
+      : record.from > now
+        ? 'counting'
+        : null
   }
 
-  private took({ id, project }: SliceWork, token: string): boolean {
+  private took({ id, project }: SliceWork, token: string, minutes: number): boolean {
     const record = this.options.record.get()
+    const now = this.now()
 
     return (
       record !== null &&
       this.options.record.keep(
-        {
-          // One allowance is one job.
-          allowed: record.allowed.filter(({ slice }) => slice !== id),
-          ran: [...record.ran, { at: this.now(), project, slice: id, token }]
-        },
-        this.now()
+        { ...record, ran: [...record.ran, { at: now, end: null, job: null, minutes, project, slice: id, token }] },
+        now
       )
     )
+  }
+
+  /** Change the jobs of the record that go on; it is written only when that changed something. */
+  private follow(next: (one: SmallRan) => SmallRan): void {
+    const record = this.options.record.get()
+    const ran = record?.ran.map(one => (one.end ? one : next(one)))
+
+    if (record && ran!.some((one, at) => one !== record.ran[at])) {
+      this.options.record.keep({ ...record, ran: ran! }, this.now())
+    }
+  }
+
+  private sent(slice: SliceWork, token: string, jobId: null | string): void {
+    if (jobId !== null) {
+      this.follow(one => (one.token === token ? { ...one, job: jobId } : one))
+    }
+
+    this.tell(slice, token, jobId)
+  }
+
+  /** What main itself found out of these runs since it sent them: the id of a job, or that nothing was submitted. */
+  settled(runs: readonly Pick<ProjectRun, 'jobId' | 'state' | 'token'>[]): void {
+    const byToken = new Map(runs.map(run => [run.token, run]))
+
+    this.follow(one => {
+      const run = one.job === null ? byToken.get(one.token) : undefined
+
+      return run?.state === 'not_submitted'
+        ? { ...one, end: { at: this.now(), state: NOT_SUBMITTED } }
+        : run?.jobId
+          ? { ...one, job: run.jobId }
+          : one
+    })
+  }
+
+  /**
+   * What main's own look at the queue and the accounting says. A job that is in neither has ended when main looked for it
+   * twice (`unknown`, hpc-job-watch.ts), and Slurm's word for it is empty.
+   */
+  seen({ accounting, queue }: Pick<HpcJobsRead, 'accounting' | 'queue'>, unknown: (jobId: string) => boolean): void {
+    if (!queue || !accounting) {
+      return
+    }
+
+    const queued = new Set(queue.map(({ jobId }) => jobId))
+
+    this.follow(one => {
+      const lines = accounting.filter(({ jobId }) => jobId === one.job)
+
+      if (one.job === null || queued.has(one.job) || lines.some(({ state }) => NOT_ENDED.has(state))) {
+        return one
+      }
+
+      return lines.length > 0 || unknown(one.job)
+        ? { ...one, end: { at: this.now(), state: lines.length > 0 ? hpcEndState(lines).state : '' } }
+        : one
+    })
   }
 
   private tell({ item, project }: SliceWork, token: string, jobId: null | string): void {
@@ -398,6 +484,7 @@ export class SmallJobs {
     const record = this.options.record.get()
     const stopped = this.stopped()
     const noted = new Set(record?.ran.map(({ token }) => token))
+    const time = (at: string) => Date.parse(at) || 0
     let runs: ProjectRun[] = []
 
     try {
@@ -406,24 +493,42 @@ export class SmallJobs {
       // `stopped` says so.
     }
 
+    const known = new Set(runs.map(({ token }) => token))
+
+    const jobs = runs.filter(run => run.project === project && run.item !== null && (isOurs(run) || noted.has(run.token))).map(
+      (run): SmallJobRan => ({
+        at: run.submittedAt ?? run.intendedAt,
+        end: run.end?.state ?? null,
+        item: run.item!,
+        jobId: run.jobId,
+        slice: run.slice!,
+        state: run.state,
+        token: run.token,
+        values: run.values
+      })
+    )
+
+    // Those that only main's own record still has, which does not say what they asked for.
+    const lost = (record?.ran ?? []).filter(one => one.project === project && !known.has(one.token) && one.end?.state !== NOT_SUBMITTED).map(
+      ({ at, end, job, slice, token }): SmallJobRan => ({
+        at: new Date(at).toISOString(),
+        end: end?.state ?? null,
+        item: this.sliceOf(slice)?.item ?? '',
+        jobId: job,
+        slice,
+        state: end ? 'ended' : 'running',
+        token,
+        values: {}
+      })
+    )
+
     return {
-      allowed: (record?.allowed ?? []).filter(one => one.project === project).map(({ slice }) => slice),
-      jobs: runs.filter(run => run.project === project && run.item !== null && (isOurs(run) || noted.has(run.token))).map(
-        (run): SmallJobRan => ({
-          at: run.submittedAt ?? run.intendedAt,
-          end: run.end?.state ?? null,
-          item: run.item!,
-          jobId: run.jobId,
-          slice: run.slice!,
-          state: run.state,
-          token: run.token,
-          values: run.values
-        })
-      ),
+      jobs: [...jobs, ...lost].sort((a, b) => time(b.at) - time(a.at)),
       left: this.left() ?? { now: 0, today: 0 },
       limits,
       status: 'ok',
-      ...(stopped ? { stopped } : {})
+      ...(stopped ? { stopped } : {}),
+      ...(stopped === 'counting' ? { from: new Date(record!.from).toISOString() } : {})
     }
   }
 }

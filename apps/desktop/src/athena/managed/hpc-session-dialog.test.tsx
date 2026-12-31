@@ -577,6 +577,23 @@ describe('the HPC session dialog, same as last time', () => {
 const IS = `${SESSION_PROJECT.is}Cohort study`
 const WAS = `${SESSION_PROJECT.before}Old study`
 
+// F39 slice 17: main lets small jobs go only after a session that was accepted in a dialog that said this.
+test.each([false, true])('in a project that runs small jobs the dialog says that they start without asking (same as last time: %s)', async same => {
+  const main = fakeMain([{ ...request('r1', {}, same), project: 'Cohort study', smallJobs: true }])
+
+  open(main)
+  await shown()
+
+  const note = screen.getByTestId('athena-hpc-session-small-jobs')
+
+  expect(note.textContent).toBe(HPC_SESSION_DIALOG.smallJobs)
+  // Read with the dialog's title, and not only seen.
+  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.contains(note)).toBe(true)
+
+  act(() => main.push([{ ...request('r2', {}, same), project: 'Cohort study' }]))
+  expect(screen.queryByTestId('athena-hpc-session-small-jobs')).toBeNull()
+})
+
 // F39 slices 04 and 05: main names the project the chat is in, only with row F39 on.
 test.each([false, true])('a session of a project names it (same as last time: %s)', async same => {
   const main = fakeMain([{ ...request('r1', {}, same), project: 'Cohort study' }])

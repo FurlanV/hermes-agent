@@ -76,9 +76,12 @@ const ANSWER_WORDS: Readonly<Record<ProjectAnswer, string>> = {
   own: 'On its own'
 }
 
-/** The answer beside a rule. No level holds hospital data back, so that row says the rule and promises nothing. */
+/**
+ * The answer beside a rule. No level holds hospital data back, so that row says the rule and promises nothing. A small job
+ * goes without the form, and only by the user's Start (slice 17).
+ */
 export const answerWords = (action: ProjectAction, answer: ProjectAnswer): string =>
-  action === 'outside' ? 'Not allowed' : ANSWER_WORDS[answer]
+  action === 'outside' ? 'Not allowed' : action === 'small_job' && answer === 'own' ? 'When you press Start' : ANSWER_WORDS[answer]
 
 // ── the line beside "Jobs" ────────────────────────────────────────────────────
 

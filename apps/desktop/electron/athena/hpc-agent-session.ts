@@ -72,6 +72,9 @@
 //   (project-chats.ts), and Accept ties the session to it. A chat that is in another project by now has no session any
 //   more: the agent is told `ended_by: 'moved'` and proposes one again. What a plugin says of the project (`project`,
 //   slice 04) only adds that the working directory is from the project's folders, when it names the same one.
+// - A project at "Runs small jobs" (F39 slice 17). The dialog says that Athena starts small jobs of the project without
+//   asking (`smallJobs`), and main keeps with the session that it said so. Only such a session lets one go (`acceptedIn`):
+//   one that was accepted while the project was at another level does not, and the user accepts it again.
 // - The log names that a session was proposed, accepted or cancelled; never a value of one.
 
 import { randomBytes } from 'node:crypto'
@@ -247,6 +250,8 @@ interface Accepted {
   jobNotices: boolean
   setup: SetupState
   shell: 'chat' | 'profile'
+  /** The dialog said that small jobs of the project start without asking (F39 slice 17). */
+  smallJobs: boolean
   /** The HPC user name the session was accepted under. */
   username: null | string
   values: HpcSessionValues
@@ -270,6 +275,8 @@ interface Open {
   settled: Promise<Settled>
   settle: (how: Settled) => void
   shell: 'chat' | 'profile'
+  /** What the dialog says of small jobs, from when it opened. */
+  smallJobs: boolean
   values: HpcSessionValues
 }
 
@@ -294,7 +301,7 @@ export interface HpcAgentSessionsOptions {
    */
   refuses?: (commands: string, writeFolders: readonly string[]) => boolean
   /** The projects' rules (F39 slice 05): which project a chat is in. Default: none, as with row F39 off. */
-  rules?: Pick<ProjectRules, 'forChat'> & ProjectPlaces
+  rules?: Partial<Pick<ProjectRules, 'level'>> & Pick<ProjectRules, 'forChat'> & ProjectPlaces
   shell: Pick<HpcShell, 'interrupt' | 'reset' | 'run'>
   timings?: Partial<HpcAgentSessionTimings>
 }
@@ -406,11 +413,12 @@ export class HpcAgentSessions implements HpcRunSessions {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcSessionRequest[] {
-    return [...this.open.values()].map(({ edit, id, jobNotices, project, sameAsLast, values }) => ({
+    return [...this.open.values()].map(({ edit, id, jobNotices, project, sameAsLast, smallJobs, values }) => ({
       id,
       sameAsLast,
       values,
       ...project.shown,
+      ...(smallJobs ? { smallJobs: true as const } : {}),
       // Only a request the user made in the window says these: the dialog opens with the session as it is.
       ...(edit ? { edit: true, jobNotices } : {})
     }))
@@ -507,17 +515,20 @@ export class HpcAgentSessions implements HpcRunSessions {
       settle = resolve
     })
 
+    const project = this.projects.show(key, session.chat)
+
     this.open.set(key, {
       chat: session.chat,
       edit: true,
       id: randomBytes(16).toString('hex'),
       jobNotices: session.jobNotices,
       key,
-      project: this.projects.show(key, session.chat),
+      project,
       sameAsLast: false,
       settle,
       settled,
       shell: session.shell,
+      smallJobs: this.startsSmall(project),
       values: session.values
     })
     this.log('[athena] hpc session: the user asked to change it in the Athena window')
@@ -566,6 +577,7 @@ export class HpcAgentSessions implements HpcRunSessions {
       jobNotices: given.jobNotices === true,
       setup: { state: 'pending', why: 'not_signed_in' },
       shell: request.shell,
+      smallJobs: request.smallJobs,
       username: this.options.cluster.state().settings.username,
       values: checked.values
     }
@@ -623,6 +635,7 @@ export class HpcAgentSessions implements HpcRunSessions {
       jobNotices: false,
       setup: { state: 'pending', why: 'not_signed_in' },
       shell: 'profile',
+      smallJobs: false,
       ticket: { startFolder: folder },
       username: this.options.cluster.state().settings.username,
       values: checked.values
@@ -661,15 +674,21 @@ export class HpcAgentSessions implements HpcRunSessions {
     return this.of(key)?.values ?? null
   }
 
+  /** Whether Athena starts small jobs without asking in the project a dialog is for. */
+  private startsSmall({ bound: { id } }: ShownProject): boolean {
+    return id !== '' && id !== '?' && this.options.rules?.level?.(id) === 'small'
+  }
+
   /**
-   * The sessions that chats of a project have now, as the user accepted them in this run of the app (F39 slice 17). None
-   * that only a file remembers, and none of a ticket.
+   * The sessions that chats of a project have now, as the user accepted them in this run of the app in a dialog that said
+   * that small jobs of the project start without asking (F39 slice 17). None that only a file remembers, and none of a
+   * ticket.
    */
   acceptedIn(project: string): HpcSessionValues[] {
     return [...this.sessions.keys()].flatMap(key => {
       const session = this.of(key)
 
-      return session && !session.ticket && project !== '' && this.projects.of(key) === project ? [session.values] : []
+      return session?.smallJobs && project !== '' && this.projects.of(key) === project ? [session.values] : []
     })
   }
 
@@ -1096,18 +1115,21 @@ export class HpcAgentSessions implements HpcRunSessions {
       settle = resolve
     })
 
+    const shown = this.projects.show(key, chat, project)
+
     const request: Open = {
       chat,
       edit: false,
       id: randomBytes(16).toString('hex'),
       jobNotices: false,
       key,
-      project: this.projects.show(key, chat, project),
+      project: shown,
       // "Same as last time" is for a chat's first session, when nothing proposed differs from what was accepted.
       sameAsLast: lastFolders !== null && this.of(key) === null && sameHpcSession(checked.values, lastFolders),
       settle,
       settled,
       shell: chat ? 'chat' : 'profile',
+      smallJobs: this.startsSmall(shown),
       values: checked.values
     }
 

@@ -55,25 +55,70 @@ function isHarmless(line: string): boolean {
 }
 
 /**
- * Programs that give Slurm more jobs, or start something that outlives the job. Their names in the script's own lines are
- * looked for, not those in a comment. A name that is put together, or in a file the script calls, is not seen.
+ * Programs that give a scheduler more jobs, or start something that outlives the job; and `eval`, which can hide their
+ * names. Their names in the script's own lines are looked for, not those in a comment. A name that is put together, or in a
+ * file the script calls, is not seen.
  */
+const SUBMITTERS = [
+  'at', 'batch', 'bsub', 'condor_submit', 'cromwell', 'crontab', 'eval', 'msub', 'parsl', 'qsub', 'salloc', 'sbatch',
+  'scontrol', 'scrontab', 'ssh', 'submitit', 'toil', ...HPC_WORKFLOW_PROGRAMS
+]
+
 const SUBMITS = new RegExp(
-  `(?:^|[^\\w-])(?:${['at', 'batch', 'crontab', 'parsl', 'salloc', 'sbatch', 'scontrol', 'scrontab', 'ssh', ...HPC_WORKFLOW_PROGRAMS].join('|')})(?![\\w=-])`
+  `(?:^|[^\\w-])(?:${SUBMITTERS.join('|')})(?![\\w=-])`
 )
 
+/** `srun` in a job is a step of that job, within what it has, unless the script takes away what says that it is in one. */
+const STEPS_OUT = [/(?:^|[^\w-])srun(?![\w=-])/, /SLURM_JOB_?ID/] as const
+
+/**
+ * What a reader of the script does not see as it is: letters without a shape, letters that turn the direction of a line,
+ * other blanks and line ends than the plain ones, control characters, and bytes that are no text.
+ */
+const UNSEEN = /[^\t\n\x20-\x7e\u00a0-\u{10ffff}]|[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\ufffd]|(?! )\p{Zs}/u
+
+/** A shell that reads the user's own start files before the script, or is told to. */
+const START_FILES = /^#![ \t]*(?:\S*\/)?(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:(?:t?csh|zsh|fish)\b|.*[ \t](?:--login|--rcfile|--init-file|-[a-zA-Z]*[li][a-zA-Z]*)(?:[ \t=]|$))/
+
+/** What a script takes from the session's setup or the account's start files, each with what brings it into the script. */
+const SETUP: readonly (readonly [needs: RegExp, brings: null | RegExp])[] = [
+  [/(?:^|[;&|(]|\bthen|\bdo)\s*(?:module|ml)(?:\s|$)/, /(?:^|[;&|])\s*(?:source|\.)\s+\/(?:etc|usr|opt)\/\S+/],
+  [/\b(?:conda|mamba|micromamba)\s+activate\b/, /(?:conda|mamba)\.sh\b/],
+  [/(?:^|[;&|])\s*(?:source|\.)\s+activate\b/, null],
+  [/(?:~|\$\{?HOME\}?)\/\.(?:bash\w*|profile|zsh\w*|t?cshrc|login)\b/, null],
+  [/\bbash\s+(?:-\S+\s+)*(?:--login|-[a-zA-Z]*[li][a-zA-Z]*)(?:\s|$)/, null]
+]
+
+/** Whether a script needs what a small job does not get: it starts in a clean environment (hpc-job-environment.ts). */
+function needsSetup(text: string, commands: readonly string[]): boolean {
+  return (
+    START_FILES.test(text.split('\n', 1)[0]!) ||
+    SETUP.some(([needs, brings]) => {
+      const first = commands.findIndex(line => needs.test(line))
+
+      return first >= 0 && !(brings && commands.slice(0, first + 1).some(line => brings.test(line)))
+    })
+  )
+}
+
 /** Why a script is not sent without asking; null when nothing in its text says so. Each line of it is looked at. */
-export function scriptAsks(text: string): Extract<SmallJobWhy, 'lines' | 'submits'> | null {
+export function scriptAsks(text: string): Extract<SmallJobWhy, 'lines' | 'setup' | 'submits'> | null {
   const lines = text.split('\n')
 
   // A line for Slurm, or for another scheduler that Slurm reads, anywhere and however it is written.
   const options = lines.filter(line => /^\s*#(?:SBATCH|SLURM|PBS|BSUB)/i.test(line))
 
-  if (!text.startsWith('#!') || /[^\t\n\x20-\x7e\u00a0-\uffff]/.test(text) || !options.every(isHarmless)) {
+  if (!text.startsWith('#!') || UNSEEN.test(text) || !options.every(isHarmless)) {
     return 'lines'
   }
 
-  return lines.some(line => !/^\s*#/.test(line) && SUBMITS.test(line)) ? 'submits' : null
+  const commands = lines.filter(line => !/^\s*#/.test(line))
+
+  if (commands.some(line => SUBMITS.test(line)) || STEPS_OUT.every(part => commands.some(line => part.test(line)))) {
+    return 'submits'
+  }
+
+  return needsSetup(text, commands) ? 'setup' : null
 }
 
 /**

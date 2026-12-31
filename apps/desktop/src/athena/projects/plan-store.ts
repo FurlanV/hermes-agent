@@ -308,8 +308,8 @@ export const checkPlan = (item: WorkItem, plan: Plan): Promise<void> => changePl
  * (electron/athena/project-small-record.ts). Without an answer nothing is refused: main shows the script and says that it
  * could not confirm the approval.
  */
-export async function tellApproved({ id, project_id }: WorkItem, plan: Plan, slices = plan.slices): Promise<void> {
-  const withJobs = slices.filter(({ place }) => place !== 'laptop')
+export async function tellApproved({ id, project_id }: WorkItem, plan: Plan): Promise<void> {
+  const withJobs = plan.slices.filter(({ place }) => place !== 'laptop')
 
   if (withJobs.length > 0) {
     await projectsApi()

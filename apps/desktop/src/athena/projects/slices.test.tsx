@@ -247,6 +247,15 @@ describe('Start', () => {
     expect(job().getByTestId('athena-script-lines').textContent).toBe(SLICE_TEXT.linesIgnored)
   })
 
+  test('says when Slurm reads an option that Athena takes for a note', async () => {
+    planned()
+    fake.script = { ...fake.script, text: '#!/bin/bash\n#SBATCH-old --nodes=4\n./count.sh\n' } as typeof fake.script
+    await openPlan()
+    await press(startLabel)
+    expect(job().getByTestId('athena-script-joined').textContent).toBe(SLICE_TEXT.linesRead)
+    expect(job().queryByTestId('athena-script-lines')).toBeNull()
+  })
+
   test('is the approval of a plan that waits for one, and an approval alone stays there', async () => {
     planned({ status: 'in_review' })
     await openPlan()

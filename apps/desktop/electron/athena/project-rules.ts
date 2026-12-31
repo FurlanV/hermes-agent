@@ -221,6 +221,13 @@ export class ProjectRules {
     return this.noSmall() === null
   }
 
+  /** Whether a project was ever at "Runs small jobs", by the note; true too when it is not main's own. */
+  hadSmall(): boolean {
+    const { bad, projects } = this.note.get()
+
+    return bad || [...projects.values()].some(({ level, small }) => small === true || level === 'small')
+  }
+
   /** The signature of what main keeps of the small jobs (project-small-record.ts); null while there is none to be had. */
   sign(text: string): null | string {
     return this.note.sign(text)
@@ -452,9 +459,11 @@ export class ProjectRules {
   /** What the note keeps of a project, as the file has it. `small` only when the user chose it now, or it has it already. */
   private toNote(project: string, name: string, chosen: null | string = null): NotedProject {
     const paused = this.held().projects[project]?.paused === true
-    const small = chosen === project || this.note.get().projects.get(project)?.level === 'small'
+    const noted = this.note.get().projects.get(project)
+    const level = lower(this.inFile(project), chosen === project || noted?.level === 'small' ? 'small' : 'asks')
+    const small = level === 'small' || noted?.level === 'small' || noted?.small === true
 
-    return { level: lower(this.inFile(project), small ? 'small' : 'asks'), name, ...(paused ? { paused: true as const } : {}) }
+    return { level, name, ...(paused ? { paused: true as const } : {}), ...(small ? { small: true as const } : {}) }
   }
 
   /** A project's level, for a window. */

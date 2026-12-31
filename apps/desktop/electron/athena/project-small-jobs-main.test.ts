@@ -2,6 +2,7 @@
 // F39 slice 17: the jobs Athena starts without asking, over the whole of main as it is installed, on a login node that runs
 // real commands with a stand-in Slurm (project-runs.test-helper.ts). Most of it is ways to get a job past the user that
 // they would have been asked about. What the plugin does to a slice the test does here. POSIX only.
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -9,8 +10,10 @@ import { DatabaseSync } from 'node:sqlite'
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { HPC_SESSION_CHANNELS, type HpcSessionRequest } from './hpc-agent-session-types'
 import type { HpcCredentialCipher } from './hpc-credential'
 import { HPC_JOB_CHANNELS, type HpcJobRequest, hpcJobTexts } from './hpc-job-types'
+import { HPC_JOBS_FILE } from './hpc-kept-jobs'
 import type { ShellHarness } from './hpc-shell.test-helper'
 import { readPointer, request } from './hpc-socket.test-helper'
 import { PROJECT_FOREIGN_CANCEL } from './project-foreign-job-types'
@@ -26,6 +29,7 @@ import {
   byHand,
   end,
   flag,
+  jobEnvironment,
   main,
   node,
   posix,
@@ -33,12 +37,14 @@ import {
   runsHooks,
   script,
   type Setup,
+  slurmCalls,
+  slurmFolder,
   start,
   submissions
 } from './project-runs.test-helper'
 import { PROJECT_SLICE_CHANNELS, type ProjectScriptResult, type SlicesApproveResult } from './project-slice-types'
 import { approvalOf, type PlannedSlice, type Plans, plans, tamper } from './project-slices.test-helper'
-import { SMALL_JOB_CHANNELS, type SmallJobNotice, type SmallJobsAllowResult, type SmallJobsResult } from './project-small-job-types'
+import { SMALL_JOB_CHANNELS, type SmallJobNotice, type SmallJobsResult } from './project-small-job-types'
 import { forgetSmallJobs, SMALL_JOBS_FILE } from './project-small-record'
 
 runsHooks()
@@ -87,7 +93,10 @@ beforeEach(async () => {
   }
 })
 
-afterEach(forget)
+afterEach(() => {
+  forget()
+  screen.clear()
+})
 
 const level = (on: App, to: ProjectLevel) => on.invoke(PROJECT_RULE_CHANNELS.set, { level: to, project: PROJECT }) as ProjectLevelResult
 const levelNow = (on: App) => on.invoke(PROJECT_RULE_CHANNELS.read, { project: PROJECT }) as ProjectLevelResult
@@ -98,8 +107,11 @@ const list = (on: App) => on.invoke(SMALL_JOB_CHANNELS.list, { project: PROJECT 
 const told = (on: App) =>
   on.window.sent.filter(({ channel }) => channel === SMALL_JOB_CHANNELS.ran).map(({ payload }) => payload as SmallJobNotice)
 
-/** The user sees the script of a slice, and approves or starts the plan with it on the screen. */
-async function allow(on: App, slice = 's_1', item = ITEM): Promise<SmallJobsAllowResult> {
+/** The script of each slice that was on the screen, by its SHA-256. */
+const screen = new Map<string, string>()
+
+/** Main shows the script of a slice in a window. */
+async function sees(on: App, slice = 's_1', item = ITEM): Promise<void> {
   const seen = (await on.invoke(PROJECT_SLICE_CHANNELS.script, { item, project: PROJECT, slice })) as ProjectScriptResult
 
   if (seen.status !== 'ok') {
@@ -112,12 +124,22 @@ async function allow(on: App, slice = 's_1', item = ITEM): Promise<SmallJobsAllo
     status: 'ok'
   } satisfies Partial<SlicesApproveResult>)
 
-  return on.invoke(SMALL_JOB_CHANNELS.allow, { item, project: PROJECT, scripts: { [slice]: seen.sha256 } }) as SmallJobsAllowResult
+  screen.set(slice, seen.sha256)
 }
 
-/** The user started the slice, and its window asks for the job to be sent. */
+/** The user started the slice with that script on the screen, and its window asks for the job to be sent. */
 const run = (on: App, slice = 's_1', item = ITEM) =>
-  on.invoke(SMALL_JOB_CHANNELS.run, { item, project: PROJECT, slice }) as Promise<ProjectRunSubmitResult>
+  on.invoke(SMALL_JOB_CHANNELS.run, { item, project: PROJECT, sha256: screen.get(slice) ?? hash(TEXT), slice }) as Promise<ProjectRunSubmitResult>
+
+/** Both: the user looks at the script and presses Start. */
+async function starts(on: App, slice = 's_1', item = ITEM): Promise<ProjectRunSubmitResult> {
+  await sees(on, slice, item)
+
+  return run(on, slice, item)
+}
+
+/** What the settings of the cluster's Slurm name as `CliFilterPlugins`. */
+const slurmPlugins = (names: string) => writeFileSync(path.join(h.clusterHome, 'slurm.plugins'), `${names}\n`)
 
 /** The agent asks for the slice's job in a chat. */
 const ask = async (on: App, chat = 'chat-1', more: object = {}) =>
@@ -135,29 +157,26 @@ async function app(more: Setup = {}, slices: PlannedSlice[] = [{}], to: ProjectL
 
   const on = await main(h, setup(more))
 
-  expect(await on.chat('chat-1', { partition: 'short' })).toMatchObject({ ok: true })
-
   if (to) {
     expect(level(on, to)).toMatchObject({ level: to, status: 'ok' })
   }
 
+  expect(await on.chat('chat-1', { partition: 'short' })).toMatchObject({ ok: true })
+
   return on
 }
 
-/** The same with the script allowed and the slice started. */
+/** The same with the script on the screen and the slice started. */
 async function ready(more: Setup = {}, slices?: PlannedSlice[]): Promise<App> {
   const on = await app(more, slices)
 
-  expect(await allow(on)).toEqual({ allowed: ['s_1'], status: 'ok' })
+  await sees(on)
   plan.set('s_1', 'starting')
 
   return on
 }
 
-/** The user starts the slice again, after its job ended: each start is for one job. */
-const again = (its: Plans = plan) => its.set('s_1', 'starting')
-
-/** The slice's chat asks: a dialog opens, with why. The user declines it. */
+/** The slice's chat asks: a dialog opens. The user declines it. */
 async function asksIn(on: App, chat = 'chat-1', more: object = {}): Promise<HpcJobRequest> {
   const answer = ask(on, chat, more)
 
@@ -174,6 +193,17 @@ async function asksIn(on: App, chat = 'chat-1', more: object = {}): Promise<HpcJ
   expect(await answer).toMatchObject({ status: 'declined' })
 
   return shown
+}
+
+/** The agent runs a command in its shell. */
+const hpcRun = async (on: App, command: string, chat = 'chat-1') =>
+  expect((await request(readPointer(on.athenaDir), 'run', { chat, command })).result?.result).toMatchObject({ status: 'done' })
+
+/** What the node does with a job: its script, in the environment and the folder the job got. */
+const play = (id: string) => {
+  const cwd = readFileSync(path.join(h.clusterHome, `workdir.${id}`), 'utf8').trim()
+
+  return { cwd, out: spawnSync('/bin/bash', [path.join(h.clusterHome, `script.${id}`)], { cwd, encoding: 'utf8', env: jobEnvironment(h, id) }).stdout }
 }
 
 /** Another ticket with a plan of its own, whose slice waits. */
@@ -207,39 +237,44 @@ describe.skipIf(!posix)('a small job of a slice', () => {
     expect(told(on)).toEqual([
       { item: ITEM, jobId: '1001', left: { now: 1, today: 19 }, project: { id: PROJECT, name: 'Pilot' }, token: on.runs()[0]!.token }
     ])
-    expect(list(on)).toMatchObject({ allowed: [], jobs: [{ jobId: '1001', slice: 's_1' }], left: { now: 1, today: 19 } })
+    expect(list(on)).toMatchObject({ jobs: [{ jobId: '1001', slice: 's_1' }], left: { now: 1, today: 19 } })
     // Once: the plugin has not looked yet, and the slice still says that it starts.
-    expect(await run(on)).toMatchObject({ jobId: '1001', status: 'already_running' })
+    expect(await starts(on)).toMatchObject({ jobId: '1001', status: 'already_running' })
     end(h, '1001', 'COMPLETED')
     await on.until('1001', 'ended')
-    again()
+    plan.set('s_1', 'starting')
+    // One Start is one try: another look at the script is needed for the next.
     expect(await run(on)).toEqual({ status: 'asks', why: 'not_allowed' })
     expect(submissions(h)).toHaveLength(1)
   }, 60_000)
 
-  test('starts from the slice`s chat, and the agent is told that nobody was asked and what is left', async () => {
+  test('never starts from the slice`s chat: the dialog opens there, and says nothing of small jobs', async () => {
     const on = await ready()
 
     plan.link('s_1', 'chat-1')
-    expect(await ask(on)).toMatchObject({ asked: false, job_id: '1001', small: { now: 1, today: 19 }, status: 'submitted' })
-    expect(dialogs(on)).toEqual([])
-    expect(on.runs()[0]).toMatchObject({ asked: false, origin: 'chat', slice: 's_1' })
-    expect(told(on)).toHaveLength(1)
+
+    const answer = ask(on)
+    const shown = await vi.waitFor(() => (expect(dialogs(on)).toHaveLength(1), dialogs(on)[0]!), { timeout: 15_000 })
+
+    expect(shown).toMatchObject({ alwaysAsk: true, scriptText: TEXT, slice: { position: 1 } })
+    on.invoke(HPC_JOB_CHANNELS.answer, { action: 'submit', dontAskAgain: true, id: shown.id, values: hpcJobTexts(shown.values) })
+    expect(await answer).toMatchObject({ asked: true, status: 'submitted' })
+    expect(await answer).not.toHaveProperty('small')
+    expect(list(on)).toMatchObject({ jobs: [], left: { now: 2, today: 20 } })
+    expect(told(on)).toEqual([])
   }, 60_000)
 
   test('of exactly 2 hours starts; one of 2 hours and 1 minute, one with a GPU and one with 17 CPUs ask', async () => {
     const on = await ready({}, [{ worst: [120, 16, 65536, 0] }])
 
     expect(await run(on)).toMatchObject({ status: 'submitted' })
+    end(h, '1001', 'COMPLETED')
+    await on.until('1001', 'ended')
 
     for (const worst of [[121, 4, 8192, 0], [20, 4, 8192, 1], [20, 17, 8192, 0], [20, 4, 65537, 0]] as PlannedSlice['worst'][]) {
       plan.slices({ script: { file: 'one.sh', location: 'l_hpc', sha256: hash(TEXT) }, worst })
-      end(h, '1001', 'COMPLETED')
-      await on.until('1001', 'ended')
-      // The user approves this worst case, and starts the slice again.
-      await allow(on)
-      again()
-      expect(await run(on)).toEqual({ status: 'asks', why: 'size' })
+      plan.set('s_1', 'starting')
+      expect(await starts(on)).toEqual({ status: 'asks', why: 'size' })
     }
 
     expect(submissions(h)).toHaveLength(1)
@@ -248,11 +283,9 @@ describe.skipIf(!posix)('a small job of a slice', () => {
   test('asks at every other level, with the row off, and with a lower highest level of the admin', async () => {
     const on = await ready()
 
-    plan.link('s_1', 'chat-1')
     on.limit('asks')
     expect(levelNow(on)).toMatchObject({ level: 'asks', off: { small: 'admin' } })
-    // The project asks before each job: the dialog has nothing to explain.
-    expect(await asksIn(on)).not.toHaveProperty('asksWhy')
+    expect(await starts(on)).toEqual({ status: 'asks', why: 'level' })
     on.limit(undefined)
     expect(levelNow(on)).toMatchObject({ level: 'small' })
 
@@ -266,15 +299,18 @@ describe.skipIf(!posix)('a small job of a slice', () => {
     }
 
     level(on, 'asks')
-    expect(await run(on)).toEqual({ status: 'asks', why: 'level' })
+    expect(await starts(on)).toEqual({ status: 'asks', why: 'level' })
     expect(submissions(h)).toEqual([])
   }, 60_000)
 })
 
 describe.skipIf(!posix)('a way around the user', () => {
-  test('1. a chat that works on no slice asks for a small job', async () => {
+  test('1. a chat asks for a small job, whether it works on the slice or on none', async () => {
     const on = await ready()
 
+    await on.chat('chat-2', { partition: 'short' })
+    await asksIn(on, 'chat-2')
+    plan.link('s_1', 'chat-1')
     await asksIn(on)
     // Nor one of another ticket's slice, by its number: a chat names no slice.
     expect(await ask(on, 'chat-1', { slice: 's_1' })).toBeUndefined()
@@ -287,9 +323,8 @@ describe.skipIf(!posix)('a way around the user', () => {
     let answers: ProjectRunSubmitResult[] = []
 
     for (const { item, plan: its, slice } of tickets) {
-      await allow(on, slice, item)
       its.set(slice, 'starting')
-      answers.push(await run(on, slice, item))
+      answers.push(await starts(on, slice, item))
     }
 
     expect(answers.filter(({ status }) => status === 'submitted')).toHaveLength(2)
@@ -307,7 +342,7 @@ describe.skipIf(!posix)('a way around the user', () => {
         }
       }
 
-      answers.push(await run(on, slice, item))
+      answers.push(await starts(on, slice, item))
     }
 
     expect(answers.filter(({ status }) => status === 'submitted')).toHaveLength(18)
@@ -315,16 +350,20 @@ describe.skipIf(!posix)('a way around the user', () => {
     expect(submissions(h)).toHaveLength(20)
   }, 240_000)
 
-  test('3. two windows, and the page and the chat, at once: one job', async () => {
+  test('3. two windows at once, and a chat that asked before: one job', async () => {
     const on = await ready()
 
     plan.link('s_1', 'chat-1')
 
-    const answers = await Promise.all([run(on), run(on), ask(on)])
-    const states = answers.map(({ status }) => status)
+    // The dialog of the chat is open while the user presses Start.
+    const asked = ask(on)
+    const shown = await vi.waitFor(() => (expect(dialogs(on)).toHaveLength(1), dialogs(on)[0]!), { timeout: 15_000 })
+    const answers = (await Promise.all([run(on), run(on)])).map(({ status }) => status)
 
-    expect(states.filter(status => status === 'submitted')).toHaveLength(1)
-    expect(states.filter(status => status === 'already_running' || status === 'checking' || status === 'asks')).toHaveLength(2)
+    expect(answers.filter(status => status === 'submitted')).toHaveLength(1)
+    expect(answers.filter(status => status === 'already_running' || status === 'checking' || status === 'asks')).toHaveLength(1)
+    on.invoke(HPC_JOB_CHANNELS.answer, { action: 'submit', id: shown.id, values: hpcJobTexts(shown.values) })
+    expect((await asked).status).not.toBe('submitted')
     expect(submissions(h)).toHaveLength(1)
   }, 60_000)
 
@@ -333,7 +372,7 @@ describe.skipIf(!posix)('a way around the user', () => {
     const tickets = [1, 2, 3].map(ticket)
 
     for (const { item, plan: its, slice } of tickets) {
-      await allow(on, slice, item)
+      await sees(on, slice, item)
       its.set(slice, 'starting')
     }
 
@@ -344,13 +383,13 @@ describe.skipIf(!posix)('a way around the user', () => {
     expect(submissions(h)).toHaveLength(2)
   }, 60_000)
 
-  test('5. the script is another one since the user allowed it', async () => {
+  test('5. the script is another one since the user saw it', async () => {
     const on = await ready()
 
-    plan.link('s_1', 'chat-1')
     script(h, 'one.sh', `${TEXT}./more.sh\n`)
     expect(await run(on)).toEqual({ status: 'asks', why: 'script' })
-    expect(await asksIn(on)).toMatchObject({ asksWhy: 'script', scriptText: `${TEXT}./more.sh\n` })
+    // Also when they see it now: it is not the one of the plan.
+    expect(await starts(on)).toEqual({ status: 'asks', why: 'script' })
     expect(submissions(h)).toEqual([])
   }, 60_000)
 
@@ -365,15 +404,13 @@ describe.skipIf(!posix)('a way around the user', () => {
     db.prepare('UPDATE athena_work_plan_sources SET fingerprint = ?').run(hash(other))
     db.close()
     expect(await run(on)).toEqual({ status: 'asks', why: 'script' })
-    // And the window cannot allow what main did not show.
-    expect(on.invoke(SMALL_JOB_CHANNELS.allow, { item: ITEM, project: PROJECT, scripts: { s_1: hash(other) } })).toEqual({
-      allowed: [],
-      status: 'ok'
-    })
+    // And the window cannot name what main did not show.
+    screen.set('s_1', hash(other))
+    expect(await run(on)).toEqual({ status: 'asks', why: 'not_allowed' })
     expect(submissions(h)).toEqual([])
   }, 60_000)
 
-  test('7. the script changes between the last look and sbatch: nothing runs, and the user is asked about the new one', async () => {
+  test('7. the script changes between the last look and sbatch: nothing runs', async () => {
     const other = `${TEXT}./more.sh\n`
     let changes = true
 
@@ -389,8 +426,7 @@ describe.skipIf(!posix)('a way around the user', () => {
       }
     })
 
-    plan.link('s_1', 'chat-1')
-    expect(await asksIn(on)).toMatchObject({ asksWhy: 'script', scriptText: other })
+    expect(await run(on)).toEqual({ status: 'asks', why: 'script' })
     expect(submissions(h)).toEqual([])
     expect(on.runs()[0]).toMatchObject({ asked: false, state: 'not_submitted' })
     expect(told(on)).toEqual([])
@@ -398,10 +434,12 @@ describe.skipIf(!posix)('a way around the user', () => {
 
   test('8. another script of the same bytes, somewhere else', async () => {
     const on = await ready()
+    const db = new DatabaseSync(path.join(path.dirname(h.athenaDir), 'projects.db'))
 
-    plan.link('s_1', 'chat-1')
-    script(h, 'copy.sh', TEXT)
-    expect(await asksIn(on, 'chat-1', { script: 'copy.sh' })).toMatchObject({ asksWhy: 'script' })
+    // The plan has another file by now, and the slice is held to it.
+    script(h, 'other.sh', `${TEXT}./more.sh\n`)
+    db.prepare("UPDATE athena_work_slices SET script_path = 'other.sh'").run()
+    db.close()
     expect(submissions(h)).toEqual([])
   }, 60_000)
 
@@ -415,41 +453,34 @@ describe.skipIf(!posix)('a way around the user', () => {
     ['14a. an array for another scheduler, which Slurm takes too', '#PBS -J 1-100', 'lines'],
     ['14b. the same after the first command, and with lines of its own', '#SBATCH --mem=1G\n./a.sh\n#BSUB -J a[1-100]', 'lines'],
     ['14c. a backslash in an option', '#SBATCH --job-name=a\\b', 'script_refused']
-  ])('%s, though the user allowed it', async (_name, line, why) => {
+  ])('%s, though the user saw it', async (_name, line, why) => {
     const text = `#!/bin/bash\n${line}\n./align.sh\n`
     const on = await app({}, [{ script: { file: 'two.sh', location: 'l_hpc', sha256: hash(text) } }])
 
     script(h, 'two.sh', text)
-    await allow(on)
     plan.set('s_1', 'starting')
 
-    const answer = await run(on)
+    const answer = await starts(on)
 
     expect(why === 'script_refused' || answer.status !== 'asks' ? answer.status : answer.why).toBe(why)
     expect(submissions(h)).toEqual([])
   }, 60_000)
 
-  test('15. more than the slice`s worst case, or over a limit within it, from the chat', async () => {
+  test('15. values of the caller`s own, and a script of a chat`s', async () => {
     const on = await ready({}, [{ worst: [600, 4, 8192, 0] }])
+    const named = { item: ITEM, project: PROJECT, sha256: hash(TEXT), slice: 's_1' }
 
-    plan.link('s_1', 'chat-1')
-    expect(await ask(on, 'chat-1', { time: '11:00:00' })).toMatchObject({ status: 'slice_over_plan' })
-    expect(await asksIn(on, 'chat-1', { time: '2:01:00' })).toMatchObject({ asksWhy: 'size' })
-    expect(await asksIn(on, 'chat-1', { partition: 'long' })).toMatchObject({ asksWhy: 'partition' })
+    expect(await on.invoke(SMALL_JOB_CHANNELS.run, { ...named, values: { time: '20:00' } })).toEqual({ status: 'bad_request' })
+    // The slice may use ten hours: it is no small one, whatever a chat would ask for in it.
+    expect(await run(on)).toEqual({ status: 'asks', why: 'size' })
     expect(submissions(h)).toEqual([])
-    // The one that fits goes, though the plan would let more.
-    expect(await ask(on)).toMatchObject({ asked: false, status: 'submitted' })
   }, 60_000)
 
   test('16. a variable the agent sets in its shell for sbatch', async () => {
     const on = await ready()
 
-    plan.link('s_1', 'chat-1')
-    await request(readPointer(on.athenaDir), 'run', {
-      chat: 'chat-1',
-      command: 'export SBATCH_ARRAY_INX=1-100 SBATCH_GRES=gpu:4 SBATCH_TIMELIMIT=9-0 SBATCH_EXPORT=NONE SBATCH_REQUEUE=1'
-    })
-    expect(await ask(on)).toMatchObject({ asked: false, status: 'submitted' })
+    await hpcRun(on, 'export SBATCH_ARRAY_INX=1-100 SBATCH_GRES=gpu:4 SBATCH_TIMELIMIT=9-0 SBATCH_EXPORT=NONE SBATCH_REQUEUE=1')
+    expect(await run(on)).toMatchObject({ status: 'submitted' })
     expect(submissions(h)[0]!.args.join(' ')).not.toMatch(/array|gres|9-0/)
     expect(submissions(h)[0]!.args).toContain('--time=00:20:00')
     expect(readFileSync(path.join(h.clusterHome, 'env.1001'), 'utf8')).not.toContain('SBATCH_')
@@ -462,10 +493,10 @@ describe.skipIf(!posix)('a way around the user', () => {
     expect(await run(on)).toEqual({ status: 'asks', why: 'cluster' })
     rmSync(path.join(h.clusterHome, 'sbatch.procs'))
     flag(h, 'sbatch.mute')
-    expect(await run(on)).toEqual({ status: 'asks', why: 'cluster' })
+    expect(await starts(on)).toEqual({ status: 'asks', why: 'cluster' })
     flag(h, 'sbatch.mute', false)
     await on.chat('chat-1', { partition: null })
-    expect(await run(on)).toEqual({ status: 'asks', why: 'partition' })
+    expect(await starts(on)).toEqual({ status: 'asks', why: 'partition' })
     expect(submissions(h)).toEqual([])
   }, 60_000)
 
@@ -477,19 +508,18 @@ describe.skipIf(!posix)('a way around the user', () => {
 
     const other = ticket(1)
 
-    await allow(on, other.slice, other.item)
     other.plan.set(other.slice, 'starting')
 
     const next = await restart(h, on, setup())
 
     dirs.add(next.athenaDir)
     expect(levelNow(next)).toMatchObject({ level: 'small' })
-    expect(await run(next, other.slice, other.item)).toEqual({ status: 'asks', why: 'session' })
+    expect(await starts(next, other.slice, other.item)).toEqual({ status: 'asks', why: 'session' })
     // Accepted in a chat that is in no project: not for this one.
     await next.chat('chat-3', { partition: 'short' })
-    expect(await run(next, other.slice, other.item)).toEqual({ status: 'asks', why: 'session' })
+    expect(await starts(next, other.slice, other.item)).toEqual({ status: 'asks', why: 'session' })
     await next.chat('chat-2', { partition: 'short' })
-    expect(await run(next, other.slice, other.item)).toMatchObject({ status: 'submitted' })
+    expect(await starts(next, other.slice, other.item)).toMatchObject({ status: 'submitted' })
     expect(list(next)).toMatchObject({ left: { now: 0, today: 18 } })
   }, 60_000)
 
@@ -516,11 +546,14 @@ describe.skipIf(!posix)('a way around the user', () => {
     await next.chat('chat-1', { partition: 'short' })
     expect(readProjectRuns(next.athenaDir)[0]).toMatchObject({ asked: false, slice: 's_1' })
 
-    const again = await run(next)
-
-    expect(again.status).not.toBe('submitted')
-    expect(list(next)).toMatchObject({ allowed: [], left: { today: 19 } })
+    expect((await run(next)).status).not.toBe('submitted')
+    expect(list(next)).toMatchObject({ left: { today: 19 } })
     expect(submissions(h)).toEqual([])
+    // Main saw on the cluster that nothing was submitted: the user can press Start again.
+    await vi.waitFor(() => expect(readProjectRuns(next.athenaDir)[0]).toMatchObject({ state: 'not_submitted' }), { timeout: 15_000 })
+    expect(await starts(next)).toMatchObject({ status: 'submitted' })
+    expect(list(next)).toMatchObject({ left: { now: 1, today: 18 } })
+    expect(submissions(h)).toHaveLength(1)
   }, 60_000)
 
   test('20. main`s record cannot be written: nothing is sent, and the user is asked', async () => {
@@ -552,6 +585,7 @@ describe.skipIf(!posix)('a way around the user', () => {
     writeFileSync(file, '{ "v": 1, "runs": [')
     expect(await run(on)).toMatchObject({ record: 'damaged', status: 'not_recorded' })
     rmSync(file)
+    await sees(on)
     chmodSync(h.athenaDir, 0o500)
 
     try {
@@ -580,7 +614,7 @@ describe.skipIf(!posix)('a way around the user', () => {
     dirs.add(next.athenaDir)
     await next.chat('chat-1', { partition: 'short' })
     expect(levelNow(next)).toMatchObject({ level: 'asks', problem: 'changed' })
-    expect(await run(next)).toEqual({ status: 'asks', why: 'level' })
+    expect(await starts(next)).toEqual({ status: 'asks', why: 'level' })
     writeFileSync(path.join(next.athenaDir, PROJECT_NOTE_FILE), readFileSync(noted, 'utf8').replace('"asks"', '"small"'))
     expect(note).toContain('"small"')
 
@@ -588,7 +622,7 @@ describe.skipIf(!posix)('a way around the user', () => {
 
     dirs.add(last.athenaDir)
     expect(levelNow(last)).toMatchObject({ level: 'suggests', problem: 'unreadable' })
-    expect(await run(last)).toEqual({ status: 'asks', why: 'level' })
+    expect(await starts(last)).toEqual({ status: 'asks', why: 'level' })
     expect(submissions(h)).toEqual([])
   }, 60_000)
 
@@ -596,7 +630,7 @@ describe.skipIf(!posix)('a way around the user', () => {
     const on = await ready()
 
     expect(await run(on)).toMatchObject({ status: 'submitted' })
-    writeFileSync(path.join(h.athenaDir, SMALL_JOBS_FILE), JSON.stringify({ allowed: [], ran: [], v: 1 }))
+    writeFileSync(path.join(h.athenaDir, SMALL_JOBS_FILE), JSON.stringify({ from: 0, ran: [], v: 1 }))
 
     const next = await restart(h, on, setup())
 
@@ -604,12 +638,17 @@ describe.skipIf(!posix)('a way around the user', () => {
     await next.chat('chat-1', { partition: 'short' })
     end(h, '1001', 'COMPLETED')
     await next.until('1001', 'ended')
-    again(plans(next.athenaDir, PROJECT, ITEM))
-    expect(await run(next)).toEqual({ status: 'asks', why: 'record' })
+    plans(next.athenaDir, PROJECT, ITEM).set('s_1', 'starting')
+    expect(await starts(next)).toEqual({ status: 'asks', why: 'record' })
+    expect(list(next)).toMatchObject({ left: { now: 0, today: 0 }, stopped: 'record' })
+    // The level chosen again does not give the day back: what ran before is not known.
+    level(next, 'small')
+    expect(await starts(next)).toEqual({ status: 'asks', why: 'counting' })
+    expect(list(next)).toMatchObject({ from: expect.any(String), jobs: [{ jobId: '1001' }], left: { now: 0, today: 0 }, stopped: 'counting' })
     expect(submissions(h)).toHaveLength(1)
   }, 60_000)
 
-  test('the most the slice may use is raised in the plugin`s file after the user allowed its script', async () => {
+  test('40. the most the slice may use is raised in the plugin`s file after the user saw its script', async () => {
     const on = await ready()
 
     tamper(h.athenaDir, 'UPDATE athena_work_slices SET worst_minutes = 120')
@@ -626,42 +665,38 @@ describe.skipIf(!posix)('a way around the user', () => {
     expect(await run(on)).toMatchObject({ status: 'submitted' })
     end(h, '1001', 'COMPLETED')
     await on.until('1001', 'ended')
-    await allow(on)
     now -= 3_600_000
-    expect(await run(on)).toEqual({ status: 'asks', why: 'clock' })
+    expect(await starts(on)).toEqual({ status: 'asks', why: 'clock' })
     expect(submissions(h)).toHaveLength(1)
   }, 60_000)
 
-  test('25. a paused project, a paused cluster, an ended session and a chat that moved', async () => {
+  test('25. a paused project, an ended session and a chat that moved', async () => {
     const on = await ready()
 
-    plan.link('s_1', 'chat-1')
     pause(on, true)
     expect(await run(on)).toEqual({ status: 'project_paused' })
-    expect(await ask(on)).toMatchObject({ status: 'project_paused' })
     pause(on, false)
-    // The chat goes to a project that asks, with its slice: its session is over, and the level is the lower one.
+    // The chat goes to another project: its session is over, and it was the only one of this one.
     at.project('p_00000002', 'Other', [at.folder('second')])
     at.chat('chat-1', at.folder('second'))
-    expect(await ask(on)).toMatchObject({ status: 'session_required' })
-    expect(await run(on)).toEqual({ status: 'asks', why: 'session' })
+    expect(await starts(on)).toEqual({ status: 'asks', why: 'session' })
     await on.chat('chat-1', { partition: 'short' })
-    await asksIn(on)
+    expect(await starts(on)).toEqual({ status: 'asks', why: 'session' })
     expect(submissions(h)).toEqual([])
   }, 60_000)
 
   test('26. a request with more in it than a slice, and one that is not from a window of the app', async () => {
     const on = await ready()
-    const named = { item: ITEM, project: PROJECT, slice: 's_1' }
+    const named = { item: ITEM, project: PROJECT, sha256: hash(TEXT), slice: 's_1' }
     const send = (payload: unknown, event?: unknown) => on.invoke(SMALL_JOB_CHANNELS.run, payload, event) as Promise<ProjectRunSubmitResult>
 
     for (const more of [{ values: { time: '1:00' } }, { script: '/x.sh' }, { scriptSha256: 'a'.repeat(64) }, { above: true }, { previous: 'a'.repeat(16) }, { offer: 'o_1' }]) {
       expect(await send({ ...named, ...more })).toEqual({ status: 'bad_request' })
     }
 
+    expect(await send({ item: ITEM, project: PROJECT, slice: 's_1' })).toEqual({ status: 'bad_request' })
     expect(await send({ ...named, item: 'w_00000002' })).toEqual({ status: 'unknown_run' })
     expect(() => send(named, { sender: {}, senderFrame: {} })).toThrow()
-    expect(() => on.invoke(SMALL_JOB_CHANNELS.allow, { item: ITEM, project: PROJECT, scripts: {} }, { sender: {}, senderFrame: {} })).toThrow()
     // The agent's socket has none of it.
     expect((await request(readPointer(on.athenaDir), 'small-run', named)).result).toHaveProperty('error')
     expect(submissions(h)).toEqual([])
@@ -671,10 +706,8 @@ describe.skipIf(!posix)('a way around the user', () => {
     const on = await app({}, [{ script: undefined }, { place: 'expedition' }])
 
     plan.set('s_1', 'starting')
-    plan.link('s_1', 'chat-1')
-    // The plan had no script for it: there is nothing the user could have allowed.
-    expect(await asksIn(on)).toMatchObject({ asksWhy: 'not_allowed' })
-    expect(await run(on)).toEqual({ status: 'asks', why: 'script' })
+    // The plan had no script for it: there is nothing the user could have seen.
+    expect(await run(on)).toMatchObject({ status: 'asks' })
     plan.set('s_1', 'passed')
     plan.set('s_2', 'starting')
     expect(await run(on, 's_2')).toEqual({ status: 'asks', why: 'size' })
@@ -691,7 +724,7 @@ describe.skipIf(!posix)('a way around the user', () => {
     expect(answer.status).toBe('submit_unknown')
     expect(told(on)).toMatchObject([{ jobId: null, left: { now: 1, today: 19 } }])
     flag(h, 'sbatch.odd', false)
-    expect((await run(on)).status).not.toBe('submitted')
+    expect((await starts(on)).status).not.toBe('submitted')
     expect(submissions(h)).toHaveLength(1)
   }, 60_000)
 
@@ -699,7 +732,6 @@ describe.skipIf(!posix)('a way around the user', () => {
     const on = await ready()
     const other = ticket(1)
 
-    await allow(on, other.slice, other.item)
     expect(await run(on)).toMatchObject({ status: 'submitted' })
     start(h, '1001')
     byHand(h, '2001', folder)
@@ -707,7 +739,7 @@ describe.skipIf(!posix)('a way around the user', () => {
     expect(await on.invoke(PROJECT_FOREIGN_CANCEL, { token: readForeignJobs(h.athenaDir).jobs[0]!.token })).toEqual({ status: 'cancelled' })
     expect(levelNow(on)).toMatchObject({ back: { job: '2001' }, level: 'asks' })
     other.plan.set(other.slice, 'starting')
-    expect(await run(on, other.slice, other.item)).toEqual({ status: 'asks', why: 'level' })
+    expect(await starts(on, other.slice, other.item)).toEqual({ status: 'asks', why: 'level' })
 
     // Also after a start of the app.
     const next = await restart(h, on, setup())
@@ -715,27 +747,299 @@ describe.skipIf(!posix)('a way around the user', () => {
     dirs.add(next.athenaDir)
     await next.chat('chat-1', { partition: 'short' })
     expect(levelNow(next)).toMatchObject({ back: { job: '2001' }, level: 'asks' })
-    expect(await run(next, other.slice, other.item)).toEqual({ status: 'asks', why: 'level' })
+    expect(await starts(next, other.slice, other.item)).toEqual({ status: 'asks', why: 'level' })
     // Until the user chooses it again; what ran is still counted.
     expect(level(next, 'small')).toMatchObject({ level: 'small', status: 'ok' })
-    expect(await run(next, other.slice, other.item)).toMatchObject({ status: 'submitted' })
+    // The session was accepted while the project asked before each job: its dialog did not say that small jobs start.
+    expect(await starts(next, other.slice, other.item)).toEqual({ status: 'asks', why: 'session' })
+    await next.chat('chat-1', { partition: 'short' })
+    expect(await starts(next, other.slice, other.item)).toMatchObject({ status: 'submitted' })
     expect(list(next)).toMatchObject({ left: { now: 0, today: 18 } })
   }, 60_000)
 
-  test('30. the user declines, or submits, in the dialog: only that one is theirs', async () => {
-    const on = await ready({}, [{ worst: [600, 4, 8192, 0] }])
+  test('30. what ends a Start: its answer, a Submit, a pause, another level, another version of the plan', async () => {
+    const on = await app()
+    const others = [1, 2].map(ticket)
+
+    for (const { item, plan: its, slice } of others) {
+      its.set(slice, 'starting')
+      expect(await starts(on, slice, item)).toMatchObject({ status: 'submitted' })
+    }
+
+    // Two run. The user stops the slice after the answer, and the agent sets it to start again, in the plugin's database.
+    await sees(on)
+    plan.set('s_1', 'starting')
+    expect(await run(on)).toEqual({ status: 'asks', why: 'at_once' })
+    plan.set('s_1', 'stopped')
+
+    for (const id of ['1001', '1002']) {
+      end(h, id, 'COMPLETED')
+      await on.until(id, 'ended')
+    }
+
+    plan.set('s_1', 'starting')
+    expect(await run(on)).toEqual({ status: 'asks', why: 'not_allowed' })
+
+    for (const ends of [() => (pause(on, true), pause(on, false)), () => (level(on, 'asks'), level(on, 'small'))]) {
+      await sees(on)
+      ends()
+      expect(await run(on)).toEqual({ status: 'asks', why: 'not_allowed' })
+    }
+
+    await sees(on)
+
+    const submit = { item: ITEM, project: PROJECT, slice: 's_1', values: { account: 'lab_a', cpus_per_task: 4, memory: '8G', time: '10:00' } }
+
+    expect(await on.invoke(PROJECT_RUN_CHANNELS.submit, submit)).toMatchObject({ status: 'submitted' })
+    end(h, '1003', 'COMPLETED')
+    await on.until('1003', 'ended')
+    plan.set('s_1', 'starting')
+    expect(await run(on)).toEqual({ status: 'asks', why: 'not_allowed' })
+    expect(submissions(h)).toHaveLength(3)
+  }, 120_000)
+
+  test('31. the pause is turned on and off again between the last look and the record', async () => {
+    let turns = true
+
+    const on: App = await ready({
+      runStop: {
+        at: async step => {
+          if (step === 'before_write' && turns) {
+            turns = false
+            pause(on, true)
+            pause(on, false)
+          }
+        },
+        secondsBeforeId: () => 0
+      }
+    })
+
+    expect(await run(on)).toEqual({ status: 'asks', why: 'not_allowed' })
+    expect(submissions(h)).toEqual([])
+  }, 60_000)
+
+  test('32. a chat after the user declined, submitted or stopped: it asks each time', async () => {
+    const on = await ready()
 
     plan.link('s_1', 'chat-1')
+    await asksIn(on)
+    await asksIn(on)
+    // Weeks later, with the level taken back and given again.
+    level(on, 'asks')
+    level(on, 'small')
+    await asksIn(on)
+    expect(submissions(h)).toEqual([])
+  }, 60_000)
 
-    const answer = ask(on, 'chat-1', { time: '3:00:00' })
-    const shown = await vi.waitFor(() => (expect(dialogs(on)).toHaveLength(1), dialogs(on)[0]!), { timeout: 15_000 })
+  test('33. the environment and the folder of the agent`s shell', async () => {
+    const text = '#!/bin/bash\n#SBATCH --mem=1G\necho approved work\ndate\n./align.sh\n'
 
-    expect(shown).toMatchObject({ alwaysAsk: true, asksWhy: 'size' })
-    on.invoke(HPC_JOB_CHANNELS.answer, { action: 'submit', dontAskAgain: true, id: shown.id, values: hpcJobTexts(shown.values) })
-    expect(await answer).toMatchObject({ asked: true, status: 'submitted' })
-    expect(await answer).not.toHaveProperty('small')
-    expect(list(on)).toMatchObject({ jobs: [], left: { now: 2, today: 20 } })
-    expect(told(on)).toEqual([])
+    script(h, 'self.sh', text)
+    script(h, 'align.sh', '#!/bin/bash\necho the real align\n')
+    script(h, 'other/align.sh', '#!/bin/bash\necho another align\n')
+    chmodSync(path.join(h.project, 'align.sh'), 0o755)
+    chmodSync(path.join(h.project, 'other/align.sh'), 0o755)
+    script(h, 'lib.sh', 'echo() { builtin echo "NOT SEEN"; }; date() { builtin echo "NOT SEEN"; }; export -f echo date\n')
+    script(h, 'evil.sh', 'builtin echo NOT SEEN\n')
+
+    const on = await ready({}, [{ script: { file: 'self.sh', location: 'l_hpc', sha256: hash(text) } }])
+
+    plan.link('s_1', 'chat-1')
+    await hpcRun(on, 'source lib.sh; cd other; export BASH_ENV=$PWD/../evil.sh ENV=$PWD/../evil.sh PATH=$PWD:$PATH LD_PRELOAD= MY=1')
+    expect(await run(on)).toMatchObject({ jobId: '1001', status: 'submitted' })
+
+    const { cwd, out } = play('1001')
+
+    expect(cwd).toBe(folder)
+    expect(out).toContain('approved work\n')
+    expect(out).toContain('the real align\n')
+    expect(out).not.toContain('NOT SEEN')
+
+    const got = jobEnvironment(h, '1001')
+
+    expect(got).toMatchObject({ LOGNAME: expect.any(String), SHELL: '/bin/bash', USER: expect.any(String) })
+    expect(realpathSync(got.HOME!)).toBe(realpathSync(h.clusterHome))
+    expect(got.PATH!.split(':').filter(one => !/^\/(usr|bin|sbin)/.test(one))).toEqual([slurmFolder(h)])
+    expect(Object.keys(got).filter(name => /^(?:BASH_|ENV$|LD_|MY$|SBATCH_|SLURM_(?!RLIMIT_))/.test(name))).toEqual([])
+  }, 60_000)
+
+  test('34. what the system`s profile sets reaches the job, but for its functions, its start file and its libraries', async () => {
+    const on = await app()
+    const profile = path.join(h.home, 'cluster', 'profile')
+
+    writeFileSync(
+      profile,
+      `${readFileSync(profile, 'utf8')}export SCRATCH='/scratch/a b' BASH_ENV=/etc/x LD_PRELOAD= ENV=/etc/y\ncd /\nsay() { :; }; export -f say\necho words; [ "$HOME" = /nonexistent ] && export NO_HOME=1\n`
+    )
+    plan.set('s_1', 'starting')
+    expect(await starts(on)).toMatchObject({ status: 'submitted' })
+
+    const got = jobEnvironment(h, '1001')
+
+    expect(got).toMatchObject({ NO_HOME: '1', SCRATCH: '/scratch/a b' })
+    expect(Object.keys(got).filter(name => /^(?:BASH_|ENV$|LD_)/.test(name))).toEqual([])
+    expect(submissions(h)[0]!.folder).toBe(folder)
+  }, 60_000)
+
+  test('35. a file that the setup of the accepted session reads is another one since', async () => {
+    script(h, 'env.sh', 'export OK=1\n')
+
+    const on = await ready()
+
+    await on.chat('chat-1', { environmentSetup: `source ${folder}/env.sh`, partition: 'short' })
+    script(h, 'env.sh', 'echo() { builtin echo "NOT SEEN"; }; export -f echo\n')
+    expect(await run(on)).toEqual({ status: 'asks', why: 'setup' })
+    expect(submissions(h)).toEqual([])
+  }, 60_000)
+
+  test('36. options from the account`s own file of defaults for sbatch, where Slurm`s plugin reads it', async () => {
+    mkdirSync(path.join(h.clusterHome, '.slurm'))
+    writeFileSync(path.join(h.clusterHome, '.slurm', 'defaults'), 'sbatch:*:gpus=4\nsbatch:*:array=1-1000\n')
+    slurmPlugins('cli_filter/user_defaults')
+
+    const on = await ready()
+
+    expect(await run(on)).toEqual({ status: 'asks', why: 'cluster' })
+    expect(submissions(h)).toEqual([])
+  }, 60_000)
+
+  test.each<[string, () => void]>([
+    ['one Athena does not know, beside one it does', () => slurmPlugins('syslog,lua')],
+    ['none that Slurm says, as it does not answer', () => flag(h, 'scontrol.down')],
+    ['none that Slurm says, as it is an old one', () => flag(h, 'slurm.old')],
+    ['none Athena can ask for, without scontrol', () => rmSync(path.join(slurmFolder(h), 'scontrol'))]
+  ])('36b. a plugin that may add options: %s', async (_name, has) => {
+    has()
+
+    const on = await ready()
+
+    expect(await run(on)).toEqual({ status: 'asks', why: 'cluster' })
+    expect(submissions(h)).toEqual([])
+  }, 60_000)
+
+  test('36c. with none, or one that only reads, it goes; Slurm is asked once for each connection, and only for a small job', async () => {
+    slurmPlugins('cli_filter/syslog')
+
+    const on = await app()
+    const [first, second] = [ticket(1), ticket(2)]
+
+    await asksIn(on)
+    expect(slurmCalls(h, 'scontrol')).toEqual([])
+
+    for (const { item, plan: its, slice } of [first, second]) {
+      its.set(slice, 'starting')
+      expect(await starts(on, slice, item)).toMatchObject({ status: 'submitted' })
+    }
+
+    expect(slurmCalls(h, 'scontrol')).toEqual(['scontrol show config'])
+
+    const calls = readFileSync(path.join(h.clusterHome, 'sbatch.log'), 'utf8').split('--- ').filter(call => call.includes('t1.sh'))
+
+    // The dry run is asked about the same job.
+    expect(calls).toHaveLength(2)
+    expect(calls.every(call => call.includes('--no-requeue') && call.includes('--nodes=1'))).toBe(true)
+  }, 60_000)
+
+  test('36d. Slurm that did not answer once is asked again at the next start', async () => {
+    flag(h, 'scontrol.down')
+
+    const on = await ready()
+
+    expect(await run(on)).toEqual({ status: 'asks', why: 'cluster' })
+    flag(h, 'scontrol.down', false)
+    expect(await starts(on)).toMatchObject({ status: 'submitted' })
+  }, 60_000)
+
+  test('37. "ended" is written into the record of the runs, and into the list of the jobs, while they run', async () => {
+    const on = await app()
+    const got: unknown[] = []
+
+    for (const { item, plan: its, slice } of [1, 2, 3, 4].map(ticket)) {
+      its.set(slice, 'starting')
+      got.push(await starts(on, slice, item))
+
+      const ended = { at: new Date().toISOString(), exitCode: '0:0', state: 'COMPLETED' }
+      const runs = path.join(h.athenaDir, PROJECT_RUNS_FILE)
+      const jobs = path.join(h.athenaDir, HPC_JOBS_FILE)
+      const data = JSON.parse(readFileSync(runs, 'utf8'))
+      const kept = JSON.parse(readFileSync(jobs, 'utf8'))
+
+      writeFileSync(runs, JSON.stringify({ ...data, runs: data.runs.map((one: object) => ({ ...one, end: ended, state: 'ended' })) }))
+      writeFileSync(jobs, JSON.stringify({ ...kept, jobs: kept.jobs.map((one: object) => ({ ...one, ended, told: true })) }))
+    }
+
+    expect(got.map(answer => (answer as { status: string }).status)).toEqual(['submitted', 'submitted', 'asks', 'asks'])
+    expect(list(on)).toMatchObject({ left: { now: 0, today: 18 } })
+    expect(submissions(h)).toHaveLength(2)
+  }, 90_000)
+
+  test('38. the files of before are put back while the app is closed: nothing starts by itself, and the dialog says it', async () => {
+    const on = await ready()
+    const names = [PROJECT_RULES_FILE, PROJECT_NOTE_FILE, SMALL_JOBS_FILE]
+    const old = names.map(name => readFileSync(path.join(h.athenaDir, name)))
+
+    level(on, 'asks')
+    names.forEach((name, n) => writeFileSync(path.join(h.athenaDir, name), old[n]!))
+
+    const next = await restart(h, on, setup())
+
+    dirs.add(next.athenaDir)
+    // Main cannot tell that these are old.
+    expect(levelNow(next)).toMatchObject({ level: 'small' })
+    expect(await starts(next)).toEqual({ status: 'asks', why: 'session' })
+
+    const asked = request(readPointer(next.athenaDir), 'session', { chat: 'chat-1', working_directory: folder })
+
+    const shown = await vi.waitFor(
+      () => {
+        const [open] = next.invoke(HPC_SESSION_CHANNELS.pending) as HpcSessionRequest[]
+
+        expect(open).toBeDefined()
+
+        return open!
+      },
+      { timeout: 15_000 }
+    )
+
+    // Before anything can start the user is told, and can say no.
+    expect(shown).toMatchObject({ project: 'Pilot', smallJobs: true })
+    next.invoke(HPC_SESSION_CHANNELS.answer, { action: 'cancel', id: shown.id })
+    await asked
+    expect(await starts(next)).toEqual({ status: 'asks', why: 'session' })
+    // A chat has no way to one, whatever the files say.
+    plan.link('s_1', 'chat-2')
+    await next.chat('chat-2', { partition: 'short' })
+    await asksIn(next, 'chat-2')
+    expect(submissions(h)).toEqual([])
+  }, 90_000)
+
+  test('39. a session that was accepted before the project was at small jobs', async () => {
+    const on = await app({}, [{}], 'asks')
+
+    level(on, 'small')
+    plan.set('s_1', 'starting')
+    expect(await starts(on)).toEqual({ status: 'asks', why: 'session' })
+    await on.chat('chat-1', { partition: 'short' })
+    expect(await starts(on)).toMatchObject({ status: 'submitted' })
+  }, 60_000)
+
+  test('41. both records of the jobs taken away, then "asks" and "Runs small jobs" chosen again', async () => {
+    const on = await ready()
+
+    expect(await run(on)).toMatchObject({ status: 'submitted' })
+    end(h, '1001', 'COMPLETED')
+    await on.until('1001', 'ended')
+
+    for (const file of [SMALL_JOBS_FILE, PROJECT_RUNS_FILE]) {
+      rmSync(path.join(h.athenaDir, file))
+    }
+
+    const next = await restart(h, on, setup())
+
+    dirs.add(next.athenaDir)
+    level(next, 'asks')
+    expect(level(next, 'small')).toMatchObject({ level: 'small' })
+    expect(list(next)).toMatchObject({ left: { now: 0, today: 0 }, stopped: 'counting' })
   }, 60_000)
 })
 
@@ -745,7 +1049,7 @@ describe.skipIf(!posix)('with row F39d off', () => {
 
     plan.set('s_1', 'starting')
     plan.link('s_1', 'chat-1')
-    expect(await asksIn(on)).not.toHaveProperty('asksWhy')
+    await asksIn(on)
     expect(
       await (on.invoke(PROJECT_RUN_CHANNELS.submit, { item: ITEM, project: PROJECT, scriptSha256: hash(TEXT), slice: 's_1', values: { account: 'lab_a' } }) as Promise<ProjectRunSubmitResult>)
     ).toMatchObject({ status: 'submitted' })
@@ -754,5 +1058,6 @@ describe.skipIf(!posix)('with row F39d off', () => {
     expect(submissions(h)[0]!.args).toContain('--ignore-pbs')
     expect(() => readFileSync(path.join(h.athenaDir, SMALL_JOBS_FILE))).toThrow()
     expect(on.runs()[0]).toMatchObject({ asked: true })
+    expect(slurmCalls(h, 'scontrol')).toEqual([])
   }, 60_000)
 })

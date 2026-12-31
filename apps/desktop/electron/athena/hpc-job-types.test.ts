@@ -355,9 +355,6 @@ describe('a script`s own #SBATCH lines (slice 07: flags win only for what they s
   // other job they are read as before, and the dialog says that there are some.
   test.each([
     ['the other word', '#SLURM --array=0-9', ['--array']],
-    ['no blank', '#SBATCH--array=0-9', ['--array']],
-    ['no blank after the other word', '#SLURM-a 0-9', ['-a']],
-    ['a word on', '#SBATCHX --nodes=2', ['X', '--nodes']],
     ['a comment that is moved to the right first', '  # about\n\t#\n#SBATCH --array=0-9', ['--array']],
     ['a job of two parts', '#SLURM packjob', ['packjob']],
     ['a quote behind a backslash', '#SBATCH --comment=\\" --array=0-9 \\"', ['--comment']],
@@ -370,6 +367,54 @@ describe('a script`s own #SBATCH lines (slice 07: flags win only for what they s
     expect(hpcScriptOptionsRefused(script, ONE, { project: true })).toEqual(named)
     expect(hpcScriptOptionsRefused(script, ONE)).toEqual([])
     expect(hpcScriptOtherLines(script, ONE)).toBe('read')
+  })
+
+  // What the reader of before slice 17 said of each, word for word: row F39 off, or a chat of no project.
+  test.each<[string, string[]]>([
+    ['#SBATCH --job-name=a\\ b', ['b']],
+    ['#SBATCH --output="a\\b.log"', []],
+    ['#SBATCH --output=logs/%x.log \\', ['\\']],
+    ['#SBATCH --comment="it\'s"', []],
+    ["#SBATCH --comment=it's", []],
+    ["#SBATCH # it's a note", []],
+    ['#SBATCH --job-name="open', []],
+    ['#SBATCHES are fun', []],
+    ['#SBATCH--mem=4G', []],
+    ['#SBATCH--gpus=1', []],
+    ['#SLURM settings below', []],
+    ['#SLURM_NOTES', []],
+    ['#SLURM --gpus=1', []],
+    ['  # note\n#SBATCH --gpus=1', []],
+    ['#PBS -l x', []],
+    ['#BSUB', []],
+    ['#SBATCH-old --nodes=4', []],
+    ['#SBATCH_OFF --gpus=1', []],
+    ['##SBATCH --gpus=1', []],
+    ['#SBATCH --mem=4G\r', []],
+    ['#SBATCH --gpus=1', ['--gpus']],
+    ['#SBATCH\t--nodes=2', ['--nodes']],
+    ['#SBATCH', []]
+  ])('outside a project %j refuses what it did before F39', (text, named) => {
+    expect(hpcScriptOptionsRefused(`#!/bin/bash\n${text}\n./align.sh\n`, ONE)).toEqual(named)
+  })
+
+  // Slurm takes the option in these lines, and to whoever wrote it the line is a note: it refuses nothing, and is said.
+  test.each<[string, 'read' | undefined]>([
+    ['#SBATCHES are fun', undefined],
+    ['#SLURM_NOTES', undefined],
+    ['#SBATCH_OFF --gpus=1', 'read'],
+    ['#SBATCH-old --nodes=4', 'read'],
+    ['#SBATCH--array=0-9', 'read'],
+    ['#SLURM-a 0-9', 'read'],
+    ['#SBATCHX --nodes=2', 'read'],
+    ['##SBATCH --gpus=1', undefined],
+    ['./a.sh\n#SBATCH-old --nodes=4', undefined]
+  ])('%j refuses no script of a project either: no blank follows the word', (text, said) => {
+    const script = `#!/bin/bash\n${text}\n./align.sh\n`
+
+    expect(hpcScriptOptionsRefused(script, ONE, { project: true })).toEqual([])
+    expect(hpcScriptOtherLines(script, ONE, { project: true })).toBe(said)
+    expect(hpcScriptOtherLines(script, ONE)).toBe(said)
   })
 
   test.each([

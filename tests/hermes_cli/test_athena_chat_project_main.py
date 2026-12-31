@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from hermes_cli import projects_db as pdb
-from hermes_cli.athena_project_level import level_of, paused, rule_of_chat, runs_small
+from hermes_cli.athena_project_level import level_of, paused, rule_of_chat
 from hermes_constants import get_hermes_home
 from tests.hermes_cli.test_athena_chat_project import _chat, _git, _repo, conn, disk, switch
 from tests.hermes_cli.test_athena_folder_notes import store
@@ -136,16 +136,16 @@ def test_the_lower_of_the_file_and_the_desktops_note_counts(tmp_path, monkeypatc
     assert level_of("p") == level
 
 
-@pytest.mark.parametrize("rules, note, highest, small", [
-    ("small", "small", None, True), ("small", "asks", None, False), ("asks", "small", None, False),
-    ("small", None, None, False), (None, "small", None, False), ("small", "small", "asks", False)])
-def test_small_jobs_are_said_to_start_alone_only_when_both_files_say_so(tmp_path, monkeypatch, rules, note, highest, small):
+@pytest.mark.parametrize("rules, note, highest", [
+    ("small", "small", None), ("small", "asks", None), ("asks", "small", None), ("small", None, None),
+    (None, "small", None), ("small", "small", "asks")])
+def test_a_chat_of_a_project_that_runs_small_jobs_is_at_asks(tmp_path, monkeypatch, rules, note, highest):
+    # Only the user's Start on the plan's page starts one, and the Desktop decides it.
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     if rules:
         _written("project-rules.json", {"v": 1, **({"max": highest} if highest else {}), "projects": {"p": {"level": rules}}})
     if note:
         _written("project-note.json", {"v": 1, "projects": {"p": {"level": note, "name": "Lab"}}, "chats": {}})
-    assert runs_small("p") is small and not runs_small("q")
     assert level_of("p") == "asks"
 
 

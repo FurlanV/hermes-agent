@@ -38,7 +38,7 @@ import {
 } from './slice-store'
 import { hasWays, SliceSubmit } from './slice-submit'
 import { changedWords, SLICE_TEXT, startRefusal } from './slice-words'
-import { NotAsked, SMALL_START_WORDS, type SmallStartShown } from './small-jobs'
+import { NotAsked, SMALL_START_WORDS, type SmallStartShown, useJustShown } from './small-jobs'
 import { $smallStarts, startSmallSlice } from './small-store'
 import { SMALL_TEXT } from './small-words'
 import { itemNow } from './store'
@@ -174,6 +174,8 @@ export function RunBar({ children, running, small }: { children?: ReactNode; run
   const now = sliceAtHand(plan)
   const starts = startable(running)
   const goesOn = now ?? nextSlice(plan)
+  const submits = small?.asks === null && small.slice.id === starts?.id ? small : null
+  const justShown = useJustShown(submits)
 
   return goesOn && !OVER.has(item.status) ? (
     <div className="grid min-w-0 flex-[1_1_20rem] gap-3 @min-[44rem]/ticket:max-w-lg @min-[44rem]/ticket:justify-items-end">
@@ -183,12 +185,12 @@ export function RunBar({ children, running, small }: { children?: ReactNode; run
           {children}
           {starts ? (
             <Button
-              aria-describedby={small ? SMALL_START_WORDS : undefined}
+              aria-describedby={submits ? SMALL_START_WORDS : undefined}
               disabled={busy || paused || plan.blocks.length > 0}
-              onClick={() => void start(plan, starts, small?.slice.id === starts.id ? small.shown : undefined)}
+              onClick={() => (submits && justShown ? undefined : void start(plan, starts, submits?.shown))}
               type="button"
             >
-              {busy ? SLICE_TEXT.starting : SLICE_TEXT.start(starts.position)}
+              {busy ? SLICE_TEXT.starting : submits ? SLICE_TEXT.startSubmits(starts.position) : SLICE_TEXT.start(starts.position)}
             </Button>
           ) : null}
           {now ? <Stop item={item} slice={now} /> : null}

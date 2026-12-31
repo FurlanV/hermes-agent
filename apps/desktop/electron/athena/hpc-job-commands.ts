@@ -6,6 +6,8 @@
 //   root may write: the dry run is one command of main's own, outside the chat's shell. For the job, the chat's shell
 //   only writes its environment down, with Slurm off, and the end of the same command, which is main's, submits it
 //   (hpc-job-environment.ts). Neither runs a program that the agent, or a start file of the account, can choose.
+// - **A job that goes without asking** (F39 slice 17, `own`): no shell of a chat or a ticket takes part. The dry run and
+//   the job are main's own commands, in a folder main gives and in an environment main makes.
 // - **The script main read** (F39 slice 05): where the job leaves a receipt, or Slurm's own programs submit it, `sbatch`
 //   gets the script on its input, the very bytes whose SHA-256 was compared, and not its path. Slurm then calls a job
 //   with no name of its own `sbatch`, so main names it as Slurm would have: by the script's file name.
@@ -15,7 +17,7 @@ import { posix } from 'node:path'
 import type { Client } from 'ssh2'
 
 import { hpcExec, shellQuote } from './hpc-exec'
-import { ENVIRONMENT_FLAG, environmentFile, saveEnvironment, withEnvironment } from './hpc-job-environment'
+import { cleanEnvironment, ENVIRONMENT_FLAG, environmentFile, saveEnvironment, withEnvironment } from './hpc-job-environment'
 import { type HpcJobValues, hpcSbatchFlags } from './hpc-job-types'
 import { hpcReceiptCommand, hpcReceiptFailed, hpcScriptOnce, hpcScriptSame } from './hpc-receipt'
 import { HPC_SHELL_STATE_ROOT } from './hpc-shell-driver'
@@ -59,6 +61,8 @@ export interface HpcJobCommand {
   more?: readonly string[]
   /** Whether the script names the job itself (`hpcScriptNamesJob`). */
   named: boolean
+  /** The folder of a job that goes without asking: the command is whole, and runs in no shell. Default: null. */
+  own?: null | string
   /** What the command prints when the script is another one. */
   other: string
   /** Where its receipt goes (hpc-receipt.ts); null: it leaves none. */
@@ -72,7 +76,7 @@ export interface HpcJobCommand {
 
 /** What the chat's shell runs for a job, and what main's own part does after it (`HpcShellRun`). */
 export function hpcJobCommand(job: HpcJobCommand): { command: string; slurmOff?: boolean; then?: string } {
-  const { key, more: given = [], named, other, receipt, script, sha256, slurm, values } = job
+  const { key, more: given = [], named, other, own = null, receipt, script, sha256, slurm, values } = job
   const words = ['--parsable', `--comment=${hpcJobTag(key, receipt?.token)}`, ...given]
 
   if (!receipt && !slurm) {
@@ -97,8 +101,13 @@ export function hpcJobCommand(job: HpcJobCommand): { command: string; slurmOff?:
     return { command: submit }
   }
 
-  const file = environmentFile()
   const failed = receipt ? hpcReceiptFailed(receipt.token) : ':'
+
+  if (own !== null) {
+    return { command: cleanBash(slurm.environment, cleanEnvironment(slurm, own, submit, failed)) }
+  }
+
+  const file = environmentFile()
 
   return {
     command: saveEnvironment(file),
@@ -107,20 +116,39 @@ export function hpcJobCommand(job: HpcJobCommand): { command: string; slurmOff?:
   }
 }
 
+/** Run the whole command of a job that goes without asking. It answers in the words of a shell (`HpcShellOutcome`). */
+export async function runHpcOwnJob(
+  client: Client,
+  command: string,
+  timeoutMs: number
+): Promise<{ exitCode: number; output: string; status: 'done' } | { status: 'connection_lost' | 'cut_off' | 'running' }> {
+  const answer = await hpcExec(client, command, { timeoutMs }).catch(() => null)
+
+  return !answer
+    ? { status: 'connection_lost' }
+    : answer.code !== null
+      ? { exitCode: answer.code, output: answer.stdout, status: 'done' }
+      // Its channel is closed, and the command goes on: it does not mind the hang-up.
+      : { status: answer.timedOut ? 'running' : 'cut_off' }
+}
+
 /** How the dry run went. `slow`: it did not answer in time, or was cut: it says nothing. */
 export type HpcJobTest = { code: number; output: string } | 'connection_lost' | 'slow' | 'start_folder_missing'
 
-/** `sbatch --test-only`, by main itself. `folder`: where the chat's first command starts, which must be there. */
+/**
+ * `sbatch --test-only`, by main itself. `folder`: where the chat's first command starts, which must be there. `own`: it is
+ * the folder of a job that goes without asking.
+ */
 export async function testHpcJob(
   client: Client,
   { programs, environment }: HpcSlurm,
-  job: { folder: string; key: string; more?: readonly string[]; script: string; values: HpcJobValues },
+  job: { folder: string; key: string; own?: boolean; more?: readonly string[]; script: string; values: HpcJobValues },
   timeoutMs: number
 ): Promise<HpcJobTest> {
   const missing = `__ATHENA_NO_FOLDER_${job.key}__`
 
   const script = [
-    `[ -r "$HOME/${HPC_SHELL_STATE_ROOT}/${job.key}/state" ] || cd -- ${shellQuote(job.folder)} 2>/dev/null || { echo ${missing}; exit 1; }`,
+    `${job.own ? '' : `[ -r "$HOME/${HPC_SHELL_STATE_ROOT}/${job.key}/state" ] || `}cd -- ${shellQuote(job.folder)} 2>/dev/null || { echo ${missing}; exit 1; }`,
     `exec ${sbatchWords(job.values, job.script, ['--test-only', ...(job.more ?? [])], programs.sbatch!)} 2>&1`
   ].join('\n')
 

@@ -1,7 +1,7 @@
 // Athena's Project section (F39 slice 17): the channels of the jobs Athena starts without asking (project-small-jobs.ts).
-// They are row F39d's, and need F39, F39c and F19 with it: not registered while the row is off, and each call asks the rows
-// again and must come from the main frame of one of the app's own windows. No socket has an operation for any of them: an
-// agent cannot allow a script, and cannot start a slice.
+// They are row F39d's, and need F39, F39c and F19 with it. They are always registered: each call asks the rows and is refused
+// while one is off, and must come from the main frame of one of the app's own windows. No socket has an operation for any of
+// them: an agent cannot start a slice.
 
 import type { BrowserWindow, IpcMain } from 'electron'
 
@@ -41,7 +41,6 @@ export function installAthenaSmallJobs(options: InstallSmallJobsOptions): (notic
       })
     )
 
-  handle(SMALL_JOB_CHANNELS.allow, payload => small.allow(payload))
   handle(SMALL_JOB_CHANNELS.list, payload => small.list(payload))
   handle(SMALL_JOB_CHANNELS.run, payload => run(payload))
 

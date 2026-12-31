@@ -23,7 +23,6 @@ import { slurmName } from './hpc-cluster-types'
 import type { HpcClusterTiers } from './hpc-tier-types'
 import type { ChatShown } from './project-rule-types'
 import type { SliceOver, SliceShown } from './project-slice-types'
-import type { SmallJobWhy } from './project-small-job-types'
 
 export const HPC_JOB_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can submit a job. */
@@ -132,11 +131,6 @@ export interface HpcJobRequest extends ChatShown {
   earlier?: string
   /** What becomes of lines in its script that Athena does not check (F39 slice 17). Absent: it has none. */
   otherLines?: HpcOtherLines
-  /**
-   * Why this job of a slice is asked for (F39 slice 17), in a project where Athena starts small jobs without asking. The
-   * dialog says it.
-   */
-  asksWhy?: SmallJobWhy
   /** There is a project (F39 slice 05): the dialog opens each time in every chat, and has no "Do not ask again". */
   alwaysAsk?: true
   /** Made by main for this request; an answer names it. */
@@ -604,11 +598,13 @@ export function hpcWorkflowTotalsText(values: HpcJobValues, maxJobs: number): st
 // does; it also takes a long option's abbreviation, which is refused here: only full names are known.
 //
 // Slurm takes more lines than those written `#SBATCH --option` (F39 slice 17; Slurm's src/sbatch/opt.c and xlate.c).
-// `#SLURM` is the same word, no blank is needed after either, a comment with a blank before it does not end them, and a
-// backslash can make another word of what follows it. **For a job of a project** all of that is read (`project`), and a
-// word with a backslash is refused. `#PBS` and `#BSUB` lines are options of other schedulers that Slurm translates, also
-// those behind the first commands: `sbatch` is told not to (`HPC_OWN_LINES_ONLY`). For any other job the lines are read
-// as before F39, since old scripts have such lines; the dialog says so (`hpcScriptOtherLines`).
+// `#SLURM` is the same word, a comment with a blank before it does not end them, and a backslash can make another word of
+// what follows it. **For a job of a project** all of that is read (`project`), and a word with a backslash is refused.
+// Slurm needs no blank after the word either: `#SBATCH-old --nodes=4` is an option to it, and a note to whoever wrote it.
+// Such a line refuses nothing, and the dialog says that Slurm reads it (`hpcScriptJoined`). `#PBS` and `#BSUB` lines are
+// options of other schedulers that Slurm translates, also those behind the first commands: `sbatch` is told not to
+// (`HPC_OWN_LINES_ONLY`). For any other job the lines are read as before F39, since old scripts have such lines; the
+// dialog says so (`hpcScriptOtherLines`).
 //
 // Local scratch (F23 slice 04) is a resource too: `--tmp` is not on the list, and with row F23 on a `--gres` that asks
 // for the cluster's `localhd` is refused even when main sends GPUs, so the agent moves it into the `scratch` field.
@@ -732,13 +728,17 @@ function headLines(script: string, project: boolean): string[] {
 /** The words of each `#SBATCH` line of a script; in a `project`, of each line that Slurm reads as its own options. */
 export const hpcScriptDirectives = (script: string, project = false): string[][] =>
   headLines(script, project).flatMap(line => {
-    const directive = (project ? /^#(?:SBATCH|SLURM)(.*)$/s : /^#SBATCH(?:\s+(.*))?$/).exec(line)
+    const directive = (project ? /^#(?:SBATCH|SLURM)(?:\s(.*))?$/s : /^#SBATCH(?:\s+(.*))?$/).exec(line)
 
     return directive ? [sbatchWords(directive[1] ?? '', project)] : []
   })
 
 /** Whether a script has lines for other schedulers, which Slurm translates wherever they stand. */
 export const hpcScriptForeign = (script: string): boolean => /^#(?:PBS|BSUB)/m.test(script)
+
+/** Whether a script has an option that Slurm reads in a line that no reader takes for one: no blank follows its word. */
+export const hpcScriptJoined = (script: string): boolean =>
+  headLines(script, true).some(line => /^#(?:SBATCH|SLURM)\S/.test(line) && /(?:^#(?:SBATCH|SLURM)|\s)-/.test(line))
 
 /** Whether a script names its job. */
 export const hpcScriptNamesJob = (script: string): boolean =>
@@ -823,6 +823,10 @@ export function hpcScriptOtherLines(
   values: HpcJobValues,
   rules: { project?: boolean; scratch?: boolean } = {}
 ): HpcOtherLines | undefined {
+  if (hpcScriptJoined(script)) {
+    return 'read'
+  }
+
   if (hpcScriptForeign(script)) {
     return rules.project ? 'ignored' : 'read'
   }

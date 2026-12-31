@@ -1,13 +1,14 @@
 // Athena HPC cluster (F19 slice 27, F39): what a submission takes and answers, between hpc-jobs.ts, which makes it, the
 // agent, a ticket's Submit and main's record of the runs (project-runs.ts). When each one is answered is in hpc-jobs.ts.
 
+import type { HpcSessionValues } from './hpc-agent-session-types'
 import type { HpcJobValues } from './hpc-job-types'
 import type { HpcKeptJob } from './hpc-kept-jobs'
 import type { HpcStatusWord } from './hpc-status'
 import type { ProjectRecordProblem } from './project-run-types'
 import type { SliceOver } from './project-slice-types'
 import type { SliceWork } from './project-slices'
-import type { SmallJobsLeft, SmallJobWhy } from './project-small-job-types'
+import type { SmallJobWhy } from './project-small-job-types'
 import type { SmallJobAsk } from './project-small-jobs'
 
 /** A job's values on the socket: as the dialog shows them. */
@@ -36,8 +37,6 @@ export type HpcSubmitResult =
       job_id: string
       script: string
       status: 'submitted'
-      /** What may still start without asking, when this one did in a project at "Runs small jobs" (F39 slice 17). */
-      small?: SmallJobsLeft
       totals: string
       values: HpcWireJob
       /** Whether this chat is told when the job ends (slice 31). */
@@ -103,8 +102,8 @@ export type HpcSubmitResult =
   | { exit_code: null | number; output: string; status: 'workflow_ended' }
 
 /**
- * A job that would have gone without asking was not sent (F39 slice 17): the user has to be asked after all. Main opens
- * the dialog, or the window shows the ticket's form; no agent is told this.
+ * A job that would have gone without asking was not sent (F39 slice 17): the user has to be asked after all, and the
+ * window shows the ticket's form. No agent is told this.
  */
 export interface HpcAsksFirst {
   status: 'asks_first'
@@ -182,7 +181,7 @@ export interface HpcTicketRun {
   token: string
 }
 
-/** The user's Submit on a ticket. Its session is open under `key` (`HpcAgentSessions.openForTicket`). */
+/** The user's Submit on a ticket. Its session is open under `key` (`HpcAgentSessions.openForTicket`), but for a small job. */
 export interface HpcTicketSubmit {
   key: string
   run: HpcTicketRun
@@ -191,10 +190,11 @@ export interface HpcTicketSubmit {
   /** The SHA-256 the script must have; null when it is not known; empty: whatever it is, the user confirms it first. */
   scriptSha256: null | string
   /**
-   * The user started this slice, and was not asked about its job (F39 slice 17): it goes only if it is a small one.
-   * `accepted`: whether the session it runs in was accepted in this run of the app, asked again as it is sent.
+   * The user started this slice, and was not asked about its job (F39 slice 17): it goes only if it is a small one, and
+   * in `folder`, with no shell. `session`: the one its values and its folders are of. `accepted`: whether that is still
+   * accepted for small jobs in this run of the app, asked again as it is sent.
    */
-  small?: Pick<SmallJobAsk, 'accepted' | 'session' | 'slice'>
+  small?: { folder: string; session: HpcSessionValues } & Pick<SmallJobAsk, 'accepted' | 'slice' | 'start'>
   /** As `ticketValues` answered them. */
   values: HpcJobValues
 }

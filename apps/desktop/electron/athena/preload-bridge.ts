@@ -99,7 +99,6 @@ const PROJECT_SLICE_APPROVE = 'athena:projects:slice-approve'
 const PROJECT_SLICE_SCRIPT = 'athena:projects:slice-script'
 const PROJECT_SLICE_RESULT = 'athena:projects:slice-result'
 // Mirrors SMALL_JOB_CHANNELS in project-small-job-types.ts (F39 slice 17: small jobs without asking).
-const PROJECT_SMALL_ALLOW = 'athena:projects:small-allow'
 const PROJECT_SMALL_JOBS = 'athena:projects:small-jobs'
 const PROJECT_SMALL_RAN = 'athena:projects:small-ran'
 const PROJECT_SMALL_RUN = 'athena:projects:small-run'
@@ -484,17 +483,12 @@ export function exposeAthenaBridge(): void {
         ipcRenderer.invoke(PROJECT_SLICE_RESULT, { name: String(ask?.name), token: String(ask?.token) }),
       pause: (choice: { paused: boolean; project: string }) =>
         ipcRenderer.invoke(PROJECT_PAUSE, { paused: choice?.paused === true, project: String(choice?.project) }),
-      // Slice 17: the scripts the user saw and allows, a slice's job when it is a small one, and what ran without asking.
-      allowSmallJobs: (ask: { item: string; project: string; scripts: Record<string, string> }) =>
-        ipcRenderer.invoke(PROJECT_SMALL_ALLOW, {
-          item: String(ask?.item),
-          project: String(ask?.project),
-          scripts: Object.fromEntries(Object.entries(ask?.scripts ?? {}).map(([slice, sha256]) => [slice, String(sha256)]))
-        }),
-      runSmallJob: (start: { item: string; project: string; slice: string }) =>
+      // Slice 17: a slice's job when it is a small one, with the script the user saw, and what ran without asking.
+      runSmallJob: (start: { item: string; project: string; sha256: string; slice: string }) =>
         ipcRenderer.invoke(PROJECT_SMALL_RUN, {
           item: String(start?.item),
           project: String(start?.project),
+          sha256: String(start?.sha256),
           slice: String(start?.slice)
         }),
       smallJobs: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_SMALL_JOBS, { project: String(ask?.project) }),

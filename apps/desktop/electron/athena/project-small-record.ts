@@ -1,10 +1,9 @@
-// Athena's Project section (F39 slice 17): main's record of the small jobs it started without asking, and of the scripts the
-// user allowed for them.
+// Athena's Project section (F39 slice 17): main's record of the small jobs it started without asking, and of how each ended.
 //
 // - **The file** is `$HERMES_HOME/athena/project-small-jobs.json`, readable by the user only, written whole, flushed to
 //   disk and renamed into place:
 //
-//     { "v": 1, "allowed": [SmallAllowed], "ran": [SmallRan], "sig": 64 hex }
+//     { "v": 1, "from": milliseconds, "ran": [SmallRan], "sig": 64 hex }
 //
 //   Only main writes it. It is signed with the key of main's note (project-note.ts), so a change by a program that runs
 //   as the user is seen. It is made when the user first chooses "Runs small jobs". Where the system has no secret store
@@ -12,10 +11,13 @@
 // - **Main reads it once**, and goes by what it holds from then on. A file that is gone, cannot be read or has another
 //   signature is no record: every job is asked for until the user chooses the level again (`renew`).
 // - **A write that fails changes nothing**, in memory neither: what it was for does not happen.
-// - `project-runs.json` has these jobs too, with `asked: false`. Both are counted (project-small-jobs.ts).
+// - **It holds no permission.** What a Start allows is in memory only (project-small-jobs.ts), so an old file that is put
+//   back starts nothing.
+// - `project-runs.json` has these jobs too, with `asked: false`, and is not signed. Both are counted: a job runs until this
+//   file says that it ended, whatever that one says.
 
 import { timingSafeEqual } from 'node:crypto'
-import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 /** In `$HERMES_HOME/athena`. */
@@ -26,30 +28,25 @@ const VERSION = 1
 /** How long a job is kept in it after it started: longer than the day that is counted. */
 const KEPT_MS = 7 * 86_400_000
 
-/** The most scripts that are allowed at a time: the newest. */
-const MAX_ALLOWED = 500
-
 const TEXT = /^[A-Za-z0-9_.:-]{1,128}$/
-const SHA256 = /^[0-9a-f]{64}$/
 
-/** A script the user allowed for one job of one slice. The job takes it away. */
-export interface SmallAllowed {
-  plan: string
-  project: string
-  sha256: string
-  slice: string
-}
-
-/** A job that was started without asking. `at`: by the clock of this computer. */
+/** A job that was started without asking. The times are by the clock of this computer, in milliseconds. */
 export interface SmallRan {
   at: number
+  /** How it ended, as main's own look at Slurm saw it: Slurm's word, empty when Slurm does not know the job any more. */
+  end: null | { at: number; state: string }
+  /** Slurm's id; null until the cluster said it. */
+  job: null | string
+  /** How long it may run. */
+  minutes: number
   project: string
   slice: string
   token: string
 }
 
 export interface SmallRecord {
-  allowed: readonly SmallAllowed[]
+  /** No job starts without asking before this time: a record was lost, and nobody can say what ran before. 0: any time. */
+  from: number
   ran: readonly SmallRan[]
 }
 
@@ -58,23 +55,34 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isText = (value: unknown): value is string => typeof value === 'string' && TEXT.test(value)
 
-const allowedOf = (value: unknown): null | SmallAllowed =>
-  isRecord(value) && isText(value.plan) && isText(value.project) && isText(value.slice) && typeof value.sha256 === 'string' && SHA256.test(value.sha256)
-    ? { plan: value.plan, project: value.project, sha256: value.sha256, slice: value.slice }
-    : null
+const isTime = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0
+
+const isEnd = (value: unknown): value is SmallRan['end'] =>
+  value === null || (isRecord(value) && isTime(value.at) && typeof value.state === 'string' && value.state.length <= 128)
+
+const isJob = (value: unknown): value is null | string => value === null || isText(value)
 
 const ranOf = (value: unknown): null | SmallRan =>
-  isRecord(value) && Number.isSafeInteger(value.at) && isText(value.project) && isText(value.slice) && isText(value.token)
-    ? { at: value.at as number, project: value.project, slice: value.slice, token: value.token }
+  isRecord(value) && isTime(value.at) && isTime(value.minutes) && isEnd(value.end) && isJob(value.job) &&
+  isText(value.project) && isText(value.slice) && isText(value.token)
+    ? {
+        at: value.at,
+        end: value.end && { at: value.end.at, state: value.end.state },
+        job: value.job,
+        minutes: value.minutes,
+        project: value.project,
+        slice: value.slice,
+        token: value.token
+      }
     : null
 
 /** What is signed. The first word keeps it apart from the note, which has the same key. */
-const signed = ({ allowed, ran }: SmallRecord): string =>
+const signed = ({ from, ran }: SmallRecord): string =>
   JSON.stringify([
     'small-jobs',
     VERSION,
-    allowed.map(({ plan, project, sha256, slice }) => [plan, project, sha256, slice]),
-    ran.map(({ at, project, slice, token }) => [at, project, slice, token])
+    from,
+    ran.map(({ at, end, job, minutes, project, slice, token }) => [at, end && [end.at, end.state], job, minutes, project, slice, token])
   ])
 
 /** The signature of a text; null while there is no key, or it cannot be read (`ProjectNote.sign`). */
@@ -119,12 +127,14 @@ export class SmallJobRecord {
     return found === 'later' ? null : found
   }
 
+  /** Whether there is a file, whatever it says. */
+  isThere(): boolean {
+    return existsSync(path.join(this.athenaDir, SMALL_JOBS_FILE))
+  }
+
   /** Write it down. Answers whether it is on disk; when it is not, all stays as it was. Never throws. */
   keep(next: SmallRecord, now: number): boolean {
-    const record: SmallRecord = {
-      allowed: next.allowed.slice(-MAX_ALLOWED),
-      ran: next.ran.filter(({ at }) => at > now - KEPT_MS)
-    }
+    const record: SmallRecord = { from: next.from, ran: next.ran.filter(({ at }) => at > now - KEPT_MS) }
 
     try {
       this.write(record)
@@ -142,18 +152,17 @@ export class SmallJobRecord {
     try {
       const data: unknown = JSON.parse(readFileSync(path.join(this.athenaDir, SMALL_JOBS_FILE), 'utf8'))
 
-      if (!isRecord(data) || data.v !== VERSION || !Array.isArray(data.allowed) || !Array.isArray(data.ran)) {
+      if (!isRecord(data) || data.v !== VERSION || !isTime(data.from) || !Array.isArray(data.ran)) {
         return null
       }
 
-      const allowed = data.allowed.map(allowedOf)
       const ran = data.ran.map(ranOf)
 
-      if (allowed.includes(null) || ran.includes(null)) {
+      if (ran.includes(null)) {
         return null
       }
 
-      const record = { allowed: allowed as SmallAllowed[], ran: ran as SmallRan[] }
+      const record = { from: data.from, ran: ran as SmallRan[] }
       const own = this.sign(signed(record))
 
       return own === null ? 'later' : typeof data.sig === 'string' && same(data.sig, own) ? record : null

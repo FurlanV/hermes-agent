@@ -171,7 +171,7 @@ describe('the feature registry', () => {
       title: 'The Project section: small jobs run without asking'
     })
 
-    for (const entry of ['ipc:athena:projects:small-run', 'ipc:athena:projects:small-allow']) {
+    for (const entry of ['ipc:athena:projects:small-run', 'ipc:athena:projects:small-jobs']) {
       expect(rowsForEntry(entry)).toEqual(['F39d'])
       expect(featureEntryFilter({ features: { F39: 'on', F39c: 'on' } })(entry)).toBe(false)
       expect(featureEntryFilter({ features: { F39: 'on', F39c: 'on', F39d: 'on' } })(entry)).toBe(true)

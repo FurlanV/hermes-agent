@@ -12,6 +12,8 @@ export const SLICE_TEXT = {
   /** Also in the job dialog of a project's chat. */
   linesIgnored:
     'Slurm will not read the #PBS and #BSUB lines of this script, so the numbers here are the ones that count.',
+  linesRead:
+    'Slurm also reads options right behind #SBATCH or #SLURM, with no space between them, and Athena does not check those. The job may get more than the numbers here.',
   above: 'Submit with more than the plan',
   asIs: 'The script you approved with the plan. It did not change since.',
   asPlanned: 'The script of this plan. You approve it with the plan.',
@@ -57,6 +59,8 @@ export const SLICE_TEXT = {
   script: 'The script',
   start: (position: number) => `Start with slice ${position}`,
   starting: 'Starting…',
+  /** Where no form comes after it (slice 17). */
+  startSubmits: (position: number) => `Start with slice ${position} and submit its job`,
   stop: 'Stop',
   stopConfirm: 'Stop and cancel the job',
   stopJob: 'Its job is cancelled. What it wrote so far stays where it is. The slices before it stay done.',

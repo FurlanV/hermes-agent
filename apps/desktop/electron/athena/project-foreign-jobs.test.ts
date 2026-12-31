@@ -131,12 +131,16 @@ describe.skipIf(!posix)('the jobs in the queue', () => {
     at.project('p_old', 'Old', [], true)
     at.onHpc('p_old', folder(h, 'old'))
 
-    // Athena's: the tag of now, the old one, one kept with no comment, and an array with the tag.
+    // Athena's, with the tag of now, with the old one, with no comment, and an array.
     byHand(h, '2001', h.project, { comment: 'athena:0123456789ab:0123456789abcdef' })
     byHand(h, '2002', h.project, { comment: 'athena:0123456789ab' })
     byHand(h, '2003', h.project)
-    kept(h, '2003', { ended: undefined })
     byHand(h, '2004', h.project, { comment: 'athena:0123456789ab', ids: ['2004_1', '2004_[2-4]'] })
+
+    for (const id of ['2001', '2002', '2003', '2004']) {
+      kept(h, id, { ended: undefined })
+    }
+
     // Not started from here: below the folder, by a link, an array, and one with a name and a folder of odd characters.
     const odd = folder(h, "more/it's $(touch x) \u001f é")
 
@@ -225,7 +229,7 @@ describe.skipIf(!posix)('the jobs in the queue', () => {
 })
 
 describe.skipIf(!posix)('a job Athena submitted', () => {
-  test('is not asked about: of a chat, with main`s record lost, and with the tag of before', async () => {
+  test('is not asked about; and is, once main`s records of it are lost: its tag is only a comment', async () => {
     const { h } = await withProject()
     const app = await open(h)
 
@@ -236,9 +240,8 @@ describe.skipIf(!posix)('a job Athena submitted', () => {
 
     byHand(h, '2001', h.project)
     await until(() => expect(ids(app)).toEqual(['2001']))
-    // Both of main's lists are gone, and the tag is all there is.
+    // One of main's lists is enough.
     rmSync(path.join(app.athenaDir, PROJECT_RUNS_FILE))
-    rmSync(path.join(app.athenaDir, 'hpc-jobs.json'))
 
     const next = await again(h, app)
 
@@ -247,12 +250,33 @@ describe.skipIf(!posix)('a job Athena submitted', () => {
     // With the row off its tag has no token.
     next.rows({ F39: 'off' })
     await next.chat('chat-1')
-    await next.chatJob('chat-1', file)
-    rmSync(path.join(next.athenaDir, 'hpc-jobs.json'))
+
+    const before = await next.chatJob('chat-1', file)
+
     next.rows({ F39: 'on' })
     await looks(h)
     expect(ids(next)).toEqual(['2001'])
-    expect(own).not.toBe('2001')
+    // Both are gone, and the tag is all there is.
+    rmSync(path.join(next.athenaDir, 'hpc-jobs.json'))
+    rmSync(path.join(next.athenaDir, PROJECT_RUNS_FILE), { force: true })
+    await until(() => expect(ids(next)).toEqual([own, before, '2001'].sort()))
+  })
+
+  test('is known by the tag of its run only while main looks for the job of that run', async () => {
+    const { h } = await withProject()
+    const app = await open(h, { runTimings: { freshMs: 0, soonMs: 100 } })
+
+    await app.chat('chat-1')
+
+    await app.chatJob('chat-1', script(h))
+
+    const [comment] = /athena:\w+:[0-9a-f]{16}/.exec(readFileSync(queueFile(h), 'utf8'))!
+
+    // What a script that submits more jobs can write: any word, a run nobody knows, and the tag of its own job.
+    byHand(h, '2001', h.project, { comment: 'athena:x' })
+    byHand(h, '2002', h.project, { comment: comment.replace(/[0-9a-f]{16}$/, '0123456789abcdef') })
+    byHand(h, '2003', h.project, { comment })
+    await until(() => expect(ids(app)).toEqual(['2001', '2002', '2003']))
   })
 
   test('is not asked about before its run is settled, also when Slurm does not show its tag', async () => {

@@ -7,10 +7,11 @@
 // - **Whose jobs.** Only the signed-in user's: the read drops every other line (hpc-queue.ts).
 // - **Which project.** The one with the longest folder that holds the job's, with the links of both followed. Where the
 //   cluster cannot follow them, the paths are compared as they are written.
-// - **A job Athena submitted is never asked about**: one with Athena's tag in its comment, the old one or the new one
-//   (hpc-jobs.ts `hpcJobTag`); one main keeps, or has a run of; one in the folder of a run whose submission is not
-//   settled yet; and one that a workflow run may have submitted, which gets no tag: it was submitted while the approved
-//   command ran, in its folder or its project.
+// - **A job Athena submitted is never asked about**: one main keeps, or has a run of; one in the folder of a run whose
+//   submission is not settled yet; one with the tag (hpc-jobs.ts `hpcJobTag`) of a run whose job main still looks for; and
+//   one that a workflow run may have submitted, which gets no tag: it was submitted while the approved command ran, in its
+//   folder or its project. A tag that main does not know is a comment like any other: whoever submits a job writes it. So a
+//   job of Athena on another computer is asked about, and one of here after main's records were lost.
 // - **Once.** A job is written down when it is first seen, an array as one, and is known by its id from then on, also
 //   after a restart. The answer "I started it" is the plugin's to keep. The cancel is main's own.
 // - **The file** is `$HERMES_HOME/athena/project-foreign-jobs.json`, readable by the user only, written whole and renamed
@@ -54,8 +55,8 @@ const SLACK_MS = 120_000
 /** For how long a run that nobody can settle keeps the jobs of its folder from being asked about. */
 const UNSETTLED_MS = DAY_MS
 
-/** Athena's tag in a job's comment, with the token of a run and without. */
-const TAG = 'athena:'
+/** Athena's tag in a job's comment (`hpcJobTag`), with the token of the job's run. */
+const TAG = /^athena:[^:\s]+:([0-9a-f]{16})$/
 
 const TOKEN = /^[0-9a-f]{16}$/
 
@@ -172,7 +173,7 @@ export interface ForeignJobsOptions {
   /** The command that runs in a chat's shell now (hpc-shell.ts). */
   running: (key: string) => null | { startedAt: number }
   /** The jobs that are Athena's own, by their ids, and the runs whose submission is not settled (project-runs.ts). */
-  runs: { knownJobs: () => ReadonlySet<string>; unsettledRuns: () => readonly Pick<ProjectRun, 'folder' | 'intendedAt'>[] }
+  runs: { knownJobs: () => ReadonlySet<string>; soughtTokens: () => ReadonlySet<string>; unsettledRuns: () => readonly Pick<ProjectRun, 'folder' | 'intendedAt'>[] }
 }
 
 export class ForeignJobs {
@@ -355,6 +356,7 @@ export class ForeignJobs {
     const projects = projectHpcFolders(path.dirname(this.options.athenaDir))
     const athenas = this.options.runs.knownJobs()
     const unsettled = this.options.runs.unsettledRuns()
+    const sought = this.options.runs.soughtTokens()
     const inside = (folder: string, job: string) => folderHolds(folder, job, read.resolved)
     const where = (folder: string) => read.resolved?.get(folder) ?? folder
 
@@ -373,7 +375,8 @@ export class ForeignJobs {
       const project = folder === '' ? undefined : projectOf(folder)
 
       const isAthenas =
-        lines.some(line => line.comment.startsWith(TAG)) ||
+        // Whoever submits a job writes its comment: a tag says something only while main looks for the job of its run.
+        lines.some(line => sought.has(TAG.exec(line.comment)?.[1] ?? '')) ||
         athenas.has(job.jobId) ||
         unsettled.some(
           run =>

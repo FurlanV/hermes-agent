@@ -1,6 +1,6 @@
 /**
  * Test fixture for F39 slice 17: the small jobs beside `fakeSlices`. The stand-in of main lets a job go when the window
- * said that the user saw its script, unless `asks` says why not. What main really lets go is tested in
+ * names the script that is on the HPC, unless `asks` says why not. What main really lets go is tested in
  * electron/athena/project-small-jobs.test.ts and project-small-jobs-main.test.ts.
  */
 
@@ -51,22 +51,16 @@ export interface FakeSmall {
 /** Main has the small jobs, and the project is at "Runs small jobs". */
 export function fakeSmall(fake: FakeAthena): FakeSmall {
   const listeners = new Set<(notice: SmallJobNotice) => void>()
-  let seen: Readonly<Record<string, string>> = {}
 
   const small: FakeSmall = {
     api: {
-      allowSmallJobs: vi.fn(async ({ scripts }) => {
-        seen = scripts
-
-        return { allowed: Object.keys(scripts), status: 'ok' as const }
-      }),
       onSmallJob: vi.fn(listener => {
         listeners.add(listener)
 
         return () => void listeners.delete(listener)
       }),
-      runSmallJob: vi.fn(async ({ item, project, slice }) => {
-        const why = small.asks ?? (Object.hasOwn(seen, slice) ? null : ('not_allowed' as const))
+      runSmallJob: vi.fn(async ({ item, project, sha256, slice }) => {
+        const why = small.asks ?? (fake.script.status === 'ok' && fake.script.sha256 === sha256 ? null : ('script' as const))
 
         if (why) {
           return { status: 'asks' as const, why }
@@ -84,7 +78,7 @@ export function fakeSmall(fake: FakeAthena): FakeSmall {
     },
     asks: null,
     ran: (notice = noticeOf()) => listeners.forEach(listener => listener(notice)),
-    view: { allowed: [], jobs: [], left: { now: 2, today: 20 }, limits: SMALL_JOB_LIMITS, status: 'ok' }
+    view: { jobs: [], left: { now: 2, today: 20 }, limits: SMALL_JOB_LIMITS, status: 'ok' }
   }
 
   fake.level = { level: 'small', off: {} }

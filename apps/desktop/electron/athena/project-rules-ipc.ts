@@ -16,12 +16,14 @@ export interface InstallProjectRulesOptions {
   allWindows: () => readonly Pick<BrowserWindow, 'isDestroyed' | 'webContents'>[]
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
   ipcMain: Pick<IpcMain, 'handle'>
-  /** The user chose "Runs small jobs" (F39 slice 17). */
-  onSmall?: () => void
+  /** The user changed the level of a project, or paused it or let it go on (F39 slice 17). */
+  onChosen?: () => void
+  /** The user chose "Runs small jobs" (F39 slice 17). `before`: a project was at it before now. */
+  onSmall?: (before: boolean) => void
   rules: ProjectRules
 }
 
-export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, onSmall, rules }: InstallProjectRulesOptions): {
+export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, onChosen, onSmall, rules }: InstallProjectRulesOptions): {
   close: () => void
   /** The level of a project changed: the windows ask again. */
   tell: () => void
@@ -45,11 +47,14 @@ export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, o
   ipcMain.handle(
     PROJECT_RULE_CHANNELS.set,
     guarded(PROJECT_RULE_CHANNELS.set, payload => {
+      const before = rules.hadSmall()
       const answer = rules.set(payload)
 
       if (answer.status === 'ok') {
+        onChosen?.()
+
         if (answer.level === 'small') {
-          onSmall?.()
+          onSmall?.(before)
         }
 
         tell()
@@ -67,6 +72,7 @@ export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, o
       const answer = rules.pause(payload)
 
       if (answer.status === 'ok') {
+        onChosen?.()
         tell()
       }
 

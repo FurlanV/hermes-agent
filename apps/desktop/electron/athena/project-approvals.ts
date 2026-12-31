@@ -20,7 +20,7 @@
 //   In a version that was approved before, only one whose script main showed in this run of the app: so nothing that was
 //   changed since counts as approved without having been seen.
 //
-// The scripts that may run without a dialog (project-small-jobs.ts) are another thing, for one job each, and not in here.
+// The Start that lets one small job go without a dialog (project-small-jobs.ts) is another thing, and is written nowhere.
 
 import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'

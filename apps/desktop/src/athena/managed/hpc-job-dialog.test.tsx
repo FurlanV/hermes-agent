@@ -17,7 +17,6 @@ import {
 } from '../../../electron/athena/hpc-job-types'
 import type { HpcClusterTiers } from '../../../electron/athena/hpc-tier-types'
 import { SLICE_TEXT } from '../projects/slice-words'
-import { SMALL_WHY } from '../projects/small-words'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { $hpcJobRequests } from './hpc-job'
@@ -611,21 +610,6 @@ test('the job of a slice of a plan says which, the most it may use and what the 
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: HPC_JOB_DIALOG.submitAbove })))
   expect(main.answers.at(-1)).toMatchObject({ action: 'submit', overPlan: true })
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-})
-
-// F39 slice 17: the project runs small jobs without asking, and this one is asked for.
-test('the dialog says why Athena asks for the job of a slice, as part of its description; nothing for any other job', async () => {
-  const main = fakeMain([{ ...request('1'), asksWhy: 'at_once' }])
-
-  open(main)
-  await shown()
-
-  const note = screen.getByTestId('athena-hpc-job-asks')
-
-  expect(note.textContent).toBe(SMALL_WHY.at_once)
-  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.contains(note)).toBe(true)
-  act(() => main.push([request('2')]))
-  await waitFor(() => expect(screen.queryByTestId('athena-hpc-job-asks')).toBeNull())
 })
 
 test('the dialog of any other job shows no slice and no script text', async () => {

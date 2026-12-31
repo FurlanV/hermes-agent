@@ -103,6 +103,19 @@ describe.skipIf(!posix)('a script with lines that Athena does not check', () => 
     expect(calls().match(/--ignore-pbs/g)).toHaveLength(2)
   }, 60_000)
 
+  test('in a project a note that begins like a line of Slurm goes, and the dialog says when Slurm reads it', async () => {
+    const on = await main(h)
+
+    for (const [text, said] of [['#SBATCHES are fun', undefined], ['#SBATCH-old --nodes=4', 'read']] as const) {
+      script(h, 'job.sh', `#!/bin/bash\n${text}\n./align.sh\n`)
+
+      const { answer, shown } = await submitted(on, 'inside')
+
+      expect(shown.otherLines).toBe(said)
+      expect(answer).toMatchObject({ job_id: expect.any(String) })
+    }
+  }, 60_000)
+
   test('what the dialog said of a project`s job holds when the row goes off while it is open', async () => {
     const on = await main(h)
 

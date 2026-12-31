@@ -14,6 +14,9 @@
 //   of main's scripts that way once the programs are known on the connection.
 // - **None is found** (`not_found`): the site has them elsewhere, or in folders others may write to. Main then submits
 //   nothing in a project, and says so. Outside projects it goes on as before.
+// - **What `sbatch` adds by itself** (`addsNoOptions`, F39 slice 17): a cluster can have plugins of Slurm's that change what
+//   `sbatch` is asked for (`CliFilterPlugins`). Before a job that goes without asking, and for no other, main asks Slurm's
+//   own `scontrol` for them, once for each connection.
 // - Only while row F39 is on. With it off nothing is asked, and every script runs as it did.
 // - The login shell of the account runs each command line, and may read a start file of the account's before it
 //   (`~/.bashrc`). What such a file puts on the PATH or defines does not reach these programs; one that takes the whole
@@ -35,6 +38,8 @@ export type HpcSlurmProgram = (typeof PROGRAMS)[number]
 export interface HpcSlurm {
   /** What `/etc/profile` sets of the few variables main's own commands get. */
   environment: Readonly<Record<string, string>>
+  /** The start file of the system itself. */
+  profile: string
   /** Each program's full path; null for one that was not found, or that others may change. */
   programs: Readonly<Record<HpcSlurmProgram, null | string>>
 }
@@ -207,7 +212,7 @@ async function find(client: Client, trust: HpcSlurmTrust, site: HpcSlurmSite): P
   const { environment } = found
   const programs = found.programs as HpcSlurm['programs']
 
-  return NEEDED.every(name => programs[name] !== null) ? { environment, programs } : 'not_found'
+  return NEEDED.every(name => programs[name] !== null) ? { environment, profile: trust.profile, programs } : 'not_found'
 }
 
 /** What is known on each connection, and what the config said of the cluster when it was asked. */
@@ -228,6 +233,56 @@ export async function foundHpcSlurm(client: Client): Promise<HpcSlurm | null> {
  * Slurm's programs are it is asked once more, so that the command does not go by the account's PATH meanwhile.
  */
 export const readyForSlurm = async (client: Client): Promise<boolean> => (await askers.get(client)?.()) !== 'unreachable'
+
+/** Plugins of `sbatch` that only read what it is asked for. Not `user_defaults`, which adds the options of a file of the
+ * account's, nor `lua`, which runs a script of the cluster's. */
+const ONLY_READ: ReadonlySet<string> = new Set(['syslog'])
+
+/** What is known of the plugins, with the programs of a connection. */
+const plugins = new WeakMap<HpcSlurm, Promise<boolean | null>>()
+
+/** Null: Slurm did not say it. */
+async function readPlugins(client: Client, { environment, programs }: HpcSlurm): Promise<boolean | null> {
+  if (programs.scontrol === null) {
+    return null
+  }
+
+  const line = cleanBash(environment, `exec ${shellQuote(programs.scontrol)} show config </dev/null`)
+  const answer = await hpcExec(client, line, { timeoutMs: READ_MS }).catch(() => null)
+  const found = answer?.code === 0 ? [...answer.stdout.matchAll(/^CliFilterPlugins[ \t]*=[ \t]*(.*)$/gm)] : []
+
+  if (found.length !== 1) {
+    return null
+  }
+
+  const named = found[0]![1]!.trim()
+
+  return named === '(null)' || named === '' || named.split(',').every(name => ONLY_READ.has(name.trim().replace(/^cli_filter\//, '')))
+}
+
+/**
+ * Whether Slurm's own `sbatch` gives a job only the options it is asked for. False too when a plugin is not known here, or
+ * Slurm did not say which there are: that is asked again the next time.
+ */
+export async function addsNoOptions(client: Client): Promise<boolean> {
+  const slurm = await foundHpcSlurm(client)
+
+  if (!slurm) {
+    return false
+  }
+
+  const asked = plugins.get(slurm) ?? readPlugins(client, slurm)
+
+  plugins.set(slurm, asked)
+
+  const said = await asked
+
+  if (said === null) {
+    plugins.delete(slurm)
+  }
+
+  return said === true
+}
 
 /** Finds the programs once for each connection, while row F39 is on. */
 export class HpcSlurmPrograms {

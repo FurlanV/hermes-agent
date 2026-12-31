@@ -9,11 +9,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import { hpcSmallJobLimits } from './hpc-cluster-config'
 import type { HpcJobValues } from './hpc-job-types'
+import type { HpcJobsRead } from './hpc-queue'
 import type { ProjectLevel } from './project-rule-types'
 import type { ProjectRun } from './project-run-types'
 import type { SliceWork } from './project-slices'
 import { SMALL_JOB_LIMITS, type SmallJobLimits, type SmallJobNotice } from './project-small-job-types'
-import { type SmallJobAsk, SmallJobs } from './project-small-jobs'
+import { type SmallJobAsk, SmallJobs, type SmallStart } from './project-small-jobs'
 import { forgetSmallJobs, SMALL_JOBS_FILE, SmallJobRecord } from './project-small-record'
 import { dryRunIsSmall, isSmall, scriptAsks } from './project-small-script'
 
@@ -144,7 +145,18 @@ describe('the script', () => {
     ['a line that goes on', '#SBATCH --mem=1G \\'],
     ['a letter that looks like another', '#SBATCH --mеm=1G'],
     ['a line of Windows', '#SBATCH --mem=1G\r'],
-    ['a character that is not seen', './a.sh \u0085#SBATCH --array=1-9']
+    ['a character that is not seen', './a.sh \u0085#SBATCH --array=1-9'],
+    ['a letter that turns the line around', './a.sh \u202e# hs.b/.'],
+    ['a letter that isolates one', './a.sh \u2066x'],
+    ['a letter with no width', './a\u200b.sh'],
+    ['a word joiner', './a\u2060.sh'],
+    ['a byte order mark in the text', './a.sh \ufeff'],
+    ['a line end that is none for bash', './a.sh \u2028# ./b.sh'],
+    ['a paragraph end', './a.sh \u2029x'],
+    ['a letter that takes room and shows nothing', './a\u3164.sh'],
+    ['a blank that is none for bash', './a.sh\u00a0x'],
+    ['a wide blank', './a.sh\u3000x'],
+    ['bytes that are no text', './a\ufffd.sh']
   ])('%s asks', (_name, line) => {
     expect(asks(line)).toBe('lines')
   })
@@ -167,13 +179,62 @@ describe('the script', () => {
     'crontab jobs.txt',
     'echo ./x.sh | at now',
     'ssh login sbatch more.sh',
-    'scontrol requeue 12'
+    'scontrol requeue 12',
+    'qsub more.sh',
+    'bsub < more.sh',
+    'msub more.sh',
+    'condor_submit more.sub',
+    'java -jar x.jar; cromwell run a.wdl',
+    'python -m submitit.core._submit x',
+    'toil-wdl-runner a.wdl || toil stats x',
+    'eval "$command"',
+    'env -u SLURM_JOB_ID srun --array=1 ./x.sh',
+    'unset SLURM_JOB_ID; srun ./x.sh'
   ])('%s: a script that can submit more asks', line => {
     expect(asks(line)).toBe('submits')
   })
 
-  test.each(['# sbatch is not called here', 'echo "sbatched"', './sbatch_like.sh', 'grep at-home list.txt'])('%s goes', line => {
+  test.each([
+    '# sbatch is not called here',
+    'echo "sbatched"',
+    './sbatch_like.sh',
+    'grep at-home list.txt',
+    // A step of the job, within what the job has.
+    'srun ./align.sh',
+    'echo "Ångström é 漢字 🧬"',
+    'evaluate.sh --in x'
+  ])('%s goes', line => {
     expect(asks(line)).toBeNull()
+  })
+
+  test.each([
+    'module load bwa',
+    'set -e; ml bwa',
+    'conda activate rna',
+    'micromamba activate rna',
+    'source activate rna',
+    'source ~/.bashrc',
+    '. "$HOME/.bash_profile"',
+    'bash -l ./align.sh',
+    'module load bwa\nsource /etc/profile.d/modules.sh'
+  ])('%s: a script that needs the session`s setup asks', line => {
+    expect(asks(...line.split('\n'))).toBe('setup')
+  })
+
+  test.each(['#!/bin/bash -l', '#!/usr/bin/env -S bash --login', '#!/bin/zsh', '#!/usr/bin/env tcsh', '#!/bin/bash --rcfile x'])(
+    '%s: a shell that reads the account`s start files asks',
+    first => {
+      expect(scriptAsks(`${first}\n./align.sh\n`)).toBe('setup')
+    }
+  )
+
+  test.each([
+    'source /etc/profile.d/modules.sh\nmodule load bwa',
+    'source /opt/conda/etc/profile.d/conda.sh\nconda activate rna',
+    'source ./env.sh',
+    'echo module load'
+  ])('%s: a script that brings its setup goes', line => {
+    expect(asks(...line.split('\n'))).toBeNull()
   })
 })
 
@@ -211,10 +272,13 @@ let limits: null | SmallJobLimits = SMALL_JOB_LIMITS
 let on = true
 let paused = false
 let accepted = true
+let plain = true
 let slice: SliceWork
-let chatRule: { level: ProjectLevel; moved?: true; project: null | { id: string; name: string } } | null
 let found: object
 let told: SmallJobNotice[] = []
+let started: SmallStart
+
+const SESSION = { account: 'lab_a', environmentSetup: '', partition: 'short' }
 
 const sign = (text: string) => key && createHash('sha256').update(key + text).digest('hex')
 const record = () => new SmallJobRecord(athenaDir, sign)
@@ -227,7 +291,7 @@ const jobs = () =>
     on: () => on,
     onRan: notice => told.push(notice),
     record: record(),
-    rules: { forChat: () => chatRule, level: () => level, paused: () => paused },
+    rules: { level: () => level, paused: () => paused },
     runs: () => {
       if (!runs) {
         throw new Error('damaged')
@@ -254,17 +318,21 @@ const ask = (more: Partial<SmallJobAsk> = {}): SmallJobAsk => ({
   accepted: () => accepted,
   client: {} as Client,
   dryRun: 'sbatch: Job 12 to start at 2030-01-01T08:00:00 using 4 processors on nodes cn01 in partition short',
+  plain: async () => plain,
   script: { path: '/p/one.sh', sha256: SHA, text: TEXT },
-  session: { account: 'lab_a', partition: 'short' },
+  session: SESSION,
   slice,
+  start: started,
   values,
   ...more
 })
 
-/** The user chose the level, saw the script and allowed it. */
-const allow = (small: SmallJobs) => {
+/** The user saw the script and pressed Start: the last one is answered. */
+const press = (small: SmallJobs) => {
+  small.over(started)
   small.showed('s_1', SHA)
-  expect(small.allow({ item: 'w_1', project: 'p_1', scripts: { s_1: SHA } })).toEqual({ allowed: ['s_1'], status: 'ok' })
+  started = small.start('s_1', SHA)!
+  expect(started).toEqual({ plan: slice.planId, sha256: SHA, slice: 's_1' })
 }
 
 const why = async (small: SmallJobs, more: Partial<SmallJobAsk> = {}) => {
@@ -275,11 +343,12 @@ const why = async (small: SmallJobs, more: Partial<SmallJobAsk> = {}) => {
 
 let count = 0
 
-/** A small job goes: written down in both records. */
+/** A small job goes: written down in both records, and in the queue. */
 const goes = async (small: SmallJobs) => {
   const token = (count += 1).toString(16).padStart(16, '0')
+  const jobId = String(1000 + count)
 
-  allow(small)
+  press(small)
 
   const job = await small.look(ask())
 
@@ -287,7 +356,19 @@ const goes = async (small: SmallJobs) => {
   runs!.unshift(run({ intendedAt: new Date(now).toISOString(), slice: 's_1', state: 'intended', token }))
   expect('took' in job && job.took(token)).toBe(true)
 
-  return { end: () => void (runs!.find(one => one.token === token)!.state = 'ended'), token }
+  if ('sent' in job) {
+    job.sent(token, jobId)
+  }
+
+  return {
+    /** Main sees in Slurm how it ended. */
+    end: () => {
+      runs!.find(one => one.token === token)!.state = 'ended'
+      small.seen({ accounting: [{ exitCode: '0:0', id: jobId, jobId, state: 'COMPLETED' }] as HpcJobsRead['accounting'], queue: [] }, () => false)
+    },
+    jobId,
+    token
+  }
 }
 
 beforeEach(() => {
@@ -298,10 +379,10 @@ beforeEach(() => {
   runs = []
   level = 'small'
   limits = SMALL_JOB_LIMITS
-  on = accepted = true
+  on = accepted = plain = true
   paused = false
   told = []
-  chatRule = { level: 'small', project: { id: 'p_1', name: 'Pilot' } }
+  started = { plan: '', sha256: '', slice: 's_1' }
   found = { script: '/p/one.sh', sha256: SHA, text: TEXT }
   slice = {
     confirmed: true,
@@ -329,13 +410,12 @@ afterEach(() => {
 })
 
 describe('a job of a slice', () => {
-  test('goes when the user saw its script and allowed it, from the page and from the slice`s chat', async () => {
+  test('goes when the user pressed Start with its script on the screen', async () => {
     const small = jobs()
 
-    small.renew()
-    allow(small)
+    small.renew(false)
+    press(small)
     expect(await why(small)).toBeNull()
-    expect(await why(small, { chat: 'chat-1' })).toBeNull()
   })
 
   test.each<[string, string, () => void]>([
@@ -351,7 +431,7 @@ describe('a job of a slice', () => {
     ['the plan is not approved', 'not_allowed', () => (slice.plan = 'in_review')],
     ['the plan is another version by now', 'not_allowed', () => (slice.planId = 'n_2')],
     ['main cannot confirm what the user approved', 'not_allowed', () => (slice.confirmed = false)],
-    ['the user did not start the slice', 'not_allowed', () => (slice.status = 'waiting')],
+    ['the plugin did not start the slice', 'not_allowed', () => (slice.status = 'waiting')],
     ['it waits for the check', 'not_allowed', () => (slice.status = 'checking')],
     ['the plan was approved with another script', 'script', () => (slice.script!.sha256 = 'a'.repeat(64))],
     ['the plan could not compare its script', 'script', () => (slice.script!.sha256 = null)],
@@ -363,49 +443,36 @@ describe('a job of a slice', () => {
   ])('asks when %s', async (_name, reason, before) => {
     const small = jobs()
 
-    small.renew()
-    allow(small)
+    small.renew(false)
+    press(small)
     before()
     expect(await why(small)).toBe(reason)
   })
 
-  test.each<[string, typeof chatRule]>([
-    ['is in no project', null],
-    ['cannot be placed', { level: 'small', project: null }],
-    ['is in another project', { level: 'small', project: { id: 'p_2', name: 'Other' } }],
-    ['is in a folder of a project that asks', { level: 'asks', project: { id: 'p_1', name: 'Pilot' } }],
-    ['moved, and the user has not accepted that', { level: 'small', moved: true, project: { id: 'p_1', name: 'Pilot' } }]
-  ])('asks for a chat that %s', async (_name, rule) => {
-    const small = jobs()
-
-    small.renew()
-    allow(small)
-    chatRule = rule
-    expect(await why(small, { chat: 'chat-1' })).toBe('level')
-  })
-
   test.each<[string, string, Partial<SmallJobAsk>]>([
     ['it is over a limit', 'size', { values: { ...values, timeSeconds: 7201 } }],
-    ['it names no partition', 'partition', { session: { account: 'lab_a', partition: null }, values: { ...values, partition: null } }],
+    ['it names no partition', 'partition', { session: { ...SESSION, partition: null }, values: { ...values, partition: null } }],
     ['its partition is not the session`s', 'partition', { values: { ...values, partition: 'long' } }],
     ['its account is not the session`s', 'partition', { values: { ...values, account: 'lab_b' } }],
     ['the dry run said nothing', 'cluster', { dryRun: '' }],
-    ['the script main read is not the allowed one', 'script', { script: { path: '/p/one.sh', sha256: 'c'.repeat(64), text: TEXT } }]
+    ['Slurm may add options to it', 'cluster', { plain: async () => false }],
+    ['the session has a setup, which the job does not get', 'setup', { session: { ...SESSION, environmentSetup: 'module load bwa' } }],
+    ['the script main read is not the one they saw', 'script', { script: { path: '/p/one.sh', sha256: 'c'.repeat(64), text: TEXT } }]
   ])('asks when %s', async (_name, reason, more) => {
     const small = jobs()
 
-    small.renew()
-    allow(small)
+    small.renew(false)
+    press(small)
     expect(await why(small, more)).toBe(reason)
   })
 
   test('what changed since it was looked at counts: the level, the pause, the session, the plan, the script', async () => {
     const small = jobs()
 
-    small.renew()
-    allow(small)
+    small.renew(false)
+    press(small)
 
-    const job = await small.look(ask({ chat: 'chat-1' }))
+    const job = await small.look(ask())
 
     if ('why' in job) {
       throw new Error(job.why)
@@ -427,60 +494,65 @@ describe('a job of a slice', () => {
   })
 })
 
-describe('what the user allows', () => {
-  test('only a script main showed in this run of the app, of a slice of this ticket on the HPC', () => {
+describe('a Start', () => {
+  test('counts only for a script that main showed since the last one, by exactly its text', () => {
     const small = jobs()
-    const allowed = (scripts: object, more: object = {}) => small.allow({ item: 'w_1', project: 'p_1', scripts, ...more })
 
-    small.renew()
-    expect(allowed({ s_1: SHA })).toEqual({ allowed: [], status: 'ok' })
+    small.renew(false)
+    // Nothing was shown, another text was, or of another slice.
+    expect(small.start('s_1', SHA)).toBeNull()
     small.showed('s_1', 'e'.repeat(64))
-    expect(allowed({ s_1: SHA })).toEqual({ allowed: [], status: 'ok' })
-    expect(allowed({ s_1: 'e'.repeat(64) })).toEqual({ allowed: [], status: 'ok' })
+    expect(small.start('s_1', SHA)).toBeNull()
+    small.showed('s_2', SHA)
+    expect(small.start('s_1', SHA)).toBeNull()
     small.showed('s_1', SHA)
-    expect(allowed({ s_1: SHA }, { item: 'w_2' })).toEqual({ allowed: [], status: 'ok' })
-    expect(allowed({ s_1: SHA }, { project: 'p_2' })).toEqual({ allowed: [], status: 'ok' })
-    expect(allowed({ s_9: SHA })).toEqual({ allowed: [], status: 'ok' })
-    slice.place = 'expedition'
-    expect(allowed({ s_1: SHA })).toEqual({ allowed: [], status: 'ok' })
-    slice.place = 'hpc'
-    slice.plan = 'superseded'
-    expect(allowed({ s_1: SHA })).toEqual({ allowed: [], status: 'ok' })
-    slice.plan = 'in_review'
-    expect(allowed({ s_1: SHA })).toEqual({ allowed: ['s_1'], status: 'ok' })
+
+    const first = small.start('s_1', SHA)
+
+    expect(first).toEqual({ plan: 'n_1', sha256: SHA, slice: 's_1' })
+    // One press is one try, and while it goes on there is no other.
+    expect(small.start('s_1', SHA)).toBeNull()
+    small.showed('s_1', SHA)
+    expect(small.start('s_1', SHA)).toBeNull()
+    small.over(first!)
+    expect(small.start('s_1', SHA)).toBeNull()
     // Another start of the app has shown nothing.
-    expect(jobs().allow({ item: 'w_1', project: 'p_1', scripts: { s_1: SHA } })).toEqual({ allowed: [], status: 'ok' })
-  })
-
-  test.each([[null], [{}], [{ item: 'w_1', project: 'p_1' }], [{ item: 'w_1', project: 'p_1', scripts: { s_1: 'x' } }], [{ item: '../x', project: 'p_1', scripts: {} }], [{ item: 'w_1', more: 1, project: 'p_1', scripts: {} }]])(
-    '%o is no request',
-    given => {
-      expect(jobs().allow(given)).toEqual({ status: 'bad_request' })
-    }
-  )
-
-  test('nothing while the project is not at small jobs, and nothing when it cannot be written down', () => {
-    const small = jobs()
-
     small.showed('s_1', SHA)
-    // The user never chose the level: there is no record.
-    expect(small.allow({ item: 'w_1', project: 'p_1', scripts: { s_1: SHA } })).toEqual({ status: 'not_saved' })
-    small.renew()
-    level = 'asks'
-    expect(small.allow({ item: 'w_1', project: 'p_1', scripts: { s_1: SHA } })).toEqual({ status: 'off' })
+    expect(jobs().start('s_1', SHA)).toBeNull()
   })
 
-  test('one allowance is one job: the slice started again asks', async () => {
+  test.each<[string, (small: SmallJobs) => void]>([
+    ['its answer', small => small.over(started)],
+    ['a Submit of the slice', small => small.submitted('s_1')],
+    ['a pause, or another level', small => small.changed()]
+  ])('is over with %s, also for a job that is on its way', async (_name, ends) => {
     const small = jobs()
 
-    small.renew()
+    small.renew(false)
+    press(small)
 
-    const { end } = await goes(small)
+    const job = await small.look(ask())
 
-    end()
+    ends(small)
+    expect('asks' in job && job.asks(SHA)).toBe('not_allowed')
     expect(await why(small)).toBe('not_allowed')
-    allow(small)
-    expect(await why(small)).toBeNull()
+    // Nor with a new one that is not its own.
+    small.showed('s_1', SHA)
+
+    const next = small.start('s_1', SHA)!
+
+    expect('asks' in job && job.asks(SHA)).toBe('not_allowed')
+    expect(await why(small, { start: next })).toBeNull()
+  })
+
+  test('is written nowhere: an old record that is put back starts nothing', async () => {
+    const small = jobs()
+
+    small.renew(false)
+    press(small)
+    expect(Object.keys(JSON.parse(readFileSync(path.join(athenaDir, SMALL_JOBS_FILE), 'utf8'))).sort()).toEqual(['from', 'ran', 'sig', 'v'])
+    forgetSmallJobs(athenaDir)
+    expect(await why(jobs())).toBe('not_allowed')
   })
 })
 
@@ -488,17 +560,26 @@ describe('how many', () => {
   test('two at a time, the ones with an unknown outcome too, over all projects', async () => {
     const small = jobs()
 
-    small.renew()
+    small.renew(false)
 
     const first = await goes(small)
 
     await goes(small)
-    allow(small)
-    expect(await why(small)).toBe('at_once')
-    // Nobody can say whether it was submitted.
-    runs!.find(one => one.token === first.token)!.state = 'unknown'
+    press(small)
     expect(await why(small)).toBe('at_once')
     first.end()
+    expect(await why(small)).toBeNull()
+
+    // Nobody can say whether it was submitted.
+    const lost = await small.look(ask())
+
+    runs!.unshift(run({ slice: 's_1', state: 'unknown', token: 'e'.repeat(16) }))
+    expect('took' in lost && lost.took('e'.repeat(16))).toBe(true)
+    expect(await why(small)).toBe('at_once')
+    now += 24 * HOUR + 1
+    expect(await why(small)).toBe('at_once')
+    // Main finds out that nothing was.
+    small.settled([{ jobId: null, state: 'not_submitted', token: 'e'.repeat(16) }])
     expect(await why(small)).toBeNull()
     // One of another project counts.
     runs!.push(run({ project: 'p_2' }))
@@ -508,8 +589,8 @@ describe('how many', () => {
   test('one the user was asked about, and one of a chat`s "Do not ask again", are not counted', async () => {
     const small = jobs()
 
-    small.renew()
-    allow(small)
+    small.renew(false)
+    press(small)
     runs = [run({ asked: true }), run({ asked: true }), run({ slice: null }), run({ slice: null })]
     expect(await why(small)).toBeNull()
   })
@@ -517,7 +598,7 @@ describe('how many', () => {
   test('twenty in 24 hours, however they ended', async () => {
     const small = jobs()
 
-    small.renew()
+    small.renew(false)
 
     for (let at = 0; at < 20; at += 1) {
       const { end } = await goes(small)
@@ -526,7 +607,7 @@ describe('how many', () => {
       now += 60_000
     }
 
-    allow(small)
+    press(small)
     expect(await why(small)).toBe('per_day')
     expect(small.list({ project: 'p_1' })).toMatchObject({ left: { now: 2, today: 0 } })
     // The first of them was more than 24 hours ago.
@@ -534,32 +615,85 @@ describe('how many', () => {
     expect(await why(small)).toBeNull()
   })
 
-  test('a run that something took out of the other record still counts: a day as running, and for the day', async () => {
+  test('a job runs until main sees in Slurm that it ended, whatever the record of the runs says', async () => {
     const small = jobs()
 
-    small.renew()
-    await goes(small)
-    await goes(small)
-    runs = []
-    allow(small)
+    small.renew(false)
+
+    const first = await goes(small)
+    const second = await goes(small)
+    const line = (jobId: string, state: string) => ({ exitCode: '0:0', id: jobId, jobId, state })
+
+    const seen = (queue: object[] | null, accounting: object[] | null, unknown = false) =>
+      small.seen({ accounting, queue } as Pick<HpcJobsRead, 'accounting' | 'queue'>, () => unknown)
+
+    runs!.forEach(one => (one.state = 'ended'))
+    press(small)
     expect(await why(small)).toBe('at_once')
-    now += 24 * HOUR + 1
+    // Taken out of it.
+    runs = []
+    expect(await why(small)).toBe('at_once')
+    // Two days in the queue.
+    now += 48 * HOUR
+    expect(await why(small)).toBe('at_once')
+    // It is in the queue, Slurm did not answer, it is not over for the accounting, or main did not look twice.
+    seen([line(first.jobId, 'PENDING'), line(second.jobId, 'RUNNING')], [line(first.jobId, 'COMPLETED')])
+    seen(null, [line(first.jobId, 'COMPLETED')])
+    seen([], null)
+    seen([line(second.jobId, 'RUNNING')], [line(first.jobId, 'COMPLETING')])
+    seen([line(second.jobId, 'RUNNING')], [])
+    expect(await why(small)).toBe('at_once')
+    seen([line(second.jobId, 'RUNNING')], [line(first.jobId, 'FAILED')])
     expect(await why(small)).toBeNull()
+    // It stays so after a start of the app.
+    forgetSmallJobs(athenaDir)
+    expect(record().get()!.ran).toMatchObject([{ end: { state: 'FAILED' }, job: first.jobId, minutes: 20 }, { end: null, job: second.jobId }])
+  })
+
+  test('a job that Slurm does not know any more counts as running for the time it asked for', async () => {
+    const small = jobs()
+
+    small.renew(false)
+    await goes(small)
+    await goes(small)
+    now += 60_000
+    small.seen({ accounting: [], queue: [] }, () => true)
+    press(small)
+    expect(await why(small)).toBe('at_once')
+    now += 19 * 60_000
+    expect(await why(small)).toBeNull()
+  })
+
+  test('the id of a job that main found later is kept, and its end is then Slurm`s word', async () => {
+    const small = jobs()
+
+    small.renew(false)
+    press(small)
+
+    const job = await small.look(ask())
+
+    expect('took' in job && job.took('a'.repeat(16))).toBe(true)
+    small.settled([{ jobId: '1001', state: 'submitted', token: 'a'.repeat(16) }])
+    expect(record().get()!.ran).toMatchObject([{ end: null, job: '1001' }])
+    // Not again: another job than the one that was found is not its.
+    small.settled([{ jobId: '1', state: 'submitted', token: 'a'.repeat(16) }])
+    small.settled([{ jobId: null, state: 'not_submitted', token: 'a'.repeat(16) }])
+    expect(record().get()!.ran).toMatchObject([{ end: null, job: '1001' }])
   })
 
   test('the admin`s own numbers count', async () => {
     const small = jobs()
 
-    small.renew()
+    small.renew(false)
     limits = { ...SMALL_JOB_LIMITS, atOnce: 1, perDay: 2 }
 
     const first = await goes(small)
 
-    allow(small)
+    press(small)
     expect(await why(small)).toBe('at_once')
     first.end()
     ;(await goes(small)).end()
-    allow(small)
+    press(small)
     expect(await why(small)).toBe('per_day')
   })
 })
@@ -568,17 +702,19 @@ describe('the record', () => {
   test('is main`s own, signed, and the next start of the app goes by it', async () => {
     const small = jobs()
 
-    small.renew()
+    small.renew(false)
     await goes(small)
     await goes(small)
-    allow(small)
+    press(small)
     forgetSmallJobs(athenaDir)
 
     const next = jobs()
 
+    press(next)
     expect(await why(next)).toBe('at_once')
     expect(JSON.parse(readFileSync(path.join(athenaDir, SMALL_JOBS_FILE), 'utf8'))).toMatchObject({
-      allowed: [{ plan: 'n_1', project: 'p_1', sha256: SHA, slice: 's_1' }],
+      from: 0,
+      ran: [{ at: NOON, end: null, minutes: 20, project: 'p_1', slice: 's_1' }, {}],
       sig: expect.stringMatching(/^[0-9a-f]{64}$/),
       v: 1
     })
@@ -591,11 +727,11 @@ describe('the record', () => {
     ['is another version`s', file => writeFileSync(file, readFileSync(file, 'utf8').replace('"v": 1', '"v": 2'))],
     ['has a job taken out', file => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ran: [] }))],
     [
-      'has a script put in',
+      'has an end put in',
       file => {
         const data = JSON.parse(readFileSync(file, 'utf8'))
 
-        writeFileSync(file, JSON.stringify({ ...data, allowed: [...data.allowed, { plan: 'n_1', project: 'p_1', sha256: 'f'.repeat(64), slice: 's_1' }] }))
+        writeFileSync(file, JSON.stringify({ ...data, ran: data.ran.map((one: object) => ({ ...one, end: { at: NOON, state: 'COMPLETED' } })) }))
       }
     ],
     ['has no signature', file => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), sig: undefined }))],
@@ -603,30 +739,63 @@ describe('the record', () => {
       'has a job that is none',
       file => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ran: [{ at: 'x' }] }))
     ]
-  ])('that %s allows nothing, until the user chooses the level again', async (_name, damage) => {
+  ])('that %s lets nothing go, and for a day after the user chose the level again', async (_name, damage) => {
     const small = jobs()
 
-    small.renew()
-    ;(await goes(small)).end()
-    allow(small)
+    small.renew(false)
+    await goes(small)
     damage(path.join(athenaDir, SMALL_JOBS_FILE))
     forgetSmallJobs(athenaDir)
 
     const next = jobs()
 
+    press(next)
     expect(await why(next)).toBe('record')
-    expect(next.list({ project: 'p_1' })).toMatchObject({ allowed: [], left: { now: 0, today: 0 }, stopped: 'record' })
-    next.renew()
-    // The jobs of the day main still knows of are counted again. No script is allowed.
-    expect(await why(next)).toBe('not_allowed')
-    expect(next.list({ project: 'p_1' })).toMatchObject({ left: { now: 2, today: 19 } })
+    expect(next.list({ project: 'p_1' })).toMatchObject({ left: { now: 0, today: 0 }, stopped: 'record' })
+    // What ran before is not known: the day counts as full.
+    next.renew(true)
+    expect(await why(next)).toBe('counting')
+    expect(next.list({ project: 'p_1' })).toMatchObject({ from: new Date(NOON + 24 * HOUR).toISOString(), left: { now: 0, today: 0 }, stopped: 'counting' })
+    // Chosen once more, or in another project, it is still so.
+    now += HOUR
+    next.renew(true)
+    next.renew(false)
+    expect(await why(next)).toBe('counting')
+    now = NOON + 24 * HOUR + 1
+    expect(await why(next)).toBeNull()
+    // The one main still knows of goes on.
+    expect(next.list({ project: 'p_1' })).toMatchObject({ left: { now: 1, today: 20 } })
+  })
+
+  test('lists a job that the other record lost, and what it says of it', async () => {
+    const small = jobs()
+
+    small.renew(false)
+
+    const first = await goes(small)
+
+    now += 1000
+
+    const second = await goes(small)
+
+    first.end()
+    now += HOUR
+    runs = []
+    expect(small.list({ project: 'p_1' })).toMatchObject({
+      jobs: [
+        { at: new Date(NOON + 1000).toISOString(), end: null, item: 'w_1', jobId: second.jobId, slice: 's_1', state: 'running', token: second.token },
+        { end: 'COMPLETED', jobId: first.jobId, state: 'ended', token: first.token }
+      ],
+      left: { now: 1, today: 18 }
+    })
+    expect(small.list({ project: 'p_2' })).toMatchObject({ jobs: [] })
   })
 
   test('that cannot be written lets nothing go, and changes nothing', async () => {
     const small = jobs()
 
-    small.renew()
-    allow(small)
+    small.renew(false)
+    press(small)
 
     const job = await small.look(ask())
 
@@ -646,34 +815,34 @@ describe('the record', () => {
     const small = jobs()
 
     key = null
-    small.renew()
-    small.showed('s_1', SHA)
-    expect(small.allow({ item: 'w_1', project: 'p_1', scripts: { s_1: SHA } })).toEqual({ status: 'not_saved' })
+    small.renew(false)
+    press(small)
     expect(await why(small)).toBe('record')
     key = 'k'
-    small.renew()
-    allow(small)
+    small.renew(false)
+    press(small)
     // Locked when the app starts, and opened later.
     forgetSmallJobs(athenaDir)
     key = null
     expect(await why(jobs())).toBe('record')
     key = 'k'
-    expect(await why(jobs())).toBeNull()
+    // It is read then, and there.
+    expect(await why(jobs())).toBe('not_allowed')
   })
 
   test('with the clock set back there is no count, until the user chooses the level again', async () => {
     const small = jobs()
 
-    small.renew()
+    small.renew(false)
     ;(await goes(small)).end()
-    allow(small)
+    press(small)
     // A little is the clock being set right.
     now -= 30_000
     expect(await why(small)).toBeNull()
     now -= 2 * HOUR
     expect(await why(small)).toBe('clock')
     expect(small.list({ project: 'p_1' })).toMatchObject({ stopped: 'clock' })
-    small.renew()
+    small.renew(false)
     expect(await why(small)).toBeNull()
     expect(small.list({ project: 'p_1' })).toMatchObject({ left: { now: 2, today: 19 } })
   })
@@ -681,13 +850,13 @@ describe('the record', () => {
   test('the clock set forward and back again makes no room', async () => {
     const small = jobs()
 
-    small.renew()
+    small.renew(false)
     limits = { ...SMALL_JOB_LIMITS, perDay: 1 }
     ;(await goes(small)).end()
     now += 25 * HOUR
     ;(await goes(small)).end()
     now -= 25 * HOUR
-    allow(small)
+    press(small)
     expect(await why(small)).toBe('clock')
   })
 })
@@ -695,8 +864,8 @@ describe('the record', () => {
 test('the user is told of each one, with what is left; the list has what ran in the project, the newest first', async () => {
   const small = jobs()
 
-  small.renew()
-  allow(small)
+  small.renew(false)
+  press(small)
 
   const job = await small.look(ask())
 
@@ -708,7 +877,6 @@ test('the user is told of each one, with what is left; the list has what ran in 
   job.took('a'.repeat(16))
   job.sent('a'.repeat(16), '1001')
   runs!.push(run({ asked: true }), run({ project: 'p_2' }))
-  expect(job.left()).toEqual({ now: 0, today: 18 })
   expect(told).toEqual([
     { item: 'w_1', jobId: '1001', left: { now: 1, today: 19 }, project: { id: 'p_1', name: 'Pilot' }, token: 'a'.repeat(16) }
   ])

@@ -39,16 +39,19 @@ export interface SmallJobsLeft {
 }
 
 /**
- * Why Athena asks before a job. `not_allowed`: the user has not allowed the script of this slice, or it ran since;
- * `script`: the script is not the one they allowed, or not where the plan says; `lines`: it has lines for Slurm that
- * main does not read as harmless; `submits`: it names a program that submits jobs; `cluster`: the cluster did not say
- * that the job gets what was asked for; `record`: main's record of these jobs cannot be read or written; `clock`: this
- * computer's clock was set back; `level`: the project does not let Athena start small jobs.
+ * Why Athena asks before a job. `not_allowed`: the user did not press Start with this script on the screen, or that Start
+ * was answered already; `script`: the script is not the one they saw, or not where the plan says; `session`: no session of
+ * the project was accepted in a dialog that says that small jobs start by themselves; `setup`: the session, or the script,
+ * has a setup that a small job does not get; `lines`: the script has lines for Slurm, or letters, that main does not read
+ * as harmless; `submits`: it names a program that submits jobs; `cluster`: the cluster did not say that the job gets what
+ * was asked for; `record`: main's record of these jobs cannot be read or written; `counting`: it was lost less than a day
+ * ago; `clock`: this computer's clock was set back; `level`: the project does not let Athena start small jobs.
  */
 export type SmallJobWhy =
   | 'at_once'
   | 'clock'
   | 'cluster'
+  | 'counting'
   | 'level'
   | 'lines'
   | 'not_allowed'
@@ -57,30 +60,19 @@ export type SmallJobWhy =
   | 'record'
   | 'script'
   | 'session'
+  | 'setup'
   | 'size'
   | 'submits'
 
 /** The channels (mirrored in preload-bridge.ts), of row F39d. */
 export const SMALL_JOB_CHANNELS = Object.freeze({
-  /** renderer → main: the user approves or starts a plan with these scripts on the screen. */
-  allow: 'athena:projects:small-allow',
   /** renderer → main: what ran without asking in a project, and what is left. */
   list: 'athena:projects:small-jobs',
   /** main → every window: a job was sent without asking. */
   ran: 'athena:projects:small-ran',
-  /** renderer → main: the user started a slice. Main sends its job, or says why the user has to be asked. */
+  /** renderer → main: the user pressed Start with this script on the screen. Main sends the job, or says why it asks. */
   run: 'athena:projects:small-run'
 } as const)
-
-/** What the user allows: the scripts that were on the screen, by the slices of one plan, each by its SHA-256. */
-export interface SmallJobsAllow {
-  item: string
-  project: string
-  scripts: Readonly<Record<string, string>>
-}
-
-/** `allowed`: the slices whose script main wrote down. One it did not show, or that is another by now, is left out. */
-export type SmallJobsAllowResult = { allowed: string[]; status: 'ok' } | { status: 'bad_request' | 'not_saved' | 'off' }
 
 /** A job that was started without asking. */
 export interface SmallJobRan {
@@ -93,21 +85,24 @@ export interface SmallJobRan {
   slice: string
   state: ProjectRunState
   token: string
+  /** Empty when main no longer knows them. */
   values: ProjectRunValues
 }
 
 export type SmallJobsResult =
   | { status: 'bad_request' | 'off' }
   | {
-      /** The slices of the project whose script the user allowed and that did not run since. */
-      allowed: string[]
       /** What ran in this project, the newest first. */
       jobs: SmallJobRan[]
       left: SmallJobsLeft
       limits: SmallJobLimits
       status: 'ok'
-      /** Every job is asked for until the user chooses the level again. */
-      stopped?: 'clock' | 'record'
+      /**
+       * Why every job is asked for: until the user chooses the level again, or (`counting`) until the time `from` (ISO),
+       * since main lost its record and cannot say what ran before.
+       */
+      from?: string
+      stopped?: 'clock' | 'counting' | 'record'
     }
 
 /** What every window is told of one. */
@@ -120,18 +115,22 @@ export interface SmallJobNotice {
   token: string
 }
 
+/** The user's Start of a slice. `sha256`: of the script that was on the screen, as main had shown it. */
 export interface SmallJobStart {
   item: string
   project: string
+  sha256: string
   slice: string
 }
 
 /** What `window.athenaDesktop.projects` has for them (preload-bridge.ts). Refused while row F39d is off. */
 export interface SmallJobsApi {
-  allowSmallJobs: (ask: SmallJobsAllow) => Promise<SmallJobsAllowResult>
   /** Returns the unsubscribe. */
   onSmallJob: (callback: (notice: SmallJobNotice) => void) => () => void
-  /** The slice was started before, by the plugin. `asks`: nothing was sent, and the user submits it. */
+  /**
+   * The slice was started before, by the plugin. One Start is one try: whatever is answered, another job needs another
+   * Start. `asks`: nothing was sent, and the user submits it.
+   */
   runSmallJob: (start: SmallJobStart) => Promise<ProjectRunSubmitResult>
   smallJobs: (ask: { project: string }) => Promise<SmallJobsResult>
 }

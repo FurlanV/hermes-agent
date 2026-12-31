@@ -25,7 +25,6 @@ SUGGESTS = "suggests"
 _LEVELS = (SUGGESTS, ASKS)
 """From the least to the most. ``small`` (F39 slice 17) counts as ``asks`` here: which job starts without a question is
 the Desktop's alone to decide."""
-SMALL = "small"
 _MAX_PARENTS = 16
 
 
@@ -86,16 +85,6 @@ def level_of(project_id: str) -> str:
     """``suggests`` or ``asks``: the user's choice for the project, or the admin's highest when that is lower."""
     kept = _kept()
     return SUGGESTS if kept.lost else _lower(kept.highest, kept.levels.get(project_id, ASKS))
-
-
-def runs_small(project_id: str) -> bool:
-    """Whether the user chose "Runs small jobs" for the project (F39 slice 17), by both files, and no lower highest level
-    is in them. It permits nothing: it is what a chat is told about the way its job goes."""
-    rules, note = _read("project-rules.json"), _note()
-    if not rules or not note or rules.get("max") not in (None, SMALL):
-        return False
-    entries = [kept["projects"].get(project_id) for kept in (rules, note)]
-    return all(isinstance(entry, dict) and entry.get("level") == SMALL for entry in entries)
 
 
 def paused(project_id: str) -> bool:

@@ -14,7 +14,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 
-import { hpcScriptForeign } from '../../../electron/athena/hpc-job-types'
+import { hpcScriptForeign, hpcScriptJoined } from '../../../electron/athena/hpc-job-types'
 import type { ProjectRunSubmit, ProjectRunValues } from '../../../electron/athena/project-run-types'
 import type { ProjectScriptAsk } from '../../../electron/athena/project-slice-types'
 import { $expedition } from '../managed/expedition'
@@ -91,6 +91,11 @@ export function ScriptPart({ look: { again, refusal, shown }, place = 'hpc' }: {
         {place === 'hpc' && hpcScriptForeign(shown.text) ? (
           <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-script-lines">
             {SLICE_TEXT.linesIgnored}
+          </p>
+        ) : null}
+        {place === 'hpc' && hpcScriptJoined(shown.text) ? (
+          <p className="max-w-prose text-label text-(--status-warning)" data-testid="athena-script-joined">
+            {SLICE_TEXT.linesRead}
           </p>
         ) : null}
       </div>

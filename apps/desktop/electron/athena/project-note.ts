@@ -5,7 +5,7 @@
 // - **The file** is `$HERMES_HOME/athena/project-note.json`, readable by the user only, written whole and renamed into
 //   place:
 //
-//     { "v": 1, "projects": { id: { "level", "name", "paused"? } }, "chats": { "<hermes's id>": project id }, "sig": 64 hex }
+//     { "v": 1, "projects": { id: { "level", "name", "paused"?, "small"? } }, "chats": { "<hermes's id>": project id }, "sig": 64 hex }
 //
 //   Only main writes it: when the user sets a level or pauses a project, and when a chat is first seen in a project or its move is accepted
 //   (project-rules.ts). hermes_cli/athena_project_level.py reads it, and does not check the signature.
@@ -57,6 +57,8 @@ export interface NotedProject {
   name: string
   /** The user paused it (F39 slice 11). */
   paused?: true
+  /** The user chose "Runs small jobs" for it once, whatever its level is now (F39 slice 17). */
+  small?: true
 }
 
 interface Noted {
@@ -76,7 +78,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const signed = ({ chats, projects }: Noted): string =>
   JSON.stringify([
     VERSION,
-    [...projects].map(([id, { level, name, paused }]) => [id, level, name, ...(paused ? ['paused'] : [])]).sort(([a], [b]) => (a! < b! ? -1 : 1)),
+    [...projects].map(([id, { level, name, paused, small }]) => [id, level, name, ...(paused ? ['paused'] : []), ...(small ? ['small'] : [])]).sort(([a], [b]) => (a! < b! ? -1 : 1)),
     [...chats].sort(([a], [b]) => (a < b ? -1 : 1))
   ])
 
@@ -101,7 +103,15 @@ function read(text: string): null | { note: Noted; sig: null | string } {
     const level = isRecord(given) ? PROJECT_LEVELS.find(known => known === given.level) : undefined
 
     return isRecord(given) && level && typeof given.name === 'string'
-      ? [[id, { level, name: given.name, ...(given.paused === true ? { paused: true as const } : {}) }]]
+      ? [[
+          id,
+          {
+            level,
+            name: given.name,
+            ...(given.paused === true ? { paused: true as const } : {}),
+            ...(given.small === true ? { small: true as const } : {})
+          }
+        ]]
       : []
   })
 

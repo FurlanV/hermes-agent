@@ -719,7 +719,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     allWindows: options.allWindows,
     clientConfig: options.clientConfig,
     ipcMain: options.ipcMain,
-    onSmall: () => small.renew(),
+    onChosen: () => small.changed(),
+    onSmall: before => small.renew(before),
     rules
   })
 
@@ -931,6 +932,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     rules: {
       fallBack: (project, job) => {
         rules.fallBack(project, job)
+        small.changed()
         level.tell()
       },
       on: () => rules.on()

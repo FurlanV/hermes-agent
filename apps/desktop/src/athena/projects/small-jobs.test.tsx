@@ -21,8 +21,9 @@ import type { Plan } from './plan-store'
 import { type FakeSlices, fakeSlices } from './slice-fixture'
 import { SLICE_TEXT } from './slice-words'
 import { type FakeSmall, fakeSmall, noticeOf, ranOf } from './small-fixture'
+import { SMALL_START_WAIT_MS } from './small-jobs'
 import { $smallStarts, connectSmallJobs } from './small-store'
-import { leftWords, limitsWords, noticeWords, SMALL_STOPPED, SMALL_TEXT, SMALL_WHY } from './small-words'
+import { leftWords, limitsWords, linesWords, noticeWords, SMALL_STOPPED, SMALL_TEXT, SMALL_WHY } from './small-words'
 import { TICKET_TEXT } from './words'
 import { NEW_TOKEN, PROJECT, renderProject, settle, setUpProject, shownScript } from './work-fixture'
 
@@ -48,6 +49,8 @@ const ID = 'w_ready'
 const TITLE = 'Count the samples'
 const SHA = 'a'.repeat(64)
 const START = SLICE_TEXT.start(1)
+/** Where Start sends the job too. */
+const SUBMITS = SLICE_TEXT.startSubmits(1)
 
 let restore = () => {}
 
@@ -100,7 +103,12 @@ const press = async (name: RegExp | string) => {
   await settle()
 }
 
-const allowed = () => small.api.allowSmallJobs.mock.calls.map(([ask]) => ask)
+/** Start takes no press just after its script appeared. */
+const pressStart = async () => {
+  await act(async () => new Promise(resolve => setTimeout(resolve, SMALL_START_WAIT_MS + 50)))
+  await press(SUBMITS)
+}
+
 const asked = () => small.api.runSmallJob.mock.calls.map(([ask]) => ask)
 
 describe('Start', () => {
@@ -114,16 +122,15 @@ describe('Start', () => {
     expect(screen.getByTestId('athena-small-start').textContent).toContain('At most 2 hours, 16 CPUs, 64 GB and no GPU. 2 at a time and 20 in 24 hours')
     expect(before.getByText(SMALL_TEXT.uncovered).textContent).toMatch(/can start other jobs itself/)
     // Read with the button, and above the slices.
-    expect(window.document.getElementById(screen.getByRole('button', { name: START }).getAttribute('aria-describedby')!)?.textContent).toMatch(/submits this script once, without the form/)
-    // Looking at it allows nothing.
-    expect(allowed()).toEqual([])
+    expect(window.document.getElementById(screen.getByRole('button', { name: SUBMITS }).getAttribute('aria-describedby')!)?.textContent).toMatch(/submits this script once, without the form/)
+    expect(before.getByText(SMALL_TEXT.setup)).toBeTruthy()
+    // Looking at it asks main for nothing.
+    expect(asked()).toEqual([])
 
-    await press(START)
-    expect(allowed()).toEqual([{ item: ID, project: PROJECT, scripts: { s_1: SHA } }])
+    await pressStart()
     expect(sent(fake, 'slice.start')).toHaveLength(1)
-    expect(asked()).toEqual([{ item: ID, project: PROJECT, slice: 's_1' }])
-    // The user allowed it before anything started.
-    expect(small.api.allowSmallJobs.mock.invocationCallOrder[0]!).toBeLessThan(small.api.runSmallJob.mock.invocationCallOrder[0]!)
+    // In one call, with the script that was on the screen.
+    expect(asked()).toEqual([{ item: ID, project: PROJECT, sha256: SHA, slice: 's_1' }])
     expect(screen.queryByTestId('athena-slice-job')).toBeNull()
     expect(screen.getByTestId('athena-slice-at-work').textContent).toContain('It is job 4210.')
     expect(await screen.findByTestId('athena-not-asked')).toBeTruthy()
@@ -131,23 +138,73 @@ describe('Start', () => {
     expect(screen.queryByTestId('athena-small-start')).toBeNull()
   })
 
-  test('of a script main cannot confirm shows it too, and approves it with this worst case before it is allowed', async () => {
+  test('of a script main cannot confirm leads to the form, which says so: one press neither approves nor sends it', async () => {
     planned({ slices: [sliceOf(1, { script_sha256: SHA }), sliceOf(2)] })
     fake.script = shownScript({ state: 'unconfirmed' })
     await openPlan()
-    expect(screen.getByTestId('athena-small-start').textContent).toContain('Athena could not confirm')
+    expect(screen.queryByTestId('athena-small-start')).toBeNull()
+    expect(screen.queryByRole('button', { name: SUBMITS })).toBeNull()
 
     await press(START)
-    expect(fake.projects.approveSlices.mock.calls.map(([ask]) => ask)).toEqual([
-      {
-        item: ID,
-        plan: 'p_1',
-        project: PROJECT,
-        slices: [{ most: { cpus: 4, gpus: 0, memoryMb: 16_384, minutes: 120 }, sha256: SHA, slice: 's_1' }]
-      }
-    ])
-    expect(fake.projects.approveSlices.mock.invocationCallOrder[0]!).toBeLessThan(small.api.allowSmallJobs.mock.invocationCallOrder[0]!)
+    expect(sent(fake, 'slice.start')).toHaveLength(1)
+    expect((await screen.findByTestId('athena-slice-job')).textContent).toContain('Athena could not confirm')
+    expect(fake.projects.approveSlices).not.toHaveBeenCalled()
+    expect(asked()).toEqual([])
+  })
+
+  test('the button says that it submits; without a small job it does not', async () => {
+    planned()
+    await openPlan()
+    expect(screen.queryByRole('button', { name: START })).toBeNull()
+    expect(SUBMITS).toBe('Start with slice 1 and submit its job')
+    cleanup()
+    fake.level = { level: 'asks', off: {} }
+    await openPlan()
+    expect(screen.getByRole('button', { name: START }).getAttribute('aria-describedby')).toBeNull()
+    expect(screen.queryByRole('button', { name: SUBMITS })).toBeNull()
+  })
+
+  test('a press in the first half second after the script appeared does nothing', async () => {
+    planned()
+
+    let shows: (value: typeof fake.script) => void = () => {}
+
+    fake.projects.sliceScript.mockImplementationOnce(() => new Promise(resolve => (shows = resolve)))
+    await openPlan()
+    // The user was about to press the Start that leads to the form.
+    expect(screen.getByRole('button', { name: START })).toBeTruthy()
+    await act(async () => shows(fake.script))
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: SUBMITS })))
+    await settle()
+    expect(sent(fake, 'slice.start')).toEqual([])
+    expect(asked()).toEqual([])
+
+    await pressStart()
     expect(asked()).toHaveLength(1)
+  })
+
+  test('says how long the script is, so that its end is not missed', async () => {
+    planned()
+    fake.script = shownScript({ text: `#!/bin/bash\n${'\n'.repeat(4000)}./last.sh\n` })
+    await openPlan()
+    expect(screen.getByTestId('athena-small-lines').textContent).toBe('The script has 4,002 lines. Scroll in it to read it to its end.')
+    expect(linesWords('#!/bin/bash\n./a.sh\n')).toBe('The script has 2 lines.')
+    expect(linesWords('#!/bin/bash')).toBe('The script has 1 line.')
+  })
+
+  test.each([
+    ['setup', 'module load R/4.3\nRscript count.R'],
+    ['submits', 'sbatch more.sh'],
+    ['lines', '#SBATCH --array=1-9\n./a.sh']
+  ] as const)('a script that main asks about (%s): the page says why, and Start promises nothing', async (why, text) => {
+    planned()
+    fake.script = shownScript({ text: `#!/bin/bash\n${text}\n` })
+    await openPlan()
+    expect(screen.getByTestId('athena-small-start-asks').textContent).toBe(SMALL_WHY[why])
+    expect(screen.queryByTestId('athena-small-start')).toBeNull()
+    await press(START)
+    expect(asked()).toEqual([])
+    expect(screen.getByTestId('athena-slice-job')).toBeTruthy()
   })
 
   test('while main is asked there is no form to press Submit on', async () => {
@@ -155,7 +212,7 @@ describe('Start', () => {
     planned()
     small.api.runSmallJob.mockImplementationOnce(() => new Promise(resolve => (answer = resolve)))
     await openPlan()
-    await press(START)
+    await pressStart()
     await act(async () => notifyProjectsChanged())
     await settle()
     expect(screen.queryByTestId('athena-slice-job')).toBeNull()
@@ -170,7 +227,7 @@ describe('Start', () => {
     planned()
     small.asks = why
     await openPlan()
-    await press(START)
+    await pressStart()
     expect(screen.getByTestId('athena-small-asks').textContent).toBe(SMALL_WHY[why])
     expect(fake.projects.submit).not.toHaveBeenCalled()
 
@@ -184,7 +241,7 @@ describe('Start', () => {
     planned()
     small.api.runSmallJob.mockRejectedValueOnce(new Error('gone'))
     await openPlan()
-    await press(START)
+    await pressStart()
     expect(screen.getByTestId('athena-slice-job')).toBeTruthy()
   })
 
@@ -200,33 +257,31 @@ describe('Start', () => {
     ['a script that changed', () => (planned(), void (fake.script = shownScript({ before: 'old', state: 'changed' })))],
     ['a script that is on this computer', () => (planned(), void (fake.script = shownScript({ copiesTo: '/hpf/projects/lab' })))],
     ['another level', () => (planned(), void (fake.level = { level: 'asks', off: {} }))]
-  ])('%s: nothing is offered or allowed, and Start leads to the form', async (_name, set) => {
+  ])('%s: nothing is offered, and Start leads to the form', async (_name, set) => {
     set()
     await openPlan()
     expect(screen.queryByTestId('athena-small-start')).toBeNull()
     await press(START)
-    expect(allowed()).toEqual([])
     expect(asked()).toEqual([])
     expect(fake.projects.submit).not.toHaveBeenCalled()
   })
 
-  test('from the Backlog tab, where no script is shown, nothing is allowed', async () => {
+  test('from the Backlog tab, where no script is shown, the form comes', async () => {
     planned()
     renderProject(undefined, projectPagePath(PROJECT, BACKLOG_TAB))
     await screen.findByTestId('athena-backlog')
     await settle()
     await press(`${START}: ${TITLE}`)
-    expect(allowed()).toEqual([])
     expect(asked()).toEqual([])
     expect(screen.getByTestId('athena-slice-job')).toBeTruthy()
   })
 
-  test('an approval alone allows nothing', async () => {
+  test('an approval alone starts nothing', async () => {
     planned({ status: 'in_review' })
     await openPlan()
     expect(screen.getByTestId('athena-small-start')).toBeTruthy()
     await press('Approve')
-    expect(allowed()).toEqual([])
+    expect(asked()).toEqual([])
   })
 })
 
@@ -244,8 +299,13 @@ describe('the Compute tab', () => {
 
     expect(part.textContent).toContain(limitsWords(small.view.limits))
     expect(part.textContent).toContain('2 more can start now, 20 more in these 24 hours.')
+    expect(part.textContent).toContain('in all your projects of this Profile together')
     expect(part.textContent).toContain(SMALL_TEXT.uncovered)
+    expect(part.textContent).toContain(SMALL_TEXT.when)
+    expect(part.textContent).toContain(SMALL_TEXT.setup)
     expect(part.textContent).toContain(SMALL_TEXT.none)
+    // Not "On its own": the user starts it.
+    expect(screen.getByText('When you press Start')).toBeTruthy()
   })
 
   test('lists what ran without asking, with the way to its ticket and Cancel for one that is not over', async () => {
@@ -275,6 +335,42 @@ describe('the Compute tab', () => {
     expect(new URLSearchParams(screen.getByTestId('address').textContent!).get('item')).toBe(ID)
   })
 
+  test('one that only the list of small jobs still has is there, with what is known of it', async () => {
+    planned()
+    small.view = { ...small.view, jobs: [ranOf({ state: 'running', values: {} })] }
+    await openCompute()
+
+    const row = within(await screen.findByTestId('athena-small-job'))
+
+    expect(row.getByText(/^Job 4210, /).textContent).not.toMatch(/GPU|limit/)
+    expect(row.getByRole('button', { name: SMALL_TEXT.cancelOf(TITLE) })).toBeTruthy()
+  })
+
+  test('two that go can be cancelled together, and one the HPC does not cancel is said', async () => {
+    planned()
+    small.view = { ...small.view, jobs: [ranOf(), ranOf({ jobId: '4211', state: 'running', token: 'b'.repeat(16) }), ranOf({ end: 'COMPLETED', state: 'ended', token: 'old' })] }
+    await openCompute()
+
+    const confirm = () => act(async () => void fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: SMALL_TEXT.cancelAllConfirm })))
+
+    await press('Cancel both jobs')
+    expect(screen.getByRole('dialog').textContent).toContain('Cancel both jobs?')
+    expect(fake.projects.cancel).not.toHaveBeenCalled()
+    fake.projects.cancel.mockResolvedValueOnce({ status: 'slurm_unavailable' } as never)
+    await confirm()
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('Job 4210 was not cancelled'))
+    // The other was asked for all the same.
+    expect(fake.projects.cancel.mock.calls.map(([ask]) => ask.token)).toEqual([NEW_TOKEN, 'b'.repeat(16)])
+    expect(screen.getAllByTestId('athena-small-job').map(({ textContent }) => /Being cancelled/.test(textContent!))).toEqual([false, true, false])
+  })
+
+  test('one that goes has its own Cancel only', async () => {
+    planned()
+    small.view = { ...small.view, jobs: [ranOf(), ranOf({ jobId: null, state: 'unknown', token: 'lost' })] }
+    await openCompute()
+    expect(screen.queryByRole('button', { name: /Cancel (both|all)/ })).toBeNull()
+  })
+
   test('at another level what ran is still there, without the limits', async () => {
     planned()
     fake.level = { back: { at: new Date().toISOString(), job: '4711' }, level: 'asks', off: {} }
@@ -282,6 +378,17 @@ describe('the Compute tab', () => {
     await openCompute()
     expect(screen.getByTestId('athena-small-job')).toBeTruthy()
     expect(screen.queryByText(SMALL_TEXT.uncovered)).toBeNull()
+    expect(screen.queryByText(leftWords(small.view.left))).toBeNull()
+  })
+
+  test('says until when it counts from the start after its list was lost', async () => {
+    planned()
+    small.view = { ...small.view, from: new Date(2027, 0, 2, 10, 20).toISOString(), left: { now: 0, today: 0 }, stopped: 'counting' }
+    await openCompute()
+
+    const said = screen.getByText(new RegExp(`^${SMALL_STOPPED.counting}`))
+
+    expect(said.textContent).toMatch(/That is until .*2.*10:20/)
     expect(screen.queryByText(leftWords(small.view.left))).toBeNull()
   })
 
@@ -364,7 +471,6 @@ describe('with row F39d off', () => {
     }
 
     expect(small.api.smallJobs).not.toHaveBeenCalled()
-    expect(allowed()).toEqual([])
     expect(asked()).toEqual([])
   })
 })
