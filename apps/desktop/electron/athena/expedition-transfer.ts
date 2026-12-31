@@ -54,6 +54,7 @@ import {
   expeditionWhatIsAt,
   insideAthenaFolder
 } from './expedition-files'
+import type { ExpeditionQuestion } from './expedition-socket'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import {
   HPC_TRANSFER_MAX_BYTES,
@@ -230,7 +231,7 @@ type TransferRun = (args: Record<string, unknown>, call: ExpeditionSocketCall) =
 export function expeditionTransferOps(
   expedition: Pick<Expedition, 'call' | 'downloadTo'>,
   options: ExpeditionTransferOptions
-): Record<'ask' | 'transfer', HpcSocketOp & { run: TransferRun }> {
+): Record<'ask' | 'transfer', HpcSocketOp & { question?: ExpeditionQuestion; run: TransferRun }> {
   const limit = options.maxBytes ?? EXPEDITION_TRANSFER_MAX_BYTES
   const homeDir = options.homeDir ?? os.homedir()
   const timeoutMs = options.transferTimeoutMs ?? TRANSFER_TIMEOUT_MS
@@ -527,6 +528,30 @@ export function expeditionTransferOps(
       : { status: 'go' }
   }
 
+  /** What main asks the user itself before an upload, in a chat of an Athena project (F39 slice 05). */
+  const question: ExpeditionQuestion = async (args, { session }) => {
+    const request = readArgs(args)
+    const local = hpcLocalFile(request.localFolder, request.localPath, request.direction, rules)
+
+    if (!session || request.direction === 'download' || 'code' in local || 'problem' in local) {
+      return null
+    }
+
+    const where = place(request, session, true)
+
+    if ('result' in where) {
+      return null
+    }
+
+    const found = await expeditionWhatIsAt(expedition, where.path, where.projectId, { timeoutMs: ASK_CALL_MS })
+    const there = 'failure' in found ? ('unknown' as const) : found.kind
+
+    // A folder there is refused.
+    return there === 'folder'
+      ? null
+      : { from: local.path, kind: 'upload', name: session.projectName, subject: request.path, ...(there ? { there } : {}) }
+  }
+
   return {
     ask: {
       deadlineMs: ASK_DEADLINE_MS,
@@ -538,6 +563,7 @@ export function expeditionTransferOps(
     },
     transfer: {
       deadlineMs: DEADLINE_MS,
+      question,
       run: async (args, call) => {
         const request = readArgs(args)
 

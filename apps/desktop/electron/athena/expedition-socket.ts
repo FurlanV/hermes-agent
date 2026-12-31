@@ -63,7 +63,6 @@ import type { AthenaClientConfig } from './client-config'
 import type { Expedition } from './expedition'
 import {
   type ExpeditionAgentSessions,
-  expeditionChatOf,
   expeditionSessionGate,
   type ExpeditionSocketCall
 } from './expedition-agent-session'
@@ -80,6 +79,7 @@ import {
   expeditionRefusalRecorder
 } from './expedition-level'
 import { ExpeditionOverview } from './expedition-overview'
+import { expeditionProjectGate } from './expedition-project-gate'
 import { expeditionProjectsOp } from './expedition-projects'
 import { expeditionRunOutputReader } from './expedition-runs'
 import type { ExpeditionSessionNeed } from './expedition-session-types'
@@ -92,8 +92,10 @@ import { type HpcModelRoute, type HpcModelRouteState, profileGatewayUrl, routeMo
 import { HpcSocketServer, type HpcSocketTimings } from './hpc-socket'
 import type { HpcSocketErrorTexts, HpcSocketFiles, HpcSocketOp, HpcSocketRequest } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
-import { projectAnswer } from './project-rule-types'
-import { projectRules, type ProjectRules } from './project-rules'
+import type { ProjectQuestion } from './project-ask-types'
+import { projectAsks } from './project-asks'
+import { projectRules } from './project-rules'
+import { ProjectStops } from './project-stops'
 
 /** The Expedition socket's files: `expedition-socket.json` and `expedition.sock`, and the stem of the others. */
 export const EXPEDITION_SOCKET_FILES: HpcSocketFiles = Object.freeze({
@@ -137,16 +139,21 @@ export interface ExpeditionSocketOp extends HpcSocketOp {
    */
   session?: ExpeditionSessionNeed
   /**
-   * It writes to the workbench, or may (`args` say): in a chat of an Athena project whose level does not let Athena do
-   * that it answers `project_level` before anything else is looked at (F39 slice 05). The hook's question about such a
-   * call is answered the same, so no card is shown for it; where the project lets Athena ask, that question is answered
-   * `ask_project` in place of `go`, so each write has its card.
+   * It writes to the workbench, or may (`args` say): in a chat of an Athena project the project's level holds it, and
+   * main asks the user first (F39 slice 05, expedition-project-gate.ts).
    */
   writes?: 'upload' | true
+  /** What the user is asked before such a write; null when the call will be refused, or changes nothing. */
+  question?: ExpeditionQuestion
   /** The agent's tool it serves, as the plugin names it: what a refusal is recorded under. */
   tool: `expedition_${string}`
   run: (args: Record<string, unknown>, call: ExpeditionSocketCall) => Promise<Record<string, unknown>>
 }
+
+export type ExpeditionQuestion = (
+  args: Record<string, unknown>,
+  call: ExpeditionSocketCall
+) => Promise<null | ProjectQuestion>
 
 export type ExpeditionSocketOps = Readonly<Record<string, ExpeditionSocketOp>>
 
@@ -170,6 +177,8 @@ export interface ExpeditionSocketOpsOptions {
   submits?: Pick<ExpeditionSubmits, 'op'>
   /** Slice 46: the end of a run's output for `jobs` (expedition-jobs.ts `ExpeditionJobsOptions.output`). */
   runOutput?: ExpeditionJobsOptions['output']
+  /** F39 slice 05: whether main asks the user before a run is stopped. */
+  stops?: ProjectStops
   onRefused?: (tool: ExpeditionSocketOp['tool'], refusal: { code: string; subject: string }) => void
   /** Tests only: the transfer's limits (expedition-transfer.ts). */
   transfer?: Partial<Omit<ExpeditionTransferOptions, 'athenaDir' | 'onRefused'>>
@@ -190,7 +199,8 @@ export function expeditionSocketOps(
   const cancel = options.athenaDir
     ? expeditionCancelOps(expedition, {
         athenaDir: options.athenaDir,
-        onRefused: refusal => options.onRefused?.('expedition_cancel', refusal)
+        onRefused: refusal => options.onRefused?.('expedition_cancel', refusal),
+        stops: options.stops
       })
     : null
 
@@ -295,39 +305,6 @@ export function expeditionRouteModel(route: HpcModelRoute | null, state: HpcMode
   return routeModelOf(route, state, expeditionConfig(state.snapshot)?.allowedModels ?? [])
 }
 
-/**
- * An operation that writes to the workbench, behind the level of the chat's Athena project (F39 slice 05). Where the
- * project does not let Athena write there it answers `project_level` with the project's name, and nothing is done. Where
- * Athena asks first, the hook's question is answered `ask_project` when there was no reason of its own to ask; a delete
- * of nothing stays `go`. The hook asks about a restore too, for this alone. In a chat of no project the operation is as it
- * was.
- */
-export function expeditionProjectGate(op: ExpeditionSocketOp, rules: Pick<ProjectRules, 'forChat'>): ExpeditionSocketOp {
-  if (!op.writes) {
-    return op
-  }
-
-  return {
-    ...op,
-    run: async (args, call) => {
-      const rule = args.direction === 'download' && op.writes === 'upload' ? null : rules.forChat(expeditionChatOf(args))
-      const answer = rule ? projectAnswer(rule.level, 'expedition') : 'own'
-      const project = rule?.project?.name ?? ''
-
-      if (answer === 'never') {
-        return { project, status: 'project_level' }
-      }
-
-      // Nothing but the project's level makes a restore ask: it never writes over anything.
-      const result = op.ask && args.action === 'restore' ? { status: 'go' } : await op.run(args, call)
-
-      return op.ask && answer === 'asks' && result.status === 'go' && args.action !== 'delete'
-        ? { project, status: 'ask_project' }
-        : result
-    }
-  }
-}
-
 export interface InstallExpeditionSocketOptions {
   /** `on('will-quit')`: the socket and its pointer file go with the app. */
   app: { on: (event: 'will-quit', listener: () => void) => unknown }
@@ -389,6 +366,10 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
   // Slice 15: the role's level, from the verified config at each request. A refusal is a policy decision.
   const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
+  // F39 slice 05: the level of the chat's Athena project, and what main asks the user itself there.
+  const rules = projectRules(options)
+  const asks = projectAsks(options.athenaDir)
+
   const declared: ExpeditionSocketOps = {
     ...expeditionSocketOps(options.expedition, options.sessions ?? null, {
       athenaDir: options.athenaDir,
@@ -396,6 +377,7 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
       overview: options.overview,
       // Slice 46: the end of a run's output file, for a run of a job Athena created with its wrapper.
       runOutput: options.runOutput ?? expeditionRunOutputReader(options.expedition),
+      stops: new ProjectStops({ asks, athenaDir: options.athenaDir, rules }),
       submits: options.submits,
       transfer: options.transfer
     }),
@@ -416,15 +398,15 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
 
   // Slice 21: what works in a project runs only with the chat's accepted session, and only what its permission allows.
   // F39 slice 05: and before that, only what the level of the chat's Athena project allows.
-  const rules = projectRules(options)
-
   const ops: ExpeditionSocketOps = Object.fromEntries(
     Object.entries(declared).map(([name, op]) => [
       name,
-      expeditionProjectGate(
-        op.session ? { ...op, ...expeditionSessionGate(op, op.session, options.sessions ?? null) } : op,
-        rules
-      )
+      expeditionProjectGate(op, {
+        asks,
+        rules,
+        session: inner =>
+          inner.session ? { ...inner, ...expeditionSessionGate(inner, inner.session, options.sessions ?? null) } : inner
+      })
     ])
   )
 

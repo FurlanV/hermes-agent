@@ -69,6 +69,7 @@ import {
   HPC_SOCKET_MAX_DEADLINE_MS,
   HPC_SOCKET_MAX_LINE_BYTES,
   HPC_SOCKET_VERSION,
+  hpcDeadlineOf,
   HpcSocketError,
   type HpcSocketErrorCode,
   type HpcSocketErrorTexts,
@@ -83,6 +84,7 @@ import { hpcTransferOp } from './hpc-transfer'
 import { hpcViewChannel, hpcViewOn, installAthenaHpcView } from './hpc-view'
 import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 import { onMainPoliciesChanged } from './main-policy'
+import { installAthenaProjectAsks, projectAsks } from './project-asks'
 import { installHpcProjectFiles } from './project-files'
 import { installProjectFolderJobs } from './project-folder-jobs'
 import { installAthenaForeignJobs, projectLevelBack } from './project-foreign-jobs'
@@ -93,6 +95,7 @@ import { projectRules } from './project-rules'
 import { installAthenaProjectRules } from './project-rules-ipc'
 import { type RunStop, runStopFromEnv } from './project-run-dev'
 import { installAthenaProjectRuns, type ProjectRunTimings } from './project-runs'
+import { ProjectStops } from './project-stops'
 
 export interface HpcSocketTimings {
   /** How long a connection has to send a request that proves itself. */
@@ -502,7 +505,7 @@ export class HpcSocketServer {
 
       deadline = setTimeout(
         () => calling.abort(new HpcSocketError('timeout')),
-        Math.min(op.deadlineMs, HPC_SOCKET_MAX_DEADLINE_MS)
+        Math.min(hpcDeadlineOf(op), HPC_SOCKET_MAX_DEADLINE_MS)
       )
 
       const running = op.run(request.args, { signal: calling.signal })
@@ -581,6 +584,8 @@ export interface InstallHpcSocketOptions {
   runStop?: RunStop
   /** What seals the key of main's note of the projects' levels (F39 slice 05). Without it the note has no signature. */
   credentialCipher?: HpcCredentialCipher
+  /** How long a question before a cancel waits for the user (tests). */
+  askWaitMs?: number
   /** Which programs of the cluster are Slurm's own (tests; default: those only root may change). */
   slurmTrust?: HpcSlurmTrust
   /** How long a notice's delivery may take (tests). */
@@ -671,6 +676,20 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     clientConfig: options.clientConfig,
     ipcMain: options.ipcMain,
     rules
+  })
+
+  // What main asks the user itself in a project: here before a job is cancelled, on Expedition before a write too.
+  const asks = projectAsks(options.athenaDir)
+  const stops = new ProjectStops({ asks, athenaDir: options.athenaDir, rules })
+
+  const asked = installAthenaProjectAsks({
+    allWindows: options.allWindows,
+    asks,
+    attention: options.attention,
+    clientConfig: options.clientConfig,
+    ipcMain: options.ipcMain,
+    rules,
+    waitMs: options.askWaitMs
   })
 
   // The sessions the user accepts for the agent (slice 19): proposed over the socket, accepted only in a window.
@@ -994,10 +1013,11 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       cancel: hpcCancelOp(options.cluster, {
         athenaDir: options.athenaDir,
         log: options.log,
-        onRefused: (tool, refusal) => recordRefusal(tool, refusal)
+        onRefused: (tool, refusal) => recordRefusal(tool, refusal),
+        stops
       }),
       // Whether a job is one Athena submitted: the plugin's hook asks, to cancel it with no card (slice 29).
-      cancel_ask: hpcCancelAskOp({ athenaDir: options.athenaDir }),
+      cancel_ask: hpcCancelAskOp({ athenaDir: options.athenaDir, stops }),
       // A deleted chat is no cluster chat any more (F26 slice 16): the plugin tells main from hermes's
       // on_session_delete. It names the chat and nothing else.
       forget_chat: {
@@ -1068,6 +1088,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     disconnect()
     runs.close()
     level.close()
+    asked.close()
     unpause()
     server.stop()
     watch.stop()

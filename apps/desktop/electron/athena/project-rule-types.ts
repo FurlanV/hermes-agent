@@ -17,12 +17,12 @@ export const PROJECT_DEFAULT_LEVEL: ProjectLevel = 'asks'
 /** What Athena does by itself, asks for, or never does. */
 export type ProjectAnswer = 'asks' | 'never' | 'own'
 
-export type ProjectAction = 'expedition' | 'large_job' | 'move' | 'outside' | 'read' | 'script' | 'small_job'
+export type ProjectAction = 'cancel' | 'expedition' | 'large_job' | 'move' | 'outside' | 'read' | 'script' | 'small_job'
 
 /**
  * The rules, in the order they are shown. The one place they are written down: main asks it before a job and before a
  * write to Expedition, and the Compute tab shows it. The plugin (athena_projects) asks about a move, and the Guard
- * about a job script, by the level alone.
+ * about a job script, by the level alone. A cancel asks at every level (project-stops.ts).
  */
 export const PROJECT_RULES: readonly { action: ProjectAction; answers: Readonly<Record<ProjectLevel, ProjectAnswer>> }[] =
   Object.freeze([
@@ -31,6 +31,7 @@ export const PROJECT_RULES: readonly { action: ProjectAction; answers: Readonly<
     { action: 'script', answers: { asks: 'own', small: 'own', suggests: 'asks' } },
     { action: 'small_job', answers: { asks: 'asks', small: 'own', suggests: 'never' } },
     { action: 'large_job', answers: { asks: 'asks', small: 'asks', suggests: 'never' } },
+    { action: 'cancel', answers: { asks: 'asks', small: 'asks', suggests: 'asks' } },
     { action: 'expedition', answers: { asks: 'asks', small: 'asks', suggests: 'never' } },
     { action: 'outside', answers: { asks: 'never', small: 'never', suggests: 'never' } }
   ])

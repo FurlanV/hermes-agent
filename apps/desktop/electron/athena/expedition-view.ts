@@ -44,7 +44,7 @@ import {
   type ExpeditionViewOverviewResult,
   type ExpeditionViewStopResult
 } from './expedition-view-types'
-import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
+import { hpcDeadlineOf, HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { installExpeditionProjectFiles } from './project-files'
 import { installExpeditionLocationList } from './project-locations'
 
@@ -72,7 +72,7 @@ async function ask(
   args: Record<string, unknown>
 ): Promise<{ status: 'bad_request' } | Record<string, unknown>> {
   try {
-    return await op.run(args, { signal: AbortSignal.timeout(op.deadlineMs) })
+    return await op.run(args, { signal: AbortSignal.timeout(hpcDeadlineOf(op)) })
   } catch (error) {
     if (error instanceof HpcSocketError && error.code === 'bad_request') {
       return { status: 'bad_request' }

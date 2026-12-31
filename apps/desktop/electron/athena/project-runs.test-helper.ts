@@ -322,6 +322,8 @@ export interface Launch {
 }
 
 export interface Setup {
+  /** How long a question before a cancel waits for the user (project-asks.ts). */
+  askWaitMs?: number
   denied?: string[]
   features?: Record<string, 'off' | 'on'>
   jobTimings?: Partial<HpcJobsTimings>
@@ -372,6 +374,7 @@ export async function main(h: ShellHarness, setup: Setup = {}) {
     app: { on: (_event, listener) => quit.push(listener) },
     athenaDir,
     clientConfig: () => ({ snapshot }),
+    askWaitMs: setup.askWaitMs,
     cluster,
     ipcMain: window.ipcMain,
     jobTimings: setup.jobTimings,

@@ -27,6 +27,7 @@ import { AthenaLocalModelsDialog } from '@/athena/managed/local-models-dialog'
 import { useManagedReasoningReset } from '@/athena/managed/model-reasoning-reset'
 import { useManagedModelSwitch } from '@/athena/managed/model-switch'
 import { newChatOptions } from '@/athena/managed/new-chat'
+import { AthenaProjectAskDialog } from '@/athena/projects/ask-dialog'
 import { ChatSide } from '@/athena/projects/chat-side'
 import { formatRefValue } from '@/components/assistant-ui/directive-text'
 import { StartupOverlay } from '@/components/boot-failure-overlay'
@@ -1325,6 +1326,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       <AthenaExpeditionSessionDialog />
       {/* Athena (F28 slice 30): a job the agent proposes on the workbench; only this dialog's Submit creates it. */}
       <AthenaExpeditionSubmitDialog />
+      {/* Athena (F39 slice 05): what main asks before the agent cancels a job or writes to Expedition in a project. */}
+      <AthenaProjectAskDialog />
       {/* Athena (F37 slice 21): a chat's HPC or Expedition session, opened from the chat's menu. */}
       <AthenaChatSessionDialog />
       <ModelPickerOverlay

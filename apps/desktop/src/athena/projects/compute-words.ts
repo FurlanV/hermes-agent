@@ -31,7 +31,7 @@ export const COMPUTE_TEXT = {
   jobsFailed: (why: string) => `The jobs could not be read: ${why}`,
   jobsNone: 'No jobs yet',
   jobsNoneHint: 'A job that a chat or a ticket of this project starts shows here, with what comes next.',
-  kept: 'The rules for jobs are held by the app itself. The questions before a job script or a write to Expedition come from a check, which can miss one.',
+  kept: 'The app itself holds the rules for jobs, and asks before a write to Expedition and before a job is cancelled. The question before a job script comes from a check, which can miss one.',
   levelBack: (job: string, day: string) =>
     `Athena asks before each job here since ${day}: job ${job} was not started from here, and not by you.`,
   levelFailed: 'Athena could not show how far it may go here. The rules still hold.',
@@ -43,7 +43,7 @@ export const COMPUTE_TEXT = {
   notSaved: 'That could not be saved, so nothing changed. Try again.',
   notYet: 'not yet',
   notYetHint: 'This version of Athena does not start jobs without asking.',
-  stop: 'Athena cannot stop everything. A script on the HPC, or a hidden command on this computer, can still start a job. With approvals off, Athena does not ask before it writes a job script or writes to Expedition. Check your jobs on the HPC page.',
+  stop: 'Athena cannot stop everything. A script on the HPC, or a hidden command on this computer, can still start a job. Check your jobs on the HPC page.',
   submitYourself: '“Never” is about Athena. You can start a job yourself, with Submit on its ticket.',
   tryAgain: 'Try again'
 } as const
@@ -59,6 +59,7 @@ export const levelSentence = (level: ProjectLevel): string =>
   LEVEL_WORDS[level].charAt(0).toLowerCase() + LEVEL_WORDS[level].slice(1)
 
 export const ACTION_WORDS: Readonly<Record<ProjectAction, string>> = {
+  cancel: 'Cancel jobs',
   expedition: 'Write to Expedition',
   large_job: 'Start larger or GPU jobs',
   move: 'Move tickets when a job starts or ends',

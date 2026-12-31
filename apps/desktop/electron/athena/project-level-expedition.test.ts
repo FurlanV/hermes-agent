@@ -17,6 +17,8 @@ import {
 import { EXPEDITION_SUBMIT_CHANNELS, type ExpeditionSubmitRequest } from './expedition-submit-types'
 import { EXPEDITION_CHANNELS } from './expedition-types'
 import { testCipher } from './hpc-cluster.test-helper'
+import { PROJECT_ASK_CHANNELS, type ProjectAsk } from './project-ask-types'
+import { installAthenaProjectAsks, projectAsks } from './project-asks'
 import { PROJECTS_DB } from './project-chats'
 import { forgetProjectRules, PROJECT_RULES_FILE } from './project-rules'
 import { hermesPlaces, type Places } from './project-rules.test-helper'
@@ -60,7 +62,7 @@ const level = (value: string) => {
   forgetProjectRules(athenaDir)
 }
 
-async function start(chat = 'chat-1', row = 'on') {
+async function start(chat = 'chat-1', row = 'on', askWaitMs = 5000) {
   const app = await installExpeditionSocketForTest({
     athenaDir,
     baseUrl: standin.url,
@@ -72,7 +74,17 @@ async function start(chat = 'chat-1', row = 'on') {
     submitTimings: { waitMs: 5000 }
   })
 
-  quit.push(app.quit)
+  // As installAthenaHpcSocket does in the app.
+  const asked = installAthenaProjectAsks({
+    allWindows: app.allWindows,
+    asks: projectAsks(athenaDir),
+    clientConfig: () => app.clientConfig,
+    ipcMain: app.ipcMain,
+    rules: { on: () => row === 'on' },
+    waitMs: askWaitMs
+  })
+
+  quit.push(asked.close, app.quit)
   expect(app.invoke(EXPEDITION_CHANNELS.save, { key: KEY })).toMatchObject({ ok: true })
 
   const last = <T>(channel: string): T[] =>
@@ -105,7 +117,28 @@ async function start(chat = 'chat-1', row = 'on') {
   const press = (shown: ExpeditionSubmitRequest, dontAskAgain = true) =>
     app.invoke(EXPEDITION_SUBMIT_CHANNELS.answer, { action: 'submit', dontAskAgain, id: shown.id, values: shown.values })
 
-  return { app, ask, job, jobs, press, session }
+  const questions = () => last<ProjectAsk>(PROJECT_ASK_CHANNELS.changed)
+
+  /** What main asks the user before the agent's call goes on. */
+  const question = async () => {
+    await vi.waitFor(() => expect(questions()).toHaveLength(1), { timeout: 5000 })
+
+    return questions()[0]!
+  }
+
+  const say = (shown: ProjectAsk, yes: boolean) => app.invoke(PROJECT_ASK_CHANNELS.answer, { id: shown.id, yes })
+
+  return { app, ask, job, jobs, press, question, questions, say, session }
+}
+
+/** A folder outside the Profile, whose files are never copied. */
+const work = () => {
+  const folder = path.join(home, 'work')
+
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(path.join(folder, 'a.txt'), 'hello')
+
+  return folder
 }
 
 /** What changed the workbench. */
@@ -161,19 +194,104 @@ describe.skipIf(!posix)('at "Only suggests"', () => {
 })
 
 describe.skipIf(!posix)('at "Prepares, then asks"', () => {
-  test('each write has a card: the hook is told to ask also for a new file, a free place and a restore', async () => {
-    const { ask, session } = await start()
+  test('main asks the user before each write, delete, restore and upload; the hook is told that nothing is asked there', async () => {
+    const { ask, question, questions, say, session } = await start()
 
     await session()
-    expect(await ask('files_ask', { action: 'write', path: 'new.txt' })).toEqual({ project: 'Pilot', status: 'ask_project' })
-    expect(await ask('files_ask', { action: 'restore' })).toEqual({ project: 'Pilot', status: 'ask_project' })
-    expect(await ask('files_ask', { action: 'write', path: 'scripts/hello.py' })).toMatchObject({ status: 'ask' })
-    expect(await ask('files_ask', { action: 'delete', path: 'nothing.txt' })).toEqual({ status: 'go' })
 
-    const copy = { local_folder: study, local_path: 'a.txt', path: 'a.txt' }
+    const upload = { direction: 'upload', local_folder: work(), local_path: 'a.txt', path: 'a.txt' }
 
-    expect(await ask('transfer_ask', { ...copy, direction: 'upload' })).toEqual({ project: 'Pilot', status: 'ask_project' })
-    expect(await ask('transfer_ask', { ...copy, direction: 'download', local_path: 'free.py', path: 'scripts/hello.py' })).toEqual({ status: 'go' })
+    for (const [op, args] of [
+      ['files_ask', { action: 'write', path: 'scripts/hello.py' }],
+      ['files_ask', { action: 'write', path: 'new.txt' }],
+      ['files_ask', { action: 'delete', path: 'scripts/hello.py' }],
+      ['files_ask', { action: 'restore' }],
+      ['transfer_ask', upload]
+    ] as const) {
+      expect([op, await ask(op, args)]).toEqual([op, { status: 'go' }])
+    }
+
+    let trash = ''
+    const place = standin.projectList()[0]!.name
+
+    for (const [op, args, words, done] of [
+      ['files_write', { content: 'x', path: 'new.txt' }, { kind: 'write', name: place, subject: 'new.txt' }, 'written'],
+      ['files_write', { content: 'y', path: 'new.txt' }, { kind: 'write', name: place, subject: 'new.txt', there: 'file' }, 'written'],
+      ['files_delete', { path: 'new.txt' }, { kind: 'delete', name: place, subject: 'new.txt', there: 'file' }, 'deleted'],
+      ['files_restore', () => ({ trash_path: trash }), () => ({ kind: 'restore', name: place, subject: trash }), 'restored'],
+      ['transfer', upload, { from: path.join(work(), 'a.txt'), kind: 'upload', name: place, subject: 'a.txt' }, 'uploaded']
+    ] as const) {
+      const given = typeof args === 'function' ? args() : args
+      const before = writes().length
+      const no = ask(op, given)
+      const shown = await question()
+
+      expect(shown).toEqual({
+        chat: { known: true, title: null },
+        chatProject: 'Pilot',
+        id: shown.id,
+        ...(typeof words === 'function' ? words() : words)
+      })
+      say(shown, false)
+      expect([op, await no]).toEqual([op, { status: 'declined' }])
+      expect(writes()).toHaveLength(before)
+
+      const yes = ask(op, given)
+
+      say(await question(), true)
+
+      const result = await yes
+
+      expect([op, result.status]).toEqual([op, done])
+      expect(questions()).toEqual([])
+      trash = typeof result.trash_path === 'string' ? result.trash_path : trash
+    }
+  }, 30_000)
+
+  test('nothing is asked for a call that is refused or does nothing, for reading and for a copy to this computer', async () => {
+    const { app, ask, session } = await start()
+
+    expect((await ask('files_write', { content: 'x', path: 'new.txt' })).status).toBe('session_required')
+    await session()
+
+    for (const [op, args, status] of [
+      ['files_write', { content: 'x', path: '.athena/x' }, 'refused'],
+      ['files_write', { content: 'x', path: 'scripts' }, 'is_folder'],
+      ['files_delete', { path: 'nothing.txt' }, 'not_found'],
+      ['files_read', { path: 'scripts/hello.py' }, 'read'],
+      ['transfer', { direction: 'upload', local_folder: work(), local_path: 'gone.txt', path: 'a.txt' }, 'local_not_found'],
+      ['transfer', { direction: 'download', local_folder: work(), local_path: 'b.py', path: 'scripts/hello.py' }, 'downloaded']
+    ] as const) {
+      expect([op, (await ask(op, args)).status]).toEqual([op, status])
+    }
+
+    expect(app.sent.some(([channel]) => channel === PROJECT_ASK_CHANNELS.changed)).toBe(false)
+    expect(writes()).toEqual([])
+  }, 30_000)
+
+  test('a yes does not count when the level went down or the chat moved meanwhile, and no answer is a no', async () => {
+    at.project('p_2', 'Second', [at.folder('second')])
+
+    const { ask, question, say, session } = await start('chat-1', 'on', 1000)
+
+    await session()
+    expect((await ask('files_write', { content: 'x', path: 'new.txt' })).status).toBe('timed_out')
+
+    const lowered = ask('files_write', { content: 'x', path: 'new.txt' })
+    const shown = await question()
+
+    level('suggests')
+    say(shown, true)
+    expect(await lowered).toEqual({ project: 'Pilot', status: 'project_level' })
+    level('asks')
+
+    const moved = ask('files_write', { content: 'x', path: 'new.txt' })
+    const second = await question()
+
+    at.chat('chat-1', at.folder('second'))
+    say(second, true)
+    expect((await moved).status).toBe('session_required')
+    expect(writes()).toEqual([])
   }, 30_000)
 
   test('a job`s dialog opens each time, with no "Do not ask again"', async () => {
@@ -205,6 +323,36 @@ describe.skipIf(!posix)('at "Prepares, then asks"', () => {
     expect(await ask('files_read', { path: 'scripts/hello.py' })).toMatchObject({ status: 'session_required' })
     expect(writes()).toEqual([])
     expect(await session()).toMatchObject({ project: 'Second', projectBefore: 'Pilot' })
+  }, 30_000)
+})
+
+describe.skipIf(!posix)('the agent stops a run', () => {
+  test.each(['suggests', 'asks'])('at %s the user is asked first', async value => {
+    level(value)
+
+    const { ask, question, say } = await start()
+    const project = standin.projectList()[0]!.id
+    const job = standin.addJob(project, { name: 'Monthly counts', script: 'scripts/hello.py' })
+    const run = standin.startRun(job.id)
+
+    standin.advanceRun(run.id, 'ENGINE_RUNNING')
+
+    const named = { job_id: job.id, project_id: project, run_id: run.id }
+
+    expect(await ask('cancel_ask', named)).toEqual({ athena: false, desktop_asks: true })
+
+    const no = ask('cancel', named)
+    const shown = await question()
+
+    expect(shown).toMatchObject({ chatProject: 'Pilot', kind: 'stop_run', name: 'Monthly counts', subject: run.id })
+    say(shown, false)
+    expect(await no).toEqual({ status: 'declined' })
+    expect(standin.run(run.id)!.status).toBe('ENGINE_RUNNING')
+
+    const yes = ask('cancel', named)
+
+    say(await question(), true)
+    expect((await yes).status).toBe('stopped')
   }, 30_000)
 })
 

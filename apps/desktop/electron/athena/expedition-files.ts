@@ -62,6 +62,7 @@ import type { Expedition } from './expedition'
 import type { ExpeditionAcceptedSession, ExpeditionSocketCall } from './expedition-agent-session'
 import { type ExpeditionCallFailure, expeditionOpCall, expeditionOpDownload, isRecord } from './expedition-call'
 import { EXPEDITION_PARAMETERS } from './expedition-http'
+import type { ExpeditionQuestion } from './expedition-socket'
 import {
   HPC_FILES_MAX_READ_BYTES,
   HPC_FILES_MAX_WRITE_BYTES,
@@ -499,7 +500,7 @@ export interface ExpeditionFilesOptions {
 export function expeditionFilesOps(
   expedition: FilesExpedition,
   options: ExpeditionFilesOptions = {}
-): Record<'ask' | ExpeditionFilesAction, HpcSocketOp & { run: ExpeditionFilesRun }> {
+): Record<'ask' | ExpeditionFilesAction, HpcSocketOp & { question?: ExpeditionQuestion; run: ExpeditionFilesRun }> {
   /** A refusal, told to `onRefused`; not for the hook's question (`quiet`): the call it asks about tells its own. */
   const refused = (
     code: ExpeditionFilesRefusalCode,
@@ -611,33 +612,65 @@ export function expeditionFilesOps(
     return { bytes: content.length, created: there.kind === null, path, status: 'written' }
   }
 
-  /** The hook's question: is the user asked first before this call runs? */
-  const ask = async (
+  /** What is at the path before the user is asked: null when nothing is; `refused`: the call will do nothing. */
+  const before = async (
+    action: ExpeditionFilesAsked,
     request: Request,
     session: ExpeditionAcceptedSession | undefined
-  ): Promise<ExpeditionFilesAskResult> => {
-    const where = place(request.asked ?? 'write', request, session, { quiet: true, root: false })
+  ): Promise<'file' | 'folder' | 'refused' | 'unknown' | null> => {
+    const where = place(action, request, session, { quiet: true, root: false })
 
     // A call that will be refused, or that names no file, does nothing: no card.
     if ('result' in where || !session || where.path.includes('"')) {
-      return { status: 'go' }
+      return 'refused'
     }
 
     const there = await what(where.path, where.projectId, { timeoutMs: ASK_CALL_MS })
 
     if ('failure' in there) {
       // With no workbench or no key the call will do nothing; otherwise the user is asked, to be safe.
-      return ['key_refused', 'no_key', 'not_configured'].includes(there.failure)
-        ? { status: 'go' }
-        : { status: 'unchecked' }
+      return ['key_refused', 'no_key', 'not_configured'].includes(there.failure) ? 'refused' : 'unknown'
+    }
+
+    return there.kind
+  }
+
+  /** The hook's question: is the user asked first before this call runs? */
+  const ask = async (
+    request: Request,
+    session: ExpeditionAcceptedSession | undefined
+  ): Promise<ExpeditionFilesAskResult> => {
+    const asked = request.asked ?? 'write'
+    const there = await before(asked, request, session)
+
+    if (there === 'unknown') {
+      return { status: 'unchecked' }
     }
 
     // A delete asks for whatever is there; a write only over a file.
-    if (request.asked === 'delete') {
-      return there.kind ? { kind: there.kind, project_name: session.projectName, status: 'ask' } : { status: 'go' }
+    return !session || !there || there === 'refused' || (asked === 'write' && there === 'folder')
+      ? { status: 'go' }
+      : { ...(asked === 'delete' ? { kind: there } : {}), project_name: session.projectName, status: 'ask' }
+  }
+
+  /** What main asks the user itself, in a chat of an Athena project (F39 slice 05). */
+  const question =
+    (action: ExpeditionFilesAsked): ExpeditionQuestion =>
+    async (args, { session }) => {
+      const request = readArgs(action, args)
+      const there = await before(action, request, session)
+
+      return !session || there === 'refused' || (action === 'delete' ? !there : there === 'folder')
+        ? null
+        : { kind: action, name: session.projectName, subject: request.path, ...(there ? { there } : {}) }
     }
 
-    return there.kind === 'file' ? { project_name: session.projectName, status: 'ask' } : { status: 'go' }
+  const questionOfRestore: ExpeditionQuestion = async (args, { session }) => {
+    const { projectId, trashPath } = readArgs('restore', args)
+
+    return !session || (projectId !== null && projectId !== session.values.projectId)
+      ? null
+      : { kind: 'restore', name: session.projectName, subject: trashPath }
   }
 
   const now = options.now ?? (() => new Date())
@@ -750,7 +783,7 @@ export function expeditionFilesOps(
 
       return 'result' in where ? where.result : read(where.path, where.projectId, request.maxBytes)
     }),
-    write: op(
+    write: { ...op(
       'write',
       async (request, call) => {
         const where = place('write', request, call.session, { root: false })
@@ -765,9 +798,9 @@ export function expeditionFilesOps(
           : write(where.path, where.projectId, request.content ?? Buffer.alloc(0))
       },
       TWO_CALLS_DEADLINE_MS
-    ),
+    ), question: question('write') },
     // Slice 25: a delete moves to the trash, a restore moves back where the record says. Neither sends a delete.
-    delete: op(
+    delete: { ...op(
       'delete',
       async (request, call) => {
         const where = place('delete', request, call.session, { root: false })
@@ -775,8 +808,11 @@ export function expeditionFilesOps(
         return 'result' in where ? where.result : remove(where.path, where.projectId)
       },
       MOVE_DEADLINE_MS
-    ),
-    restore: op('restore', async (request, call) => restore(request, call.session), MOVE_DEADLINE_MS),
+    ), question: question('delete') },
+    restore: {
+      ...op('restore', async (request, call) => restore(request, call.session), MOVE_DEADLINE_MS),
+      question: questionOfRestore
+    },
     ask: op('ask', async (request, call) => ask(request, call.session), ASK_DEADLINE_MS)
   }
 }

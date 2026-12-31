@@ -24,6 +24,8 @@ import { EXPEDITION_FINISHED_STATES, type ExpeditionRunState, expeditionRunState
 import { expeditionJobIsAthenas, readExpeditionKeptJobs } from './expedition-kept-jobs'
 import { expeditionKeyUser, expeditionRunUser } from './expedition-owner'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
+import type { ProjectAskRefusal } from './project-asks'
+import type { ProjectStops } from './project-stops'
 
 /** The calls of a stop: the user, the run and its job, the stop; each of 30 s at most. */
 const DEADLINE_MS = 120_000
@@ -51,6 +53,8 @@ export interface ExpeditionCancelOptions {
   log?: (line: string) => void
   /** A refusal of the rules, recorded as a policy decision (another user's run). */
   onRefused?: (refusal: { code: string; subject: string }) => void
+  /** Whether the user is asked in the Athena window first (F39 slice 05, project-stops.ts). */
+  stops?: Pick<ProjectStops, 'deadlineMs' | 'expeditionJob' | 'needed' | 'refused'>
 }
 
 const ID = (value: unknown): value is string =>
@@ -86,7 +90,13 @@ export function expeditionCancelOps(
   const athenas = (projectId: string, jobId: string) =>
     expeditionJobIsAthenas(readExpeditionKeptJobs(options.athenaDir), projectId, jobId)
 
-  const stop = async (projectId: string, jobId: string, runId: string): Promise<ExpeditionCancelResult> => {
+  /** `ask`: the user's no, or null; asked when there is something to stop, which is looked at again after it. */
+  const stop = async (
+    projectId: string,
+    jobId: string,
+    runId: string,
+    ask?: (name: string) => Promise<null | ProjectAskRefusal>
+  ): Promise<ExpeditionCancelResult | { status: ProjectAskRefusal }> => {
     const named = { job_id: jobId, project_id: projectId, run_id: runId }
     const user = await expeditionKeyUser(expedition)
 
@@ -129,6 +139,13 @@ export function expeditionCancelOps(
       return { ...named, state, status: 'already_ended' }
     }
 
+    if (ask) {
+      const name = 'failure' in job || !isRecord(job.body) || typeof job.body.name !== 'string' ? '' : job.body.name
+      const refused = await ask(name)
+
+      return refused ? { status: refused } : stop(projectId, jobId, runId)
+    }
+
     const stopped = await expeditionOpCall(expedition, 'stopJobRun', { body: {}, params: { ...params, run_id: runId } })
 
     if ('failure' in stopped) {
@@ -151,15 +168,27 @@ export function expeditionCancelOps(
       run: async args => {
         const { jobId, projectId } = readArgs(args, ['chat', 'job_id', 'project_id', 'run_id'], false)
 
-        return { athena: athenas(projectId, jobId) }
+        const chat = typeof args.chat === 'string' ? args.chat : null
+        const asks = options.stops?.needed(chat, options.stops.expeditionJob(projectId, jobId))
+
+        return { athena: athenas(projectId, jobId), ...(asks ? { desktop_asks: true } : {}) }
       }
     },
     cancel: {
-      deadlineMs: DEADLINE_MS,
-      run: async args => {
+      deadlineMs: () => options.stops?.deadlineMs(DEADLINE_MS) ?? DEADLINE_MS,
+      run: async (args, { signal }) => {
         const { jobId, projectId, runId } = readArgs(args, ['chat', 'job_id', 'project_id', 'run_id'], true)
 
-        return (await stop(projectId, jobId, runId!)) as Record<string, unknown>
+        const chat = typeof args.chat === 'string' ? args.chat : null
+        const { stops } = options
+        const from = stops?.expeditionJob(projectId, jobId) ?? {}
+
+        const ask = stops?.needed(chat, from)
+          ? (name: string) =>
+              stops.refused({ kind: 'stop_run', name, subject: runId! }, from, chat, { callMs: DEADLINE_MS, signal })
+          : undefined
+
+        return (await stop(projectId, jobId, runId!, ask)) as Record<string, unknown>
       }
     }
   }

@@ -88,6 +88,9 @@ const PROJECT_LEVEL = 'athena:projects:level'
 const PROJECT_LEVEL_SET = 'athena:projects:level-set'
 const PROJECT_LEVEL_CHANGED = 'athena:projects:level-changed'
 const PROJECT_FOLDER_JOBS = 'athena:projects:folder-jobs'
+const PROJECT_ASKS = 'athena:projects:asks'
+const PROJECT_ASK_ANSWER = 'athena:projects:ask-answer'
+const PROJECT_ASKS_CHANGED = 'athena:projects:asks-changed'
 // Mirrors PROJECT_FILE_CHANNELS in project-file-types.ts (F39 slice 12: what is in a project's folders there).
 const PROJECT_FILES_HPC = 'athena:projects:files-hpc'
 const PROJECT_FILES_EXPEDITION = 'athena:projects:files-expedition'
@@ -453,6 +456,18 @@ export function exposeAthenaBridge(): void {
         ipcRenderer.invoke(PROJECT_LEVEL_SET, { level: String(choice?.level), project: String(choice?.project) }),
       folderJobs: (ask: { folders: string[] }) =>
         ipcRenderer.invoke(PROJECT_FOLDER_JOBS, { folders: Array.isArray(ask?.folders) ? ask.folders.map(String) : [] }),
+      // What main asks the user before the agent cancels a job or writes to Expedition in a project's chat.
+      asks: () => ipcRenderer.invoke(PROJECT_ASKS),
+      answerAsk: (answer: { id: string; yes: boolean }) =>
+        ipcRenderer.invoke(PROJECT_ASK_ANSWER, { id: String(answer?.id), yes: answer?.yes === true }),
+      onAsksChanged: (callback: (asks: unknown) => void) => {
+        const listener = (_event: unknown, asks: unknown) => callback(asks)
+        ipcRenderer.on(PROJECT_ASKS_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_ASKS_CHANGED, listener)
+        }
+      },
       // Slice 22: cancel a job in the project's folder that was not started from here.
       cancelForeign: (job: { token: string }) =>
         ipcRenderer.invoke(PROJECT_FOREIGN_CANCEL, { token: String(job?.token) }),

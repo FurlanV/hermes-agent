@@ -152,13 +152,17 @@ export interface HpcSocketCall {
 
 /** One operation of the socket. The server's table (`HpcSocketOps`) maps a request's `op` to one. */
 export interface HpcSocketOp {
-  /** How long the operation may take, in ms. Capped at `HPC_SOCKET_MAX_DEADLINE_MS`. */
-  deadlineMs: number
+  /** How long the operation may take, in ms; asked for each request when it is a function. Capped at `HPC_SOCKET_MAX_DEADLINE_MS`. */
+  deadlineMs: (() => number) | number
   /**
    * Do it and answer the `result` object. The arguments are whatever the request carried: check them, and throw
    * `HpcSocketError('bad_request')` for ones that cannot be used. Any other throw is answered as `failed`.
    */
   run: (args: Record<string, unknown>, call: HpcSocketCall) => Promise<Record<string, unknown>>
 }
+
+/** How long an operation may take now, in ms. */
+export const hpcDeadlineOf = ({ deadlineMs }: Pick<HpcSocketOp, 'deadlineMs'>): number =>
+  typeof deadlineMs === 'number' ? deadlineMs : deadlineMs()
 
 export type HpcSocketOps = Readonly<Record<string, HpcSocketOp>>

@@ -48,14 +48,15 @@ describe('the table', () => {
     ['script', 'asks', 'own', 'own'],
     ['small_job', 'never', 'asks', 'own'],
     ['large_job', 'never', 'asks', 'asks'],
+    ['cancel', 'asks', 'asks', 'asks'],
     ['expedition', 'never', 'asks', 'asks'],
     ['outside', 'never', 'never', 'never']
   ] as const)('%s', (action, suggests, asks, small) => {
     expect(PROJECT_LEVELS.map(level => projectAnswer(level, action))).toEqual([suggests, asks, small])
   })
 
-  test('has seven rows, and each level adds nothing the one above it does not have', () => {
-    expect(PROJECT_RULES).toHaveLength(7)
+  test('has eight rows, and each level adds nothing the one above it does not have', () => {
+    expect(PROJECT_RULES).toHaveLength(8)
 
     const order = ['never', 'asks', 'own']
 
