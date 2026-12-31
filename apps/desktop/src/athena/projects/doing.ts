@@ -12,9 +12,10 @@ import { hpcJobKey } from '../managed/job-output-seen'
 
 import { named, unblockedWords } from './backlog-words'
 import { DAY_TEXT, queuedWords, runningWords, UNDO_TEXT } from './day-words'
+import { FOREIGN_TEXT } from './foreign-words'
 import { jobClock } from './job-clock'
 import { unsettledWords } from './words'
-import { activeRun, isUnsettledRun, type WorkItem } from './work-types'
+import { activeRun, isBeingCancelled, isUnsettledRun, type WorkItem } from './work-types'
 
 export interface Doing {
   id: string
@@ -88,6 +89,10 @@ const jobsOfChats = ({ items, jobs }: DoingContext): Doing[] => {
     }))
 }
 
+/** The jobs of nobody here (slice 22) that Slurm was asked to cancel. */
+const beingCancelled = ({ items }: DoingContext): Doing[] =>
+  items.filter(isBeingCancelled).map(item => ofTicket(item, item.foreign_job?.state === 'running', FOREIGN_TEXT.cancelling))
+
 const planning = ({ items }: DoingContext): Doing[] =>
   items.filter(({ status }) => status === 'planning').map(item => ofTicket(item, true, DAY_TEXT.planning))
 
@@ -103,6 +108,13 @@ const unblocked = ({ items, since }: DoingContext): Doing[] =>
       : []
   )
 
-const KINDS: readonly ((context: DoingContext) => Doing[])[] = [jobsOfTickets, jobsOfChats, planning, unblocked, goAhead]
+const KINDS: readonly ((context: DoingContext) => Doing[])[] = [
+  jobsOfTickets,
+  beingCancelled,
+  jobsOfChats,
+  planning,
+  unblocked,
+  goAhead
+]
 
 export const doingNow = (context: DoingContext): Doing[] => KINDS.flatMap(kind => kind(context))

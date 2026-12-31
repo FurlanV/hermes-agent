@@ -91,6 +91,8 @@ const PROJECT_FOLDER_JOBS = 'athena:projects:folder-jobs'
 // Mirrors PROJECT_FILE_CHANNELS in project-file-types.ts (F39 slice 12: what is in a project's folders there).
 const PROJECT_FILES_HPC = 'athena:projects:files-hpc'
 const PROJECT_FILES_EXPEDITION = 'athena:projects:files-expedition'
+// Mirrors PROJECT_FOREIGN_CANCEL in project-foreign-job-types.ts (F39 slice 22).
+const PROJECT_FOREIGN_CANCEL = 'athena:projects:foreign-cancel'
 // Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
 const UPDATE_STATUS = 'athena:update:status'
 const UPDATE_CHECK = 'athena:update:check'
@@ -451,6 +453,9 @@ export function exposeAthenaBridge(): void {
         ipcRenderer.invoke(PROJECT_LEVEL_SET, { level: String(choice?.level), project: String(choice?.project) }),
       folderJobs: (ask: { folders: string[] }) =>
         ipcRenderer.invoke(PROJECT_FOLDER_JOBS, { folders: Array.isArray(ask?.folders) ? ask.folders.map(String) : [] }),
+      // Slice 22: cancel a job in the project's folder that was not started from here.
+      cancelForeign: (job: { token: string }) =>
+        ipcRenderer.invoke(PROJECT_FOREIGN_CANCEL, { token: String(job?.token) }),
       onLevelChanged: (callback: () => void) => {
         const listener = () => callback()
         ipcRenderer.on(PROJECT_LEVEL_CHANGED, listener)

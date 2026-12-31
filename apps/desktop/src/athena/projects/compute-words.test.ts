@@ -7,7 +7,7 @@ import { PROJECT_LEVELS } from '../../../electron/athena/project-rule-types'
 import type { ProjectJob } from '../folders/project-running'
 
 import { COMPUTE_TEXT, connectionWords, jobRows, LEVEL_WORDS, levelSentence, worstRowWords } from './compute-words'
-import { asksToMove, lastRun, noFix, outOfMemory, proposed, toCheck, twoFixes, working } from './work-fixture'
+import { asksToMove, lastRun, noFix, notFromHere, outOfMemory, proposed, toCheck, twoFixes, working } from './work-fixture'
 import { jobValues, type WorkItem } from './work-types'
 
 const NOW = new Date(2026, 11, 30, 15, 0).getTime()
@@ -144,6 +144,44 @@ describe('the jobs that no ticket has', () => {
     expect(
       rows([working()], { chatJobs: [own], hpcJobs: [live({ athena: false })], inFolders: ['4104'] }).map(({ key }) => key)
     ).toEqual(['w_working'])
+  })
+})
+
+describe('a job that was not started from here', () => {
+  const byHand = live({ athena: false, id: '4711', name: 'sweep.sh' })
+  const inList = { hpcJobs: [byHand], inFolders: ['4711'] }
+
+  test('is there once, by its ticket, while nobody has said whose it is', () => {
+    expect(rows([notFromHere({ tasks: 12 })], inList)).toEqual([
+      {
+        key: 'w_foreign',
+        link: { item: 'w_foreign' },
+        look: 'running',
+        next: 'You say what it is',
+        note: 'Not started from here, job 4711',
+        place: 'HPC',
+        state: 'Running',
+        title: 'sweep.sh',
+        worst: '6 hours each'
+      }
+    ])
+    expect(row(notFromHere({ state: 'waiting', time_limit: null }))).toMatchObject({ look: 'waiting', worst: 'No limit known' })
+    expect(row(notFromHere({ end_state: 'TIMEOUT', state: 'ended' }))).toMatchObject({ look: 'failed', state: 'Timed out' })
+  })
+
+  test('is one started by hand once the user said that it is theirs', () => {
+    const mine = notFromHere({}, { ask: null, status: 'done' })
+
+    expect(rows([mine], inList)).toMatchObject([{ next: 'Athena leaves it alone', note: 'Started by hand, job 4711' }])
+    expect(rows([mine])).toEqual([])
+  })
+
+  test('that was cancelled is only said to be so by Slurm', () => {
+    const cancelled = (job: Parameters<typeof notFromHere>[0], status: string) =>
+      row(notFromHere({ cancel: 'cancelled', ...job }, { ask: null, status }), inList)
+
+    expect(cancelled({}, 'working')).toMatchObject({ next: 'Slurm ends it, as you asked', state: 'Running' })
+    expect(cancelled({ end_state: 'CANCELLED', state: 'ended' }, 'done')).toMatchObject({ next: 'Nothing more', state: 'Cancelled' })
   })
 })
 

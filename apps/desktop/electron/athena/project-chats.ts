@@ -228,6 +228,28 @@ export function projectOfChat(hermesHome: string, chat: null | string): ChatProj
   }
 }
 
+/** The folders on the HPC of the projects that are not archived (athena_projects writes them). Never throws. */
+export function projectHpcFolders(hermesHome: string): { folder: string; project: string }[] {
+  const file = path.join(hermesHome, PROJECTS_DB)
+
+  try {
+    return !existsSync(file)
+      ? []
+      : reading(file, db =>
+          db
+            .prepare(
+              `SELECT l.project_id, l.path FROM athena_work_locations l JOIN projects p ON p.id = l.project_id
+               WHERE l.place = 'hpc' AND NOT p.archived ORDER BY p.created_at, p.id, l.path`
+            )
+            .all()
+            .map(row => ({ folder: String(row.path), project: String(row.project_id) }))
+        )
+  } catch {
+    // Also when the plugin has not made its table yet: no project has a folder there.
+    return []
+  }
+}
+
 /** Whether there is a project of this id. False also when the file cannot be read. */
 export function isProject(hermesHome: string, id: string): boolean {
   const file = path.join(hermesHome, PROJECTS_DB)

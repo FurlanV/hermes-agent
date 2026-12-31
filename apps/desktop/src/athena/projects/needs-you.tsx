@@ -54,11 +54,13 @@ function NeedsYouRow({ item, onOpen }: { item: WorkItem; onOpen: () => void }) {
   const run = activeRun(item)
   // Whether its new run was submitted is what the user needs to hear first (slice 02).
   const kind = item.ask?.kind
-  const asks = kind === 'start' || kind === 'move' ? item.ask?.question : null
+  const asks = kind === 'foreign_job' || kind === 'start' || kind === 'move' ? item.ask?.question : null
   const words = isUnsettledRun(run) ? unsettledWords(run) : (asks ?? item.happened?.words)
 
   const action =
-    kind === 'check' || kind === 'decide' || kind === 'move' || kind === 'start' ? NEEDS_YOU_TEXT[kind] : NEEDS_YOU_TEXT.see
+    kind === 'check' || kind === 'decide' || kind === 'foreign_job' || kind === 'move' || kind === 'start'
+      ? NEEDS_YOU_TEXT[kind]
+      : NEEDS_YOU_TEXT.see
 
   return (
     <li className="grid gap-1 border-t border-(--ui-stroke-tertiary) py-3" data-testid="athena-needs-you-item">

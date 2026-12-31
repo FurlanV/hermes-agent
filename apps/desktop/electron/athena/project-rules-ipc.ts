@@ -20,6 +20,8 @@ export interface InstallProjectRulesOptions {
 
 export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, rules }: InstallProjectRulesOptions): {
   close: () => void
+  /** The level of a project changed: the windows ask again. */
+  tell: () => void
 } {
   const live = () => allWindows().filter(win => !win.isDestroyed() && !win.webContents.isDestroyed())
   const guarded = hpcWindowChannel(clientConfig, live, PROJECTS_FEATURE)
@@ -57,6 +59,7 @@ export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, r
     close: onMainPoliciesChanged(() => {
       rules.tellMax()
       tell()
-    })
+    }),
+    tell
   }
 }

@@ -11,6 +11,8 @@ export interface Places {
   chat: (id: string, cwd: null | string, more?: { parent?: string; repository?: string }) => void
   /** A folder of the Profile's computer, made. */
   folder: (name: string) => string
+  /** A folder of a project on the HPC, as athena_projects keeps it. */
+  onHpc: (project: string, folder: string) => void
   /** A project with these folders; answers its id. */
   project: (id: string, name: string, folders: readonly string[], archived?: boolean) => string
 }
@@ -51,6 +53,12 @@ export function hermesPlaces(athenaDir: string): Places {
       mkdirSync(path.join(disk, name), { recursive: true })
 
       return path.join(disk, name)
+    },
+    onHpc: (project, folder) => {
+      const table = 'CREATE TABLE IF NOT EXISTS athena_work_locations (project_id TEXT, place TEXT, path TEXT)'
+
+      writing(PROJECTS_DB, table)
+      writing(PROJECTS_DB, "INSERT INTO athena_work_locations VALUES (?, 'hpc', ?)", project, folder)
     },
     project: (id, name, folders, archived = false) => {
       writing(PROJECTS_DB, 'INSERT OR REPLACE INTO projects VALUES (?, ?, ?, ?)', id, name, Number(archived), (made += 1))

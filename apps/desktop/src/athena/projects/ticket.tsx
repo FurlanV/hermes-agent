@@ -35,6 +35,8 @@ import { type TicketText, useTicketText } from './backlog-store'
 import { ConnectedTo } from './connected'
 import { Decide } from './decide'
 import { FileNews } from './file-news'
+import { ForeignJobPart } from './foreign-job'
+import { FOREIGN_TEXT } from './foreign-words'
 import { $projectInboxOn } from './gate'
 import { useProjectLevel } from './level'
 import type { LeftTicket } from './needs-you'
@@ -108,6 +110,11 @@ function Story({ item, items, text }: { item: WorkItem; items: readonly WorkItem
       <Goal item={item} text={text} />
       <YouSaid item={item} />
       <DoneWhen item={item} />
+      {item.foreign_job ? (
+        <Part title={TICKET_TEXT.happened}>
+          <p className="text-body text-pretty break-words text-(--ui-text-secondary)">{FOREIGN_TEXT.found}</p>
+        </Part>
+      ) : null}
       {item.happened ? (
         <Part title={TICKET_TEXT.happened}>
           <p className="text-body break-words text-(--ui-text-secondary)">{item.happened.words}</p>
@@ -574,6 +581,8 @@ function Ticket({ item: stored, items }: { item: WorkItem; items: readonly WorkI
         <Story item={item} items={items} text={text} />
         {item.ask?.kind === 'decide' ? (
           <Decide ask={item.ask} item={item} key={item.ask.id} />
+        ) : item.foreign_job && item.runs.length === 0 ? (
+          <ForeignJobPart item={item} job={item.foreign_job} />
         ) : (
           <Side item={item} onSending={setSending} onSent={setSent} sending={sending} sent={sent} />
         )}

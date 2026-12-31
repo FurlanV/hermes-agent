@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 
 import { afterOf, type ColumnId, COLUMNS, columnsOf, meaningOf, openTo, placeOf, weekStart } from './board-columns'
 import { boardTickets, onBoard, running } from './board-fixture'
-import { asksToMove, lastRun, noFix, outOfMemory, proposed, question, toCheck } from './work-fixture'
+import { asksToMove, lastRun, noFix, notFromHere, outOfMemory, proposed, question, toCheck } from './work-fixture'
 import type { WorkItem } from './work-types'
 
 const ids = (columns: Readonly<Record<ColumnId, readonly WorkItem[]>>) =>
@@ -95,6 +95,8 @@ describe('what a move means', () => {
     ['a running job to Later', running(), 'later', 'job_not_over'],
     ['one in To do whose job runs, back to Working', running({ status: 'todo' }), 'working', 'goes'],
     ['a job nobody has confirmed', lastRun('unknown'), 'todo', 'job_not_known'],
+    ['one that asks whose its job is, to Done', notFromHere(), 'done', 'asks'],
+    ['one that asks whose its job is, to To do', notFromHere(), 'todo', 'asks'],
     ['anything to Needs you', todo, 'needs_you', 'not_by_hand']
   ])('%s', (_name, item, to, meaning) => {
     expect(meaningOf(item, to)).toBe(meaning)

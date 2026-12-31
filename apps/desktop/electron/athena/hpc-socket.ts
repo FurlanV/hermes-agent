@@ -83,6 +83,7 @@ import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-vie
 import { onMainPoliciesChanged } from './main-policy'
 import { installHpcProjectFiles } from './project-files'
 import { installProjectFolderJobs } from './project-folder-jobs'
+import { installAthenaForeignJobs, projectLevelBack } from './project-foreign-jobs'
 import { installHpcLocationCheck } from './project-locations'
 import { projectProposer } from './project-proposals'
 import { projectRules } from './project-rules'
@@ -712,7 +713,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         log: options.log,
         projectOf: chat => rules.forChat(chat)?.project?.id ?? null,
         told: () => runs.proposed()
-      })
+      }),
+      workflow: (folder, key) => foreign.workflow(folder, key)
     },
     // Every job is in the record of the projects' runs too, while row F39 is on (project-runs.ts), and is written down
     // there before it reaches the cluster.
@@ -766,6 +768,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     cluster: options.cluster,
     deliver,
     enabled,
+    foreign: { asks: () => foreign.asks(), seen: read => foreign.seen(read) },
     log: options.log,
     notify: options.notify,
     onRead: read => runs.seen(read),
@@ -806,6 +809,30 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     },
     sessions,
     timings: options.runTimings
+  })
+
+  // The jobs in the projects' folders that were not started from here (F39 slice 22).
+  const foreign = installAthenaForeignJobs({
+    allWindows: options.allWindows,
+    athenaDir: options.athenaDir,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    ipcMain: options.ipcMain,
+    log: options.log,
+    onChange: () => runs.proposed(),
+    onQueueChanged: () => {
+      view.jobs.forget()
+      void watch.tick()
+    },
+    rules: {
+      fallBack: (project, job) => {
+        rules.fallBack(project, job)
+        level.tell()
+      },
+      on: () => rules.on()
+    },
+    running: key => shell.running(key),
+    runs
   })
 
   // What a folder on the cluster is, before the user puts it in a project (F39 slice 04), and what is in it (slice 12).
@@ -895,7 +922,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     modelAllowed,
     onAdmitted,
     onModelRefused,
-    ops: {
+    // A project whose level went back to asking (F39 slice 22): the next answer in each of its chats says so.
+    ops: projectLevelBack(rules, {
       // Which commands ask the user first (slice 24): the plugin's hook asks before hermes runs an `hpc_run` call,
       // and shows the card. Main decides which; it never learns whether a card was shown.
       ask_first: hpcAskFirstOp({
@@ -976,7 +1004,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
           sessions
         })
       )
-    },
+    }),
     paused,
     platform: options.platform,
     runtimeDir: options.runtimeDir,

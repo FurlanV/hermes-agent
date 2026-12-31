@@ -783,6 +783,11 @@ export class ProjectRuns implements HpcRunRecord {
     return new Set(active.map(run => run.jobId).filter(id => id !== null))
   }
 
+  /** The runs that may have a job main does not know of. */
+  unsettledRuns(): ProjectRun[] {
+    return readProjectRuns(this.options.athenaDir).filter(run => run.state === 'intended' || run.state === 'unknown')
+  }
+
   /** The run that is in the way of a ticket's: the ticket's own, or one of the job it would repeat. */
   private ofTicket(
     runs: readonly ProjectRun[],
@@ -1203,7 +1208,7 @@ export class ProjectRuns implements HpcRunRecord {
   }
 
   /** The jobs that have a run, or that Athena submitted. */
-  private knownJobs(): ReadonlySet<string> {
+  knownJobs(): ReadonlySet<string> {
     const { athenaDir } = this.options
 
     return new Set([

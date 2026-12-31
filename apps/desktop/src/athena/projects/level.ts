@@ -33,9 +33,9 @@ function keep(projectId: string, answer: ProjectLevelResult): boolean {
     return false
   }
 
-  const { level, off } = answer
+  const { back, level, off } = answer
 
-  $projectLevels.set({ ...$projectLevels.get(), [projectId]: { level, off } })
+  $projectLevels.set({ ...$projectLevels.get(), [projectId]: { ...(back ? { back } : {}), level, off } })
 
   return true
 }

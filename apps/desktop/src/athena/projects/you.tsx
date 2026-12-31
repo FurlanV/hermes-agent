@@ -23,6 +23,8 @@ import { $hpcConnection } from '../managed/hpc-connection'
 import { BACKLOG_TAB, pageParams } from './address'
 import { refusalWords } from './backlog-words'
 import { aboutWords, asSaid, DAY_TEXT, decidedWords, fixLabel, rerunWords, timeName, whyWords } from './day-words'
+import { FOREIGN_MINE, ForeignAnswers } from './foreign-job'
+import { FOREIGN_TEXT, foreignWords } from './foreign-words'
 import { usableFixes } from './next-run'
 import { Refusal } from './refusal'
 import { answerAsk, submitRun } from './store'
@@ -116,16 +118,13 @@ const Failure = ({ children }: { children: string }) => (
   </p>
 )
 
-/** `about`: the question does not say which ticket it is of. */
-function DecideRow({ about = false, failure, item, onAnswering, onOpen, row }: TicketRowProps & { about?: boolean }) {
-  const { ask } = item
-  const question = ask?.question ?? item.title
-
-  const answer = async (id: string, label: string) => {
+/** The answer to the question of a row, shown at once. */
+function useAnswer({ item, onAnswering }: Pick<TicketRowProps, 'item' | 'onAnswering'>) {
+  return async (id: string, label: string) => {
     onAnswering({ failure: null, words: `Decided: ${label}` })
 
     try {
-      await answerAsk(item, ask!.id, id)
+      await answerAsk(item, item.ask!.id, id)
       // What waited for it is another ticket, and the order is new.
       await refreshAnswered(item.project_id)
       onAnswering({ failure: null, words: null })
@@ -133,6 +132,13 @@ function DecideRow({ about = false, failure, item, onAnswering, onOpen, row }: T
       onAnswering({ failure: refusalWords(error), words: null })
     }
   }
+}
+
+/** `about`: the question does not say which ticket it is of. */
+function DecideRow({ about = false, failure, item, onAnswering, onOpen, row }: TicketRowProps & { about?: boolean }) {
+  const { ask } = item
+  const question = ask?.question ?? item.title
+  const answer = useAnswer({ item, onAnswering })
 
   return (
     <OpenRow
@@ -146,6 +152,25 @@ function DecideRow({ about = false, failure, item, onAnswering, onOpen, row }: T
         </Button>
       ))}
       <TalkThrough item={item} />
+      <OpenTicket item={item} label={DAY_TEXT.open} link onOpen={onOpen} />
+      {failure ? <Failure>{failure}</Failure> : null}
+    </OpenRow>
+  )
+}
+
+/** A job that was not started from here (slice 22): whose it is, and what is known of it to tell. */
+function ForeignRow(props: TicketRowProps) {
+  const { failure, item, onOpen, row } = props
+  const { ask, foreign_job: job } = item
+  const answer = useAnswer(props)
+
+  if (!ask || !job) {
+    return <TaskRow {...props} />
+  }
+
+  return (
+    <OpenRow row={row} title={ask.question} words={foreignWords(job)}>
+      <ForeignAnswers item={item} job={job} onMine={() => void answer(FOREIGN_MINE, FOREIGN_TEXT.mine)} />
       <OpenTicket item={item} label={DAY_TEXT.open} link onOpen={onOpen} />
       {failure ? <Failure>{failure}</Failure> : null}
     </OpenRow>
@@ -292,6 +317,7 @@ const ROWS: Readonly<Record<string, (props: RowProps) => ReactNode>> = {
   check: ofTicket(CheckRow),
   decide: ofTicket(DecideRow),
   fix: ofTicket(FixRow),
+  foreign_job: ofTicket(ForeignRow),
   move: ofTicket(props => <DecideRow {...props} about />),
   start: ofTicket(StartRow),
   suggestions: SuggestionsRow

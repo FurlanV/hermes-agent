@@ -18,6 +18,7 @@ import { $projects, $projectTree } from '@/store/projects'
 import { $routeRequest } from '@/store/recovery-requests'
 import { $gatewayState } from '@/store/session'
 
+import type { ProjectForeignJobsApi } from '../../../electron/athena/project-foreign-job-types'
 import type {
   ProjectFolderJobsResult,
   ProjectLevelResult,
@@ -46,7 +47,7 @@ import { $projectLevels } from './level'
 import { $projectBoards, $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
 import { $inboxOpened, $openQuestions, $summaryError, $workSummary, type WorkSummary } from './summary'
 import { forgetVisits } from './visit'
-import type { DayRow, WorkDecision, WorkItem, WorkRun, WorkUndo } from './work-types'
+import type { DayRow, ForeignJob, WorkDecision, WorkItem, WorkRun, WorkUndo } from './work-types'
 
 export const PROJECT = 'p_0a1b2c3d'
 export const PROJECT_NAME = 'Cohort study'
@@ -97,6 +98,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   expires_at: null,
   file: null,
   fixes: [],
+  foreign_job: null,
   goal: null,
   group: 'in_work',
   happened: null,
@@ -294,6 +296,47 @@ export const asksToMove = (): WorkItem => ({
   runs: [run({ end_state: 'COMPLETED', job_id: '4104', token: '0000000000000004' })]
 })
 
+/** A job that was not started from here (slice 22), as main's look at the queue saw it. */
+export const foreignJob = (over: Partial<ForeignJob> = {}): ForeignJob => ({
+  cancel: null,
+  cpus: '4',
+  end_state: null,
+  folder: `${RUN_FOLDER}/run 2`,
+  job_id: '4711',
+  memory: '16G',
+  name: 'sweep.sh',
+  partition: 'short',
+  place: 'hpc',
+  seen_at: Math.floor(Date.now() / 1000),
+  state: 'running',
+  submitted_at: Math.floor(Date.now() / 1000) - 3600,
+  tasks: null,
+  time_limit: '06:00:00',
+  token: '00000000000000f1',
+  ...over
+})
+
+/** The ticket that asks whose that job is. */
+export const notFromHere = (job: Partial<ForeignJob> = {}, over: Partial<WorkItem> = {}): WorkItem =>
+  ticket({
+    ask: {
+      id: 'a_foreign',
+      kind: 'foreign_job',
+      minutes: null,
+      options: [
+        { id: 'mine', label: 'I started it' },
+        { id: 'cancel', label: 'Cancel it' }
+      ],
+      question: 'This job was not started from here',
+      state: 'open'
+    },
+    chat: null,
+    foreign_job: foreignJob(job),
+    id: 'w_foreign',
+    title: 'sweep.sh',
+    ...over
+  })
+
 export interface FakeAthena {
   /** The projects that are archived, by their ids. */
   archived: Set<string>
@@ -313,7 +356,7 @@ export interface FakeAthena {
   level: ProjectLevelView & { refuses?: Exclude<ProjectLevelResult, { status: 'ok' }> }
   /** The level changed elsewhere: in another window, or by an admin. */
   levelChanged: () => void
-  projects: { [Call in keyof ProjectRulesApi]: Mock<ProjectRulesApi[Call]> } & {
+  projects: { [Call in keyof (ProjectForeignJobsApi & ProjectRulesApi)]: Mock<(ProjectForeignJobsApi & ProjectRulesApi)[Call]> } & {
     cancel: Mock<(run: { token: string }) => Promise<ProjectRunCancelResult>>
     candidates: Mock<(run: { token: string }) => Promise<ProjectRunCandidatesResult>>
     log: Mock<(run: { token: string }) => Promise<ProjectRunLogResult>>
@@ -347,7 +390,7 @@ export const question = (over: Partial<WorkItem> = {}): WorkItem =>
   })
 
 const TIMES = [30, 120, 480]
-const MINUTES: Readonly<Record<string, number>> = { check: 10, decide: 5, fix: 2, move: 1, start: 5, task: 45 }
+const MINUTES: Readonly<Record<string, number>> = { check: 10, decide: 5, fix: 2, foreign_job: 1, move: 1, start: 5, task: 45 }
 
 /** The plugin's list, in the order of the tickets. Its rules are tested in the plugin (order.py). */
 function rowsOf(items: readonly WorkItem[], opened: number): DayRow[] {
@@ -484,6 +527,29 @@ export function fakeAthena(
     news: [],
     projects: {
       cancel: vi.fn(async () => ({ status: 'cancelled' as const })),
+      cancelForeign: vi.fn(async ({ token }) => {
+        fake.items = fake.items.map(item =>
+          item.foreign_job?.token === token
+            ? {
+                ...item,
+                ask: null,
+                foreign_job: { ...item.foreign_job, cancel: 'cancelled' },
+                rev: item.rev + 1,
+                status: 'working',
+                undo: undoOf({
+                  answer: 'cancel',
+                  ask: item.ask?.id,
+                  label: 'Cancel it',
+                  refused: 'You had the job cancelled, and that cannot be taken back.',
+                  to: 'working'
+                })
+              }
+            : item
+        )
+        fake.level = { ...fake.level, back: { at: new Date().toISOString(), job: '4711' }, level: 'asks' }
+
+        return { status: 'cancelled' as const }
+      }),
       candidates: vi.fn(async () => ({ jobs: [], status: 'ok' as const })),
       folderJobs: vi.fn(async () => fake.inFolders),
       level: vi.fn(async () => level()),

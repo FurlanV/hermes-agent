@@ -5,6 +5,7 @@
 //   access is not paused, the connection is already up and a kept job has not ended: one step on main's own channel
 //   reads the user's queue and the accounting of those jobs (hpc-queue.ts). However many chats there are, it is one
 //   read. The watch never signs in by itself: with no connection it waits for the next tick.
+//   With a project's folder on the HPC (F39 slice 22) it is made also when no kept job runs, and says where each job is.
 // - **Ended.** A kept job whose id is no longer in the queue has ended. Its state is the accounting's: one word for
 //   a job, the count of its tasks by state for an array. A job the accounting does not know after a second look is
 //   kept as ended with no state, so it is not looked for again and again. Jobs older than `HPC_WATCH_DAYS` are not
@@ -24,7 +25,7 @@ import type { Client } from 'ssh2'
 
 import type { HpcJobNoticeDeliver } from './hpc-job-notice'
 import { type HpcJobEnd, type HpcKeptJob, readHpcKeptJobs, updateHpcKeptJobs } from './hpc-jobs'
-import { type HpcAccountedJob, type HpcJobsRead, hpcTaskCount, readHpcJobs } from './hpc-queue'
+import { HPC_QUEUE_MAX_IDS, type HpcAccountedJob, type HpcJobsRead, hpcTaskCount, readHpcJobs } from './hpc-queue'
 
 export const HPC_WATCH_PACE_MS = 120_000
 
@@ -59,6 +60,12 @@ export function hpcJobNoticeText(job: Pick<HpcKeptJob, 'ended' | 'id' | 'output'
 export interface HpcJobWatchOptions {
   /** The ids of the jobs of runs that are not over (project-runs.ts): looked for however old they are. */
   active?: () => ReadonlySet<string>
+  /**
+   * What the same read is asked for beside the kept jobs, and told (F39 slice 22, project-foreign-jobs.ts): where each
+   * job runs, and how these jobs ended. It is told also when the accounting did not answer. Null: nothing, and the read
+   * is made only for the kept jobs.
+   */
+  foreign?: { asks: () => null | { folders: string[]; jobIds: string[] }; seen: (read: HpcJobsRead) => void }
   athenaDir: string
   cluster: { readonly client: Client | null; readonly paused: boolean }
   /** Whether row F19 is on. */
@@ -166,18 +173,26 @@ export class HpcJobWatch {
     }
 
     const running = this.running()
+    const foreign = this.options.foreign?.asks() ?? null
 
-    if (running.length === 0) {
+    if (running.length === 0 && !foreign) {
       return
     }
 
+    const own = running.map(job => job.id)
+
     const read = await readHpcJobs(client, {
-      accounting: { jobIds: running.map(job => job.id) },
+      accounting: { jobIds: [...own, ...(foreign?.jobIds ?? []).slice(0, Math.max(0, HPC_QUEUE_MAX_IDS - own.length))] },
+      folders: foreign?.folders,
       timeoutMs: this.options.readTimeoutMs ?? READ_TIMEOUT_MS
     })
 
     if (typeof read !== 'string') {
       this.settle(read, true)
+
+      if (foreign) {
+        this.options.foreign!.seen(read)
+      }
     }
   }
 

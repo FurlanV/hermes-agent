@@ -5,10 +5,11 @@ import type { HpcJobsView } from '../managed/hpc-jobs-view'
 import { named, waitsForWords } from './backlog-words'
 import { type ColumnId, type Columns, type Place, placeOf } from './board-columns'
 import { queuedWords, runningWords, UNDO_TEXT } from './day-words'
+import { FOREIGN_TEXT } from './foreign-words'
 import { jobClock } from './job-clock'
 import { usableFixes } from './next-run'
 import { statusName, unsettledWords } from './words'
-import { activeRun, isUnsettledRun, type WorkItem, type WorkMove, type WorkProposal } from './work-types'
+import { activeRun, asksWhose, isBeingCancelled, isUnsettledRun, type WorkItem, type WorkMove, type WorkProposal } from './work-types'
 
 export const COLUMN_NAMES: Readonly<Record<ColumnId, string>> = {
   done: 'Done this week',
@@ -66,8 +67,8 @@ const PLACES: Readonly<Record<string, string>> = { expedition: 'Expedition', hpc
 const DOERS: Readonly<Record<string, string>> = { athena: 'Athena', user: 'You' }
 
 /** "You and Athena, on HPC" */
-export function whoWords({ doer, runs }: WorkItem): string {
-  const place = runs[0] ? PLACES[runs[0].place] : undefined
+export function whoWords({ doer, foreign_job, runs }: WorkItem): string {
+  const place = PLACES[runs[0]?.place ?? foreign_job?.place ?? '']
 
   return `${DOERS[doer] ?? 'You and Athena'}${place ? `, on ${place}` : ''}`
 }
@@ -81,6 +82,8 @@ export function actionOf(item: WorkItem): string {
       return 'Review'
 
     case 'decide':
+
+    case 'foreign_job':
 
     case 'start':
       return 'Decide'
@@ -131,8 +134,16 @@ export function noteOf(item: WorkItem, view: HpcJobsView, now: Date): null | str
     return waitsForWords(item)
   }
 
+  if (isBeingCancelled(item)) {
+    return FOREIGN_TEXT.cancelling
+  }
+
   if (item.ask?.kind === 'decide' && item.ask.question !== item.title) {
     return item.ask.question
+  }
+
+  if (asksWhose(item)) {
+    return sentences(item.ask?.question)
   }
 
   return sentences(

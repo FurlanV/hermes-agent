@@ -17,6 +17,7 @@ import {
   type ProjectLevel,
   type ProjectLevelView
 } from '../../../electron/athena/project-rule-types'
+import { dayWords } from '../folders/overview-text'
 import { Heading } from '../folders/project-parts'
 
 import { ACTION_WORDS, ANSWER_WORDS, COMPUTE_TEXT, LEVEL_WORDS } from './compute-words'
@@ -113,6 +114,11 @@ export function Autonomy({ projectId }: { projectId: string }) {
       {view ? (
         <div className="mt-1.5 border-t border-(--ui-stroke-tertiary)">
           <Levels onChoose={level => void choose(level)} view={view} />
+          {view.back ? (
+            <p className="mt-2 text-label text-pretty text-(--ui-text-secondary)" data-testid="athena-project-level-back">
+              {COMPUTE_TEXT.levelBack(view.back.job, dayWords(Date.parse(view.back.at) / 1000))}
+            </p>
+          ) : null}
           {notSaved ? (
             <p className="mt-2 text-label text-(--status-danger)" role="alert">
               {COMPUTE_TEXT.notSaved}

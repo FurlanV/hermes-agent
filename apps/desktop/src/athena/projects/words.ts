@@ -11,7 +11,7 @@ import type {
 import { type JobLook, slurmJobLook, slurmJobWord } from '../managed/job-state-mark'
 import { clockWords, slurmSeconds, timeWords } from '../managed/job-time'
 
-import { activeRun, isUnsettledRun, type NoAnswer, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
+import { activeRun, isBeingCancelled, isUnsettledRun, type NoAnswer, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
 export const TICKET_TEXT = {
   account: 'Slurm account',
@@ -97,6 +97,7 @@ export const TICKET_TEXT = {
 export const NEEDS_YOU_TEXT = {
   check: 'Check the result',
   decide: 'Decide',
+  foreign_job: 'Answer',
   move: 'Answer',
   start: 'Look at the job',
   label: (action: string, title: string) => `${action}: ${title}`,
@@ -118,7 +119,7 @@ export const INBOX_TEXT = {
   title: 'Inbox'
 } as const
 
-const plural = (count: number, one: string): string => `${count.toLocaleString('en-US')} ${one}${count === 1 ? '' : 's'}`
+export const plural = (count: number, one: string): string => `${count.toLocaleString('en-US')} ${one}${count === 1 ? '' : 's'}`
 
 /** "128 GB", "1.5 GB", "500 MB". */
 export const memoryWords = (mb: number): string =>
@@ -184,6 +185,10 @@ export function ticketState(item: WorkItem): { look: JobLook | null; text: strin
 
   if (!run && item.ask?.kind === 'move') {
     return { look: 'waiting', text: `${text}, the job ended` }
+  }
+
+  if (isBeingCancelled(item)) {
+    return { look: 'running', text: `${text}, the job is being cancelled` }
   }
 
   switch (item.status) {

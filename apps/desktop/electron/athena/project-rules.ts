@@ -8,6 +8,9 @@
 //
 //     { "v": 1, "max": a level, "projects": { "<projects.db id>": { "level": "suggests" | "asks" | "small", "levelAt": ISO, … } } }
 //
+//   `levelBack` beside them (`{ "at": ISO, "job": id }`): the level went back to `asks` when the user cancelled a job that
+//   was not started from here (slice 22, `fallBack`). It is there until the user next sets a level.
+//
 //   Only main writes it. The plugin `athena_projects` and the Guard read it (hermes_cli/athena_project_level.py): `max`,
 //   the admin's highest, is in it for them and is left out when there is none. Main goes by the config itself. It reads it once, when it is first asked,
 //   and goes by what it holds from then on: a change of the file by anything else changes nothing here until the app
@@ -37,8 +40,10 @@ import {
   type ProjectAction,
   projectAnswer,
   type ProjectLevel,
+  type ProjectLevelBack,
   type ProjectLevelOff,
-  type ProjectLevelResult
+  type ProjectLevelResult,
+  type ProjectLevelView
 } from './project-rule-types'
 import { PROJECTS_FEATURE } from './project-run-types'
 
@@ -222,8 +227,40 @@ export class ProjectRules {
     return { status: 'ok', ...this.shown(project.id) }
   }
 
-  private shown(project: string): { level: ProjectLevel; off: Partial<Record<ProjectLevel, ProjectLevelOff>> } {
-    return { level: this.level(project), off: this.off() }
+  /**
+   * The user cancelled a job in the project that was not started from here: Athena asks before each job from now on. A
+   * project where it only suggests stays there. Never throws.
+   */
+  fallBack(project: string, job: string): void {
+    const { projects } = this.held()
+
+    if (projects[project]?.level === 'suggests') {
+      return
+    }
+
+    const at = new Date().toISOString()
+
+    try {
+      this.write({ ...projects, [project]: { ...projects[project], level: 'asks', levelAt: at, levelBack: { at, job } } })
+      this.options.log?.('[athena] project rules: a level went back to asks')
+    } catch (error) {
+      this.options.log?.(`[athena] project rules: not kept: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  /** Why the project is at `asks`, when a cancelled job is why. */
+  back(project: string): null | ProjectLevelBack {
+    const back = this.held().projects[project]?.levelBack
+
+    return this.level(project) === 'asks' && isRecord(back) && typeof back.at === 'string' && typeof back.job === 'string'
+      ? { at: back.at, job: back.job }
+      : null
+  }
+
+  private shown(project: string): ProjectLevelView {
+    const back = this.back(project)
+
+    return { ...(back ? { back } : {}), level: this.level(project), off: this.off() }
   }
 
   private off(): Partial<Record<ProjectLevel, ProjectLevelOff>> {
@@ -286,7 +323,9 @@ export class ProjectRules {
   private keep(project: string, level: ProjectLevel): void {
     const { projects } = this.held()
 
-    this.write({ ...projects, [project]: { ...projects[project], level, levelAt: new Date().toISOString() } })
+    const { levelBack: _, ...entry } = projects[project] ?? {}
+
+    this.write({ ...projects, [project]: { ...entry, level, levelAt: new Date().toISOString() } })
   }
 
   private write(projects: Record<string, Entry>): void {

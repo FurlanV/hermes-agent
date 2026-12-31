@@ -38,7 +38,8 @@ const FIELDS: Readonly<Record<(typeof EDITABLE)[number], { hint?: string; label:
   time: { hint: TICKET_TEXT.timeHint, label: TICKET_TEXT.time, mono: true }
 }
 
-function Row({ children, hint, label, mono }: { children: ReactNode; hint?: string; label: string; mono?: boolean }) {
+/** A fact of a job: its name at the left. */
+export function Row({ children, hint, label, mono }: { children: ReactNode; hint?: string; label: string; mono?: boolean }) {
   return (
     <div className="flex justify-between gap-4 border-b border-(--ui-stroke-tertiary) py-2 text-label">
       <dt className="shrink-0 text-(--ui-text-tertiary)">{label}</dt>

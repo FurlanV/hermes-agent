@@ -148,6 +148,29 @@ export interface WorkOther {
   title: string
 }
 
+/** A job in the project's folder on the HPC that was not started from here (slice 22), as main's look at the queue saw it. */
+export interface ForeignJob {
+  /** `cancelled`: Slurm took the user's cancel. `over`: the job had ended when they asked for it. */
+  cancel: 'cancelled' | 'over' | null
+  /** The three as Slurm writes them, of one task for an array. */
+  cpus: null | string
+  /** Slurm's word for how it ended. */
+  end_state: null | string
+  folder: string
+  job_id: string
+  memory: null | string
+  name: string
+  partition: null | string
+  place: string
+  seen_at: number
+  state: 'ended' | 'running' | 'waiting'
+  submitted_at: null | number
+  /** How many tasks an array has; null for a job that is no array. */
+  tasks: null | number
+  time_limit: null | string
+  token: string
+}
+
 export interface WorkItem {
   /** The question that is open. */
   ask: null | WorkAsk
@@ -168,6 +191,8 @@ export interface WorkItem {
   /** The ticket's file in the project's folder, such as "backlog/P3-dashboard.md". */
   file: null | string
   fixes: readonly WorkFix[]
+  /** The job the ticket asks, or asked, about. */
+  foreign_job: ForeignJob | null
   /** What was written on the ticket. The text of its file comes with `item.get`. */
   goal: null | string
   /** Null for one that is not in the backlog, such as a suggestion. */
@@ -297,6 +322,13 @@ export const isUnsettledRun = (run: null | WorkRun): boolean => run?.state === '
 
 /** The job that is not over; null when there is none. */
 export const activeRun = (item: WorkItem): null | WorkRun => item.runs.find(isActiveRun) ?? null
+
+/** Whether the ticket waits for the user to say whose its job is. */
+export const asksWhose = (item: WorkItem): boolean => item.ask?.kind === 'foreign_job'
+
+/** The user cancelled the job, and Slurm has yet to say that it ended. */
+export const isBeingCancelled = ({ foreign_job: job, status }: WorkItem): boolean =>
+  job?.cancel === 'cancelled' && job.state !== 'ended' && status === 'working'
 
 /** The last job that ended: the one "What happened" is about and a fix repeats. One whose start was undone is not. */
 export const endedRun = (item: WorkItem): null | WorkRun =>

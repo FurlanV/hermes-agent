@@ -471,6 +471,11 @@ interface Open extends HpcJobRequest {
 export interface HpcJobRules extends Pick<ProjectRules, 'forbids' | 'forChat'> {
   /** Put a job the agent asked for on the project's page. Answers whether it is there. */
   propose: (job: { chat: null | string; folder: null | string; reason: string; script: string; values: HpcWireJob }) => boolean
+  /**
+   * A workflow run starts in this folder, in the shell of this key (F39 slice 22): the jobs it submits are Athena's too.
+   * Answers what is told whether its command goes on.
+   */
+  workflow?: (folder: string, key: string) => (goesOn: boolean) => void
 }
 
 export interface HpcJobsOptions {
@@ -1332,16 +1337,26 @@ export class HpcJobs {
 
     this.log('[athena] hpc job: workflow run approved; starting it')
 
-    const outcome = await this.options.shell.run({
-      client: ready.client,
-      command: run.command,
-      cpuSeconds: 0,
-      key,
-      nice: false,
-      signal: new AbortController().signal,
-      start: ready.ready.start,
-      waitMs: this.timings.workflowMs
-    })
+    const started = this.options.rules?.workflow?.(session.workingDirectory, key)
+    let goesOn = false
+
+    const outcome = await this.options.shell
+      .run({
+        client: ready.client,
+        command: run.command,
+        cpuSeconds: 0,
+        key,
+        nice: false,
+        signal: new AbortController().signal,
+        start: ready.ready.start,
+        waitMs: this.timings.workflowMs
+      })
+      .then(answer => {
+        goesOn = answer.status === 'running'
+
+        return answer
+      })
+      .finally(() => started?.(goesOn))
 
     switch (outcome.status) {
       case 'running':

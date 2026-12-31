@@ -13,7 +13,8 @@
  * - `$workMissing`: the gateway has no such plugin (an older one, or it is off). The page is then as it was, and nothing
  *   is asked until a page opens again.
  * - `submitRun`, `cancelRun`, `readRunLog` and, for a run nobody has confirmed (slice 02), `readCandidates` and
- *   `settleRun` ask main. They never reject: no answer is the refusal `no_answer`.
+ *   `settleRun` ask main, and `cancelForeign` for a job that was not started from here (slice 22). They never reject: no
+ *   answer is the refusal `no_answer`.
  */
 
 import { JSON_RPC_METHOD_NOT_FOUND, JsonRpcGatewayError } from '@hermes/shared'
@@ -23,6 +24,7 @@ import { useEffect, useState } from 'react'
 
 import { $projectsChangeTick } from '@/store/live-sync'
 
+import type { ProjectForeignJobsApi } from '../../../electron/athena/project-foreign-job-types'
 import type {
   AthenaProjectsApi,
   ProjectRunCancelResult,
@@ -69,8 +71,10 @@ export const $workMissing = atom(false)
 /** Main's runs by token: the folder and the script of a job. */
 export const $projectRuns = atom<ReadonlyMap<string, ProjectRunView>>(new Map())
 
-export const projectsApi = (): AthenaProjectsApi | undefined =>
-  (window as { athenaDesktop?: { projects?: AthenaProjectsApi } }).athenaDesktop?.projects
+type ProjectsApi = AthenaProjectsApi & ProjectForeignJobsApi
+
+export const projectsApi = (): ProjectsApi | undefined =>
+  (window as { athenaDesktop?: { projects?: ProjectsApi } }).athenaDesktop?.projects
 
 /** The plugin's `ValueError("<code>: <words>")`, which the gateway sends as the detail of `plugin_rpc_failed`. */
 function refusal(error: unknown): unknown {
@@ -113,6 +117,7 @@ export const readItem = (item: WorkItem): WorkItem => ({
   expires_at: item.expires_at ?? null,
   file: item.file ?? null,
   fixes: list(item.fixes),
+  foreign_job: item.foreign_job ?? null,
   group: item.group ?? null,
   happened: item.happened ?? null,
   merged_into: item.merged_into ?? null,
@@ -266,7 +271,7 @@ export const undoProposal = (projectId: string, id: string): Promise<void> =>
 const NO_ANSWER: NoAnswer = { status: 'no_answer' }
 
 async function askMain<T extends { status: string }>(
-  call: (api: AthenaProjectsApi) => Promise<T>
+  call: (api: ProjectsApi) => Promise<T>
 ): Promise<NoAnswer | T> {
   const api = projectsApi()
 
@@ -284,6 +289,10 @@ export const submitRun = (request: ProjectRunSubmit): Promise<NoAnswer | Project
 
 export const cancelRun = (token: string): Promise<NoAnswer | ProjectRunCancelResult> =>
   askMain(api => api.cancel({ token }))
+
+/** The user did not start this job: main cancels it, and Athena asks before each job of the project from then on. */
+export const cancelForeign = (token: string): Promise<NoAnswer | ProjectRunCancelResult> =>
+  askMain(api => api.cancelForeign({ token }))
 
 export const readRunLog = (token: string): Promise<NoAnswer | ProjectRunLogResult> =>
   askMain(api => api.log({ token }))

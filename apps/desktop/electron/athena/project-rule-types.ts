@@ -53,7 +53,17 @@ export const PROJECT_RULE_CHANNELS = Object.freeze({
 /** Why a level cannot be chosen: this version does not have it, or an admin set a lower highest one. */
 export type ProjectLevelOff = 'admin' | 'not_yet'
 
+/** Why a project is at `asks`: the user cancelled this job, which was not started from here (F39 slice 22). */
+export interface ProjectLevelBack {
+  /** When (ISO). */
+  at: string
+  /** The Slurm job's id. */
+  job: string
+}
+
 export interface ProjectLevelView {
+  /** Only at `asks`, and until the user next sets a level. */
+  back?: ProjectLevelBack
   /** The level that counts: the user's choice, or the highest the admin allows when that is lower. */
   level: ProjectLevel
   /** The levels that cannot be chosen now, with why. */

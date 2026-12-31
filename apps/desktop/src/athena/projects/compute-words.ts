@@ -9,10 +9,11 @@ import { hpcJobKey } from '../managed/job-output-seen'
 import { type JobLook, slurmJobLook, slurmJobWord } from '../managed/job-state-mark'
 import { slurmSeconds, timeWords } from '../managed/job-time'
 
+import { endedWords } from './foreign-words'
 import { PLACE_WORDS, placeStatus, type Reach } from './location-words'
 import type { Place } from './locations'
 import { limitWords, unsettledWords } from './words'
-import { activeRun, endedRun, isUnsettledRun, jobValues, type WorkItem, type WorkRun } from './work-types'
+import { activeRun, asksWhose, endedRun, isUnsettledRun, jobValues, type WorkItem, type WorkRun } from './work-types'
 
 export const COMPUTE_TEXT = {
   adminLimit: (level: string) => `Your administrator set the highest level to “${level}”, for every project.`,
@@ -29,11 +30,14 @@ export const COMPUTE_TEXT = {
   jobsFailed: (why: string) => `The jobs could not be read: ${why}`,
   jobsNone: 'No jobs yet',
   jobsNoneHint: 'A job that a chat or a ticket of this project starts shows here, with what comes next.',
+  levelBack: (job: string, day: string) =>
+    `Athena asks before each job here since ${day}: job ${job} was not started from here, and not by you.`,
   levelFailed: 'Athena could not read how far it may go here. Until it can, it asks before each job.',
   levels: 'How far Athena may go',
   may: 'What Athena may do here',
   more: (count: number) => `Show ${count} more`,
   noLimit: 'No limit known',
+  notFromHere: (job: string) => `Not started from here, job ${job}`,
   notSaved: 'That could not be saved, so nothing changed. Try again.',
   notYet: 'not yet',
   notYetHint: 'This version of Athena does not start jobs without asking.',
@@ -264,6 +268,35 @@ const handRow = (job: HpcViewJob): JobRow => ({
   worst: limitOf(job)
 })
 
+const FOREIGN_LOOKS = { running: 'running', waiting: 'waiting' } as const
+const FOREIGN_STATES = { running: 'Running', waiting: 'Waiting in the queue' } as const
+
+/** The jobs nobody has said whose they are (slice 22), and those the user cancelled. */
+const foreignRows = (items: readonly WorkItem[]): JobRow[] =>
+  items.flatMap((item): JobRow[] => {
+    const job = item.foreign_job
+
+    if (!job || !(asksWhose(item) || job.cancel === 'cancelled')) {
+      return []
+    }
+
+    const seconds = slurmSeconds(job.time_limit ?? '')
+
+    return [
+      {
+        key: item.id,
+        link: { item: item.id },
+        look: job.state === 'ended' ? slurmJobLook(job.end_state ?? '') : FOREIGN_LOOKS[job.state],
+        next: asksWhose(item) ? 'You say what it is' : job.state === 'ended' ? 'Nothing more' : 'Slurm ends it, as you asked',
+        note: COMPUTE_TEXT.notFromHere(job.job_id),
+        place: PLACE_WORDS.hpc,
+        state: job.state === 'ended' ? endedWords(job) : FOREIGN_STATES[job.state],
+        title: item.title,
+        worst: seconds === null ? COMPUTE_TEXT.noLimit : `${limitWords(seconds)}${job.tasks === null ? '' : ' each'}`
+      }
+    ]
+  })
+
 const ORDER: Readonly<Record<string, number>> = { running: 0, waiting: 1 }
 
 /**
@@ -281,7 +314,14 @@ export function jobRows(facts: {
   const live = new Map(facts.hpcJobs.map(job => [job.id, job]))
   const onTickets = new Set(facts.items.flatMap(item => item.runs.map(run => hpcJobKey(run.job_id ?? ''))))
   const fromChats = facts.chatJobs.filter(({ key }) => !onTickets.has(key))
-  const known = new Set([...onTickets, ...fromChats.map(({ key }) => key)])
+  const foreign = foreignRows(facts.items)
+  const asked = facts.items.filter(({ id }) => foreign.some(({ key }) => key === id))
+
+  const known = new Set([
+    ...onTickets,
+    ...fromChats.map(({ key }) => key),
+    ...asked.map(item => hpcJobKey(item.foreign_job!.job_id))
+  ])
 
   const byHand = facts.hpcJobs.filter(
     job => facts.inFolders.includes(job.id) && !job.athena && job.phase !== 'ended' && !known.has(hpcJobKey(job.id))
@@ -292,6 +332,7 @@ export function jobRows(facts: {
 
   return [
     ...ticketRows(facts.items, live, facts.level, facts.now ?? Date.now()),
+    ...foreign,
     ...fromChats.map(job => chatRow(job, facts.hpcJobs.find(({ id }) => hpcJobKey(id) === job.key))),
     ...byHand.map(handRow)
   ].sort((a, b) => place(a) - place(b))

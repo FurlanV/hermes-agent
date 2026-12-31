@@ -27,6 +27,9 @@
 //
 // `hpc.max_project_level` (F39 slice 05) is the highest level a user can choose for a project (project-rules.ts), read
 // the same way. With none stated there is no such limit.
+//
+// `hpc.ask_unknown_jobs` (F39 slice 22) says whether Athena asks about a job in a project's folder that was not started
+// from here (project-foreign-jobs.ts), read the same way. It asks unless the config says false.
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import type { ClientConfigSnapshot } from './client-config-types'
@@ -109,6 +112,10 @@ export function hpcMaxProjectLevel(snapshot: null | Pick<ClientConfigSnapshot, '
     ? 'small'
     : (PROJECT_LEVELS.find(level => level === stated) ?? 'suggests')
 }
+
+/** Whether Athena asks about a job that was not started from here (`hpc.ask_unknown_jobs`): unless it says false. */
+export const hpcAskUnknownJobs = (snapshot: null | Pick<ClientConfigSnapshot, 'config'>): boolean =>
+  !(isRecord(snapshot?.config.hpc) && snapshot.config.hpc.ask_unknown_jobs === false)
 
 // F26: which models may call the HPC tools. In a module of its own, with no imports, so the renderer can use it.
 export { hpcAllowedModelIds, hpcAllowedModelIdsOf } from './hpc-allowed-models'

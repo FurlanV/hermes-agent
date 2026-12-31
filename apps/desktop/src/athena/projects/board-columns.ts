@@ -6,7 +6,7 @@
  */
 
 import { usableFixes } from './next-run'
-import { activeRun, isUnsettledRun, type WorkItem } from './work-types'
+import { activeRun, asksWhose, isUnsettledRun, type WorkItem } from './work-types'
 
 export type ColumnId = 'done' | 'needs_you' | 'todo' | 'working'
 
@@ -96,7 +96,8 @@ export function placeOf(columns: Columns, id: string): null | Place {
  * What has to be settled before a ticket goes to a column.
  *
  * - `goes`: nothing. It moves, and can be undone.
- * - `asks`: to Working, while it waits for an answer: the ticket is opened, where the answer is.
+ * - `asks`: to Working, while it waits for an answer: the ticket is opened, where the answer is. One that asks whose its
+ *   job is (slice 22) goes nowhere before that.
  * - `reruns`: to Working, with a job that stopped: a Submit starts it, on the ticket.
  * - `blocked`: to Working, while it waits for something else.
  * - `runs`: out of Working, while its job is not over.
@@ -131,6 +132,10 @@ export function meaningOf(item: WorkItem, to: string): Meaning {
 
   if (to === 'needs_you') {
     return 'not_by_hand'
+  }
+
+  if (asksWhose(item)) {
+    return 'asks'
   }
 
   if (isUnsettledRun(run)) {

@@ -21,7 +21,7 @@ const SEP = '\u001f'
 const FOLDER_JOBS = String.raw`printf '%s' "$1" | base64 -d | while IFS= read -r folder; do
   printf 'folder:%s\n' "$( (cd -- "$folder" 2>/dev/null && pwd -P) || printf '%s' "$folder")"
 done
-if jobs=$(squeue -h -u "$(id -un)" -o "%A$(printf '\037')%Z" 2>/dev/null); then
+if jobs=$(squeue -h -u "$(id -un)" -o "%i$(printf '\037')%Z" 2>/dev/null); then
   printf '%s\n' "$jobs" | sed 's/^/job:/'
   echo done:
 fi`
@@ -65,7 +65,10 @@ export async function jobsInFolders(
   const jobs = (result ? marked(result, 'job') : []).flatMap(line => {
     const [id = '', at = ''] = line.split(SEP)
 
-    return /^\d+$/.test(id) && folders.some(folder => at === folder || at.startsWith(`${folder}/`)) ? [id] : []
+    // The array's id for each of its tasks: `%A` is another number for one that runs.
+    const job = /^\d+/.exec(id)?.[0]
+
+    return job && folders.some(folder => at === folder || at.startsWith(`${folder}/`)) ? [job] : []
   })
 
   return { jobs: [...new Set(jobs)], status: 'ok' }

@@ -94,6 +94,7 @@ if grep -qs before "$HOME/sbatch.dies"; then kill -9 "$PPID"; exit 1; fi
 until mkdir "$HOME/sbatch.lock" 2>/dev/null; do sleep 0.01; done
 n=$(( $(cat "$HOME/sbatch.n" 2>/dev/null || echo 1000) + 1 ))
 echo "$n" > "$HOME/sbatch.n"; rmdir "$HOME/sbatch.lock"; pwd -P > "$HOME/workdir.$n"
+date +%Y-%m-%dT%H:%M:%S > "$HOME/submitted.$n"
 S=$(printf '\037')
 echo "$n$S$n$S$(id -un)$S""PENDING$S""short$S""0:00$S""1:00:00$S""1$S""1G$S(None)$S$comment$S""lab_a$S""1$S""job" >> "$HOME/squeue.txt"
 if [ -e "$HOME/sbatch.dies" ]; then kill -9 "$PPID"; exit 1; fi
@@ -105,7 +106,8 @@ echo "$n"
 
 /**
  * `squeue`: the lines of `squeue.txt`, filtered by `-u` and `-j`; without the account and the nodes unless asked; the id
- * and the comment alone when only they are. It does not answer while `squeue.down` is there, or `squeue.hangs`.
+ * and the comment alone when only they are. A job's folder and when it was submitted are those of `workdir.<id>` and
+ * `submitted.<id>`; `\\n` in its name is a line break. It does not answer while `squeue.down` is there, or `squeue.hangs`.
  */
 export const SQUEUE = String.raw`#!/bin/bash
 ${SETTINGS}echo "squeue $*" >> "$HOME/slurm.log"
@@ -115,9 +117,16 @@ u=; j=; f=
 while [ $# -gt 0 ]; do case $1 in -u) u=$2; shift ;; -j) j=$2; shift ;; -o) f=$2; shift ;; esac; shift; done
 [ -f "$HOME/squeue.txt" ] || exit 0
 awk -F "$(printf '\037')" -v OFS="$(printf '\037')" -v u="$u" -v j="$j" -v f="$f" '
-  (u != "" && $3 != u) || (j != "" && $1 != j) { next }
+  { base = $2; sub(/_.*/, "", base) }
+  (u != "" && $3 != u) || (j != "" && base != j) { next }
   f == "%u" { print $3; next }
   f ~ /^%i.%k$/ { print $2, $11; next }
+  f ~ /%Z/ {
+    split(f, literal, /%[jZ]/); at = ""; when = "N/A"; gsub(/\\n/, "\n", $14)
+    while ((getline line < (ENVIRON["HOME"] "/workdir." base)) > 0) at = at (at == "" ? "" : "\n") line
+    getline when < (ENVIRON["HOME"] "/submitted." base)
+    print $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, when, $14 literal[2] at literal[3]; next
+  }
   f !~ /%a/ { print $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $14; next }
   { print }' "$HOME/squeue.txt"
 `
@@ -148,7 +157,7 @@ export const SCANCEL = String.raw`#!/bin/bash
 ${SETTINGS}echo "scancel $*" >> "$HOME/slurm.log"
 [ -e "$HOME/scancel.fail" ] && exit 1
 for id; do :; done
-grep -v "^$id$(printf '\037')" "$HOME/squeue.txt" > "$HOME/squeue.new"; mv "$HOME/squeue.new" "$HOME/squeue.txt"
+awk -F "$(printf '\037')" -v id="$id" '{ base = $2; sub(/_.*/, "", base) } $1 != id && base != id' "$HOME/squeue.txt" > "$HOME/squeue.new"; mv "$HOME/squeue.new" "$HOME/squeue.txt"
 `
 
 /** `scontrol show job -o <id>`: where the job runs, which `sbatch` wrote down, and its output there. */
@@ -260,6 +269,29 @@ export function end(
   appendFileSync(path.join(h.clusterHome, 'sacct.txt'), line(id, ME, '') + line(`${id}.batch`, '', used.memory ?? '900M'))
 }
 
+/** A job in the queue that was not submitted from here, in this folder of the cluster. */
+export function byHand(
+  h: ShellHarness,
+  id: string,
+  folder: string,
+  more: { comment?: string; ids?: string[]; name?: string; state?: string; submitted?: Date | null; user?: string } = {}
+): void {
+  const { submitted = new Date() } = more
+  const local = submitted && new Date(submitted.getTime() - submitted.getTimezoneOffset() * 60_000)
+
+  writeFileSync(path.join(h.clusterHome, `workdir.${id}`), folder)
+  writeFileSync(path.join(h.clusterHome, `submitted.${id}`), local ? local.toISOString().slice(0, 19) : 'N/A')
+
+  // A task that runs has a number of its own beside the array's, as `%A` says it.
+  const lines = (more.ids ?? [id]).map((task, at) =>
+    [/_\d+$/.test(task) ? `${Number(id) + 7000 + at}` : id, task, more.user ?? ME, more.state ?? 'RUNNING', 'short', '1:00', '8:00:00', '4', '16G', '(None)', more.comment ?? '(null)', 'lab_a', '1', more.name ?? 'sweep']
+      .join(S)
+      .concat('\n')
+  )
+
+  appendFileSync(queueFile(h), lines.join(''))
+}
+
 /** One start of the app: its files, and its connection to the node. */
 export interface Launch {
   athenaDir: string
@@ -272,6 +304,8 @@ export interface Setup {
   jobTimings?: Partial<HpcJobsTimings>
   /** The start of the app (default: the harness's own). */
   launch?: Launch
+  /** `hpc` of the signed client config beside what is below (default: nothing). */
+  hpc?: Record<string, unknown>
   /** The highest level the admin allows (F39 slice 05; default: none stated). */
   maxLevel?: string
   /** How often the watch of the jobs looks (default: every 100 ms). */
@@ -297,6 +331,7 @@ export async function main(h: ShellHarness, setup: Setup = {}) {
       denied_paths: denied,
       login_host: '127.0.0.1',
       login_port: h.node.port,
+      ...setup.hpc,
       ...(maxLevel === undefined ? {} : { max_project_level: maxLevel })
     },
     managed: { ...(bundled.managed as object), features: 'enforce' }
