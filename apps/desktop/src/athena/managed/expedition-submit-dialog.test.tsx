@@ -494,7 +494,7 @@ describe('the Expedition job dialog', () => {
       await shown()
       expect(screen.queryByTestId('athena-expedition-submit-dont-ask')).toBeNull()
       expect(screen.getByTestId('athena-dialog-chat').textContent).toBe(
-        'Asked in the chat “Monthly”, which is in your project “Pilot”.'
+        'Asked in the chatMonthlyIn your projectPilot'
       )
       cleanup()
     }

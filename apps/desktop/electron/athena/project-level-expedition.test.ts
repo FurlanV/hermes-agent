@@ -249,11 +249,11 @@ describe.skipIf(!posix)('at "Prepares, then asks"', () => {
     const place = standin.projectList()[0]!.name
 
     for (const [op, args, words, done] of [
-      ['files_write', { content: 'x', path: 'new.txt' }, { kind: 'write', name: place, subject: 'new.txt' }, 'written'],
-      ['files_write', { content: 'y', path: 'new.txt' }, { kind: 'write', name: place, subject: 'new.txt', there: 'file' }, 'written'],
+      ['files_write', { content: 'x', path: 'new.txt' }, { begins: 'x', kind: 'write', name: place, size: 1, subject: 'new.txt' }, 'written'],
+      ['files_write', { content: 'y', path: 'new.txt' }, { begins: 'y', kind: 'write', name: place, size: 1, subject: 'new.txt', there: 'file' }, 'written'],
       ['files_delete', { path: 'new.txt' }, { kind: 'delete', name: place, subject: 'new.txt', there: 'file' }, 'deleted'],
       ['files_restore', () => ({ trash_path: trash }), () => ({ kind: 'restore', name: place, subject: trash }), 'restored'],
-      ['transfer', upload, { from: path.join(work(), 'a.txt'), kind: 'upload', name: place, subject: 'a.txt' }, 'uploaded']
+      ['transfer', upload, { from: path.join(work(), 'a.txt'), kind: 'upload', name: place, size: 5, subject: 'a.txt' }, 'uploaded']
     ] as const) {
       const given = typeof args === 'function' ? args() : args
       const before = writes().length
@@ -404,13 +404,27 @@ describe.skipIf(!posix)('as before F39', () => {
       level('suggests')
     }
 
-    const { ask, job, jobs, press, session } = await start(chat, row)
+    const { ask, job, jobs, press, question, questions, say, session } = await start(chat, row)
     const open = await session()
 
     expect(open).not.toHaveProperty('project')
     expect(open).not.toHaveProperty('projectUnknown')
     expect(await ask('files_ask', { action: 'write', path: 'new.txt' })).toEqual({ status: 'go' })
-    expect(await ask('files_write', { content: 'x', path: 'new.txt' })).toMatchObject({ status: 'written' })
+
+    const written = ask('files_write', { content: 'x', path: 'new.txt' })
+
+    if (beside) {
+      // The agent can name this chat from one at "Only suggests": main asks here too.
+      const asks = await question()
+
+      expect(asks).toMatchObject({ chat: { known: true, title: null }, kind: 'write', subject: 'new.txt' })
+      expect(asks).not.toHaveProperty('chatProject')
+      expect(writes()).toEqual([])
+      say(asks, true)
+    }
+
+    expect(await written).toMatchObject({ status: 'written' })
+    expect(questions()).toEqual([])
 
     const { asked, shown } = await job()
 

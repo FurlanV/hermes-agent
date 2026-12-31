@@ -222,6 +222,27 @@ describe.skipIf(!posix)('the command that submits once', () => {
     }
   })
 
+  test.each([
+    ['lines that end as Windows writes them, empty ones at the end', '#!/bin/bash\r\n./a.sh\r\n\n\n\n'],
+    ['no line end, quotes, blanks and %s', `#!/bin/bash\n echo "it's  $HOME" %s \\n é`],
+    ['much of it', `#!/bin/bash\n${'# 0123456789 0123456789\n'.repeat(40_000)}`]
+  ])('sbatch gets the very bytes main read, not the path, also when the file is another one by then: %s', async (_, text) => {
+    const { path: file } = read()
+
+    writeFileSync(file, text)
+    writeFileSync(
+      path.join(home, 'bin', 'sbatch'),
+      `#!/bin/bash\necho '#!/bin/bash' > "$HOME/it's a job.sh"\nif [ $# = 1 ]; then cat; else cat -- "$2"; fi > "$HOME/got"\necho 4242\n`
+    )
+
+    const script = { path: file, sha256: createHash('sha256').update(text).digest('hex') }
+    const said = await run(hpcReceiptCommand({ root, sbatch: `'sbatch' '--parsable'`, script, tag: TAG, token: TOKEN }), 'set -o pipefail')
+
+    expect(readHpcReceiptAnswer(said.output, TOKEN)).toMatchObject({ did: 'id', id: '4242' })
+    expect(readFileSync(path.join(home, 'got')).equals(Buffer.from(text))).toBe(true)
+    expect(readFileSync(file, 'utf8')).toBe('#!/bin/bash\n')
+  })
+
   test('the script is not the one main read: nothing is submitted', async () => {
     const text = command()
 

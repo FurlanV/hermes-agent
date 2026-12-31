@@ -41,7 +41,7 @@ import { type HpcAgentSessionTimings, hpcToldEnded, installAthenaHpcAgentSession
 import { hpcAskFirstOp } from './hpc-ask-first'
 import type { HpcCluster } from './hpc-cluster'
 import { HpcClusterChats } from './hpc-cluster-chats'
-import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths } from './hpc-cluster-config'
+import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths, hpcSlurmSite } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import type { HpcCredentialCipher } from './hpc-credential'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
@@ -741,7 +741,12 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   })
 
   // Slurm's own programs on each connection, for main's own commands (F39 slice 05), while row F39 is on.
-  const slurm = new HpcSlurmPrograms({ log: options.log, on: () => runs.on(), trust: options.slurmTrust })
+  const slurm = new HpcSlurmPrograms({
+    log: options.log,
+    on: () => runs.on(),
+    site: () => hpcSlurmSite(options.clientConfig()?.snapshot() ?? null),
+    trust: options.slurmTrust
+  })
 
   // The jobs the agent submits (slice 27): proposed over the socket with their resources, approved only in a window,
   // and submitted by main with the approved numbers.
@@ -913,6 +918,10 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // Each time the connection is up (F39 slice 02): what became of a run whose answer was lost, and of the jobs that went
   // on while the laptop was closed. Nothing is asked while row F39 is off, or without the row the socket is behind.
   const connected = () => {
+    if (options.cluster.client) {
+      slurm.watch(options.cluster.client)
+    }
+
     if (enabled() && runs.on()) {
       // First, so that what follows runs with Slurm's own programs (hpc-queue.ts waits for them).
       if (options.cluster.client) {

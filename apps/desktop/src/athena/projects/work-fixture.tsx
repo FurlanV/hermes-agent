@@ -593,7 +593,9 @@ export function fakeAthena(
         return { status: 'cancelled' as const }
       }),
       candidates: vi.fn(async () => ({ jobs: [], status: 'ok' as const })),
+      chatOpened: vi.fn(async () => {}),
       folderJobs: vi.fn(async () => fake.inFolders),
+      forget: vi.fn(async () => ({ status: 'ok' as const })),
       level: vi.fn(async () => level()),
       log: vi.fn(async () => ({ status: 'ok' as const, text: 'the end of the log', truncated: false })),
       onChanged: vi.fn(listener => {

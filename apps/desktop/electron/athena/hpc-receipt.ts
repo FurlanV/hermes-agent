@@ -24,7 +24,9 @@
 //   became of the submission is written before a word of it is said.
 // - **Only a refusal that is known** (`HPC_SBATCH_REFUSALS`) means that nothing was submitted. Slurm can take a job and
 //   lose the connection before it says so: every other error of `sbatch`'s leaves it open.
-// - **The script is the one main read.** Its SHA-256 is compared in the same command, just before `sbatch` reads it.
+// - **The script is the one main read.** The command reads it once, compares its SHA-256, and gives `sbatch` those same
+//   bytes on its input, never the path: whoever changes the file meanwhile changes nothing. `sbatch` then has no name to
+//   call the job by, so main says the script's own (hpc-job-commands.ts).
 // - **The user said that nothing was submitted while `sbatch` still tried** (it tries for minutes by itself): the
 //   command finds that when it has its job's id, cancels the job at once and writes down what it did.
 // - **Looking** (`lookForHpcReceipts`) is main's own step. No folder means that nothing was submitted; the look then makes
@@ -58,7 +60,7 @@ const MAX_WORDS = 500
 export interface HpcReceiptCommand {
   /** The full path of the receipts' folder, as `openHpcReceipts` answered it. */
   root: string
-  /** `sbatch` and its arguments, each word quoted. */
+  /** `sbatch` and its arguments but the script, which it gets on its input; each word quoted. */
   sbatch: string
   /** The full path of `scancel` (default: by its name). */
   scancel?: string
@@ -136,12 +138,26 @@ export const HPC_SBATCH_REFUSALS: readonly string[] = Object.freeze([
 /** The start of the command's last line; what it did follows. */
 const answerMark = (token: string): string => `__ATHENA_RECEIPT_${token}__:`
 
+/** The SHA-256 of what is on the input, whichever program the system has for it. */
+const HASH = '{ command -p sha256sum || command -p shasum -a 256; } 2>/dev/null'
+
 /**
  * The words of a `case` that ends with 0 when a script is still the one main read: its SHA-256 now, and the pattern of the
  * one it had. No answer, as for a file that is gone, is another script.
  */
 export const hpcScriptSame = ({ path, sha256 }: HpcReceiptCommand['script']): string =>
-  `case "$({ command -p sha256sum || command -p shasum -a 256; } 2>/dev/null < ${shellQuote(path)})" in ${sha256}*)`
+  `case "$(${HASH} < ${shellQuote(path)})" in ${sha256}*)`
+
+/**
+ * The same, and `sbatch` gets the bytes that were compared. `read` is a word: the whole script and one letter more, as a
+ * shell drops the last line ends of what it reads. The other two are for the numbered argument it was put in: not a
+ * variable, which an agent's shell could export to the job.
+ */
+export const hpcScriptOnce = {
+  into: (at: number, sbatch: string): string => `builtin printf '%s' "\${${at}%/}" | exec ${sbatch}`,
+  read: (path: string): string => `"$(command -p cat -- ${shellQuote(path)} 2>/dev/null; builtin printf /)"`,
+  same: (at: number, sha256: string): string => `case "$(builtin printf '%s' "\${${at}%/}" | ${HASH})" in ${sha256}*)`
+}
 
 const saysAnswer = (token: string, word: string): string => `builtin printf '\\n${answerMark(token)}%s\\n' "${word}"`
 
@@ -159,8 +175,8 @@ export function hpcReceiptCommand(command: HpcReceiptCommand): string {
   const say = (word: string): string => saysAnswer(token, word)
   const write = (file: string, text: string): string => `{ builtin printf '%s' "${text}" >| "$2/${file}"; } 2>/dev/null`
 
-  // $1 the receipts' folder, $2 this receipt, $3 the tag, $4 what making the folder said. Not variables: the job would
-  // get one the agent's shell exports.
+  // $1 the receipts' folder, $2 this receipt, $3 the tag, $4 what making the folder said, then the script. Not
+  // variables: the job would get one the agent's shell exports.
   return [
     '(unset $(compgen -A export SBATCH_)',
     `builtin trap '' HUP`,
@@ -176,8 +192,9 @@ export function hpcReceiptCommand(command: HpcReceiptCommand): string {
     `if ! (umask 077; builtin printf '%s\\n' "$3" >| "$2/begun") || [ "$(command -p cat -- "$2/begun")" != "$3" ]; then`,
     `  command -p rm -f -- "$2/begun"; command -p rmdir -- "$2"; ${say('no_receipt')}; exit 1`,
     'fi',
-    `${hpcScriptSame(script)} ;; *) ${write('none', '')}; ${say('changed')}; exit 1 ;; esac`,
-    `__athena_said=$(exec ${sbatch} 2>&1)`,
+    `builtin set -- "$1" "$2" "$3" ${hpcScriptOnce.read(script.path)}`,
+    `${hpcScriptOnce.same(4, script.sha256)} ;; *) ${write('none', '')}; ${say('changed')}; exit 1 ;; esac`,
+    `__athena_said=$({ ${hpcScriptOnce.into(4, sbatch)}; } 2>&1)`,
     '__athena_code=$?',
     ...(waitSeconds > 0 ? [`command -p sleep ${Math.round(waitSeconds)}`] : []),
     'umask 077',

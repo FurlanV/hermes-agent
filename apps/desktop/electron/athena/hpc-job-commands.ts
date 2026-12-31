@@ -6,13 +6,18 @@
 //   root may write: the dry run is one command of main's own, outside the chat's shell. For the job, the chat's shell
 //   only writes its environment down, with Slurm off, and the end of the same command, which is main's, submits it
 //   (hpc-job-environment.ts). Neither runs a program that the agent, or a start file of the account, can choose.
+// - **The script main read** (F39 slice 05): where the job leaves a receipt, or Slurm's own programs submit it, `sbatch`
+//   gets the script on its input, the very bytes whose SHA-256 was compared, and not its path. Slurm then calls a job
+//   with no name of its own `sbatch`, so main names it as Slurm would have: by the script's file name.
+
+import { posix } from 'node:path'
 
 import type { Client } from 'ssh2'
 
 import { hpcExec, shellQuote } from './hpc-exec'
 import { ENVIRONMENT_FLAG, environmentFile, saveEnvironment, withEnvironment } from './hpc-job-environment'
 import { type HpcJobValues, hpcSbatchFlags } from './hpc-job-types'
-import { hpcReceiptCommand, hpcReceiptFailed, hpcScriptSame } from './hpc-receipt'
+import { hpcReceiptCommand, hpcReceiptFailed, hpcScriptOnce, hpcScriptSame } from './hpc-receipt'
 import { HPC_SHELL_STATE_ROOT } from './hpc-shell-driver'
 import { cleanBash, type HpcSlurm } from './hpc-slurm-programs'
 
@@ -23,13 +28,15 @@ import { cleanBash, type HpcSlurm } from './hpc-slurm-programs'
 export const hpcJobTag = (key: string, token: null | string = null): string =>
   `athena:${key.slice(0, 12)}${token === null ? '' : `:${token}`}`
 
-/** `sbatch`, the given words, the flags, then the script, every word quoted. */
-const sbatchWords = (values: HpcJobValues, script: string, extra: readonly string[], sbatch = 'sbatch'): string =>
-  [sbatch, ...extra, ...hpcSbatchFlags(values), script].map(shellQuote).join(' ')
+/** `sbatch`, the given words, the flags, then the script (null: it is on the input), every word quoted. */
+const sbatchWords = (values: HpcJobValues, script: null | string, extra: readonly string[], sbatch = 'sbatch'): string =>
+  [sbatch, ...extra, ...hpcSbatchFlags(values), ...(script === null ? [] : [script])].map(shellQuote).join(' ')
+
+const printed = (line: string): string => `builtin printf '%s\\n' ${shellQuote(line)}`
 
 /** The `case` that goes on only while the script has this SHA-256; else it prints `other` and fails. */
 const whileSame = (path: string, { other, sha256 }: { other: string; sha256: string }): string =>
-  `${hpcScriptSame({ path, sha256 })} ;; *) builtin printf '%s\\n' ${shellQuote(other)}; exit 1 ;; esac; `
+  `${hpcScriptSame({ path, sha256 })} ;; *) ${printed(other)}; exit 1 ;; esac; `
 
 /**
  * The command line main runs in the chat's shell: `sbatch`, the given words, the flags, then the script; in a subshell
@@ -48,6 +55,8 @@ export function hpcSbatchCommand(
 export interface HpcJobCommand {
   /** The key of the chat's shell. */
   key: string
+  /** Whether the script names the job itself (`hpcScriptNamesJob`). */
+  named: boolean
   /** What the command prints when the script is another one. */
   other: string
   /** Where its receipt goes (hpc-receipt.ts); null: it leaves none. */
@@ -61,9 +70,15 @@ export interface HpcJobCommand {
 
 /** What the chat's shell runs for a job, and what main's own part does after it (`HpcShellRun`). */
 export function hpcJobCommand(job: HpcJobCommand): { command: string; slurmOff?: boolean; then?: string } {
-  const { key, other, receipt, script, sha256, slurm, values } = job
-  const words = ['--parsable', `--comment=${hpcJobTag(key, receipt?.token)}`, ...(slurm ? [ENVIRONMENT_FLAG] : [])]
-  const sbatch = sbatchWords(values, script, words, slurm?.programs.sbatch ?? undefined)
+  const { key, named, other, receipt, script, sha256, slurm, values } = job
+  const words = ['--parsable', `--comment=${hpcJobTag(key, receipt?.token)}`]
+
+  if (!receipt && !slurm) {
+    return { command: hpcSbatchCommand(values, script, words, { other, sha256 }) }
+  }
+
+  const more = [...(slurm ? [ENVIRONMENT_FLAG] : []), ...(named ? [] : [`--job-name=${posix.basename(script)}`])]
+  const sbatch = sbatchWords(values, null, [...words, ...more], slurm?.programs.sbatch ?? undefined)
 
   const submit = receipt
     ? hpcReceiptCommand({
@@ -73,7 +88,8 @@ export function hpcJobCommand(job: HpcJobCommand): { command: string; slurmOff?:
         script: { path: script, sha256 },
         tag: hpcJobTag(key, receipt.token)
       })
-    : `(unset $(compgen -A export SBATCH_); ${whileSame(script, { other, sha256 })}exec ${sbatch})`
+    : `(unset $(compgen -A export SBATCH_); builtin set -- ${hpcScriptOnce.read(script)}; ` +
+      `${hpcScriptOnce.same(1, sha256)} ;; *) ${printed(other)}; exit 1 ;; esac; ${hpcScriptOnce.into(1, sbatch)})`
 
   if (!slurm) {
     return { command: submit }

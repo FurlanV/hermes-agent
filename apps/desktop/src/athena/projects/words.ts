@@ -417,7 +417,7 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
 
     case 'slurm_not_trusted':
       return {
-        text: 'Athena did not find Slurm’s programs on the HPC in a place that only its administrators can change, so nothing was submitted. Tell your lab’s administrator.'
+        text: 'Athena did not find Slurm’s programs on the HPC in a place that only its administrators can change, so nothing was submitted. Ask the person who manages Athena to say in its settings where Slurm’s programs are, or which account they belong to.'
       }
 
     case 'start_folder_missing':

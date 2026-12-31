@@ -17,6 +17,8 @@ export interface Places {
   onExpedition: (project: string, id: string) => void
   /** A project with these folders; answers its id. */
   project: (id: string, name: string, folders: readonly string[], archived?: boolean) => string
+  /** The project is removed. */
+  without: (id: string) => void
 }
 
 export function hermesPlaces(athenaDir: string): Places {
@@ -77,6 +79,10 @@ export function hermesPlaces(athenaDir: string): Places {
       }
 
       return id
+    },
+    without: id => {
+      writing(PROJECTS_DB, 'DELETE FROM projects WHERE id = ?', id)
+      writing(PROJECTS_DB, 'DELETE FROM project_folders WHERE project_id = ?', id)
     }
   }
 }

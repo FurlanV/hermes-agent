@@ -41,10 +41,14 @@ export const projectAnswer = (level: ProjectLevel, action: ProjectAction): Proje
 
 /** The channels (mirrored in preload-bridge.ts). Row F39's wildcard (`athena:projects:*`) registers them. */
 export const PROJECT_RULE_CHANNELS = Object.freeze({
+  /** renderer → main: the user opened a chat. */
+  chatOpened: 'athena:projects:chat-opened',
   /** main → every window, no payload: the level of a project changed, or the highest an admin allows. */
   changed: 'athena:projects:level-changed',
   /** renderer → main: the user's jobs that run in these folders on the HPC (project-folder-jobs.ts). It only reads. */
   folderJobs: 'athena:projects:folder-jobs',
+  /** renderer → main: the user removed a project, and hermes has it no more. */
+  forget: 'athena:projects:forget',
   /** renderer → main: the user pauses a project, or lets it go on (slice 11). The only way it is done. */
   pause: 'athena:projects:slice-pause',
   /** renderer → main: a project's level. */
@@ -116,8 +120,12 @@ export interface ChatShown {
 
 /** What `window.athenaDesktop.projects` has for the level (preload-bridge.ts). Refused while row F39 is off. */
 export interface ProjectRulesApi {
+  /** The user opened a chat: main writes down which project it is in. */
+  chatOpened: (opened: { chat: string }) => Promise<void>
   /** The jobs in these folders on the HPC, whoever started them. Row F19 too. */
   folderJobs: (ask: { folders: string[] }) => Promise<ProjectFolderJobsResult>
+  /** The user removed a project: main forgets its level and its chats, when hermes has it no more. */
+  forget: (gone: { project: string }) => Promise<{ status: 'bad_request' | 'not_saved' | 'ok' }>
   level: (ask: { project: string }) => Promise<ProjectLevelResult>
   /** A project's level changed, here or in another window. Returns the unsubscribe. */
   onLevelChanged: (callback: () => void) => () => void

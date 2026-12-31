@@ -14,11 +14,19 @@ import { hermesPlaces, type Places } from './project-rules.test-helper'
 let athenaDir = ''
 let at: Places
 let open = true
+/** The next time the key is opened, the store says no: the user refused, or another build of the app asks. */
+let refuses = false
 
 /** A secret store that answers while `open`. */
 const cipher: HpcCredentialCipher = {
   backend: () => 'darwin',
-  decrypt: data => Buffer.from(data).reverse().toString('utf8'),
+  decrypt: data => {
+    if (refuses) {
+      throw new Error('no')
+    }
+
+    return Buffer.from(data).reverse().toString('utf8')
+  },
   encrypt: text => Buffer.from(text, 'utf8').reverse(),
   isAvailable: () => open
 }
@@ -42,6 +50,7 @@ beforeEach(() => {
   athenaDir = path.join(mkdtempSync('/tmp/apnt-'), 'athena')
   mkdirSync(athenaDir)
   open = true
+  refuses = false
   sealProjectNote(athenaDir, cipher)
   at = hermesPlaces(athenaDir)
   at.project('p_1', 'Careful', [at.folder('careful')])
@@ -84,6 +93,16 @@ describe('the levels', () => {
     ['the note says more', () => writeFileSync(inDir(PROJECT_NOTE_FILE), readFileSync(inDir(PROJECT_NOTE_FILE), 'utf8').replace('suggests', 'asks'))],
     ['the note has no signature', () => writeFileSync(inDir(PROJECT_NOTE_FILE), JSON.stringify({ ...read(PROJECT_NOTE_FILE), sig: undefined }))],
     ['the note is no text of a note', () => writeFileSync(inDir(PROJECT_NOTE_FILE), '[]')],
+    ['the note has no signature, and the key is gone', () => {
+      writeFileSync(inDir(PROJECT_NOTE_FILE), JSON.stringify({ ...read(PROJECT_NOTE_FILE), projects: {}, sig: undefined }))
+      rmSync(inDir(PROJECT_NOTE_KEY_FILE))
+      forge({ p_1: 'asks', p_2: 'asks' })
+    }],
+    ['the note and the key are gone', () => {
+      rmSync(inDir(PROJECT_NOTE_FILE))
+      rmSync(inDir(PROJECT_NOTE_KEY_FILE))
+      forge({ p_1: 'asks', p_2: 'asks' })
+    }],
     ['the note is gone', () => rmSync(inDir(PROJECT_NOTE_FILE))],
     ['the key is gone', () => rmSync(inDir(PROJECT_NOTE_KEY_FILE))],
     ['the key is another one', () => writeFileSync(inDir(PROJECT_NOTE_KEY_FILE), 'APRJNOTE\u0001nothing')]
@@ -160,6 +179,37 @@ describe('the levels', () => {
     expect(rules().view({ project: 'p_1' })).toEqual({ level: 'asks', off: { small: 'not_yet' }, status: 'ok' })
   })
 
+  test('a key that does not open once is kept: the next start goes by the note again', () => {
+    set('p_1', 'suggests')
+    set('p_2', 'asks')
+
+    const key = readFileSync(inDir(PROJECT_NOTE_KEY_FILE))
+
+    start()
+    refuses = true
+    expect(rules().view({ project: 'p_2' })).toMatchObject({ level: 'suggests', problem: 'unreadable' })
+    expect(readFileSync(inDir(PROJECT_NOTE_KEY_FILE)).equals(key)).toBe(true)
+    refuses = false
+    start()
+    expect(rules().view({ project: 'p_2' })).toEqual({ level: 'asks', off: { small: 'not_yet' }, status: 'ok' })
+  })
+
+  test('a level set while the key does not open is signed with a new key, and the old one is set aside', () => {
+    set('p_1', 'suggests')
+
+    const key = readFileSync(inDir(PROJECT_NOTE_KEY_FILE))
+
+    start()
+    refuses = true
+    set('p_2', 'asks')
+    expect(readFileSync(`${inDir(PROJECT_NOTE_KEY_FILE)}.old`).equals(key)).toBe(true)
+    refuses = false
+    start()
+    expect(rules().view({ project: 'p_2' })).toEqual({ level: 'asks', off: { small: 'not_yet' }, status: 'ok' })
+    // Nothing was said of this one since.
+    expect(rules().view({ project: 'p_1' })).toMatchObject({ level: 'suggests', problem: 'unreadable' })
+  })
+
   test('without a secret store the note has no signature, and still says what the file does not', () => {
     const other = path.join(mkdtempSync('/tmp/apnt-'), 'athena')
 
@@ -212,6 +262,93 @@ describe('a chat main cannot place', () => {
       expect(rules().any()).toBe(true)
       start()
     }
+  })
+})
+
+describe('the projects main saw', () => {
+  const removed = (id: string) => at.without(id)
+
+  test('are still there for main when hermes`s list is empty: a chat main cannot place asks, and there is a project', () => {
+    // Nobody set a level, and no chat asked for anything.
+    rules().look()
+    start()
+    removed('p_1')
+    removed('p_2')
+
+    for (let times = 0; times < 2; times += 1) {
+      expect(rules().any()).toBe(true)
+      expect(rules().forChat('one')).toMatchObject({ level: 'asks' })
+      expect(rules().forChat('none')).toEqual({ level: 'asks', project: null })
+      start()
+    }
+  })
+
+  test('stay paused when hermes`s list is empty, also one that was paused before main wrote it down', () => {
+    const pausing = () => new ProjectRules({ athenaDir, max: () => 'small', on: () => true, pauses: () => true })
+
+    writeFileSync(inDir(PROJECT_RULES_FILE), JSON.stringify({ projects: { p_1: { paused: true } }, v: 1 }))
+    pausing().look()
+    rmSync(inDir(PROJECT_RULES_FILE))
+    start()
+    expect(pausing().paused('p_1')).toBe(true)
+    removed('p_1')
+    removed('p_2')
+    expect(pausing().pausedIn('one')).toEqual({ id: 'p_1', name: 'Careful' })
+  })
+
+  test('are forgotten, with their chats, once the user removed them in the app; one that is still there is not', () => {
+    set('p_1', 'suggests')
+    rules().forChat('one')
+    rules().look()
+    expect(rules().forget({ project: 'p_1' })).toEqual({ status: 'bad_request' })
+    expect(rules().level('p_1')).toBe('suggests')
+
+    for (const id of ['p_1', 'p_2']) {
+      removed(id)
+      expect(rules().forget({ project: id })).toEqual({ status: 'ok' })
+    }
+
+    start()
+    expect(rules().any()).toBe(false)
+    expect(rules().forChat('one')).toBeNull()
+    expect(read(PROJECT_NOTE_FILE)).toMatchObject({ chats: {}, projects: {} })
+    expect(read(PROJECT_RULES_FILE).projects).toEqual({})
+    expect(rules().forget({ project: '../x' })).toEqual({ status: 'bad_request' })
+  })
+
+  test('an archived one that main never saw in use does not count; one it saw does, since the agent can archive it', () => {
+    removed('p_2')
+    at.project('p_1', 'Careful', [at.folder('careful')], true)
+    expect(rules().any()).toBe(false)
+    at.project('p_1', 'Careful', [at.folder('careful')])
+    expect(rules().any()).toBe(true)
+    at.project('p_1', 'Careful', [at.folder('careful')], true)
+    expect(rules().any()).toBe(true)
+  })
+
+  test('a chat the user opened is known before its agent asks for anything', () => {
+    set('p_1', 'suggests')
+    rules().opened({ chat: 'one' })
+
+    for (const odd of [null, {}, { chat: 7 }, { chat: '' }, { chat: 'x'.repeat(300) }]) {
+      expect(() => rules().opened(odd)).not.toThrow()
+    }
+
+    at.chat('one', at.folder('other'))
+    start()
+    expect(rules().forChat('one')).toEqual({ level: 'suggests', moved: true, project: { id: 'p_1', name: 'Careful' } })
+  })
+
+  test('names of chats and projects are one short line, with nothing hidden in them', () => {
+    at.project('p_1', `Pi\u202Elot\n${'x'.repeat(300)}`, [at.folder('careful')])
+    at.chat('one', at.folder('careful'), { title: `Plots”,   which\nis ${'y'.repeat(3000)}` })
+
+    const { chat, chatProject } = rules().shown('one')
+
+    expect(chat?.title).toMatch(/^Plots”,\u2423\u2423\u2423which\uFFFDis y+…$/)
+    expect(chat?.title).toHaveLength(100)
+    expect(chatProject).toMatch(/^Pi\uFFFDlot\uFFFDx+…$/)
+    expect(new ProjectBindings(rules()).show('k', 'one').shown?.project).toBe(chatProject)
   })
 })
 

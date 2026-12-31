@@ -99,6 +99,7 @@ import {
   hpcJobTotalsText,
   type HpcJobValues,
   hpcJobWithin,
+  hpcScriptNamesJob,
   hpcScriptOptionsRefused,
   type HpcWorkflowRun,
   sameHpcJobField
@@ -874,7 +875,7 @@ export class HpcJobs {
     client: Client,
     script: string,
     values: HpcJobValues
-  ): Promise<HpcSubmitResult | { sha256: string; text: string }> {
+  ): Promise<HpcSubmitResult | { named: boolean; sha256: string; text: string }> {
     const answer = await hpcFilesStep(client, 'read', [script, script, '0', String(SCRIPT_MAX_BYTES + 1)], {
       maxBytes: 2 * SCRIPT_MAX_BYTES + 4096,
       timeoutMs: RESOLVE_MS
@@ -907,7 +908,7 @@ export class HpcJobs {
 
     return options.length > 0
       ? { options, problem: 'sbatch_lines', script, status: 'script_refused' }
-      : { sha256: createHash('sha256').update(answer.payload).digest('hex'), text }
+      : { named: hpcScriptNamesJob(text), sha256: createHash('sha256').update(answer.payload).digest('hex'), text }
   }
 
   /**
@@ -1508,7 +1509,7 @@ export class HpcJobs {
     // changed while the dialog was open.
     const lines = await this.scriptLines(second.client, job.script, values)
 
-    if (!('sha256' in lines)) {
+    if (!('named' in lines)) {
       this.log('[athena] hpc job: the script`s #SBATCH lines are not covered by the approved values; not submitted')
 
       return lines
@@ -1564,7 +1565,7 @@ export class HpcJobs {
       const sent = await this.send(
         second.client,
         start,
-        { key, script: job.script, sha256: lines.sha256, values },
+        { key, script: job.script, ...lines, values },
         receipts && token ? { root: receipts.root, token } : null,
         known.slurm
       )
@@ -1663,7 +1664,7 @@ export class HpcJobs {
   private async send(
     client: Client,
     start: HpcShellStart,
-    job: { key: string; script: string; sha256: string; values: HpcJobValues },
+    job: { key: string; named: boolean; script: string; sha256: string; values: HpcJobValues },
     receipt: null | { root: string; token: string },
     slurm: HpcSlurm | null
   ): Promise<Sent> {

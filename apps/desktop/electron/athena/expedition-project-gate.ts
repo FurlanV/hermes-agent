@@ -11,7 +11,9 @@
 //   says whether it is there. Nothing is created.
 // - A chat that moved to a project with a higher level, and was not accepted there, has no session: that is its answer.
 // - While the user has paused the project (F39 slice 11) nothing new starts: `project_paused`, for what `starts` work.
-// - In a chat of no project, and with row F39 off, an operation is as it was.
+// - In a chat of no project main asks too while there is a project: a request can name another chat than the one it comes
+//   from, so without that a chat at "Only suggests" could write as one of no project. With no project, and with row F39
+//   off, an operation is as it was.
 
 import { expeditionChatOf, type ExpeditionSocketCall } from './expedition-agent-session'
 import type { ExpeditionSocketOp } from './expedition-socket'
@@ -22,7 +24,7 @@ import type { ProjectRules } from './project-rules'
 
 export interface ExpeditionProjectGateOptions {
   asks: Pick<ProjectAsks, 'ask' | 'waitMs'>
-  rules: Pick<ProjectRules, 'forChat' | 'on' | 'pausedIn' | 'shown'>
+  rules: Pick<ProjectRules, 'any' | 'forChat' | 'on' | 'pausedIn' | 'shown'>
   /** The gate of the chat's session, for an operation that needs one. */
   session: (op: ExpeditionSocketOp) => ExpeditionSocketOp
   /** Put the job a refused call asked for on the project's page. Whether it is there. */
@@ -42,12 +44,18 @@ export function expeditionProjectGate(
   const callMs = hpcDeadlineOf(op)
 
   const found = (args: Record<string, unknown>): { answer: ProjectAnswer; project: string } => {
-    const rule = args.direction === 'download' && op.writes === 'upload' ? null : rules.forChat(expeditionChatOf(args))
-
-    return {
-      answer: rule && !rule.moved ? projectAnswer(rule.level, 'expedition') : 'own',
-      project: rule?.project?.name ?? ''
+    if (args.direction === 'download' && op.writes === 'upload') {
+      return { answer: 'own', project: '' }
     }
+
+    const rule = rules.forChat(expeditionChatOf(args))
+
+    if (!rule) {
+      // The request may name another chat than the one it comes from.
+      return { answer: rules.any() ? 'asks' : 'own', project: '' }
+    }
+
+    return { answer: rule.moved ? 'own' : projectAnswer(rule.level, 'expedition'), project: rule.project?.name ?? '' }
   }
 
   const asking = session({

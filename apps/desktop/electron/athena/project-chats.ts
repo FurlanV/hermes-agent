@@ -232,9 +232,9 @@ export function chatTitle(hermesHome: string, chat: null | string): null | strin
 }
 
 /** Every project, archived ones too; null when there is no file, or none that can be read. */
-export function allProjects(hermesHome: string): null | ProjectNamed[] {
+export function allProjects(hermesHome: string): null | ({ archived: boolean } & ProjectNamed)[] {
   try {
-    return readProjects(path.join(hermesHome, PROJECTS_DB)).map(({ id, name }) => ({ id, name }))
+    return readProjects(path.join(hermesHome, PROJECTS_DB)).map(({ archived, id, name }) => ({ archived, id, name }))
   } catch {
     return null
   }

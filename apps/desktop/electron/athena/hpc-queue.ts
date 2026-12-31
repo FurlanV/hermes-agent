@@ -31,7 +31,7 @@ import type { Client } from 'ssh2'
 
 import { hpcExec, type HpcExecResult, shellQuote } from './hpc-exec'
 import { hpcJobArray } from './hpc-job-types'
-import { cleanBash, foundHpcSlurm, slurmNames } from './hpc-slurm-programs'
+import { cleanBash, foundHpcSlurm, readyForSlurm, slurmNames } from './hpc-slurm-programs'
 
 /** The field separator of the lines the cluster prints. */
 const SEP = '\u001f'
@@ -551,6 +551,10 @@ export async function cancelHpcJob(
     return 'failed'
   }
 
+  if (!(await readyForSlurm(client))) {
+    return 'unreachable'
+  }
+
   const mark = `athena-${randomBytes(8).toString('hex')}`
 
   const script = [
@@ -631,6 +635,10 @@ export async function cancelHpcJobs(
 
   if (ids.length > HPC_QUEUE_MAX_IDS) {
     return 'failed'
+  }
+
+  if (!(await readyForSlurm(client))) {
+    return 'unreachable'
   }
 
   const mark = `athena-${randomBytes(8).toString('hex')}`

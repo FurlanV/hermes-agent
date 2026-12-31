@@ -26,9 +26,12 @@
 // - **The highest level** is the admin's, `hpc.max_project_level` of the signed client config, read each time. A higher
 //   choice of the user's is kept and counts as that one. `small` cannot be chosen in this version, and counts as `asks`.
 // - **Which project a chat is in** is main's own answer (project-chats.ts), asked anew for each request. A chat that main
-//   cannot place gets the lowest level any project has; so does every chat when hermes's file of the projects is gone
-//   while a level or a chat of one is written down. Where its folder and its repository are in two projects, the lower
+//   cannot place gets the lowest level any project has; so does every chat when hermes's list of the projects is gone or
+//   empty while a project or a chat of one is written down. When the user removes a project in a window, main forgets it
+//   (`forget`); one that is removed another way stays written down. Where its folder and its repository are in two projects, the lower
 //   level of the two counts.
+// - **Whether there is a project** (`any`): an archived one counts too, unless main never saw it in use (`look`): who
+//   changes hermes's list could archive them all.
 // - **A chat that moved** to where Athena may do more, by any means, keeps the level it had until the user accepts a
 //   session whose dialog says so. The other way the new level counts at once.
 // - **Binding** (`ProjectBindings`). A session of a chat, on the cluster or in Expedition, belongs to the project the
@@ -59,6 +62,7 @@ import {
   type ProjectLevelView
 } from './project-rule-types'
 import { PLANS_FEATURE, PROJECTS_FEATURE } from './project-run-types'
+import { shownName } from './shown-text'
 
 /** In `$HERMES_HOME/athena`. */
 export const PROJECT_RULES_FILE = 'project-rules.json'
@@ -67,6 +71,9 @@ const VERSION = 1
 
 /** The longest id of a project taken from a window. */
 const PROJECT_ID = /^[A-Za-z0-9_.:-]{1,128}$/
+
+/** The longest id of a chat taken from a window. */
+const MAX_CHAT = 256
 
 /** What holds in a chat of a project. */
 export interface ChatRule {
@@ -173,7 +180,9 @@ export class ProjectRules {
 
   constructor(private readonly options: ProjectRulesOptions) {
     this.hermesHome = path.dirname(options.athenaDir)
-    this.note = new ProjectNote(options.athenaDir, options.log)
+    this.note = new ProjectNote(options.athenaDir, options.log, () =>
+      Object.values(this.held().projects).some(({ level }) => level !== undefined)
+    )
   }
 
   /** Whether row F39 is on. */
@@ -240,8 +249,15 @@ export class ProjectRules {
   pausedIn(chat: null | string): null | ProjectNamed {
     const found = this.pauses() ? this.projectOf(chat) : null
 
+    // Also one that hermes's list has no more.
+    const noted = [...this.note.get().projects].map(([id, { name }]) => ({ id, name }))
+
     const some =
-      found === 'unknown' ? (allProjects(this.hermesHome) ?? []) : found ? [found, ...(found.other ? [found.other] : [])] : []
+      found === 'unknown'
+        ? [...(allProjects(this.hermesHome) ?? []), ...noted]
+        : found
+          ? [found, ...(found.other ? [found.other] : [])]
+          : []
 
     const { id, name } = some.find(project => this.paused(project.id)) ?? {}
 
@@ -256,8 +272,8 @@ export class ProjectRules {
   projectOf(chat: null | string): ChatProject {
     const found = projectOfChat(this.hermesHome, chat)
 
-    // Hermes never removes the file of the projects: with a level written down there was one.
-    return found === null && !hasProjects(this.hermesHome) && this.remembers() ? 'unknown' : found
+    // With a project written down there was a list of them.
+    return found === null && !allProjects(this.hermesHome)?.length && this.remembers() ? 'unknown' : found
   }
 
   /** The project a chat moved from, when Athena may do more where it is now, and the user has not accepted that. */
@@ -278,9 +294,63 @@ export class ProjectRules {
       return false
     }
 
+    this.look()
+
     const projects = allProjects(this.hermesHome)
 
-    return projects ? projects.length > 0 : hasProjects(this.hermesHome) || this.remembers()
+    // One that cannot be read may hold some.
+    return projects?.some(({ archived }) => !archived) || this.remembers() || (!projects && hasProjects(this.hermesHome))
+  }
+
+  /** Write down the projects in use that main has not seen yet, so that one that goes later is known to have been there. */
+  look(): void {
+    if (!this.on() || this.lost()) {
+      return
+    }
+
+    const known = this.note.get().projects
+    const fresh = (allProjects(this.hermesHome) ?? []).filter(({ archived, id }) => !archived && !known.has(id))
+
+    if (fresh.length > 0 && this.note.ready()) {
+      this.note.keep({
+        projects: Object.fromEntries(fresh.map(({ id, name }) => [id, this.toNote(id, name)]))
+      })
+    }
+  }
+
+  /** The user opened a chat in a window: its project is written down before its agent asks for anything. */
+  opened(input: unknown): void {
+    if (isRecord(input) && typeof input.chat === 'string' && input.chat !== '' && input.chat.length <= MAX_CHAT) {
+      this.forChat(input.chat)
+    }
+  }
+
+  /** The user removed a project in a window. Only one that hermes has no more is forgotten, with its chats. */
+  forget(input: unknown): { status: 'bad_request' | 'not_saved' | 'ok' } {
+    const project = isRecord(input) ? input.project : undefined
+    const projects = allProjects(this.hermesHome)
+
+    if (typeof project !== 'string' || !PROJECT_ID.test(project) || !projects || projects.some(({ id }) => id === project)) {
+      return { status: 'bad_request' }
+    }
+
+    if (this.lost()) {
+      return { status: 'not_saved' }
+    }
+
+    try {
+      const { [project]: had, ...rest } = this.held().projects
+
+      if (had) {
+        this.write(rest)
+      }
+
+      return { status: this.note.keep({ gone: [project] }) ? 'ok' : 'not_saved' }
+    } catch (error) {
+      this.options.log?.(`[athena] project rules: not kept: ${error instanceof Error ? error.message : String(error)}`)
+
+      return { status: 'not_saved' }
+    }
   }
 
   /** The chat of a request as the user knows it, for a dialog. Empty with row F39 off. */
@@ -293,8 +363,8 @@ export class ProjectRules {
     const project = this.projectOf(chat)
 
     return {
-      chat: { known: title !== undefined && project !== 'unknown', title: title ?? null },
-      ...(project && project !== 'unknown' ? { chatProject: project.name } : {})
+      chat: { known: title !== undefined && project !== 'unknown', title: title ? shownName(title) : null },
+      ...(project && project !== 'unknown' ? { chatProject: shownName(project.name) } : {})
     }
   }
 
@@ -531,8 +601,8 @@ export class ProjectRules {
   tellMax(): void {
     const max = this.options.max()
 
-    // A file that cannot be read stays as it is until the user sets a level: those that read it take the lowest.
-    if (!this.on() || this.held().broken || (maxInFile(this.options.athenaDir) ?? 'small') === max) {
+    // With a file or a note that cannot be read all stays as it is until the user sets a level.
+    if (!this.on() || this.lost() || (maxInFile(this.options.athenaDir) ?? 'small') === max) {
       return
     }
 
@@ -555,6 +625,10 @@ export class ProjectRules {
     const { athenaDir } = this.options
     const { broken, projects: before } = this.held()
     const named = allProjects(this.hermesHome) ?? []
+
+    if (!this.note.ready()) {
+      throw new Error('the note of the levels cannot be written now')
+    }
 
     const lost = this.lost()
       ? Object.fromEntries(
@@ -634,8 +708,8 @@ export class ProjectBindings {
       bound,
       chat,
       shown: {
-        ...(bound.id === '?' ? { projectUnknown: true as const } : bound.name ? { project: bound.name } : {}),
-        ...(before && before !== bound.name ? { projectBefore: before } : {}),
+        ...(bound.id === '?' ? { projectUnknown: true as const } : bound.name ? { project: shownName(bound.name) } : {}),
+        ...(before && before !== bound.name ? { projectBefore: shownName(before) } : {}),
         ...(from ? { projectMore: true as const } : {}),
         // Another name than main's own answer is no name: it changes nothing and is not shown.
         ...(named && named === bound.name ? { projectFolder: true as const } : {})

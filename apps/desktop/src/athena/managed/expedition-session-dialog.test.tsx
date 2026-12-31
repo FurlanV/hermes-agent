@@ -219,7 +219,9 @@ describe('the Expedition session dialog', () => {
 
     open(main)
     await shown()
-    expect(screen.getByTestId('athena-expedition-session-project').textContent).toBe(SESSION_PROJECT.is('Cohort study'))
+    expect(screen.getByTestId('athena-expedition-session-project').textContent).toBe(
+      `${SESSION_PROJECT.is}Cohort study${SESSION_PROJECT.accept}`
+    )
 
     act(() => main.push([request('r2', {}, { sameAsLast })]))
     expect(screen.queryByTestId('athena-expedition-session-project')).toBeNull()

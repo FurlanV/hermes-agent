@@ -687,7 +687,7 @@ function sbatchWords(text: string): string[] {
 }
 
 /** The words of each `#SBATCH` line Slurm reads: those before the script's first line that is not a comment. */
-export function hpcScriptDirectives(script: string): string[][] {
+export function hpcScriptDirectives(script: string, start = /^#SBATCH(?:\s+(.*))?$/): string[][] {
   const lines: string[][] = []
 
   for (const raw of script.split('\n')) {
@@ -701,7 +701,7 @@ export function hpcScriptDirectives(script: string): string[][] {
       break
     }
 
-    const directive = /^#SBATCH(?:\s+(.*))?$/.exec(line)
+    const directive = start.exec(line)
 
     if (directive) {
       lines.push(sbatchWords(directive[1] ?? ''))
@@ -710,6 +710,15 @@ export function hpcScriptDirectives(script: string): string[][] {
 
   return lines
 }
+
+/** Whether a script names its job: in a line of `#SBATCH`, or of `#SLURM`, which Slurm also takes. */
+export const hpcScriptNamesJob = (script: string): boolean =>
+  hpcScriptDirectives(script, /^#(?:SBATCH|SLURM)(?:\s+(.*))?$/).some(words => {
+    const comment = words.findIndex(word => word.startsWith('#'))
+
+    // Slurm takes a long option by its start as well, and no other one starts with a j.
+    return words.slice(0, comment < 0 ? undefined : comment).some(word => /^(?:--j|-J)/.test(word))
+  })
 
 /**
  * The options of a script's `#SBATCH` lines that main's flags would not cover for these values, as the script writes

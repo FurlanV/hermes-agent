@@ -87,6 +87,8 @@ const PROJECT_LOCATION_EXPEDITION = 'athena:projects:location-expedition'
 const PROJECT_LEVEL = 'athena:projects:level'
 const PROJECT_LEVEL_SET = 'athena:projects:level-set'
 const PROJECT_LEVEL_CHANGED = 'athena:projects:level-changed'
+const PROJECT_CHAT_OPENED = 'athena:projects:chat-opened'
+const PROJECT_FORGET = 'athena:projects:forget'
 const PROJECT_FOLDER_JOBS = 'athena:projects:folder-jobs'
 const PROJECT_ASKS = 'athena:projects:asks'
 const PROJECT_ASK_ANSWER = 'athena:projects:ask-answer'
@@ -492,6 +494,8 @@ export function exposeAthenaBridge(): void {
       level: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_LEVEL, { project: String(ask?.project) }),
       setLevel: (choice: { level: string; project: string }) =>
         ipcRenderer.invoke(PROJECT_LEVEL_SET, { level: String(choice?.level), project: String(choice?.project) }),
+      chatOpened: (opened: { chat: string }) => ipcRenderer.invoke(PROJECT_CHAT_OPENED, { chat: String(opened?.chat) }),
+      forget: (gone: { project: string }) => ipcRenderer.invoke(PROJECT_FORGET, { project: String(gone?.project) }),
       folderJobs: (ask: { folders: string[] }) =>
         ipcRenderer.invoke(PROJECT_FOLDER_JOBS, { folders: Array.isArray(ask?.folders) ? ask.folders.map(String) : [] }),
       // What main asks the user before the agent cancels a job or writes to Expedition in a project's chat.

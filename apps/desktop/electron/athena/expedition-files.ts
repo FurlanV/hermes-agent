@@ -74,6 +74,7 @@ import {
 } from './hpc-files'
 import { HPC_ATHENA_FOLDER, HPC_TRASH_FOLDER, HPC_TRASH_ORIGIN_FILE } from './hpc-files-node'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
+import type { ProjectQuestion } from './project-ask-types'
 
 /** The folder of a project where Athena keeps its own things: closed to the file tool. */
 export const EXPEDITION_ATHENA_FOLDER = HPC_ATHENA_FOLDER
@@ -118,6 +119,9 @@ const ASK_DEADLINE_MS = 5000
 const ASK_CALL_MS = 4000
 
 const MAX_CHAT_LENGTH = 256
+
+/** How much of a text is given to the question before it is written: it shows less (project-asks.ts). */
+const SHOWN_BYTES = 8192
 
 export type ExpeditionFilesAction = 'delete' | 'list' | 'read' | 'restore' | 'write'
 
@@ -653,7 +657,12 @@ export function expeditionFilesOps(
       : { ...(asked === 'delete' ? { kind: there } : {}), project_name: session.projectName, status: 'ask' }
   }
 
-  /** What main asks the user itself, in a chat of an Athena project (F39 slice 05). */
+  const written = (content: Buffer): Pick<ProjectQuestion, 'begins' | 'size'> => ({
+    size: content.length,
+    ...(content.length === 0 || content.includes(0) ? {} : { begins: content.toString('utf8', 0, SHOWN_BYTES) })
+  })
+
+  /** What main asks the user itself, while there is an Athena project (F39 slice 05). */
   const question =
     (action: ExpeditionFilesAsked): ExpeditionQuestion =>
     async (args, { session }) => {
@@ -662,7 +671,13 @@ export function expeditionFilesOps(
 
       return !session || there === 'refused' || (action === 'delete' ? !there : there === 'folder')
         ? null
-        : { kind: action, name: session.projectName, subject: request.path, ...(there ? { there } : {}) }
+        : {
+            kind: action,
+            name: session.projectName,
+            subject: request.path,
+            ...(there ? { there } : {}),
+            ...(action === 'write' ? written(request.content ?? Buffer.alloc(0)) : {})
+          }
     }
 
   const questionOfRestore: ExpeditionQuestion = async (args, { session }) => {

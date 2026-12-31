@@ -18,7 +18,6 @@ import {
 import type { HpcClusterTiers } from '../../../electron/athena/hpc-tier-types'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
-import { dialogChatWords } from './dialog-chat'
 import { $hpcJobRequests } from './hpc-job'
 import { AthenaHpcJobDialog, HPC_JOB_DIALOG, HPC_JOB_PROBLEMS } from './hpc-job-dialog'
 import { clockWords } from './job-time'
@@ -571,10 +570,10 @@ test('the dialog says which chat asks, and its project, in a job and in a workfl
 
   open(main)
   await shown()
-  expect(said()).toBe('Asked in the chat “Count reads”, which is in your project “Pilot”.')
+  expect(said()).toBe('Asked in the chatCount readsIn your projectPilot')
   expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.textContent).toContain(said()!)
   act(() => main.push([{ ...request('2'), ...known, workflow }]))
-  expect(said()).toBe(dialogChatWords(known))
+  expect(said()).toBe('Asked in the chatCount readsIn your projectPilot')
   act(() => main.push([{ ...request('3'), chat: { known: false, title: null } }]))
   expect(said()).toContain('does not know the chat')
   act(() => main.push([{ ...request('4'), chat: { known: true, title: null } }]))

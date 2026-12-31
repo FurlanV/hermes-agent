@@ -1,5 +1,6 @@
 // Athena's Project section (F39 slice 05): in a chat of a project main itself asks the user before the agent cancels a
-// job or stops a run, at every level, and before it writes to Expedition where the project lets it ask for that. A
+// job or stops a run, at every level, and before it writes to Expedition where the project lets it ask for that. While
+// there is a project it asks before a write in every other chat too: a request can name another chat than its own. A
 // hermes approval card is not enough there: hermes shows none when its approvals are turned off, and a program that
 // speaks the socket has none.
 //
@@ -31,6 +32,7 @@ import {
 import type { ChatShown } from './project-rule-types'
 import type { ProjectRules } from './project-rules'
 import { PROJECTS_FEATURE } from './project-run-types'
+import { readable, shownName, shownText } from './shown-text'
 
 /** How long a question waits for the user. */
 const WAIT_MS = 240_000
@@ -39,6 +41,9 @@ const WAIT_MS = 240_000
 const MIN_WAIT_MS = 120_000
 
 const MAX_OPEN = 8
+
+/** The most of a file's text that a question shows. */
+const MAX_TEXT = 2000
 
 /** Why the user did not say yes. The words are those of the job dialogs. */
 export type ProjectAskRefusal = 'closed' | 'declined' | 'no_window' | 'timed_out' | 'too_many_dialogs'
@@ -54,9 +59,6 @@ interface Open {
   ask: ProjectAsk
   settle: (how: 'closed' | 'declined' | 'yes') => void
 }
-
-/** Control characters and those that turn the direction of a text can make it read as another one. */
-const readable = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '\uFFFD')
 
 export class ProjectAsks {
   private readonly open = new Map<string, Open>()
@@ -87,13 +89,14 @@ export class ProjectAsks {
     }
 
     const id = randomBytes(16).toString('hex')
-    const { from, name, subject } = question
+    const { begins, from, name, subject } = question
 
     const ask: ProjectAsk = {
       ...question,
       ...chat,
+      ...(begins === undefined ? {} : { begins: shownText(begins, MAX_TEXT) }),
       ...(from === undefined ? {} : { from: readable(from) }),
-      ...(name === undefined ? {} : { name: readable(name) }),
+      ...(name === undefined ? {} : { name: shownName(name) }),
       id,
       subject: readable(subject)
     }

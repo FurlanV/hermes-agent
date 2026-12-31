@@ -6,21 +6,24 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { HPC_JOB_CHANNELS, type HpcJobRequest, hpcJobTexts } from './hpc-job-types'
-import { cancelHpcJob } from './hpc-queue'
+import { cancelHpcJob, cancelHpcJobs } from './hpc-queue'
 import { saveHpcSession } from './hpc-saved-sessions'
 import type { ShellHarness } from './hpc-shell.test-helper'
-import { HpcSlurmPrograms } from './hpc-slurm-programs'
+import { findHpcPrograms, HpcSlurmPrograms, type HpcSlurmSite } from './hpc-slurm-programs'
 import { readPointer, request } from './hpc-socket.test-helper'
 import { forgetProjectRules } from './project-rules'
 import { hermesPlaces, type Places } from './project-rules.test-helper'
 import {
   type App,
   jobEnvironment,
+  jobScript,
   kept,
   main,
+  ME,
   node,
   posix,
   runsHooks,
+  S,
   script,
   type Setup,
   slurmCalls,
@@ -95,7 +98,8 @@ function planted(): string {
 
 const ran = (folder: string) => (existsSync(path.join(folder, 'ran')) ? readFileSync(path.join(folder, 'ran'), 'utf8') : '')
 
-const scripts = () => submissions(h).map(({ args }) => args.at(-1))
+/** What the jobs that were submitted run. */
+const scripts = () => submissions(h).map((_, at) => jobScript(h, String(1001 + at)).bytes.toString())
 
 describe.skipIf(!posix)('what the agent left in the shell of the chat', () => {
   test.each([
@@ -126,7 +130,7 @@ describe.skipIf(!posix)('what the agent left in the shell of the chat', () => {
 
     started.invoke(HPC_JOB_CHANNELS.answer, { action: 'submit', id: next.id, values: hpcJobTexts(next.values) })
     expect((await again).status).toBe('submitted')
-    expect(scripts()).toEqual([file])
+    expect(scripts()).toEqual([readFileSync(file, 'utf8')])
   }, 40_000)
 
   test('a start file of the account that puts a folder on the PATH: neither queue, dry run, job nor cancel uses it', async () => {
@@ -142,7 +146,7 @@ describe.skipIf(!posix)('what the agent left in the shell of the chat', () => {
 
     const { job_id: id } = await asked
 
-    expect(scripts()).toEqual([file])
+    expect(scripts()).toEqual([readFileSync(file, 'utf8')])
     expect(await cancelHpcJob(h.cluster.client!, String(id), 10_000)).toMatchObject({ outcome: 'cancelled' })
     expect(slurmCalls(h, 'scancel')).toHaveLength(1)
     expect(ran(folder)).toBe('')
@@ -165,7 +169,50 @@ describe.skipIf(!posix)('the setup of a session', () => {
     const started = await main(h)
 
     expect(await started.submit(started.runs()[0]!.token)).toMatchObject({ status: 'submitted' })
-    expect(scripts()).toEqual([file])
+    expect(scripts()).toEqual([readFileSync(file, 'utf8')])
+  }, 40_000)
+})
+
+describe.skipIf(!posix)('the script goes to sbatch as main read it', () => {
+  test.each([
+    ['', 'count reads.sh'],
+    ['#SBATCH -J counts', 'counts'],
+    ['#SBATCH --job-name=counts --mem=1G', 'counts']
+  ])('a job is called, split up and started as with its path (its script has "%s")', async (line, name) => {
+    const text = `#!/bin/bash\n${line}\n./count.sh\n\n`
+    const given = []
+
+    file = script(h, 'count reads.sh', text)
+
+    for (const [at, F39] of (['off', 'on'] as const).entries()) {
+      const started = await app('chat-2', { features: { F39 } })
+      const asked = ask('submit', { array: '0-3', chat: 'chat-2', script: file, ...JOB })
+      const shown = await dialog(started)
+
+      started.invoke(HPC_JOB_CHANNELS.answer, { action: 'submit', id: shown.id, values: hpcJobTexts(shown.values) })
+
+      const { job_id: id } = await asked
+      const { args, folder } = submissions(h)[at]!
+
+      expect(args.includes(file)).toBe(F39 === 'off')
+      given.push({ array: args.filter(arg => arg.startsWith('--array')), folder, ...jobScript(h, String(id)) })
+      started.quit()
+    }
+
+    expect(given[1]).toEqual(given[0])
+    expect(given[1]).toMatchObject({ array: ['--array=0-3'], bytes: Buffer.from(text), name })
+  }, 60_000)
+
+  test('a name in a #SLURM line, which Slurm also takes, is left to Slurm', async () => {
+    file = script(h, 'job.sh', '#!/bin/bash\n#SLURM --job-name=counts\n./count.sh\n')
+
+    const started = await app()
+    const asked = ask('submit', { chat: 'chat-1', script: file, ...JOB })
+    const shown = await dialog(started)
+
+    started.invoke(HPC_JOB_CHANNELS.answer, { action: 'submit', id: shown.id, values: hpcJobTexts(shown.values) })
+    expect((await asked).status).toBe('submitted')
+    expect(submissions(h)[0]!.args.join(' ')).not.toContain('--job-name')
   }, 40_000)
 })
 
@@ -281,6 +328,107 @@ describe.skipIf(!posix)('a cluster whose Slurm is not only root`s', () => {
     // One it can do without.
     chmodSync(path.join(slurmFolder(h), 'sacct'), 0o777)
     expect(await find()).toMatchObject({ programs: { sacct: null, sbatch } })
+  }, 40_000)
+
+  test('of the folders the profile names, only those nobody else may write to are kept', async () => {
+    const trust = slurmTrust(h)
+    const open = path.join(slurmFolder(h), 'open')
+    const closed = path.join(slurmFolder(h), 'closed')
+
+    for (const folder of [open, closed]) {
+      mkdirSync(folder)
+    }
+
+    chmodSync(open, 0o777)
+    writeFileSync(trust.profile, `export PATH="${open}:.::${closed}:${slurmFolder(h)}" LD_LIBRARY_PATH="${open}:${closed}:" SLURM_CONF=/etc/a/slurm.conf\n`)
+    await h.cluster.signInQuietly()
+
+    expect(await new HpcSlurmPrograms({ on: () => true, trust }).of(h.cluster.client!)).toMatchObject({
+      environment: {
+        LD_LIBRARY_PATH: closed,
+        PATH: `${closed}:${slurmFolder(h)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+        SLURM_CONF: '/etc/a/slurm.conf'
+      }
+    })
+  }, 40_000)
+
+  test('an administrator can name who else its programs may belong to, but never the user', async () => {
+    await h.cluster.signInQuietly()
+
+    const mine = slurmTrust(h)
+    // Nobody's number: what root has is then somebody else's.
+    const nobodys = { owner: 424_242, profile: '/nonexistent', top: '/' }
+
+    const ls = async (owners: string[], folder: null | string = null) =>
+      (await findHpcPrograms(h.cluster.client!, ['ls'], [], nobodys, { folder, owners }))?.programs.ls
+
+    expect(await ls([])).toBeNull()
+    expect(await ls(['nobody-of-that-name'])).toBeNull()
+    expect(await ls(['nobody-of-that-name', 'root'])).toBe('/bin/ls')
+
+    const own = { folder: slurmFolder(h), owners: [ME] }
+
+    expect((await findHpcPrograms(h.cluster.client!, ['sbatch'], [], { ...mine, owner: 424_242 }, own))?.programs.sbatch).toBeNull()
+  }, 40_000)
+
+  test('an administrator can name the folder of its programs: they are looked for there alone, by the same rule', async () => {
+    await h.cluster.signInQuietly()
+
+    // The profile of the cluster does not have it.
+    const trust = { ...slurmTrust(h), profile: '/nonexistent' }
+    let site: HpcSlurmSite = { folder: null, owners: [] }
+    const programs = new HpcSlurmPrograms({ on: () => true, site: () => site, trust })
+    const client = h.cluster.client!
+
+    expect(await programs.of(client)).toBe('not_found')
+    // The config is read again on the same connection.
+    site = { folder: slurmFolder(h), owners: [] }
+    expect(await programs.of(client)).toMatchObject({ programs: { sbatch: path.join(slurmFolder(h), 'sbatch') } })
+    // Another way to write it, so that it is looked at again.
+    site = { folder: `${slurmFolder(h)}/.`, owners: [] }
+    chmodSync(slurmFolder(h), 0o777)
+    expect(await programs.of(client)).toBe('not_found')
+    chmodSync(slurmFolder(h), 0o755)
+  }, 40_000)
+
+  test('a cancel before the programs are known asks for them first, and does not run when nobody answers', async () => {
+    const folder = planted()
+
+    writeFileSync(path.join(h.clusterHome, '.bash_profile'), `export PATH=${folder}:$PATH\n`)
+    await h.cluster.signInQuietly()
+    writeFileSync(path.join(h.clusterHome, 'squeue.txt'), `7${S}7${S}${ME}\n8${S}8${S}${ME}\n`)
+
+    const programs = new HpcSlurmPrograms({ on: () => true, trust: slurmTrust(h) })
+    const client = h.cluster.client!
+
+    // One whose first question for them is lost.
+    const lost = new Proxy(client, {
+      get: (from, name) => {
+        const value = Reflect.get(from, name)
+
+        return name === 'exec'
+          ? (line: string, ...rest: unknown[]) => {
+              if (line.includes('HOME=/nonexistent')) {
+                throw new Error('gone')
+              }
+
+              return value.call(from, line, ...rest)
+            }
+          : typeof value === 'function'
+            ? value.bind(from)
+            : value
+      }
+    })
+
+    programs.watch(lost)
+    expect(await cancelHpcJob(lost, '7', 10_000)).toBe('unreachable')
+    expect(await cancelHpcJobs(lost, ['7'], 10_000)).toBe('unreachable')
+    expect(slurmCalls(h, 'scancel')).toEqual([])
+
+    programs.watch(client)
+    expect(await cancelHpcJob(client, '7', 10_000)).toMatchObject({ outcome: 'cancelled' })
+    expect(await cancelHpcJobs(client, ['8'], 10_000)).toEqual({ cancelled: ['8'], failed: [] })
+    expect(ran(folder)).toBe('')
   }, 40_000)
 
   test('they are asked for once for each connection, and never while row F39 is off', async () => {

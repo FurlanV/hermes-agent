@@ -31,11 +31,16 @@
 //
 // `hpc.ask_unknown_jobs` (F39 slice 22) says whether Athena asks about a job in a project's folder that was not started
 // from here (project-foreign-jobs.ts), read the same way. It asks unless the config says false.
+//
+// `hpc.slurm_owners` and `hpc.slurm_folder` (F39 slice 05) say more of where Slurm's own programs are on this cluster
+// (hpc-slurm-programs.ts), read the same way. An owner that is no account's name, and a folder that is not a full path as
+// the schema takes one, are dropped: Athena then trusts root alone, and looks in the system's PATH.
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import type { ClientConfigSnapshot } from './client-config-types'
 import { deniedPath, HPC_MAX_DENIED_PATHS } from './hpc-cluster-types'
 import { HPC_MAX_DENIED_COMMANDS, HPC_PROGRAM_NAME } from './hpc-deny-list'
+import type { HpcSlurmSite } from './hpc-slurm-programs'
 import { PROJECT_LEVELS, type ProjectLevel } from './project-rule-types'
 
 export interface HpcClusterLogin {
@@ -129,6 +134,19 @@ export function hpcMaxProjectLevel(snapshot: null | Pick<ClientConfigSnapshot, '
 /** Whether Athena asks about a job that was not started from here (`hpc.ask_unknown_jobs`): unless it says false. */
 export const hpcAskUnknownJobs = (snapshot: null | Pick<ClientConfigSnapshot, 'config'>): boolean =>
   !(isRecord(snapshot?.config.hpc) && snapshot.config.hpc.ask_unknown_jobs === false)
+
+/** An account's name as athena's schema takes one (`SlurmOwner`), and the most of them. */
+const ACCOUNT = /^[a-z_][a-z0-9_-]{0,31}$/
+const MAX_OWNERS = 4
+
+/** What the config says of the cluster's own Slurm programs (`hpc.slurm_owners`, `hpc.slurm_folder`): nothing by default. */
+export function hpcSlurmSite(snapshot: null | Pick<ClientConfigSnapshot, 'config'>): HpcSlurmSite {
+  const section = isRecord(snapshot?.config.hpc) ? snapshot.config.hpc : {}
+  const listed: unknown[] = Array.isArray(section.slurm_owners) ? section.slurm_owners : []
+  const owners = listed.filter((name): name is string => typeof name === 'string' && ACCOUNT.test(name))
+
+  return { folder: deniedPath(section.slurm_folder), owners: [...new Set(owners)].slice(0, MAX_OWNERS) }
+}
 
 // F26: which models may call the HPC tools. In a module of its own, with no imports, so the renderer can use it.
 export { hpcAllowedModelIds, hpcAllowedModelIdsOf } from './hpc-allowed-models'

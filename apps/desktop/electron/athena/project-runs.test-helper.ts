@@ -79,27 +79,37 @@ fi
  * `sbatch.timeout`: the job is in the queue, and `sbatch` says that Slurm did not answer in time. `sbatch.dies` ends the
  * shell that called it, with nothing it could write down any more, once the job is in the queue; with `before` in the
  * file, before that. `env.<id>` is the environment the job gets, as `--export-file` or `sbatch` has it. `sbatch.says`: its words when it fails. `sbatch.waits`: it tries until that is gone.
+ *
+ * As Slurm's, it reads the script it is given by its path, or else its input: `script.<id>` has those bytes, and `name.<id>` what
+ * the job is called: by `--job-name`, by the script itself, by the script's file name, or `sbatch`.
  */
 export const SBATCH = String.raw`#!/bin/bash
 # Written at once: two chats may ask at the same time.
 ${SETTINGS}cat <<< "$(printf '%s\n' "--- $PWD" "$@")" >> "$HOME/sbatch.log"
 comment='(null)'
-for a in "$@"; do case $a in --test-only) test=1 ;; --export-file=*) from=${"$"}{a#--export-file=} ;; --mem=999G) big=1 ;; --comment=*) comment=${"$"}{a#--comment=} ;; esac; done
+dies() { [ -n "$file" ] || kill -9 "$above"; kill -9 "$PPID"; exit 1; }
+for a in "$@"; do case $a in --test-only) test=1 ;; --export-file=*) from=${"$"}{a#--export-file=} ;; --mem=999G) big=1 ;; --comment=*) comment=${"$"}{a#--comment=} ;; --job-name=*) name=${"$"}{a#--job-name=} ;; -*) ;; *) file=$a ;; esac; done
 if [ -n "$big" ]; then echo "sbatch: error: Memory specification can not be satisfied" >&2; exit 1; fi
 [ -n "$test" ] && exit 0
+# The shell that submits is one further up when it hands the script over.
+[ -n "$file" ] || above=$(ps -o ppid= -p "$PPID")
+got=$(mktemp "$HOME/script.XXXXXX"); cat -- "${"$"}{file:--}" > "$got"
+[ -n "$name" ] || name=$(sed -nE 's/^#SBATCH (-J *|--job-name[= ])([^ ]*).*/\2/p' "$got" | tail -n 1)
+[ -n "$name" ] || name=${"$"}{file##*/}
 [ -e "$HOME/sbatch.slow" ] && sleep 1
 while [ -e "$HOME/sbatch.waits" ]; do sleep 0.05; done
 if [ -e "$HOME/sbatch.fail" ]; then cat "$HOME/sbatch.says" 2>/dev/null || echo "sbatch: error: Invalid account"; exit 1; fi >&2
 if [ -e "$HOME/sbatch.odd" ]; then echo "submitted, I think"; exit 0; fi
-if grep -qs before "$HOME/sbatch.dies"; then kill -9 "$PPID"; exit 1; fi
+if grep -qs before "$HOME/sbatch.dies"; then dies; fi
 until mkdir "$HOME/sbatch.lock" 2>/dev/null; do sleep 0.01; done
 n=$(( $(cat "$HOME/sbatch.n" 2>/dev/null || echo 1000) + 1 ))
 echo "$n" > "$HOME/sbatch.n"; rmdir "$HOME/sbatch.lock"; pwd -P > "$HOME/workdir.$n"
+mv "$got" "$HOME/script.$n"; echo "${"$"}{name:-sbatch}" > "$HOME/name.$n"
 date +%Y-%m-%dT%H:%M:%S > "$HOME/submitted.$n"
 if [ -n "$from" ]; then cat <&"$from"; else env -0; fi > "$HOME/env.$n"
 S=$(printf '\037')
 echo "$n$S$n$S$(id -un)$S""PENDING$S""short$S""0:00$S""1:00:00$S""1$S""1G$S(None)$S$comment$S""lab_a$S""1$S""job" >> "$HOME/squeue.txt"
-if [ -e "$HOME/sbatch.dies" ]; then kill -9 "$PPID"; exit 1; fi
+if [ -e "$HOME/sbatch.dies" ]; then dies; fi
 if [ -e "$HOME/sbatch.timeout" ]; then
   { cat "$HOME/sbatch.says" 2>/dev/null || echo "sbatch: error: Batch job submission failed: Socket timed out on send/recv operation"; } >&2; exit 1
 fi
@@ -224,6 +234,12 @@ export const jobEnvironment = (h: ShellHarness, id: string): Record<string, stri
       .filter(Boolean)
       .map(entry => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)])
   )
+
+/** What Slurm was given as a job's script, and what it calls the job. */
+export const jobScript = (h: ShellHarness, id: string): { bytes: Buffer; name: string } => ({
+  bytes: readFileSync(path.join(h.clusterHome, `script.${id}`)),
+  name: readFileSync(path.join(h.clusterHome, `name.${id}`), 'utf8').trimEnd()
+})
 
 /** The stand-in Slurm as a cluster's own: its folder is whoever's runs the tests, and its profile is not the user's. */
 export function slurmTrust(h: ShellHarness): HpcSlurmTrust {

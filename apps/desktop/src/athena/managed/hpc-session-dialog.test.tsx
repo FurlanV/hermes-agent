@@ -573,13 +573,17 @@ describe('the HPC session dialog, same as last time', () => {
   })
 })
 
+// Each name in a row of its own.
+const IS = `${SESSION_PROJECT.is}Cohort study`
+const WAS = `${SESSION_PROJECT.before}Old study`
+
 // F39 slices 04 and 05: main names the project the chat is in, only with row F39 on.
 test.each([false, true])('a session of a project names it (same as last time: %s)', async same => {
   const main = fakeMain([{ ...request('r1', {}, same), project: 'Cohort study' }])
 
   open(main)
   await shown()
-  expect(screen.getByTestId('athena-hpc-session-project').textContent).toBe(SESSION_PROJECT.is('Cohort study'))
+  expect(screen.getByTestId('athena-hpc-session-project').textContent).toBe(IS + SESSION_PROJECT.accept)
 
   act(() => main.push([request('r2', {}, same)]))
   expect(screen.queryByTestId('athena-hpc-session-project')).toBeNull()
@@ -592,17 +596,17 @@ test('a session of a project says what else main knows of it', async () => {
   open(main)
   await shown()
   expect(said()).toBe(
-    [SESSION_PROJECT.is('Cohort study'), SESSION_PROJECT.folder, SESSION_PROJECT.before('Old study')].join(' ')
+    `${IS}${WAS}${SESSION_PROJECT.accept} ${SESSION_PROJECT.folder}`
   )
 
   // The chat left its project; and one whose project main could not find out.
   act(() => main.push([{ ...request('r2'), projectBefore: 'Old study' }]))
-  expect(said()).toBe(SESSION_PROJECT.before('Old study'))
+  expect(said()).toBe(WAS)
   act(() => main.push([{ ...request('r3'), projectUnknown: true }]))
   expect(said()).toBe(SESSION_PROJECT.unknown)
   act(() => main.push([{ ...request('r4'), project: 'Cohort study', projectBefore: 'Old study', projectMore: true }]))
   expect(said()).toBe(
-    [SESSION_PROJECT.is('Cohort study'), SESSION_PROJECT.before('Old study'), SESSION_PROJECT.more].join(' ')
+    `${IS}${WAS}${SESSION_PROJECT.accept} ${SESSION_PROJECT.more}`
   )
 })
 

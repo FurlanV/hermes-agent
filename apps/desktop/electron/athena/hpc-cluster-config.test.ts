@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
 import { bridgePlan, bridgeTarget } from './hpc-bridge'
-import { hpcClusterLogin, hpcHosts } from './hpc-cluster-config'
+import { hpcClusterLogin, hpcHosts, hpcSlurmSite } from './hpc-cluster-config'
 
 const DEFAULT = { host: 'slogin.ccm.sickkids.ca', port: 22 }
 const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
@@ -76,6 +76,32 @@ describe('hpcClusterLogin', () => {
     expect(bridgeTarget(config)).toMatchObject({ loginHost: 'login5.ccm.sickkids.ca', loginPort: 22 })
     expect(bridgePlan(config)).toMatchObject({ loginHost: 'login5.ccm.sickkids.ca', loginPort: 22 })
     expect(bridgePlan({ ...bundled, hpc: config.hpc })).toBeNull()
+  })
+})
+
+describe('hpcSlurmSite', () => {
+  const site = (hpc: unknown) => hpcSlurmSite({ config: { hpc } })
+
+  test('says nothing by default', () => {
+    for (const nothing of [null, { config: {} }, { config: { hpc: null } }, { config: { hpc: { slurm_owners: 'slurm' } } }]) {
+      expect(hpcSlurmSite(nothing)).toEqual({ folder: null, owners: [] })
+    }
+  })
+
+  test('takes accounts and a full folder', () => {
+    expect(site({ slurm_folder: '/opt/slurm/bin', slurm_owners: ['slurm', 'sys-apps', 'slurm'] })).toEqual({
+      folder: '/opt/slurm/bin',
+      owners: ['slurm', 'sys-apps']
+    })
+  })
+
+  test('drops what the schema would not take', () => {
+    expect(site({ slurm_owners: ['Slurm', '0', '-u', 'a b', '$(id)', '', 7, `a${'b'.repeat(32)}`, 'ok'] }).owners).toEqual(['ok'])
+    expect(site({ slurm_owners: ['a', 'b', 'c', 'd', 'e'] }).owners).toHaveLength(4)
+
+    for (const slurm_folder of ['opt/slurm', '/', '/opt/../home', '/opt/slurm/', '/opt/a\nb', 7]) {
+      expect(site({ slurm_folder }).folder).toBeNull()
+    }
   })
 })
 

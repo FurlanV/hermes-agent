@@ -105,7 +105,7 @@ describe('a refused Submit', () => {
     [{ exit_code: 1, message: 'Memory is too large.', status: 'refused_by_cluster' }, /: Memory is too large\. Change/, undefined],
     [{ exit_code: 1, message: '', status: 'submit_failed' }, /^Slurm did not take the job\./, undefined],
     [{ status: 'scratch_unavailable' }, /local scratch/, 'chat'],
-    [{ status: 'slurm_not_trusted' }, /only its administrators can change/, undefined],
+    [{ status: 'slurm_not_trusted' }, /only its administrators can change.* Ask the person who manages Athena .*where Slurm’s programs are.*which account/, undefined],
     [{ problem: 'not_a_file', script, status: 'script_refused' }, /not there any more/, 'chat'],
     [{ problem: 'denied_path', script, status: 'script_refused' }, /administrator/, 'chat'],
     [{ options: ['--mem'], problem: 'sbatch_lines', script, status: 'script_refused' }, /: --mem\./, 'chat'],

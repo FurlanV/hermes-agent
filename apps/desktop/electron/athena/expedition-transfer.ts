@@ -39,7 +39,8 @@ import {
   linkSync,
   lstatSync,
   renameSync,
-  rmSync
+  rmSync,
+  statSync
 } from 'node:fs'
 import os from 'node:os'
 import { Readable } from 'node:stream'
@@ -528,7 +529,7 @@ export function expeditionTransferOps(
       : { status: 'go' }
   }
 
-  /** What main asks the user itself before an upload, in a chat of an Athena project (F39 slice 05). */
+  /** What main asks the user itself before an upload, while there is an Athena project (F39 slice 05). */
   const question: ExpeditionQuestion = async (args, { session }) => {
     const request = readArgs(args)
     const local = hpcLocalFile(request.localFolder, request.localPath, request.direction, rules)
@@ -545,11 +546,19 @@ export function expeditionTransferOps(
 
     const found = await expeditionWhatIsAt(expedition, where.path, where.projectId, { timeoutMs: ASK_CALL_MS })
     const there = 'failure' in found ? ('unknown' as const) : found.kind
+    const size = statSync(local.path, { throwIfNoEntry: false })?.size
 
     // A folder there is refused.
     return there === 'folder'
       ? null
-      : { from: local.path, kind: 'upload', name: session.projectName, subject: request.path, ...(there ? { there } : {}) }
+      : {
+          from: local.path,
+          kind: 'upload',
+          name: session.projectName,
+          ...(size === undefined ? {} : { size }),
+          subject: request.path,
+          ...(there ? { there } : {})
+        }
   }
 
   return {

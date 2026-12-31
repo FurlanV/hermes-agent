@@ -9,6 +9,7 @@
 // throwaway folder.
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import type * as nodeFs from 'node:fs'
 import {
   chmodSync,
   existsSync,
@@ -50,6 +51,24 @@ import { setMainPolicySeams } from './policy-seams'
 const posix = process.platform !== 'win32'
 const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
 
+/** What the disk answers when a file is to be written through to it; null: it does it. */
+const disk = vi.hoisted((): { fails: null | string } => ({ fails: null }))
+
+vi.mock('node:fs', async importOriginal => {
+  const real = await importOriginal<typeof nodeFs>()
+
+  return {
+    ...real,
+    fsyncSync: (handle: number) => {
+      if (disk.fails) {
+        throw Object.assign(new Error(disk.fails), { code: disk.fails })
+      }
+
+      real.fsyncSync(handle)
+    }
+  }
+})
+
 let open: ShellHarness[] = []
 let closers: (() => unknown)[] = []
 let touchedBefore = false
@@ -59,6 +78,8 @@ beforeAll(() => {
 })
 
 afterEach(async () => {
+  disk.fails = null
+
   for (const close of closers.splice(0).reverse()) {
     await close()
   }
@@ -266,6 +287,20 @@ describe.skipIf(!posix)('a file between this computer and the cluster', () => {
       bytes: 6,
       status: 'downloaded'
     })
+  })
+
+  test('a download to a disk that cannot be told to write through is a download; one whose disk is full is none', async () => {
+    const { cluster, down, local } = await start()
+
+    for (const code of ['EINVAL', 'ENOTSUP', 'EOPNOTSUPP']) {
+      disk.fails = code
+      expect(await down(path.join(cluster.software, 'modules.txt'), `${code}.txt`)).toMatchObject({ bytes: 6, status: 'downloaded' })
+      expect(existsSync(path.join(local.project, `${code}.txt`))).toBe(true)
+    }
+
+    disk.fails = 'ENOSPC'
+    expect((await down(path.join(cluster.software, 'modules.txt'), 'full.txt')).status).not.toBe('downloaded')
+    expect(existsSync(path.join(local.project, 'full.txt'))).toBe(false)
   })
 
   test('a file over the limit is refused before any byte of it is sent, either way', async () => {

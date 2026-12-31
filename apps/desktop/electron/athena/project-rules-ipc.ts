@@ -1,6 +1,7 @@
 // Athena's Project section (F39 slice 05): the channels of a project's level (project-rules.ts). They are row F39's: not
 // registered while it is off, and each call asks the row again and must come from the main frame of one of the app's own
-// windows. This is the only way a level is set. The pause of a project (slice 11) is row F39c's too.
+// windows. This is the only way a level is set, and a project forgotten. The pause of a project (slice 11) is row F39c's
+// too.
 
 import type { BrowserWindow, IpcMain } from 'electron'
 
@@ -67,12 +68,26 @@ export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, r
     })
   )
 
-  rules.tellMax()
+  ipcMain.handle(
+    PROJECT_RULE_CHANNELS.chatOpened,
+    guarded(PROJECT_RULE_CHANNELS.chatOpened, payload => rules.opened(payload))
+  )
+  ipcMain.handle(
+    PROJECT_RULE_CHANNELS.forget,
+    guarded(PROJECT_RULE_CHANNELS.forget, payload => rules.forget(payload))
+  )
+
+  const begin = () => {
+    rules.tellMax()
+    rules.look()
+  }
+
+  begin()
 
   return {
     // The admin's highest level may have changed.
     close: onMainPoliciesChanged(() => {
-      rules.tellMax()
+      begin()
       tell()
     }),
     tell

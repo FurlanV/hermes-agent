@@ -18,7 +18,7 @@ import { PROJECT_RULE_CHANNELS, type ProjectLevelResult } from './project-rule-t
 import { forgetProjectRules, PROJECT_RULES_FILE } from './project-rules'
 import { hermesPlaces, type Places } from './project-rules.test-helper'
 import { PROJECT_RUN_CHANNELS } from './project-run-types'
-import { type App, main, node, posix, runsHooks, saved, script, type Setup, submissions } from './project-runs.test-helper'
+import { type App, jobScript, main, node, posix, runsHooks, saved, script, type Setup, submissions } from './project-runs.test-helper'
 
 runsHooks()
 
@@ -169,7 +169,8 @@ describe.skipIf(!posix)('at "Only suggests"', () => {
 
     expect(answer).toMatchObject({ jobId: '1001', status: 'submitted' })
     expect(submissions(h)).toHaveLength(1)
-    expect(submissions(h)[0]!.args).toEqual(expect.arrayContaining(['--mem=3G', file]))
+    expect(submissions(h)[0]!.args).toEqual(expect.arrayContaining(['--mem=3G', '--job-name=job.sh']))
+    expect(jobScript(h, '1001')).toEqual({ bytes: readFileSync(file), name: 'job.sh' })
     expect(started.runs()[0]).toMatchObject({ item: 'w_00000001', origin: 'ticket', previous: token, project: PROJECT })
     expect((await started.submit(token)).status).toBe('already_running')
   }, 30_000)

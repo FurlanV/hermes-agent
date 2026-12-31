@@ -27,6 +27,7 @@ import {
   DAY,
   end,
   flag,
+  jobScript,
   kept,
   main,
   ME,
@@ -141,7 +142,8 @@ describe.skipIf(!posix)('a stopped job of a chat, repeated from its ticket', () 
     const again = submissions(h)[1]!
 
     expect(realpathSync(again.folder)).toBe(folder)
-    expect(again.args).toEqual(expect.arrayContaining(['--mem=4G', '--time=01:00:00', '--account=lab_a', file]))
+    expect(again.args).toEqual(expect.arrayContaining(['--mem=4G', '--time=01:00:00', '--account=lab_a', '--job-name=job.sh']))
+    expect(jobScript(h, '1002')).toEqual({ bytes: readFileSync(file), name: 'job.sh' })
     expect(again.args.find(arg => arg.startsWith('--comment='))).toBe(
       `--comment=${hpcJobTag(hpcShellKey('ticket', 'w_00000001'), 'token' in answer ? answer.token : '')}`
     )

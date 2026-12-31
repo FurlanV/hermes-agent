@@ -16,13 +16,17 @@ export const PROJECT_ASK_KINDS: readonly ProjectAskKind[] = Object.freeze([
   'write'
 ])
 
-/** What a question is about, as main found it. The texts come from the agent, and are shown as they are. */
+/** What a question is about, as main found it. The texts come from the agent; main shows them as shown-text.ts makes them. */
 export interface ProjectQuestion {
+  /** A write: the beginning of the text. Absent for one that is no text. */
+  begins?: string
   /** An upload: the file on this computer. A job or a run: its script, when Athena knows it. */
   from?: string
   kind: ProjectAskKind
   /** What it is called: of a write the project on Expedition, of a run its job. */
   name?: string
+  /** A write or an upload: how many bytes it is. */
+  size?: number
   /** The job or the run by its id, or the path in the project on Expedition; for `restore` the path in the trash. */
   subject: string
   /** What is at the path now; `unknown`: the workbench did not say. Absent: nothing, or it does not matter. */

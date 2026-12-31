@@ -211,6 +211,9 @@ describe('the store of the questions', () => {
 
     void store.ask({ ...QUESTION, from: 'a\nb', subject: 'safe\u202Etxt.sh\u0000' }, {}, 1000, never())
     expect(store.pending()[0]).toMatchObject({ from: 'a\uFFFDb', subject: 'safe\uFFFDtxt.sh\uFFFD' })
+    void store.ask({ ...QUESTION, begins: 'one\n\ttwo\u202E', name: 'a'.repeat(300), subject: `a.txt${' '.repeat(3)}\u2003.sh` }, {}, 1000, never())
+    expect(store.pending()[1]).toMatchObject({ begins: 'one\n    two\uFFFD', subject: 'a.txt\u2423\u2423\u2423\uFFFD.sh' })
+    expect(store.pending()[1]!.name).toHaveLength(100)
     store.closeAll()
   })
 

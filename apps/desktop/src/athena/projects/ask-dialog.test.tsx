@@ -7,7 +7,7 @@ import { PROJECT_ASK_KINDS, type ProjectAsk } from '../../../electron/athena/pro
 import { $clientConfig, setClientConfigSnapshot } from '../managed/client-config'
 import { LUNA, managedSnapshot } from '../managed/managed-models-fixture'
 
-import { ASK_TEXT, ASK_WORDS, AthenaProjectAskDialog, thereWords } from './ask-dialog'
+import { ASK_SETTLES_MS, ASK_TEXT, ASK_WORDS, AthenaProjectAskDialog, thereWords } from './ask-dialog'
 import { $projectAsks } from './asks'
 
 const write = (id: string, more: Partial<ProjectAsk> = {}): ProjectAsk => ({
@@ -43,6 +43,10 @@ function openWith(first: ProjectAsk[], row: 'off' | 'on' = 'on') {
 }
 
 const dialog = () => screen.findByTestId('athena-project-ask-dialog')
+const button = (name: string) => screen.getByRole('button', { name })
+
+/** The question takes an answer now: the focus is on the no. */
+const settled = (no: string) => waitFor(() => expect(globalThis.document.activeElement).toBe(button(no)))
 
 afterEach(() => {
   cleanup()
@@ -56,17 +60,19 @@ test('it says what Athena wants, which chat asks and what is replaced; the answe
   const shown = await dialog()
 
   expect(screen.getByRole('dialog', { name: ASK_WORDS.write.title })).toBe(shown)
-  expect(shown.textContent).toContain('Asked in the chat “Count reads”, which is in your project “Pilot”.')
+  expect(screen.getByTestId('athena-dialog-chat').textContent).toBe('Asked in the chatCount readsIn your projectPilot')
   expect(shown.textContent).toContain('scripts/count.py')
   expect(screen.getByTestId('athena-project-ask-there').textContent).toBe(ASK_TEXT.replaces)
   expect(shown.textContent).toContain(ASK_TEXT.more(1))
   // Enter, as the dialog opens, is no yes.
   expect(globalThis.document.activeElement).not.toBe(screen.getByRole('button', { name: ASK_WORDS.write.yes }))
 
+  await settled(ASK_WORDS.write.no)
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: ASK_WORDS.write.yes })))
   expect(main.answerAsk).toHaveBeenLastCalledWith({ id: '1', yes: true })
 
   expect(await screen.findByRole('dialog', { name: ASK_WORDS.cancel_job.title })).toBeTruthy()
+  await settled(ASK_WORDS.cancel_job.no)
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: ASK_WORDS.cancel_job.no })))
   expect(main.answerAsk).toHaveBeenLastCalledWith({ id: '2', yes: false })
   await waitFor(() => expect(screen.queryByTestId('athena-project-ask-dialog')).toBeNull())
@@ -76,12 +82,58 @@ test('Escape is a no, and an answer main did not take is said', async () => {
   const main = openWith([write('1')])
 
   await dialog()
+  await settled(ASK_WORDS.write.no)
   main.answerAsk.mockRejectedValueOnce(new Error('gone'))
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: ASK_WORDS.write.yes })))
   expect(screen.getByRole('alert').textContent).toBe(ASK_TEXT.failed)
 
   await act(async () => void fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }))
   expect(main.answerAsk).toHaveBeenLastCalledWith({ id: '1', yes: false })
+})
+
+test('a question that comes up takes no answer in its first moment: not a click, Escape or the X meant for the one before', async () => {
+  vi.useFakeTimers()
+
+  try {
+    const main = openWith([])
+
+    await act(async () => {})
+    main.push([write('1'), write('2', { kind: 'delete' })])
+    act(() => vi.advanceTimersByTime(ASK_SETTLES_MS))
+    await act(async () => void fireEvent.click(button(ASK_WORDS.write.yes)))
+    expect(main.answerAsk).toHaveBeenCalledTimes(1)
+
+    for (const early of [
+      () => fireEvent.click(button(ASK_WORDS.delete.yes)),
+      () => fireEvent.click(button(ASK_WORDS.delete.no)),
+      () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }),
+      () => act(() => vi.advanceTimersByTime(ASK_SETTLES_MS - 50)),
+      () => fireEvent.click(button(ASK_WORDS.delete.yes))
+    ]) {
+      await act(async () => void early())
+      expect(main.answerAsk).toHaveBeenCalledTimes(1)
+    }
+
+    act(() => vi.advanceTimersByTime(50))
+    expect(globalThis.document.activeElement).toBe(button(ASK_WORDS.delete.no))
+    await act(async () => void fireEvent.click(button(ASK_WORDS.delete.yes)))
+    expect(main.answerAsk).toHaveBeenLastCalledWith({ id: '2', yes: true })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('where it goes comes first, each text has its own bounds, and a write shows its size and how it begins', async () => {
+  const main = openWith([write('1', { begins: '#!/bin/bash\nrm -r data', from: `/work/${'long '.repeat(400)}`, kind: 'upload', size: 2048, subject: 'data/a.txt' })])
+  const shown = await dialog()
+  const facts = () => [...shown.querySelectorAll('dt')].map(term => term.textContent)
+
+  expect(facts()).toEqual([ASK_WORDS.upload.subject, ASK_WORDS.upload.name, ASK_TEXT.upload, ASK_TEXT.size, ASK_TEXT.begins])
+  expect(shown.textContent).toContain('2.0 KB')
+  expect([...shown.querySelectorAll('dd')].every(value => /max-h-\S+/.test(value.className) && value.className.includes('overflow-y-auto'))).toBe(true)
+
+  main.push([write('2', { size: 0 })])
+  expect((await dialog()).textContent).toContain(`${ASK_TEXT.size}0 B`)
 })
 
 test('it follows main: a question that is over goes, and each kind has its words', async () => {

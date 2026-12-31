@@ -12,11 +12,16 @@
 // - **The signature** is an HMAC-SHA256 with a key only this app can read: it is kept as the HPC's password is
 //   (`HpcSecretStore`, hpc-credential.ts), in `project-note-key.bin`, sealed by the system's secret store. The key is
 //   made at the first write. A system with no such store (a Linux without a secret service) has a note with no signature.
-// - **`bad`**: the note is not main's own: its signature is another one, or it is gone or unreadable while there is a key.
+// - **`bad`**: the note is not main's own: its signature is another one, or it is gone or unreadable while there is a key;
+//   and where there is a secret store, a note with no signature, and levels in project-rules.json with no note at all.
 //   Nothing in it counts, and every project counts as one at the lowest level until the user sets one.
+// - **A key that cannot be opened** (another version of the app wrote it, the user said no to the Keychain) stays where
+//   it is: the note is `bad` in this run, and the next start tries again. When the user sets a level, a new key is made
+//   and the old one is set aside. While the store is locked nothing is written, and no level can be set.
 // - Main reads it once, when it is first asked, and goes by what it holds from then on.
-// - **What it cannot tell**: that somebody took all three files away, or put back an older note with the files of then.
-//   The Guard keeps the agent's tools out of these files.
+// - **What it cannot tell**: that somebody took the note, the key and the rules away together, or put back an older note
+//   with the rules of then. Both make a project "Prepares, then asks" again, or what it was before, and nothing is said.
+//   Where there is no secret store, any change of the note. The Guard keeps the agent's tools out of these files.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -41,6 +46,7 @@ const KEY_FORMAT: HpcCredentialFormat<string> = Object.freeze({
     typeof key === 'string' && KEY.test(key) ? { secret: key } : { unusable: 'not a key' },
   encode: (key: string) => ({ key }),
   file: PROJECT_NOTE_KEY_FILE,
+  keeps: true,
   label: 'projects',
   magic: 'APRJNOTE',
   noun: 'key of the note'
@@ -128,7 +134,9 @@ export const forgetProjectNote = (athenaDir: string): void => {
 export class ProjectNote {
   constructor(
     private readonly athenaDir: string,
-    private readonly log: (line: string) => void = () => {}
+    private readonly log: (line: string) => void = () => {},
+    /** Whether project-rules.json has a level of any project. */
+    private readonly hasLevels: () => boolean = () => false
   ) {}
 
   /** What the note says. While its key cannot be read, before the app is ready or with a locked keyring, it is `bad`. */
@@ -138,12 +146,19 @@ export class ProjectNote {
     return now === 'later' ? BAD : now
   }
 
+  /** Whether something can be written down now: not while its key cannot be read or made. */
+  ready(): boolean {
+    return this.now() !== 'later' && this.store()?.usable() !== 'later'
+  }
+
   /**
-   * Write down what changed. Answers whether main goes by it now: not while the key cannot be read, and also when the
-   * file could not be written, for this run. Never throws.
+   * Write down what changed. `gone`: projects that are no more, with what is known of their chats. Answers whether main
+   * goes by it now: not while the key cannot be read, and also when the file could not be written, for this run. Never
+   * throws.
    */
   keep(changed: {
     chats?: Readonly<Record<string, null | string>>
+    gone?: readonly string[]
     projects?: Readonly<Record<string, NotedProject>>
   }): boolean {
     const before = this.now()
@@ -152,7 +167,8 @@ export class ProjectNote {
       return false
     }
 
-    const chats = new Map(before.chats)
+    const gone = new Set(changed.gone)
+    const chats = new Map([...before.chats].filter(([, project]) => !gone.has(project)))
 
     for (const [chat, project] of Object.entries(changed.chats ?? {})) {
       // The newest last.
@@ -166,7 +182,7 @@ export class ProjectNote {
     const note: Noted = {
       bad: false,
       chats: new Map([...chats].slice(-MAX_CHATS)),
-      projects: new Map([...before.projects, ...Object.entries(changed.projects ?? {})])
+      projects: new Map([...before.projects, ...Object.entries(changed.projects ?? {})].filter(([id]) => !gone.has(id)))
     }
 
     held.set(this.athenaDir, note)
@@ -215,9 +231,11 @@ export class ProjectNote {
   private load(): 'later' | Noted {
     const file = path.join(this.athenaDir, PROJECT_NOTE_FILE)
     const hasKey = this.hasKey()
+    // Without a secret store there never was a signature; with one, main wrote none without it.
+    const signs = hasKey || (this.store()?.usable() ?? 'never') !== 'never'
 
     if (!existsSync(file)) {
-      return hasKey ? BAD : NOTHING
+      return hasKey || (signs && this.hasLevels()) ? BAD : NOTHING
     }
 
     let found: ReturnType<typeof read>
@@ -228,7 +246,7 @@ export class ProjectNote {
       found = null
     }
 
-    if (!found || (found.sig === null) === hasKey) {
+    if (!found || (found.sig === null) === signs || (found.sig !== null && !hasKey)) {
       return BAD
     }
 
@@ -236,33 +254,61 @@ export class ProjectNote {
       return found.note
     }
 
-    const key = this.store()?.loadSecret() ?? null
+    const opened = this.store()?.openSaved()
 
-    if (key === null) {
-      // Not removed, so it could not be read just now.
-      return this.hasKey() ? 'later' : BAD
+    if (!opened) {
+      return 'later'
+    }
+
+    if ('unusable' in opened) {
+      return BAD
     }
 
     const sig = Buffer.from(found.sig, 'hex')
-    const own = signatureOf(found.note, key)
+    const own = signatureOf(found.note, opened.secret)
 
     return sig.length === own.length && timingSafeEqual(sig, own) ? found.note : BAD
   }
 
-  private write(note: Noted): void {
+  /** The key to sign with, made where there is none that opens; null where the system has no secret store. */
+  private key(): null | string {
     const store = this.store()
-    let key = this.hasKey() ? (store?.loadSecret() ?? null) : null
+    const file = path.join(this.athenaDir, PROJECT_NOTE_KEY_FILE)
+    const old = `${file}.old`
+    const has = this.hasKey()
+    const opened = has ? store?.openSaved() : { unusable: 'none' }
 
-    if (key === null && this.hasKey()) {
+    if (!opened) {
       throw new Error('its key cannot be read now')
     }
 
-    if (key === null && store) {
-      const made = randomBytes(32).toString('hex')
-
-      key = store.saveSecret(made) ? made : null
+    if ('secret' in opened) {
+      return opened.secret
     }
 
+    if (!store || (!has && store.usable() === 'never')) {
+      return null
+    }
+
+    const made = randomBytes(32).toString('hex')
+
+    if (has) {
+      renameSync(file, old)
+    }
+
+    if (store.saveSecret(made)) {
+      return made
+    }
+
+    if (has) {
+      renameSync(old, file)
+    }
+
+    throw new Error('its key could not be made')
+  }
+
+  private write(note: Noted): void {
+    const key = this.key()
     const file = path.join(this.athenaDir, PROJECT_NOTE_FILE)
     const tmp = `${file}.${process.pid}.tmp`
 
