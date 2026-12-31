@@ -1,10 +1,13 @@
 // A stand-in Cloudera AI Workbench for trying Expedition (F28) on this computer, without the VPN. Never part of the
 // app: a developer runs it in a terminal, from apps/desktop:
 //
-//   node electron/athena/dev/expedition-standin.ts [--dir <folder>] [--port <port>] [--key <text>]
+//   node electron/athena/dev/expedition-standin.ts [--dir <folder>] [--port <port>] [--key <text>] [--runs-end <seconds>]
 //
 // It is the workbench of the tests (../expedition-standin.ts): an HTTPS server on 127.0.0.1 only, which takes one
 // made-up key and holds two made-up projects in memory. Nothing it holds is kept when it stops.
+//
+// A run never starts by itself. With `--runs-end` each run is running half that time after it was made and ends after
+// all of it, well, or as failed when its arguments hold the word `fail` (F39). No code runs either way.
 //
 // Everything it writes is in one folder (`--dir`, default /tmp/athena-f28-expedition), which must be inside a
 // temporary directory:
@@ -26,7 +29,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { newCertificates, type StandinCertificates, startExpeditionStandin } from '../expedition-standin.ts'
+import { FINISHED_STATUSES, newCertificates, type StandinCertificates, startExpeditionStandin } from '../expedition-standin.ts'
 
 const DEFAULT_DIR = '/tmp/athena-f28-expedition'
 const DEFAULT_PORT = 9443
@@ -47,13 +50,14 @@ const { values } = parseArgs({
     dir: { default: DEFAULT_DIR, type: 'string' },
     help: { short: 'h', type: 'boolean' },
     key: { type: 'string' },
-    port: { default: String(DEFAULT_PORT), type: 'string' }
+    port: { default: String(DEFAULT_PORT), type: 'string' },
+    'runs-end': { type: 'string' }
   }
 })
 
 if (values.help) {
-  say('node electron/athena/dev/expedition-standin.ts [--dir <folder>] [--port <port>] [--key <text>]')
-  say(`defaults: --dir ${DEFAULT_DIR} --port ${DEFAULT_PORT}; the key is made and printed`)
+  say('node electron/athena/dev/expedition-standin.ts [--dir <folder>] [--port <port>] [--key <text>] [--runs-end <seconds>]')
+  say(`defaults: --dir ${DEFAULT_DIR} --port ${DEFAULT_PORT}; the key is made and printed; a run never ends`)
   process.exit(0)
 }
 
@@ -61,6 +65,12 @@ const port = Number(values.port)
 
 if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) {
   fail(`--port must be a number from 1024 to 65535, not ${values.port}`)
+}
+
+const runsEnd = values['runs-end'] === undefined ? null : Number(values['runs-end'])
+
+if (runsEnd !== null && !(runsEnd >= 1 && runsEnd <= 3600)) {
+  fail(`--runs-end must be a number of seconds from 1 to 3600, not ${values['runs-end']}`)
 }
 
 if (values.key !== undefined && !/^\S{8,}$/.test(values.key)) {
@@ -155,7 +165,26 @@ say('Ctrl-C stops it. Requests are listed below.')
 
 let seen = 0
 
+function moveRuns(seconds: number): void {
+  for (const run of standin.runList().filter(({ status }) => !FINISHED_STATUSES.includes(status))) {
+    const age = (Date.now() - Date.parse(run.created_at)) / 1000
+
+    if (age >= seconds) {
+      standin.advanceRun(run.id, 'ENGINE_RUNNING')
+      standin.finishRun(run.id, /\bfail\b/.test(run.arguments) ? 'ENGINE_FAILED' : 'ENGINE_SUCCEEDED', {
+        output: 'The stand-in workbench ran nothing. This line is all there is.\n'
+      })
+    } else if (age >= seconds / 2) {
+      standin.advanceRun(run.id, 'ENGINE_RUNNING')
+    }
+  }
+}
+
 const report = setInterval(() => {
+  if (runsEnd !== null) {
+    moveRuns(runsEnd)
+  }
+
   for (const request of standin.requests.slice(seen)) {
     if (request.status === 0) {
       break

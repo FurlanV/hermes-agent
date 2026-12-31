@@ -3230,7 +3230,8 @@ HPC cluster tools (F19, F20). Plan: okf `backlog/2026-12-12-expedition/overview.
   `ATHENA_EXPEDITION_CA_FILE` names (the stand-in's `ca.pem`, `expeditionDevAuthority`) in place of the system's
   authorities. A managed release, or a start without the variable, refuses the port and trusts the system only.
   `expeditionConfigOf`, athena's twin, is unchanged. Tests: `electron/athena/expedition-dev.test.ts`. The guide is
-  athena's `docs/f28/try-it`.
+  athena's `docs/f28/try-it`. With `--runs-end <seconds>` its runs end by themselves, and fail when their arguments hold
+  `fail` (F39 slice 19, `docs/f39/try-it`); without it a run goes on.
 - **Settings › Expedition (slice 10).** The view `expedition` (`/settings?tab=expedition`), listed in the sidebar
   after "HPC cluster" (after "Model" while the HPC cluster is off), `src/athena/managed/expedition-settings-page.tsx`.
   Its entry is `settings:expedition` on row `F28`, so with the row off the sidebar, the route guard, the command
@@ -4227,6 +4228,9 @@ Tests use the tickets in `projects/work-fixture.tsx`, which have the shape of th
 | `src/components/assistant-ui/thread/assistant-message.tsx` | 16: `DecisionCards` at the end of a message, and `SaveToProject` beside its actions. With row F39b off both draw nothing |
 | `src/components/assistant-ui/thread/user-message.tsx` | 16: `SaveToProject` among the actions of the bubble. With row F39b off it draws nothing |
 | `src/store/projects.ts` | 05: `deleteProject` tells main that the project is gone, once hermes removed it. With row F39 off it tells nothing |
+| `tui_gateway/contracts/folders.py`, `tui_gateway/methods_folders.py` (repo root) | 16: `overview.add` saves a message of a chat as a line of the overview, and `overview.source` says which chat and message a line comes from; `message` in a line's source |
+| `apps/shared/src/gateway-contract.generated.ts`, `apps/shared/src/gateway-contract.openrpc.json`, `website/docs/developer-guide/programmatic-integration.md` (repo root) | 16: the same two methods, written by hermes's own generators |
+| `tests/hermes_cli/serve_handler_ledger.json` (repo root) | 16: the same two methods in the list that hermes's own test compares |
 
 ## Upstream fixes ahead of their release (P23)
 

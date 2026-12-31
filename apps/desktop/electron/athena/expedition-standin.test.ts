@@ -693,6 +693,35 @@ describe.skipIf(process.platform === 'win32')('the stand-in workbench a develope
     expect(readFileSync(path.join(real, 'ca.pem'), 'utf8')).toBe(ca)
   }, 30_000)
 
+  it('ends its runs by itself when it is told after how long', async () => {
+    const dir = mkdtempSync('/tmp/aesi-')
+
+    folders.push(dir)
+
+    const started = await devStandin(['--dir', dir, '--port', String(await freePort()), '--runs-end', '1'])
+    const text = started.output()
+    const key = printed(text, 'Key')
+    const workbench = { ca: readFileSync(path.join(dir, 'ca.pem'), 'utf8'), url: printed(text, 'Address') } as ExpeditionStandin
+
+    const ask = (method: string, at: string, body?: unknown) =>
+      call(workbench, method, `/api/v2/projects${at}`, { key, ...(body ? { body: JSON.stringify(body) } : {}) })
+
+    const project = (await ask('GET', '')).json().projects.find((each: { name: string }) => each.name === 'Pipelines').id
+    const job = (await ask('POST', `/${project}/jobs`, { name: 'Count', script: 'scripts/hello.py' })).json().id
+    const runs = `/${project}/jobs/${job}/runs`
+    const well = (await ask('POST', runs, { arguments: '--day 2026-12-11' })).json().id
+    const badly = (await ask('POST', runs, { arguments: '--day fail' })).json().id
+    const statusOf = async (id: string) => (await ask('GET', `${runs}/${id}`)).json().status
+
+    await expect.poll(() => statusOf(well), { timeout: 10_000 }).toBe('ENGINE_SUCCEEDED')
+    await expect.poll(() => statusOf(badly), { timeout: 10_000 }).toBe('ENGINE_FAILED')
+
+    const refused = await devStandin(['--dir', dir, '--runs-end', 'soon'])
+
+    expect(refused.child.exitCode).toBe(1)
+    expect(refused.output()).toContain('--runs-end must be a number of seconds')
+  }, 30_000)
+
   it('makes nothing outside a temporary directory', async () => {
     const outside = `/athena-expedition-standin-${process.pid}/workbench`
     const refused = await devStandin(['--dir', outside])
