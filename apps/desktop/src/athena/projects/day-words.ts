@@ -87,7 +87,7 @@ export const aboutWords = (minutes: number): string => NEEDS_YOU_TEXT.total(minu
 const MOST_NAMED = 2
 
 /** "the first and the second", "the first and 3 more" */
-function names(all: readonly string[]): string {
+export function names(all: readonly string[]): string {
   const shown = all.length > MOST_NAMED ? [all[0]!, `${all.length - 1} more`] : all
 
   return shown.join(' and ')

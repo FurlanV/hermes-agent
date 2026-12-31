@@ -9,11 +9,7 @@
 
 import { type RefObject, useEffect, useRef, useState } from 'react'
 
-import { PRIMARY_SESSION_VIEW } from '@/app/chat/session-view'
-import { sessionRoute } from '@/app/routes'
-import { requestRoute } from '@/store/recovery-requests'
-
-import { showMessage } from '../managed/chat-jobs'
+import { type MessagePlace, openMessage } from '../managed/open-message'
 
 import { refusalWords } from './backlog-words'
 import { askPlugin, change, refreshWork } from './store'
@@ -147,43 +143,8 @@ function useKeptFocus(rows: readonly WorkItem[], busy: null | string): KeptFocus
 
 // ── The words, where they were said ─────────────────────────────────────────
 
-/** How long a chat may take to load before the click is only an opened chat. */
-const LOAD_MS = 15_000
-const LOOK_AGAIN_MS = 100
-
-let asked = 0
-
 /** Open the chat the words were said in, at the message that has them. When the message is gone, the chat opens. */
-export async function openQuote({ id, session_id }: WorkQuote): Promise<void> {
-  const mine = ++asked
-
-  const place = await askPlugin<{ row: null | number; session_id: string }>(SUGGESTION_RPC.place, { quote_id: id }).catch(
-    () => ({ row: null, session_id })
+export const openQuote = ({ id, session_id }: WorkQuote): Promise<void> =>
+  openMessage(() =>
+    askPlugin<MessagePlace>(SUGGESTION_RPC.place, { quote_id: id }).catch(() => ({ row: null, session_id }))
   )
-
-  if (mine !== asked || !place.session_id) {
-    return
-  }
-
-  requestRoute(sessionRoute(place.session_id))
-
-  const { row, session_id: chat } = place
-  const until = Date.now() + LOAD_MS
-
-  const look = () => {
-    const pane = document.querySelector('[data-composer-target="main"]')
-    const { $messagesEmpty, $storedId } = PRIMARY_SESSION_VIEW
-
-    if (mine !== asked || row === null) {
-      return
-    }
-
-    if ($storedId.get() === chat && !$messagesEmpty.get() && pane?.querySelector('[data-slot="aui_thread-viewport"]')) {
-      void showMessage(pane, row)
-    } else if (Date.now() < until) {
-      setTimeout(look, LOOK_AGAIN_MS)
-    }
-  }
-
-  setTimeout(look, LOOK_AGAIN_MS)
-}

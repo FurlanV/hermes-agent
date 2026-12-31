@@ -46,6 +46,7 @@ export const WORK_RPC = {
   proposal: 'plugin.athena_projects.proposal.answer',
   proposalUndo: 'plugin.athena_projects.proposal.undo',
   summary: 'plugin.athena_projects.work.summary',
+  talk: 'plugin.athena_projects.item.talk',
   undo: 'plugin.athena_projects.event.undo',
   visit: VISIT_RPC
 } as const
@@ -105,6 +106,7 @@ export const readItem = (item: WorkItem): WorkItem => ({
   checks: list(item.checks),
   created_at: item.created_at ?? null,
   decided: item.decided ?? null,
+  decision: item.decision ? { ...item.decision, unblocked: list(item.decision.unblocked) } : null,
   doer: item.doer ?? 'both',
   done_at: item.done_at ?? null,
   due_at: item.due_at ?? null,
@@ -120,6 +122,7 @@ export const readItem = (item: WorkItem): WorkItem => ({
   reason: item.reason ?? null,
   ref: item.ref ?? null,
   runs: list(item.runs).map(run => ({ ...run, used: run.used ?? true })),
+  talk: item.talk ?? null,
   unblocked: item.unblocked ?? null,
   unblocks: list(item.unblocks),
   undo: item.undo ?? null,
@@ -218,8 +221,16 @@ export async function change(item: WorkItem, method: string, params: Record<stri
   }
 }
 
-export const answerAsk = (item: WorkItem, askId: string, answer: string): Promise<void> =>
-  change(item, WORK_RPC.answer, { answer, ask_id: askId, rev: item.rev })
+/** The user's message that settled a question (slice 16): then the project's brief gets the decision too. */
+export interface SaidIn {
+  message: string
+  /** The words in it that settled it. */
+  quote: string
+  session_id: string
+}
+
+export const answerAsk = (item: WorkItem, askId: string, answer: string, said?: SaidIn): Promise<void> =>
+  change(item, WORK_RPC.answer, { answer, ask_id: askId, rev: item.rev, ...said })
 
 /**
  * Take back what the user did last. `jobCancelled`: main has cancelled the job it started, and Slurm has yet to say so.

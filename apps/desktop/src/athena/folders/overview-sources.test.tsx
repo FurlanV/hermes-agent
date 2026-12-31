@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { $routeRequest } from '@/store/recovery-requests'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 
+import { applyFoldersConfig } from './folders-fixture'
 import { chatSource, fileSource, OVERVIEW_FOLDER, YOU } from './overview-fixture'
 import { LineSources, PlaceMark, sourceView } from './overview-sources'
 import { OVERVIEW_TEXT as TEXT } from './overview-text'
@@ -16,7 +17,11 @@ vi.mock('@/lib/desktop-fs', async importOriginal => ({
   revealDesktopPath: vi.fn(async () => undefined)
 }))
 
+// F39 slice 16: what opens a chat at a message has its own tests.
+vi.mock('./open-source', () => ({ openSource: vi.fn(async () => undefined) }))
+
 const fs = await import('@/lib/desktop-fs')
+const { openSource } = await import('./open-source')
 const openExternal = vi.fn(async () => undefined)
 
 beforeAll(() => {
@@ -42,6 +47,25 @@ test('a chat opens', () => {
   show(chatSource('chat 1', 'Annotate both cohorts', 'the rates match'))
   fireEvent.click(screen.getByRole('button', { name: TEXT.openChat('Annotate both cohorts') }))
   expect($routeRequest.get()?.path).toBe('/chat%201')
+})
+
+test('with row F39b on, a chat opens at the message the line comes from', () => {
+  const said = { ...chatSource('chat 1', 'Annotate both cohorts', 'the rates match'), message: 'm-1' }
+  const open = () => fireEvent.click(screen.getByRole('button', { name: TEXT.openChat('Annotate both cohorts') }))
+  let restore = applyFoldersConfig({ F19: 'on', F20: 'on', F39: 'on' })
+
+  show(said)
+  open()
+  expect(openSource).not.toHaveBeenCalled()
+  expect($routeRequest.get()?.path).toBe('/chat%201')
+
+  restore()
+  restore = applyFoldersConfig({ F19: 'on', F20: 'on', F39: 'on', F39b: 'on' })
+  $routeRequest.set(null)
+  open()
+  expect(openSource).toHaveBeenCalledExactlyOnceWith('chat 1', 'm-1')
+  expect($routeRequest.get()).toBeNull()
+  restore()
 })
 
 test('"you" and a deleted chat are no links', () => {

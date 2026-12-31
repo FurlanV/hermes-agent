@@ -34,6 +34,10 @@ export const isFromInbox = (params: URLSearchParams): boolean => params.get(FROM
 export const projectPagePath = (projectId: string, tab: string = FIRST_TAB): string =>
   `${FOLDER_PAGE_ROUTE}?${new URLSearchParams(pageParams(projectId, tab))}`
 
+/** A ticket's page. */
+export const ticketPath = (projectId: string, ticket: string): string =>
+  `${FOLDER_PAGE_ROUTE}?${new URLSearchParams({ id: projectId, item: ticket })}`
+
 export const pageParams = (id: string, tab: string): Record<string, string> => (tab === FIRST_TAB ? { id } : { id, tab })
 
 interface OpenPage {

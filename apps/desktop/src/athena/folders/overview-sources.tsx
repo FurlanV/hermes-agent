@@ -2,9 +2,9 @@
  * Where a line of the overview comes from (F37 slice 28), after the line: the chat, the file or "you", and how many
  * more. The words it rests on are in the tooltip, and beside each source in the list of the others.
  *
- * A chat opens as from the left panel. A file is shown in its folder, as "Open folder" of the page does, and is never
- * run: its path comes from what a chat read. A web address opens in the browser. A source whose chat was deleted says
- * so and opens nothing.
+ * A chat opens as from the left panel, and with row F39b on at the message (F39 slice 16). A file is shown in its
+ * folder, as "Open folder" of the page does, and is never run: its path comes from what a chat read. A web address
+ * opens in the browser. A source whose chat was deleted says so and opens nothing.
  */
 
 import type { ReactNode } from 'react'
@@ -17,7 +17,10 @@ import { cn } from '@/lib/utils'
 import { revealPath } from '@/store/projects'
 import { requestRoute } from '@/store/recovery-requests'
 
+import { $suggestionsOn } from '../projects/gate'
+
 import { canAddFiles } from './files'
+import { openSource } from './open-source'
 import type { OverviewLine, OverviewSource } from './overview'
 import { OVERVIEW_TEXT } from './overview-text'
 
@@ -45,10 +48,24 @@ export function sourceView(source: OverviewSource, folder: null | string): Sourc
   }
 
   if (source.kind === 'chat') {
-    const { session_id: chat } = source
+    const { message, session_id: chat } = source
     const name = source.title?.trim() || OVERVIEW_TEXT.untitled
 
-    return chat ? { label: OVERVIEW_TEXT.openChat(name), name, open: () => requestRoute(sessionRoute(chat)) } : { name }
+    if (!chat) {
+      return { name }
+    }
+
+    return {
+      label: OVERVIEW_TEXT.openChat(name),
+      name,
+      open: () => {
+        if (message && $suggestionsOn.get()) {
+          void openSource(chat, message)
+        } else {
+          requestRoute(sessionRoute(chat))
+        }
+      }
+    }
   }
 
   const { path } = source

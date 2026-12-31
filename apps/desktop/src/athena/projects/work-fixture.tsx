@@ -46,7 +46,7 @@ import { $projectLevels } from './level'
 import { $projectBoards, $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
 import { $inboxOpened, $openQuestions, $summaryError, $workSummary, type WorkSummary } from './summary'
 import { forgetVisits } from './visit'
-import type { DayRow, WorkItem, WorkRun, WorkUndo } from './work-types'
+import type { DayRow, WorkDecision, WorkItem, WorkRun, WorkUndo } from './work-types'
 
 export const PROJECT = 'p_0a1b2c3d'
 export const PROJECT_NAME = 'Cohort study'
@@ -90,6 +90,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   checks: [],
   created_at: null,
   decided: null,
+  decision: null,
   doer: 'both',
   done_at: null,
   due_at: null,
@@ -113,6 +114,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   rev: 1,
   runs: [],
   status: 'needs_you',
+  talk: null,
   title: 'align.sh',
   unblocked: null,
   unblocks: [],
@@ -295,6 +297,8 @@ export const asksToMove = (): WorkItem => ({
 export interface FakeAthena {
   /** The projects that are archived, by their ids. */
   archived: Set<string>
+  /** The number of the last thing the user did. */
+  events: number
   /** The jobs in the project's folders on the HPC. */
   inFolders: ProjectFolderJobsResult
   /** The tickets, as the plugin has them now. */
@@ -415,6 +419,25 @@ function questionsOf(items: readonly WorkItem[], opened: number) {
   }
 }
 
+/** A decision made in the chat `s1`, which unblocked two tickets. */
+export const decisionOf = (over: Partial<WorkDecision> = {}): WorkDecision => ({
+  answer: '1',
+  ask: 'a_question',
+  at: 1_798_624_860,
+  brief: 'added',
+  chat: 'Where the table comes from',
+  event_id: 1,
+  label: 'Keep a copy',
+  message: 'm-1',
+  session_id: 's1',
+  unblocked: [
+    { item_id: 'w_count', ref: null, title: 'Count the samples' },
+    { item_id: 'w_plot', ref: null, title: 'Plot the counts' }
+  ],
+  undone: false,
+  ...over
+})
+
 export const refusedBy = (detail: string): JsonRpcGatewayError =>
   new JsonRpcGatewayError('plugin method failed', {
     code: 5000,
@@ -451,6 +474,7 @@ export function fakeAthena(
 
   const fake: FakeAthena = {
     archived: new Set(),
+    events: 0,
     inFolders: { jobs: [], status: 'ok' },
     items,
     kept: [],
@@ -570,8 +594,22 @@ export function fakeAthena(
 
           fake.items.forEach(old => before.set(old.id, old))
           const label = item.ask!.options.find(({ id }) => id === params?.answer)?.label
-          const undo = undoOf({ answer: params?.answer as string, ask: item.ask!.id, label })
+          const undo = undoOf({ answer: params?.answer as string, ask: item.ask!.id, event_id: ++fake.events, label })
           const done = { ...item, ask: null, fixes: [], rev: item.rev + 1, status: 'done', undo }
+
+          if (params?.session_id) {
+            done.decided = label ?? null
+            done.decision = decisionOf({
+              answer: undo.answer!,
+              ask: undo.ask!,
+              event_id: undo.event_id,
+              label,
+              message: params.message as string,
+              session_id: params.session_id as string,
+              unblocked: item.unblocks
+            })
+          }
+
           fake.items = freed(item.id, true).map(old => (old.id === item.id ? done : old))
 
           return done
@@ -593,6 +631,7 @@ export function fakeAthena(
           const next: WorkItem = over
             ? {
                 ...before.get(item.id)!,
+                decision: item.decision && { ...item.decision, undone: true },
                 rev: item.rev + 1,
                 runs: item.runs.map(old => (old.token === item.undo!.run ? { ...old, used: false } : old))
               }
@@ -605,6 +644,16 @@ export function fakeAthena(
 
         case 'plugin.athena_projects.location.list':
           return { locations: [], project_id: params?.project_id }
+
+        case 'plugin.athena_projects.item.talk': {
+          fake.items = fake.items.map(item =>
+            item.id === params?.item_id
+              ? { ...item, rev: item.rev + 1, talk: { name: '', session_id: params.session_id as string } }
+              : item
+          )
+
+          return fake.items.find(({ id }) => id === params?.item_id)
+        }
 
         case 'plugin.athena_projects.visit':
           return { now: 1, seen_at: null }

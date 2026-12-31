@@ -198,5 +198,5 @@ export function fakeBacklog(activeGateway: unknown, items: WorkItem[] = [], file
 }
 
 /** What the plugin was asked by `name`, without the profile that goes with each call. */
-export const sent = (fake: FakeBacklog, name: string): unknown[] =>
+export const sent = (fake: FakeAthena, name: string): unknown[] =>
   asked(fake, name).map(params => Object.fromEntries(Object.entries(params as object).filter(([key]) => key !== 'profile')))

@@ -7,7 +7,7 @@
  * - More than one: the name opens the list of what is open. A row goes to it, closes it, or opens its menu.
  *
  * With row F39 on, a chat of a project has the project's name and tabs over this row (F39 slice 03): the row is then under
- * the window's band, whatever room there is beside its buttons.
+ * the window's band, whatever room there is beside its buttons. Under it is the ticket the chat is about (F39 slice 16).
  *
  * Whatever is in front and can leave the zone (a file preview, a chat opened beside another) also has a close button.
  * In the title bar band the row moves the window; only its controls do not.
@@ -29,6 +29,7 @@ import { $selectedStoredSessionId } from '@/store/session'
 
 import { useChatTabs } from '../folders/chat-project'
 import { useAthenaLook } from '../look/look'
+import { DraftTicketName } from '../projects/ticket-line'
 
 interface OpenItem {
   id: string
@@ -160,7 +161,9 @@ export function ChatHeader({
       data-slot="chat-header"
     >
       {projectTabs ? null : lead}
-      {!unnamed &&
+      {unnamed ? (
+        <DraftTicketName />
+      ) : (
         wrapName(
           <span className="flex min-w-0 items-center">
             {tabs.length > 1 ? (
@@ -176,7 +179,8 @@ export function ChatHeader({
               <ChatName actions={tabActions(activeId)} item={active} />
             )}
           </span>
-        )}
+        )
+      )}
       {close && (
         <PaneStripGlyph
           icon={<Codicon name="close" size="0.8125rem" />}
@@ -198,8 +202,9 @@ export function ChatHeader({
 
   return projectTabs ? (
     <div {...props} className={cn('min-w-0 flex-1', className)} data-slot="project-chat-header">
-      {projectTabs}
+      {projectTabs.tabs}
       {row}
+      {projectTabs.ticket}
     </div>
   ) : (
     row

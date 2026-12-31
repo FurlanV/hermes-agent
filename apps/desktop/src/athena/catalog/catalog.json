@@ -1401,7 +1401,8 @@
         "tools": [
           "project_tickets",
           "project_suggest",
-          "project_propose"
+          "project_propose",
+          "project_decide"
         ],
         "toolsets": [
           "project_work"
@@ -1411,7 +1412,7 @@
       "review": {
         "at": "2026-12-30",
         "by": "claude-code/implement-plan",
-        "notes": "Keeps its tickets on this computer. It cannot submit or stop a job; only you can, in the Athena window. A chat may add a suggestion with your own words, and you decide about it. It may propose to move a ticket, and you accept or leave it."
+        "notes": "Keeps its tickets on this computer. It cannot submit or stop a job; only you can, in the Athena window. A chat may add a suggestion with your own words, and you decide about it. It may propose to move a ticket, and you accept or leave it. In a chat about a ticket's question it saves what you decided, in your own words, and shows a card with Undo."
       },
       "roles": [
         "researcher",
@@ -1419,7 +1420,7 @@
         "trainee",
         "admin"
       ],
-      "sha256": "01afeac9c1048e72531bdc9508b900bf8b411bdf32dce47b652b7609981f406a",
+      "sha256": "6447c1ff8a8b2ac9dc8ac8ae1b02f9e69eefd54c7cf65b21e06ef1b117f95c6b",
       "source": {
         "package": "athena_projects",
         "version": "0.1.0"

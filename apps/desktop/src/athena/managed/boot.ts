@@ -19,6 +19,7 @@ import { installAthenaLook } from '../look/look'
 import { installNavOrder } from '../look/nav'
 import { installWindowFrame } from '../look/window-frame'
 import { installProjectInbox } from '../projects/inbox'
+import { installTicketChats } from '../projects/talk'
 import { installAppUpdateStatusItem } from '../update/update-status-item'
 import { connectAppUpdate } from '../update/update-store'
 
@@ -67,6 +68,8 @@ installProjectsGate()
 installFolderPages()
 // F39 slice 20: the Inbox of all projects and its row in the left panel, while row F39g is on.
 installProjectInbox()
+// F39 slice 16: a chat that was started from a ticket is connected with it, while row F39b is on.
+installTicketChats()
 // F37 slice 24: an unsent chat's folder follows its project button.
 installNewChatProject()
 // F20 slice 01: the HPC item in the status bar. It shows nothing until row F20 and the HPC are set up for the user.

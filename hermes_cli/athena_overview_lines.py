@@ -6,6 +6,8 @@ model asked for:
 - **The user's lines are the user's.** Athena never changes or removes one. What it would do becomes a suggestion
   under the line, which the user accepts or dismisses. The question is treated so even when Athena wrote it: Athena
   writes it once.
+- **What the user saved from a message is said once** (F39 slice 16): from the same message Athena adds no line about
+  it to that section.
 - **What the user took away stays away.** A deleted line, a dismissed suggestion and an undone change are remembered
   (:data:`~hermes_cli.athena_overview.REFUSED`). Something like it is written again only when the user says so in a
   message sent after that.
@@ -104,6 +106,15 @@ def _taken_away(conn, project_id: str, change: Change, text: str) -> bool:
     return False
 
 
+def _saved_from(line: Line, change: Change) -> bool:
+    """Whether ``line`` is what the user saved, or decided, in the words the change rests on (F39 slice 16): one line
+    for one thing said, though Athena would say it otherwise."""
+    said = {(source.session_id, source.message) for source in line.sources if source.message and not source.path}
+    return (line.owner == "user" and line.section == change.section
+            and any((source.session_id, source.message) in said for source in change.sources if not source.path)
+            and bool(_words(line.text) & _words(change.text)))
+
+
 def _why_not(conn, project_id: str, change: Change, line: Optional[Line], lines: Sequence[Line], places: frozenset[str],
              leaving: set[int]) -> str:
     """Why ``change`` is not made; ``""`` when it may be."""
@@ -117,6 +128,8 @@ def _why_not(conn, project_id: str, change: Change, line: Optional[Line], lines:
     if change.op == "remove":
         return ""
     others = [other for other in lines if other.id not in leaving and (line is None or other.id != line.id)]
+    if change.op == "add" and any(_saved_from(other, change) for other in others):
+        return "the user saved it"
     if any(norm(other.text) == norm(change.text) or (other.places <= places and alike(other.text, change.text))
            for other in others):
         return "already there"

@@ -117,6 +117,29 @@ export interface WorkQuote {
   session_id: null | string
 }
 
+/** What the user settled in the ticket's chat, as the card there shows it (slice 16). */
+export interface WorkDecision {
+  /** The option's id. */
+  answer: string
+  /** The question. An undo opens the same one again. */
+  ask: string
+  at: number
+  /** What it did to the project's brief: a line `added`, one that was `there`, no room (`full`), or no brief (`off`). */
+  brief: 'added' | 'full' | 'off' | 'there'
+  /** What the left panel calls the chat; empty for one without a name. */
+  chat: null | string
+  /** What an undo names. */
+  event_id: number
+  /** The answer, as the ticket has it. */
+  label: string
+  /** The message with the user's words, for `overview.source`. */
+  message: string
+  session_id: string
+  /** The tickets that could go on because of it. */
+  unblocked: readonly { item_id: string; ref: null | string; title: string }[]
+  undone: boolean
+}
+
 /** Another ticket of the project, for a line about it. */
 export interface WorkOther {
   item_id: string
@@ -134,6 +157,8 @@ export interface WorkItem {
   created_at: null | number
   /** The answer the user chose, of a question to decide. */
   decided: null | string
+  /** The last decision made in a chat, undone or not; null when there is none, or its chat is gone. */
+  decision: null | WorkDecision
   /** Who does it: `user`, `athena` or `both`. */
   doer: string
   done_at: null | number
@@ -170,6 +195,8 @@ export interface WorkItem {
   /** Newest first. */
   runs: readonly WorkRun[]
   status: string
+  /** The chat in which the ticket is talked through, while it is there. */
+  talk: { name: null | string; session_id: string } | null
   title: string
   /** The last time that nothing was in its way any more. */
   unblocked: { at: number; why: string } | null

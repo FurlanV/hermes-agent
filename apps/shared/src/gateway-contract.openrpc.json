@@ -2419,6 +2419,24 @@
       }
     },
     {
+      "name": "overview.add",
+      "summary": "Save a message of one of the project's chats as a line of its overview (Athena, F39 slice 16). The line is the user's, with the message as its source and the places of the chat, so a line from a chat that used the HPC is told only to such chats. Refused (5063) with data.reason: overview_too_long, overview_too_many (the section has 10 lines), overview_there (it has this line), overview_no_message, overview_no_places.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/OverviewAddParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OverviewAddResult"
+        }
+      }
+    },
+    {
       "name": "overview.forget_chat",
       "summary": "Before a chat is deleted: how many lines Athena wrote from that chat alone, in any project's overview, and with remove, remove them.",
       "params": [
@@ -2505,6 +2523,24 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/OverviewResult"
+        }
+      }
+    },
+    {
+      "name": "overview.source",
+      "summary": "Where a line of a project's overview comes from: the chat and the message to open (Athena, F39 slice 16).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/OverviewSourceParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/OverviewSourceResult"
         }
       }
     },
@@ -28061,6 +28097,171 @@
         "title": "OptionalProjectResult",
         "type": "object"
       },
+      "OverviewAddParams": {
+        "additionalProperties": false,
+        "description": "``section``: ``now``, ``decided`` or ``open``. ``text``: the line, at most 500 characters. The message it is saved\nfrom: ``row_id`` as the window has it. For one written since the chat was opened, which has none, ``newest_role``: the\nnewest message of ``user`` or ``assistant``, or the newest that has the words ``starts``.",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "now",
+              "decided",
+              "open"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "row_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Row Id"
+          },
+          "newest_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Newest Role"
+          },
+          "starts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Starts"
+          }
+        },
+        "required": [
+          "id",
+          "section",
+          "text",
+          "session_id"
+        ],
+        "title": "OverviewAddParams",
+        "type": "object"
+      },
+      "OverviewAddResult": {
+        "additionalProperties": false,
+        "description": "The overview with the line in it. ``line``: the line's id.",
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/ManagedFolderInfo"
+          },
+          "question": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLine"
+            },
+            "title": "Question",
+            "type": "array"
+          },
+          "now": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLine"
+            },
+            "title": "Now",
+            "type": "array"
+          },
+          "decided": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLine"
+            },
+            "title": "Decided",
+            "type": "array"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLine"
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "writer": {
+            "$ref": "#/components/schemas/OverviewWriter"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folder",
+          "question",
+          "now",
+          "decided",
+          "open",
+          "updated_at",
+          "update",
+          "writer",
+          "line"
+        ],
+        "title": "OverviewAddResult",
+        "type": "object"
+      },
       "OverviewForgetChatParams": {
         "additionalProperties": false,
         "description": "``remove``: false only counts.",
@@ -28378,7 +28579,7 @@
       },
       "OverviewSource": {
         "additionalProperties": false,
-        "description": "Where a line comes from. ``chat``: a message of the chat ``session_id`` (``title``). ``file``: what that chat\nread at ``path`` (a file's path or a page's address). ``user``: the user wrote it here. ``quote``: the words it\nrests on; null once the chat is deleted (``gone``).",
+        "description": "Where a line comes from. ``chat``: a message of the chat ``session_id`` (``title``). ``file``: what that chat\nread at ``path`` (a file's path or a page's address). ``user``: the user wrote it here. ``quote``: the words it\nrests on; null once the chat is deleted (``gone``). ``message``: which of the chat's messages, for\n``overview.source``.",
         "properties": {
           "kind": {
             "enum": [
@@ -28400,6 +28601,18 @@
             ],
             "default": null,
             "title": "Session Id"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Message"
           },
           "title": {
             "anyOf": [
@@ -28447,6 +28660,72 @@
           "kind"
         ],
         "title": "OverviewSource",
+        "type": "object"
+      },
+      "OverviewSourceParams": {
+        "additionalProperties": false,
+        "description": "``session_id`` and ``message`` of a line's source (``OverviewSource``).",
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "message"
+        ],
+        "title": "OverviewSourceParams",
+        "type": "object"
+      },
+      "OverviewSourceResult": {
+        "additionalProperties": false,
+        "description": "``session_id``: the chat as it is stored now; null when it is not there. ``row``: where the window finds the\nmessage in it; null when the message is not there any more.",
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row"
+          }
+        },
+        "required": [
+          "session_id",
+          "row"
+        ],
+        "title": "OverviewSourceResult",
         "type": "object"
       },
       "OverviewSuggestion": {

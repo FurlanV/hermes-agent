@@ -28,6 +28,7 @@ import { Refusal } from './refusal'
 import { answerAsk, submitRun } from './store'
 import { SUGGESTION_TEXT } from './suggestion-words'
 import { refreshAnswered } from './summary'
+import { TalkThrough } from './talk-through'
 import { UndoAnswer } from './undo-answer'
 import { NEEDS_YOU_TEXT, submitRefusal, unsettledWords } from './words'
 import {
@@ -144,6 +145,7 @@ function DecideRow({ about = false, failure, item, onAnswering, onOpen, row }: T
           {label}
         </Button>
       ))}
+      <TalkThrough item={item} />
       <OpenTicket item={item} label={DAY_TEXT.open} link onOpen={onOpen} />
       {failure ? <Failure>{failure}</Failure> : null}
     </OpenRow>

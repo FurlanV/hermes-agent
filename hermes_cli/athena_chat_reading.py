@@ -11,7 +11,8 @@ here writes, and nothing here is asked unless that plugin does.
 - :func:`ask`: one request on that route. Hermes's hook (``athena_folder_hooks.pre_auxiliary_call``) refuses it on any
   other model, and asks again whether this one may still read the chat. Without the hook nothing is sent.
 - :class:`Queue`: one chat at a time, once it was quiet, three tries.
-- :func:`chats_now` and :func:`row_of`: what a chat is called now and where a message of it is, for a link to it.
+- :func:`chats_now`, :func:`row_of` and :func:`keys_at`: what a chat is called now, where a message of it is, for a link
+  to it, and which messages are at a place.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -28,7 +29,7 @@ from hermes_cli.athena_chat_access import chat_places, sources_of
 from hermes_cli.athena_overview_writer import PROJECT_TASKS, Message, NotRead, Route, TextRefused, request
 
 __all__ = ["Chat", "Message", "NotRead", "Queue", "Route", "TextRefused", "answered_until", "ask", "chat_of",
-           "chats_now", "model_chosen", "route_for", "row_of"]
+           "chats_now", "keys_at", "model_chosen", "route_for", "row_of"]
 
 logger = logging.getLogger(__name__)
 
@@ -97,15 +98,41 @@ def chats_now() -> Iterator[Callable[[str], Optional[tuple[str, str]]]]:
         yield now
 
 
-def row_of(session_id: str, key: str) -> Optional[int]:
-    """Where the message ``key`` (:class:`Message`) of a chat is now, as the window counts its messages; ``None`` when it
-    is not there, such as after the user went back before it."""
+def _rows(session_id: str) -> list[Any]:
+    """The messages of the chat that are not taken back, as they are stored."""
     from persistence.conversation.messages import RowVisibility, TranscriptRead, TranscriptView
     with reader._chat_store() as store:
         rows = store.messages.read_transcript(
             session_id, TranscriptRead(view=TranscriptView.DISPLAY, include_lineage=True))
-    return next((int(row.id) for row in rows if row.visibility is not RowVisibility.REWOUND
-                 and key in (row.message_uid, str(row.id), *(row.absorbed_message_uids or ()))), None)
+    return [row for row in rows if row.visibility is not RowVisibility.REWOUND]
+
+
+def _answer(rows: Sequence[Any], at: int) -> range:
+    """The rows of the answer that row ``at`` is in: the window shows what the model and its tools wrote after one
+    message of the user as one message, and finds it by its first row."""
+    said = ("assistant", "tool")
+    first = last = at
+    while rows[at].role in said and first and rows[first - 1].role in said:
+        first -= 1
+    while rows[at].role in said and last + 1 < len(rows) and rows[last + 1].role in said:
+        last += 1
+    return range(first, last + 1)
+
+
+def row_of(session_id: str, key: str) -> Optional[int]:
+    """Where the window finds the message ``key`` (:class:`Message`) of a chat now; ``None`` when it is not there, such
+    as after the user went back before it."""
+    rows = _rows(session_id)
+    at = next((at for at, row in enumerate(rows)
+               if key in (row.message_uid, str(row.id), *(row.absorbed_message_uids or ()))), None)
+    return None if at is None else int(rows[_answer(rows, at)[0]].id)
+
+
+def keys_at(session_id: str, row_id: int) -> tuple[str, ...]:
+    """The keys of what the window shows as the message at ``row_id``, in their order."""
+    rows = _rows(session_id)
+    at = next((at for at, row in enumerate(rows) if int(row.id) == row_id), None)
+    return () if at is None else tuple(str(rows[n].message_uid or rows[n].id) for n in _answer(rows, at))
 
 
 def _places(sources: tuple[str, ...], called: frozenset[str]) -> Optional[frozenset[str]]:

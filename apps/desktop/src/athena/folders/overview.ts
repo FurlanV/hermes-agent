@@ -10,11 +10,13 @@
  * - `refreshOverview(id)` asks for it; `saveOverview`, `undoOverview`, `answerSuggestion`, `pauseOverview` and
  *   `readEarlierChats` change it. Changes of a project go one after the other, and an answer that a later call has
  *   overtaken is left out.
+ * - `addLine` saves a message of a chat as a line (F39 slice 16).
  * - `forgetChatLines(chat, remove)`: what Athena wrote from one chat, before that chat is deleted.
  */
 
 import {
   JsonRpcGatewayError,
+  type OverviewAddParams,
   type OverviewForgetChatResult,
   type OverviewLine,
   type OverviewResult,
@@ -35,11 +37,13 @@ import { foldersRequest } from './store'
 export type { OverviewLine, OverviewSource, OverviewSuggestion, OverviewUpdate, OverviewWriter }
 
 export const OVERVIEW_FEATURE = 'F37d'
+export const OVERVIEW_ADD_RPC = 'overview.add'
 export const OVERVIEW_FORGET_CHAT_RPC = 'overview.forget_chat'
 export const OVERVIEW_GET_RPC = 'overview.get'
 export const OVERVIEW_PAUSE_RPC = 'overview.pause'
 export const OVERVIEW_READ_EARLIER_RPC = 'overview.read_earlier'
 export const OVERVIEW_SET_RPC = 'overview.set'
+export const OVERVIEW_SOURCE_RPC = 'overview.source'
 export const OVERVIEW_SUGGESTION_RPC = 'overview.suggestion'
 export const OVERVIEW_UNDO_RPC = 'overview.undo'
 
@@ -182,6 +186,11 @@ export function saveOverview(
   seen: readonly SeenLine[]
 ): Promise<ProjectOverview> {
   return change(projectId, OVERVIEW_SET_RPC, { sections, seen })
+}
+
+/** Save a message of a chat as a line of the user's (F39 slice 16). */
+export function addLine(projectId: string, line: Omit<OverviewAddParams, 'id' | 'profile'>): Promise<ProjectOverview> {
+  return change(projectId, OVERVIEW_ADD_RPC, line)
 }
 
 /** Take back the update that is shown. */

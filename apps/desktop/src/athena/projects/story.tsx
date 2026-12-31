@@ -12,6 +12,7 @@ import { DECIDE_TEXT, refusalWords } from './backlog-words'
 import { UNDO_TEXT } from './day-words'
 import { SUGGESTION_TEXT } from './suggestion-words'
 import { QuoteLink } from './suggestions'
+import { DecidedIn } from './talk-through'
 import { TICKET_TEXT } from './words'
 import type { WorkItem } from './work-types'
 
@@ -118,6 +119,7 @@ export function Decided({ item }: { item: WorkItem }) {
   return words ? (
     <Part title={DECIDE_TEXT.decided}>
       <p className="text-body break-words text-(--ui-text-secondary)">{words}</p>
+      {item.status === 'done' ? <DecidedIn item={item} /> : null}
     </Part>
   ) : null
 }

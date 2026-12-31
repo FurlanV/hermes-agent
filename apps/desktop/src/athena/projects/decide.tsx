@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { DECIDE_TEXT, refusalWords } from './backlog-words'
 import { Choices } from './next-run'
 import { answerAsk } from './store'
+import { TalkThrough } from './talk-through'
 import type { WorkAsk, WorkItem } from './work-types'
 
 export function Decide({ ask, item }: { ask: WorkAsk; item: WorkItem }) {
@@ -66,10 +67,11 @@ export function Decide({ ask, item }: { ask: WorkAsk; item: WorkItem }) {
             {failure}
           </p>
         ) : null}
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           <Button disabled={busy || !chosen} ref={button} type="submit">
             {busy ? DECIDE_TEXT.deciding : DECIDE_TEXT.decide}
           </Button>
+          <TalkThrough item={item} />
         </div>
         <p className="text-label text-(--ui-text-tertiary)">{DECIDE_TEXT.hint}</p>
       </form>

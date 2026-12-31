@@ -4197,12 +4197,16 @@ Tests use the tickets in `projects/work-fixture.tsx`, which have the shape of th
 
 **The Inbox of all projects (20).** `inbox.tsx`, with row F39g (`$projectInboxOn`, off by default): a page at `/projects-inbox` and its row under Search in the left panel, both contributions, with the number of the questions of all projects. It has the rows of the Overview (`useDayRows`, `DayRowsHead` and `DayRows` in `you.tsx`), about the same tickets, so an answer or an Undo here is one there. Only questions are in it, which is what the number counts; a user's own tasks, and suggestions to sort (08), which can be left unanswered, stay on their project's page. While the page is open, `work.summary` gets `opened` and brings the questions too: one call for all projects. Something that answers a ticket calls `refreshAnswered` (`summary.ts`), not `refreshWork`. An archived project is left out of the number and of the page. Hermes's own Inbox (`/inbox`, row S113) lists the results of scheduled jobs and is another page.
 
+**A decision made in a chat (16).** Row F39b. "Talk it through" beside a question opens the ticket's chat (`talk.ts`). A new chat has no id before its first message, so the window keeps which draft is about which ticket and tells the plugin (`item.talk`) the moment the draft gets its chat, before the message is sent; the plugin then gives the chat its ticket with that message. `ticket-line.tsx` is the line under the chat's name. Athena saves a decision with the tool `project_decide`; `decision-calls.ts` reads the call and `decision-card.tsx` shows the ticket as it is now, never as it was then, so the card, the Overview and a second window agree. Undo is `UndoAnswer` (06), and "Save as decided" is `ask.answer` with the chat and the message. When the managed key `decisions_ask_first` is on, the card asks before anything is saved. "Save to project" (`save-to-project.tsx`) puts a message in the project's brief with `overview.add` and needs row F37d too; `managed/open-message.ts` opens a chat at the message that a line, a quote or a decision comes from. Tests use `chat-fixture.tsx`, which has the real thread.
+
 ### Upstream files touched (F39)
 
 | File | Change |
 |---|---|
 | `src/app/chat/sidebar/projects/overview-row.tsx` | 03: a project with a page is one row with a line, without the caret, the count and the chats under it |
 | `src/app/contrib/wiring.tsx` | 08: `ChatSide` around the main chat, for the panel beside it. With row F39b off it gives the chat back as it is |
+| `src/components/assistant-ui/thread/assistant-message.tsx` | 16: `DecisionCards` at the end of a message, and `SaveToProject` beside its actions. With row F39b off both draw nothing |
+| `src/components/assistant-ui/thread/user-message.tsx` | 16: `SaveToProject` among the actions of the bubble. With row F39b off it draws nothing |
 
 ## Upstream fixes ahead of their release (P23)
 

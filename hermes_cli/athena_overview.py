@@ -10,6 +10,8 @@ theirs. Athena writes lines from the project's chats, with a model an administra
 - ``hermes_cli/athena_overview_writer.py``: the request, and the check of every line;
 - ``hermes_cli/athena_overview_lines.py``: the rules a change goes through, undo and suggestions.
 
+A line can also be saved from a message of a chat (``hermes_cli/athena_overview_saved.py``, F39 slice 16).
+
 **What a chat is told** (:func:`turn_note`). A note on the user's next message, as for files added to the project
 (``hermes_cli/athena_folder_notes.py``), and never the system prompt: the provider's prompt cache keeps working. A chat
 gets the whole overview with its first message in the project, and again when it moved to another project or a
@@ -355,6 +357,7 @@ def _source_view(source: Source, chats: ChatTitles) -> dict[str, Any]:
     title = chats(source.session_id) if source.session_id and not source.gone else None
     gone = source.gone or title is None
     return {"kind": source.kind, "session_id": source.session_id, "title": title, "path": source.path,
+            "message": None if gone else source.message,
             "quote": None if gone else source.quote, "gone": gone}
 
 

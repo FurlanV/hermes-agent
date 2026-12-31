@@ -25,6 +25,8 @@ import { SETTINGS_ROUTE } from '@/app/routes'
 import { useBillingApi } from '@/app/settings/billing/api'
 import { FeatureGate } from '@/athena/managed/feature-gate'
 import { useFeatureEntry } from '@/athena/managed/features'
+import { DecisionCards } from '@/athena/projects/decision-card'
+import { SaveToProject } from '@/athena/projects/save-to-project'
 import { dispatchedTo } from '@/components/assistant-ui/thread/agent-delivery'
 import { ChangedFilesCard } from '@/components/assistant-ui/thread/changed-files-card'
 import {
@@ -358,6 +360,7 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null 
           {/* Last thing in the turn — under the action bar, the way Cursor ends a
           turn on its summary rather than burying it above the controls. */}
           <SettledChangedFiles />
+          <DecisionCards />
           <StreamingMarker />
         </>
       )}
@@ -1508,6 +1511,7 @@ const AssistantActionBar: FC<MessageActionProps & { durationS?: number }> = ({
           </div>
         )}
       </ActionBarPrimitive.Root>
+      <SaveToProject role="assistant" />
       {/* ONE slot, Slack-style: the picker trigger and the landed reaction are
           the same element, so reacting never shifts layout. Empty → ☺, hidden
           until hover like its action-bar neighbors (state lives in styles.css
