@@ -15,20 +15,23 @@ import { type HpcFilesAnswer, hpcFilesStep, lineValue, pathValue } from './hpc-f
 import type { ProjectResultFile, ProjectRunFile } from './project-slice-types'
 
 /** The largest text and the largest picture that are shown. */
-const TEXT_BYTES = 64 * 1024
-const PICTURE_BYTES = 2 * 1024 * 1024
+export const TEXT_BYTES = 64 * 1024
+export const PICTURE_BYTES = 2 * 1024 * 1024
 
 /** The largest file whose lines are counted. */
-const COUNTED_BYTES = 10 * 1024 * 1024
+export const COUNTED_BYTES = 10 * 1024 * 1024
 
 /** The most files of a slice that are looked for, and folders they are looked for in. */
-const MAX_NAMES = 12
+export const MAX_NAMES = 12
 const MAX_FOLDERS = 16
 
 /** A file that is this much older than the Submit was there before: the two clocks are not one. */
 const CLOCKS_MS = 120_000
 
 const PICTURES: Readonly<Record<string, string>> = { jpeg: 'image/jpeg', jpg: 'image/jpeg', png: 'image/png' }
+
+/** The kind of a file that is shown as a picture; undefined for any other. */
+export const pictureOf = (file: string): string | undefined => PICTURES[/\.([A-Za-z]+)$/.exec(file)?.[1]?.toLowerCase() ?? '']
 
 export interface ResultPlaces {
   denied: readonly string[]
@@ -37,7 +40,7 @@ export interface ResultPlaces {
   timeoutMs: number
 }
 
-const isName = (name: string): boolean =>
+export const isResultName = (name: string): boolean =>
   name !== '' && name.length <= 1024 && !name.split('/').some(part => part === '..' || part === '.')
 
 const number = (value: string | undefined): null | number => (value && /^\d+$/.test(value) ? Number(value) : null)
@@ -60,7 +63,7 @@ export async function findResults(
   since: string,
   { denied, folders, timeoutMs }: ResultPlaces
 ): Promise<null | ProjectRunFile[]> {
-  const wanted = names.filter(isName).slice(0, MAX_NAMES)
+  const wanted = names.filter(isResultName).slice(0, MAX_NAMES)
   const places = [...new Set(folders)].slice(0, MAX_FOLDERS)
 
   if (wanted.length === 0 || places.length === 0) {
@@ -121,7 +124,7 @@ export async function readResult(client: Client, file: string, { denied, folders
     return { status: 'not_shown' }
   }
 
-  const picture = PICTURES[/\.([A-Za-z]+)$/.exec(resolved.path)?.[1]?.toLowerCase() ?? '']
+  const picture = pictureOf(resolved.path)
   const most = picture ? PICTURE_BYTES : TEXT_BYTES
 
   const answer = await hpcFilesStep(client, 'read', [resolved.path, file, '0', String(most + 1)], {

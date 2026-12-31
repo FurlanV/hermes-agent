@@ -43,7 +43,7 @@ export function jobValues(job: ProjectRunValues): HpcJobValues | null {
 /** One job of a ticket: the plugin's copy of main's record. */
 export interface WorkRun {
   asked_for: ProjectRunValues
-  /** Slurm's word for how it ended. */
+  /** Slurm's word for how it ended, or Expedition's (slice 18). */
   end_state: null | string
   ended_at: null | number
   job_id: null | string
@@ -206,6 +206,17 @@ export interface WorkOffer {
   slice_id: null | string
 }
 
+/** Where a job runs that main has no run of: one that Athena proposes (slice 05). */
+export interface ProposedJob {
+  folder: null | string
+  /** Default: the HPC. */
+  place?: string
+  /** On Expedition: the project it runs in (slice 18). */
+  project_name?: null | string
+  script: string
+  token: string
+}
+
 export interface WorkItem {
   /** The question that is open. */
   ask: null | WorkAsk
@@ -247,7 +258,7 @@ export interface WorkItem {
   plan: null | WorkPlan
   project_id: string
   /** The job Athena would start here and may not (slice 05), while the ticket asks about it. Its values are the fix's. */
-  proposal: { folder: null | string; script: string; token: string } | null
+  proposal: null | ProposedJob
   quotes: readonly WorkQuote[]
   /** Why it is decided against, or for later. */
   reason: null | string
@@ -383,7 +394,7 @@ export const proposedRun = (item: WorkItem): null | WorkRun =>
     end_state: null,
     ended_at: null,
     job_id: null,
-    place: 'hpc',
+    place: item.proposal.place ?? 'hpc',
     previous: null,
     slice_id: null,
     state: 'not_submitted',

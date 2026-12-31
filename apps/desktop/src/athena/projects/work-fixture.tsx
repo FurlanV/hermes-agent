@@ -283,6 +283,27 @@ export const proposed = (over: Partial<WorkItem> = {}): WorkItem =>
     ...over
   })
 
+const THERE: ProjectRunValues = { arguments: '', cpu: 2, gpu: 0, memory: 8, name: 'fit.py', runtime: 'python-3.11', timeout: 30 }
+
+/** A job on Expedition that ran out of memory (slice 18). */
+export const outThere = (over: Partial<WorkItem> = {}): WorkItem =>
+  outOfMemory({
+    ask: {
+      id: 'a_there',
+      kind: 'fix',
+      minutes: null,
+      options: [{ id: 'memory', label: 'More memory' }, CLOSE],
+      question: 'Rerun fit.py with more memory?',
+      state: 'open'
+    },
+    fixes: [{ id: 'memory', text: '16 GB instead of 8 GB.', title: 'More memory', values: { ...THERE, memory: 16 } }],
+    happened: { raw: null, words: 'Ran out of memory at 8 GB after 4 min' },
+    id: 'w_there',
+    runs: [run({ asked_for: THERE, end_state: 'OUT_OF_MEMORY', job_id: 'job-7', place: 'expedition', token: '0000000000000007' })],
+    title: 'fit.py',
+    ...over
+  })
+
 /** A ticket whose job ended where Athena only suggests: it asks whether the ticket moves (slice 05). */
 export const asksToMove = (): WorkItem => ({
   ...working(),
@@ -654,6 +675,7 @@ export function fakeAthena(
                   run({
                     asked_for: request.values,
                     job_id: '4210',
+                    place: item.proposal?.place ?? item.runs[0]?.place ?? 'hpc',
                     previous: request.previous,
                     state: 'submitted',
                     token: NEW_TOKEN

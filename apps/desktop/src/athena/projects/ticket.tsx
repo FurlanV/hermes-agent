@@ -28,16 +28,18 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { LogView } from '@/components/ui/log-view'
 import { CheckCircle2, ChevronLeft } from '@/lib/icons'
 
-import type { HpcViewJobOutputFailure, HpcViewJobOutputResult } from '../../../electron/athena/hpc-view-types'
+import type { HpcViewJobOutputFailure } from '../../../electron/athena/hpc-view-types'
 import type { ProjectRunValues } from '../../../electron/athena/project-run-types'
+import { $expedition, type ExpeditionState } from '../managed/expedition'
 import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
-import { HPC_JOB_OUTPUT_FAILURES, HPC_JOBS, HpcJobOutputDialog, openHpcJobChat } from '../managed/hpc-jobs-section'
+import { HPC_JOB_OUTPUT_FAILURES, HPC_JOBS, HpcJobOutputDialog, type JobOutputAnswer, openHpcJobChat } from '../managed/hpc-jobs-section'
 import { JobStateMark } from '../managed/job-state-mark'
 
 import { FIRST_TAB, INBOX_PAGE_ROUTE, isFromInbox, pageParams, PLAN_PARAM } from './address'
 import { type TicketText, useTicketText } from './backlog-store'
 import { ConnectedTo } from './connected'
 import { Decide } from './decide'
+import { EXPEDITION_TEXT, jobPlace, logProblem } from './expedition-job'
 import { FileNews } from './file-news'
 import { ForeignJobPart } from './foreign-job'
 import { FOREIGN_TEXT } from './foreign-words'
@@ -66,18 +68,22 @@ import { useProjectTab } from './tabs'
 import { talkThrough } from './talk'
 import { TicketActions } from './ticket-actions'
 import { LastAnswer } from './undo-answer'
-import { cannotAsk, LateJob, UnsettledRun } from './unsettled'
+import { cannotAsk, cannotAskExpedition, LateJob, UnsettledRun } from './unsettled'
 import { cancelRefusal, checkHint, INBOX_TEXT, submitRefusal, TICKET_TEXT, ticketState } from './words'
 import { activeRun, endedRun, isUnsettledRun, proposedRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
 const LINK = '-ml-2 text-label text-primary hover:text-primary'
 
 /** Main's answer as the output dialog of the HPC page reads it. */
-async function readLog(token: string): Promise<HpcViewJobOutputResult> {
+async function readLog({ place, token }: WorkRun): Promise<JobOutputAnswer> {
   const answer = await readRunLog(token)
 
   if ('text' in answer) {
     return { at: Date.now(), ok: true, size: answer.text.length, text: answer.text, truncated: answer.truncated }
+  }
+
+  if (jobPlace({ place }) === 'expedition') {
+    return { failure: 'failed', ok: false, words: logProblem(answer) }
   }
 
   const failure = answer.status === 'not_connected' ? 'not_signed_in' : answer.status
@@ -99,14 +105,21 @@ function FullLog({ run }: { run: WorkRun }) {
       </Button>
       {open ? (
         <HpcJobOutputDialog
-          job={{ id: run.job_id ?? '', name: script?.split('/').pop() ?? '', state: run.end_state ?? undefined }}
+          job={{ id: run.job_id ?? '', name: script?.split('/').pop() ?? '', state: jobPlace(run) === 'hpc' ? (run.end_state ?? undefined) : undefined }}
           onClose={() => setOpen(false)}
-          read={() => readLog(run.token)}
+          read={() => readLog(run)}
           title={TICKET_TEXT.logTitle(run.job_id)}
         />
       ) : null}
     </div>
   )
+}
+
+/** The workbench's own words for how a job ended, where Athena has none (slice 18). Main keeps them for the user only. */
+function Reason({ run }: { run: WorkRun }) {
+  const reason = useStore($projectRuns).get(run.token)?.end?.reason
+
+  return reason ? <p className="text-body break-words text-(--ui-text-secondary)">{`Expedition says: ${reason}`}</p> : null
 }
 
 /** What the ticket is about, what happened, and what it is connected to. */
@@ -127,6 +140,7 @@ function Story({ item, items, text }: { item: WorkItem; items: readonly WorkItem
       {item.happened ? (
         <Part title={TICKET_TEXT.happened}>
           <p className="text-body break-words text-(--ui-text-secondary)">{item.happened.words}</p>
+          {run ? <Reason run={run} /> : null}
           {item.happened.raw ? <LogView className="max-h-40">{item.happened.raw}</LogView> : null}
           {run ? <FullLog run={run} /> : null}
         </Part>
@@ -245,7 +259,7 @@ function StoppedRun({
       refusal={refusal ? <Refusal item={item} onSettled={() => onRefusal(null)} refusal={refusal} run={run} /> : null}
       refused={refusal?.status === 'invalid' ? refusal.problems : null}
       run={run}
-      submitLabel={submitLabel(refusal)}
+      submitLabel={submitLabel(refusal, jobPlace(run))}
       then={asksToMove ? TICKET_TEXT.thenAsks : TICKET_TEXT.then}
     >
       <EditScript item={item} run={run} />
@@ -257,7 +271,8 @@ function StoppedRun({
 
 /** The chat in which Athena writes a changed script for the job that stopped. */
 function EditScript({ item, run }: { item: WorkItem; run: WorkRun }) {
-  return useStore($planningOn) && !item.proposal && run.state === 'ended' ? (
+  // Its changed script would be a new file on the HPC.
+  return useStore($planningOn) && !item.proposal && run.state === 'ended' && jobPlace(run) === 'hpc' ? (
     <Button
       onClick={() => void talkThrough(item, SLICE_TEXT.editDraft(item.title, item.happened?.words ?? null))}
       title={SLICE_TEXT.editScriptHint}
@@ -360,7 +375,7 @@ function CancelJob({ onCancelled, run }: { onCancelled: () => void; run: WorkRun
         doneLabel={HPC_JOBS.cancelDone}
         onClose={() => setAsking(false)}
         onConfirm={async () => {
-          const refusal = cancelRefusal(await cancelRun(run.token))
+          const refusal = cancelRefusal(await cancelRun(run.token), jobPlace(run))
 
           if (refusal) {
             throw new Error(refusal)
@@ -376,7 +391,17 @@ function CancelJob({ onCancelled, run }: { onCancelled: () => void; run: WorkRun
 }
 
 /** Why there is no Submit while nobody has confirmed the run. */
-function unsettledWhy(run: WorkRun, connection: HpcConnection): string {
+function unsettledWhy(run: WorkRun, connection: HpcConnection, workbench: ExpeditionState | null): string {
+  if (jobPlace(run) === 'expedition') {
+    const why = cannotAskExpedition(workbench)
+
+    return why === 'key'
+      ? EXPEDITION_TEXT.checkingKey
+      : why === 'paused'
+        ? EXPEDITION_TEXT.checkingPaused
+        : EXPEDITION_TEXT.checking
+  }
+
   const blocked = cannotAsk(connection)
 
   return run.state === 'unknown'
@@ -422,6 +447,7 @@ function Side({
   /** The last Submit was refused for a run that is not over. */
   const [already, setAlready] = useState<AlreadyRunning | null>(null)
   const connection = useStore($hpcConnection)
+  const workbench = useStore($expedition)
   const proposed = proposedRun(item)
   /** What the next run starts from. */
   const last = proposed ?? endedRun(item)
@@ -477,11 +503,13 @@ function Side({
 
   const words = run
     ? run.token === cancelled
-      ? TICKET_TEXT.cancelled
+      ? jobPlace(run) === 'expedition'
+        ? EXPEDITION_TEXT.cancelled
+        : TICKET_TEXT.cancelled
       : unsettled
-        ? unsettledWhy(run, connection)
+        ? unsettledWhy(run, connection, workbench)
         : refusedFor
-          ? submitRefusal(refusedFor).text
+          ? submitRefusal(refusedFor, null, jobPlace(run)).text
           : runWords(item, run, isSent)
     : notSubmitted
       ? TICKET_TEXT.lastNotSubmitted

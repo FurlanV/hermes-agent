@@ -7,6 +7,8 @@
 //   after the session's own checks, and not for a call that will be refused. The level and the session are looked at once
 //   more after the yes. A job (`submit`) has its own dialog. The plugin's hook, which asks about the same call first, is
 //   told `go`: the user is asked once.
+// - A job that is refused because Athena may only suggest there is put on the project's page (F39 slice 18): `proposed`
+//   says whether it is there. Nothing is created.
 // - A chat that moved to a project with a higher level, and was not accepted there, has no session: that is its answer.
 // - While the user has paused the project (F39 slice 11) nothing new starts: `project_paused`, for what `starts` work.
 // - In a chat of no project, and with row F39 off, an operation is as it was.
@@ -23,11 +25,13 @@ export interface ExpeditionProjectGateOptions {
   rules: Pick<ProjectRules, 'forChat' | 'on' | 'pausedIn' | 'shown'>
   /** The gate of the chat's session, for an operation that needs one. */
   session: (op: ExpeditionSocketOp) => ExpeditionSocketOp
+  /** Put the job a refused call asked for on the project's page. Whether it is there. */
+  suggest?: (args: Record<string, unknown>) => boolean
 }
 
 export function expeditionProjectGate(
   op: ExpeditionSocketOp,
-  { asks, rules, session }: ExpeditionProjectGateOptions
+  { asks, rules, session, suggest }: ExpeditionProjectGateOptions
 ): ExpeditionSocketOp {
   const behind = session(op)
 
@@ -80,7 +84,7 @@ export function expeditionProjectGate(
       const { answer, project } = found(args)
 
       if (answer === 'never') {
-        return { project, status: 'project_level' }
+        return { project, status: 'project_level', ...(op.suggests && suggest ? { proposed: suggest(args) } : {}) }
       }
 
       return answer === 'own' ? behind.run(args, call) : op.ask ? { status: 'go' } : asking.run(args, call)

@@ -29,6 +29,7 @@ import { hpcResolve } from './hpc-files'
 import { hpcFilesStep, lineValue } from './hpc-files-node'
 import type { HpcSubmitResult, HpcTicketRun } from './hpc-jobs'
 import { CHATS_DB, type ProjectNamed, PROJECTS_DB, reading } from './project-chats'
+import type { ProjectRunPlace } from './project-run-types'
 import type { ProjectScriptRefusal, SliceMost } from './project-slice-types'
 
 /** The longest script that is read. */
@@ -50,6 +51,8 @@ export interface SliceWork {
   most: SliceMost
   /** The files it said it would show. */
   names: string[]
+  /** Where it runs: `laptop`, `hpc` or `expedition`. */
+  place: string
   /** Whether each slice of its plan passed. */
   over: boolean
   /** The state of its plan's version. */
@@ -159,6 +162,7 @@ function sliceOf(row: Record<string, unknown>): SliceWork {
       minutes: count(row.worst_minutes)
     },
     names: names(row.names),
+    place: text(row.place),
     over: Boolean(row.plan_over),
     plan: text(row.plan_status),
     position: count(row.position),
@@ -279,7 +283,7 @@ export class ProjectSlices {
    * What stands in the way of a job a chat asks for, or the slice it is of; null for a chat of neither. Whatever cannot be
    * read stands in the way: a chat of a slice is never taken for one that is of none.
    */
-  work(chat: null | string, workflow: boolean): ChatWork {
+  work(chat: null | string, workflow: boolean, place: ProjectRunPlace = 'hpc'): ChatWork {
     if (!this.on()) {
       return null
     }
@@ -302,7 +306,8 @@ export class ProjectSlices {
       return null
     }
 
-    if (!isOpen(slice)) {
+    // A job of the other place is none of this slice's.
+    if (!isOpen(slice) || slice.place !== place) {
       return { refused: { position: slice.position, status: 'slice_not_open' } }
     }
 

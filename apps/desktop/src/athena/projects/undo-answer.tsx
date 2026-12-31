@@ -20,6 +20,7 @@ import { $hpcJobsView } from '../managed/hpc-jobs-view'
 
 import { refusalWords } from './backlog-words'
 import { decidedWords, UNDO_TEXT, undoWords } from './day-words'
+import { jobPlace } from './expedition-job'
 import { jobClock } from './job-clock'
 import { cancelRun, itemNow, refreshWork, undoAnswer, WorkRefusal } from './store'
 import { cancelRefusal } from './words'
@@ -44,7 +45,8 @@ async function undoWithJob(item: WorkItem, undo: WorkUndo, token: string): Promi
     return undoAnswer(item, undo.event_id)
   }
 
-  const refusal = cancelRefusal(await cancelRun(token))
+  const run = item.runs.find(other => other.token === token)
+  const refusal = cancelRefusal(await cancelRun(token), run && jobPlace(run))
 
   if (refusal) {
     // It may have ended: then the dialog says what an undo still does.
@@ -68,7 +70,7 @@ function UndoDialog({ item, onClose, undo }: { item: WorkItem; onClose: () => vo
       busyLabel={job === 'ended' ? undefined : HPC_JOBS.cancelling}
       cancelLabel={UNDO_TEXT.keep}
       confirmLabel={UNDO_TEXT.confirm[job]}
-      description={undoWords(job, run?.job_id ?? null, run ? jobClock(run, view).ran : null)}
+      description={undoWords(job, run?.job_id ?? null, run ? jobClock(run, view).ran : null, run && jobPlace(run))}
       destructive={job !== 'ended'}
       doneLabel={UNDO_TEXT.undone}
       onClose={onClose}

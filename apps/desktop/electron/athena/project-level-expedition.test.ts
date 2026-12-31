@@ -199,7 +199,10 @@ describe.skipIf(!posix)('at "Only suggests"', () => {
     for (const [op, args] of WRITES) {
       const local = op.startsWith('transfer') ? { local_folder: study } : {}
 
-      expect([op, await ask(op, { ...args, ...local })]).toEqual([op, { project: 'Pilot', status: 'project_level' }])
+      // A job is refused as the rest, and put on the project's page (F39 slice 18); without the record of the runs too.
+      const more = op === 'submit' ? { proposed: true } : {}
+
+      expect([op, await ask(op, { ...args, ...local })]).toEqual([op, { project: 'Pilot', status: 'project_level', ...more }])
     }
 
     expect(jobs()).toEqual([])

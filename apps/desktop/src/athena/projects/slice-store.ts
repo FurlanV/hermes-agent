@@ -2,7 +2,7 @@
  * F39 slice 11: the slices of an approved plan, as the user runs them. The plugin decides every state and checks each
  * start; main submits and cancels the jobs. This file asks both, in the order that leaves nothing half done:
  *
- * - `startSlice`: for a slice on the HPC main is asked first for the script it would send. Without a connection, or
+ * - `startSlice`: for a slice on the HPC, or on Expedition (slice 18), main is asked first for the script it would send. Without a connection, or
  *   without the script, nothing is started. Then the plugin starts the slice, which approves the version on the screen
  *   when that was not done. A job is sent by a Submit after that (slice-submit.tsx).
  * - `stopSlice`: main cancels the job first, and only then the plugin hears of the stop.
@@ -10,7 +10,8 @@
 
 import type { ProjectScriptAsk, ProjectScriptResult } from '../../../electron/athena/project-slice-types'
 
-import { askPlan, type Plan, PLAN_RPC, type PlanAnswer, type PlanSlice, type SliceFile, type TestSays } from './plan-store'
+import { jobPlace } from './expedition-job'
+import { askPlan, type Plan, PLAN_RPC, type PlanAnswer, type PlanSlice, type SliceFile, type SlicePlace, type TestSays } from './plan-store'
 import { askPlugin, cancelRun, itemNow, readScript, refreshWork, WorkRefusal } from './store'
 import { cancelRefusal } from './words'
 import type { NoAnswer, WorkItem } from './work-types'
@@ -34,7 +35,7 @@ export type Started =
   /** Files of the plan changed: it was checked again, and nothing started. */
   | { changed: number; status: 'changed' }
   | { how: 'chat' | 'job'; plan: Plan; status: 'started' }
-  | { refusal: ScriptRefusal; status: 'refused' }
+  | { place: SlicePlace; refusal: ScriptRefusal; status: 'refused' }
 
 /** What main is asked about the slice's next job: the script Athena offered, else that of its last run, else the plan's. */
 export const scriptAsk = ({ id, offer, project_id }: WorkItem, slice: PlanSlice): ProjectScriptAsk => {
@@ -59,11 +60,11 @@ const begin = (item: WorkItem, plan: Plan, position: number) =>
 
 /** `ask`: the job the user chose for it, when it is not the slice's own next one. */
 export async function startSlice(item: WorkItem, plan: Plan, slice: PlanSlice, ask = scriptAsk(item, slice)): Promise<Started> {
-  if (slice.place === 'hpc') {
+  if (slice.place !== 'laptop') {
     const script = await readScript(ask)
 
     if (script.status !== 'ok' && script.status !== 'chat') {
-      return { refusal: script, status: 'refused' }
+      return { place: slice.place, refusal: script, status: 'refused' }
     }
   }
 
@@ -104,7 +105,7 @@ export async function stopSlice(item: WorkItem, slice: PlanSlice): Promise<void>
   const token = jobOf(slice)
 
   if (token) {
-    const refusal = cancelRefusal(await cancelRun(token))
+    const refusal = cancelRefusal(await cancelRun(token), jobPlace(slice))
 
     if (refusal) {
       await refreshWork(item.project_id).catch(() => undefined)

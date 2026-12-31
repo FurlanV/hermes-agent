@@ -120,3 +120,18 @@ export function namedResults(hermesHome: string, slice: string): string[] {
     ) ?? []
   )
 }
+
+/** A ticket's title, for a dialog of main's; null when there is no such ticket, or it cannot be read now. */
+export function ticketTitle(hermesHome: string, item: string): null | string {
+  try {
+    return reading(hermesHome, db => {
+      const row = hasTable(db, 'athena_work_items')
+        ? db.prepare('SELECT title FROM athena_work_items WHERE id = ?').get(item)
+        : undefined
+
+      return typeof row?.title === 'string' ? row.title : null
+    })
+  } catch {
+    return null
+  }
+}

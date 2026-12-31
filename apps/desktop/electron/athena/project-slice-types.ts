@@ -4,7 +4,12 @@
 
 import type { HpcSessionProblems } from './hpc-agent-session-types'
 import { hpcJobMemoryText, hpcJobTimeText, hpcJobTotals, type HpcJobValues } from './hpc-job-types'
-import type { ProjectRecordProblem, ProjectRunNotConnected, ProjectRunValues } from './project-run-types'
+import type {
+  ProjectRecordProblem,
+  ProjectRunNoExpedition,
+  ProjectRunNotConnected,
+  ProjectRunValues
+} from './project-run-types'
 
 /** The channels (mirrored in preload-bridge.ts), of rows F39c and F39. */
 export const PROJECT_SLICE_CHANNELS = Object.freeze({
@@ -75,6 +80,7 @@ export interface ProjectScriptAsk {
 export type ProjectScriptState = 'approved' | 'changed' | 'new' | 'ran'
 
 export type ProjectScriptResult =
+  | ProjectRunNoExpedition
   | ProjectRunNotConnected
   | {
       /** The script it takes the place of, when it is still there: the lines that differ are shown. */
@@ -138,6 +144,7 @@ export interface ProjectResultAsk {
 }
 
 export type ProjectResultFile =
+  | ProjectRunNoExpedition
   | ProjectRunNotConnected
   | { status: 'ok'; text: string }
   /** `picture`: a data URL. */

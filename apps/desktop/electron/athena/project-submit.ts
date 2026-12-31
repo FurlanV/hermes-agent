@@ -2,6 +2,8 @@
 // slice to start or a script that Athena offered, each by its id; what these are main looks up here. Nothing of a
 // request but its values, and the SHA-256 of a script the user was shown, goes into a job.
 
+import { randomBytes } from 'node:crypto'
+
 import type { Client } from 'ssh2'
 
 import type { HpcSessionValues } from './hpc-agent-session-types'
@@ -16,6 +18,8 @@ import type { FoundScript, ProjectSlices, ScriptOffer, SliceWork } from './proje
 const MAX_ID_LENGTH = 128
 
 export const TOKEN = /^[0-9a-f]{16}$/
+
+export const newRunToken = (): string => randomBytes(8).toString('hex')
 const SHA256 = /^[0-9a-f]{64}$/
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -53,8 +57,8 @@ export function askOf(input: unknown, others: readonly string[] = []): null | Pr
     : null
 }
 
-/** A window's Submit, or null. */
-export function submitOf(input: unknown): null | ProjectRunSubmit {
+/** A window's Submit, or null. `fields`: the names of a job's values in its place. */
+export function submitOf(input: unknown, fields: readonly string[] = HPC_WIRE_JOB_FIELDS): null | ProjectRunSubmit {
   const asked = askOf(input, ['above', 'scriptSha256', 'values'])
 
   if (!asked || !isRecord(input)) {
@@ -67,7 +71,7 @@ export function submitOf(input: unknown): null | ProjectRunSubmit {
   return (above === undefined || above === true) &&
     (scriptSha256 === undefined || 'scriptSha256' in confirmed) &&
     isRecord(values) &&
-    Object.keys(values).every(name => HPC_WIRE_JOB_FIELDS.includes(name))
+    Object.keys(values).every(name => fields.includes(name))
     ? { ...asked, ...(above === true ? { above: true as const } : {}), ...confirmed, values: values as ProjectRunSubmit['values'] }
     : null
 }

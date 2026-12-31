@@ -157,8 +157,12 @@ export interface ExpeditionSubmitRequest extends ChatShown {
   reason: string
   /** The script the job runs, its path in the project. */
   script: string
-  /** The session's largest job, shown beside the sizes. */
+  /** The session's largest job, shown beside the sizes. A ticket's job has no session: its own size. */
   session: { cpu: number; gpu: number; memory: number }
+  /** The slice of a plan the job is for (F39 slice 18). `minutes`: the longest it may take, as the plan says; 0: it does not. */
+  slice?: { minutes: number; position: number; title: string }
+  /** The user pressed Submit on this ticket (F39 slice 18): no chat asks, and the job runs once, now. */
+  ticket?: string
   values: ExpeditionJobValues
 }
 

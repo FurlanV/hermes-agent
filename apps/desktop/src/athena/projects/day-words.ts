@@ -5,6 +5,7 @@ import { dayWords } from '../folders/overview-text'
 import { timeWords } from '../managed/job-time'
 
 import { named } from './backlog-words'
+import { expeditionSize, jobPlace, type JobPlaceName, PLACE_NAMES, PLACE_SAYS, sizeWords, timeoutWords } from './expedition-job'
 import { asksForWords, limitWords, memoryWords, NEEDS_YOU_TEXT, worstCaseWords } from './words'
 import { type DayReason, endedRun, jobValues, type WorkFix, type WorkItem, type WorkRun, type WorkUndo } from './work-types'
 
@@ -36,7 +37,7 @@ export const DAY_TEXT = {
 } as const
 
 export const UNDO_TEXT = {
-  asked: 'Its job is being cancelled. The question opens again when Slurm says that the job has ended.',
+  asked: 'Its job is being cancelled. The question opens again once the job has ended.',
   cancelledOnly: (why: string) => `The job is cancelled, but your answer could not be undone: ${why}`,
   confirm: { ended: 'Undo', running: 'Undo and cancel the job', waiting: 'Undo and cancel the job' },
   keep: 'Keep my answer',
@@ -134,6 +135,7 @@ const changed = (values: ProjectRunValues, last: ProjectRunValues, name: string)
 export function rerunLabel({ asked_for, previous }: { asked_for: ProjectRunValues; previous: null | WorkRun }): string {
   const values = jobValues(asked_for)
   const last = previous?.asked_for ?? asked_for
+  const size = values ? null : expeditionSize(asked_for)
 
   const now = values
     ? [
@@ -141,7 +143,12 @@ export function rerunLabel({ asked_for, previous }: { asked_for: ProjectRunValue
         changed(asked_for, last, 'time') ? limitWords(values.timeSeconds) : '',
         changed(asked_for, last, 'cpus_per_task') ? `${values.cpusPerTask} CPUs per task` : ''
       ].filter(Boolean)
-    : []
+    : size
+      ? [
+          changed(asked_for, last, 'memory') ? `${size.memory} GB` : '',
+          changed(asked_for, last, 'timeout') ? timeoutWords(size).toLowerCase() : ''
+        ].filter(Boolean)
+      : []
 
   return now.length > 0 ? `Rerun with ${now.join(' and ')}` : 'Run it again'
 }
@@ -153,9 +160,11 @@ export const fixLabel = (item: WorkItem, fix: WorkFix): string =>
 export function rerunWords(item: WorkItem, fixes: readonly WorkFix[]): string {
   return fixes
     .map(fix => {
-      const values = jobValues(fix.values)!
+      const values = jobValues(fix.values)
+      const size = expeditionSize(fix.values)
+      const most = values ? `${asksForWords(values)}, for ${worstCaseWords(values)}` : size ? `${sizeWords(size)}, ${timeoutWords(size).toLowerCase()}` : ''
 
-      return `${fixes.length > 1 ? fixLabel(item, fix) : 'Worst case for the rerun'}: ${asksForWords(values)}, for ${worstCaseWords(values)}.`
+      return `${fixes.length > 1 ? fixLabel(item, fix) : 'Worst case for the rerun'}: ${most}.`
     })
     .join(' ')
 }
@@ -197,31 +206,39 @@ export function decidedWords(item: WorkItem, undo: WorkUndo): string {
 }
 
 /** What an undo does about the job that the answer started. */
-export function undoWords(job: 'ended' | 'running' | 'waiting', id: null | string, ran: null | number): string {
+export function undoWords(
+  job: 'ended' | 'running' | 'waiting',
+  id: null | string,
+  ran: null | number,
+  place: JobPlaceName = 'hpc'
+): string {
   const name = id ? `Job ${id}` : 'The job'
+  const on = place === 'hpc' ? 'the HPC' : PLACE_NAMES[place]
+  const says = PLACE_SAYS[place]
 
   switch (job) {
     case 'ended':
-      return `${name} has ended, so there is nothing to cancel. The question opens again, and what the job made is marked as not used. Its files stay on the HPC, and the time it took is spent.`
+      return `${name} has ended, so there is nothing to cancel. The question opens again, and what the job made is marked as not used. Its files stay on ${on}, and the time it took is spent.`
 
     case 'running':
-      return `${name} ${ran === null ? 'runs now' : `has run for ${timeWords(ran)}`}. Athena cancels it. What it wrote so far stays on the HPC, and the time it took is spent. The question opens again when Slurm says that the job has ended.`
+      return `${name} ${ran === null ? 'runs now' : `has run for ${timeWords(ran)}`}. Athena cancels it. What it wrote so far stays on ${on}, and the time it took is spent. The question opens again when ${says} says that the job has ended.`
 
     case 'waiting':
-      return `${name} waits in the queue and has not started. Athena cancels it. The question opens again when Slurm says that the job has ended.`
+      return `${name} waits in the queue and has not started. Athena cancels it. The question opens again when ${says} says that the job has ended.`
   }
 }
 
 /** "Running on HPC for 2 h. It ends by 22:30 at the latest." What is not known is left out. */
-export function runningWords(ran: null | number, endsBy: null | number, now = new Date()): string {
-  const words = ran === null ? 'Running on HPC.' : `Running on HPC for ${timeWords(ran)}.`
+export function runningWords(ran: null | number, endsBy: null | number, now = new Date(), place: JobPlaceName = 'hpc'): string {
+  const words = `Running on ${PLACE_NAMES[place]}${ran === null ? '' : ` for ${timeWords(ran)}`}.`
 
   return endsBy === null ? words : `${words} It ends by ${untilWords(endsBy, now)} at the latest.`
 }
 
 /** "Queued on HPC with 128 GB." */
 export function queuedWords(run: WorkRun): string {
-  const values = jobValues(run.asked_for)
+  const place = jobPlace(run)
+  const mb = place === 'hpc' ? jobValues(run.asked_for)?.memoryMb : (expeditionSize(run.asked_for)?.memory ?? 0) * 1024
 
-  return values ? `Queued on HPC with ${memoryWords(values.memoryMb)}.` : 'Queued on HPC.'
+  return `Queued on ${PLACE_NAMES[place]}${mb ? ` with ${memoryWords(mb)}` : ''}.`
 }

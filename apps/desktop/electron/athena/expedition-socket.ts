@@ -63,6 +63,7 @@ import type { AthenaClientConfig } from './client-config'
 import type { Expedition } from './expedition'
 import {
   type ExpeditionAgentSessions,
+  expeditionChatOf,
   expeditionSessionGate,
   type ExpeditionSocketCall
 } from './expedition-agent-session'
@@ -80,6 +81,7 @@ import {
 } from './expedition-level'
 import { ExpeditionOverview } from './expedition-overview'
 import { expeditionProjectGate } from './expedition-project-gate'
+import { expeditionProposer } from './expedition-project-runs'
 import { expeditionProjectsOp } from './expedition-projects'
 import { expeditionRunOutputReader } from './expedition-runs'
 import type { ExpeditionSessionNeed } from './expedition-session-types'
@@ -146,6 +148,8 @@ export interface ExpeditionSocketOp extends HpcSocketOp {
   writes?: 'upload' | true
   /** It starts work there: not while the user has paused the chat's Athena project (F39 slice 11). */
   starts?: true
+  /** Where the project's level refuses it, what it asked for is put on the project's page (F39 slice 18). */
+  suggests?: true
   /** What the user is asked before such a write; null when the call will be refused, or changes nothing. */
   question?: ExpeditionQuestion
   /** The agent's tool it serves, as the plugin names it: what a refusal is recorded under. */
@@ -280,7 +284,7 @@ export function expeditionSocketOps(
     // Slice 30: propose a new job and its first run; only the user's Submit in the Athena window creates it. Level
     // `full`, in a project the session lets the agent write.
     ...(options.submits
-      ? { submit: { ...forgetting(options.submits.op()), level: 'full', session: 'write', starts: true, tool: 'expedition_submit', writes: true } }
+      ? { submit: { ...forgetting(options.submits.op()), level: 'full', session: 'write', starts: true, suggests: true, tool: 'expedition_submit', writes: true } }
       : {}),
     // Slice 34: stop one of the user's runs, confirmed on the workbench; a run of a job Athena created goes with no
     // card, any other after the plugin's hook's card, when `cancel_ask` says so. Level `full`; no session, as
@@ -372,6 +376,7 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
   // F39 slice 05: the level of the chat's Athena project, and what main asks the user itself there.
   const rules = projectRules(options)
   const asks = projectAsks(options.athenaDir)
+  const proposed = expeditionProposer(options)
 
   const declared: ExpeditionSocketOps = {
     ...expeditionSocketOps(options.expedition, options.sessions ?? null, {
@@ -415,7 +420,8 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
         asks,
         rules,
         session: inner =>
-          inner.session ? { ...inner, ...expeditionSessionGate(inner, inner.session, options.sessions ?? null) } : inner
+          inner.session ? { ...inner, ...expeditionSessionGate(inner, inner.session, options.sessions ?? null) } : inner,
+        suggest: args => proposed(args, options.sessions?.session(expeditionChatOf(args)) ?? null)
       })
     ])
   )

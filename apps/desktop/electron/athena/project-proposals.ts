@@ -10,6 +10,8 @@
 //       "at": ISO }] }
 //
 //   Only main writes it. The plugin `athena_projects` reads it and makes the tickets.
+//   One for Expedition (F39 slice 18) has `"place": "expedition"`, `"expedition": {projectId, projectName}`, the values
+//   by Expedition's names, and `script` as the path in that project.
 // - **It is not a run.** Nothing of it reaches the cluster, and it is not in the record of the runs. When the user
 //   submits its ticket, project-runs.ts takes the script and the folder from here, as it takes them from the run a ticket
 //   repeats, and checks them as it always does.
@@ -22,7 +24,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import path from 'node:path'
 
 import type { HpcWireJob } from './hpc-jobs'
-import type { ProjectRun } from './project-run-types'
+import type { ProjectRun, ProjectRunOnExpedition, ProjectRunPlace, ProjectRunValues } from './project-run-types'
 
 /** In `$HERMES_HOME/athena`. */
 export const PROJECT_PROPOSALS_FILE = 'project-proposals.json'
@@ -35,9 +37,11 @@ export const PROJECT_PROPOSALS_DAYS = 90
 
 export interface ProjectProposal {
   at: string
+  /** For a job on Expedition only. */
+  expedition?: ProjectRunOnExpedition
   /** The session's working directory on the cluster; null when the chat had no session. */
   folder: null | string
-  place: 'hpc'
+  place: ProjectRunPlace
   project: string
   /** The agent's own words. */
   reason: string
@@ -47,7 +51,7 @@ export interface ProjectProposal {
   /** Hermes's id of the chat; null for a request that named none. */
   session: null | string
   token: string
-  values: HpcWireJob
+  values: HpcWireJob | ProjectRunValues
 }
 
 /** The proposals, the newest first. Empty when there is no file, or none this build can read. */
@@ -76,19 +80,23 @@ export function readProjectProposals(athenaDir: string): ProjectProposal[] {
 /** Write a proposal down. Throws when it cannot be. */
 export function keepProjectProposal(
   athenaDir: string,
-  job: Omit<ProjectProposal, 'at' | 'place' | 'token'>,
+  job: { place?: ProjectRunPlace } & Omit<ProjectProposal, 'at' | 'place' | 'token'>,
   now: number = Date.now()
 ): ProjectProposal {
   const known = readProjectProposals(athenaDir)
 
   const before = known.find(
-    other => other.project === job.project && other.session === job.session && other.script === job.script
+    other =>
+      other.project === job.project &&
+      other.session === job.session &&
+      other.script === job.script &&
+      other.place === (job.place ?? 'hpc')
   )
 
   const proposal: ProjectProposal = {
     ...job,
     at: new Date(now).toISOString(),
-    place: 'hpc',
+    place: job.place ?? 'hpc',
     token: randomBytes(8).toString('hex')
   }
 
@@ -126,7 +134,12 @@ export function projectProposer(options: {
   projectOf: (chat: null | string) => null | string
   /** A proposal was written down. */
   told: () => void
-}): (job: { chat: null | string } & Pick<ProjectProposal, 'folder' | 'reason' | 'script' | 'scriptSha256' | 'values'>) => boolean {
+}): (
+  job: { chat: null | string; place?: ProjectRunPlace } & Pick<
+    ProjectProposal,
+    'expedition' | 'folder' | 'reason' | 'script' | 'scriptSha256' | 'values'
+  >
+) => boolean {
   return ({ chat, ...job }) => {
     const project = options.projectOf(chat)
 
@@ -156,13 +169,14 @@ export function proposedRun(athenaDir: string, token: string): ProjectRun | unde
     proposal && {
       asked: true,
       end: null,
+      ...(proposal.expedition ? { expedition: proposal.expedition } : {}),
       folder: proposal.folder,
       intendedAt: proposal.at,
       item: null,
       jobId: null,
       origin: 'chat',
       output: null,
-      place: 'hpc',
+      place: proposal.place,
       previous: null,
       project: proposal.project,
       script: proposal.script,

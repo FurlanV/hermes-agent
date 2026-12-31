@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button'
 import { requestRoute } from '@/store/recovery-requests'
 
 import { HPC_PAGE_ROUTE } from '../../../electron/athena/hpc-view-types'
+import { openExpeditionSettings } from '../managed/expedition-settings-page'
 import { $hpcConnection, connectToHpc } from '../managed/hpc-connection'
 import { openHpcJobChat } from '../managed/hpc-jobs-section'
 
+import { EXPEDITION_TEXT, jobPlace } from './expedition-job'
 import { $projectRuns, refreshWork } from './store'
 import { UnsettledRun } from './unsettled'
 import { type RefusalWords, submitRefusal, TICKET_TEXT } from './words'
@@ -24,6 +26,10 @@ export function RefusalNote({ chat = null, words: { action, text } }: { chat?: n
       {action === 'connect' ? (
         <Button disabled={connecting} onClick={() => connectToHpc()} size="sm" type="button" variant="outline">
           {connecting ? TICKET_TEXT.connecting : TICKET_TEXT.connect}
+        </Button>
+      ) : action === 'expedition' ? (
+        <Button onClick={() => openExpeditionSettings()} size="sm" type="button" variant="outline">
+          {EXPEDITION_TEXT.settings}
         </Button>
       ) : action === 'hpc' ? (
         <Button onClick={() => requestRoute(HPC_PAGE_ROUTE)} size="sm" type="button" variant="outline">
@@ -78,5 +84,5 @@ export function Refusal({
     )
   }
 
-  return <RefusalNote chat={item.chat} words={submitRefusal(refusal, kept.get(run.token)?.folder ?? null)} />
+  return <RefusalNote chat={item.chat} words={submitRefusal(refusal, kept.get(run.token)?.folder ?? null, jobPlace(run))} />
 }

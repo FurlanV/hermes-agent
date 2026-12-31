@@ -580,6 +580,7 @@ export class ProjectCopies {
 
       if (
         run.state !== 'ended' ||
+        run.place === 'expedition' ||
         !/^(?:\d+ )?COMPLETED$/.test(run.end?.state ?? '') ||
         !run.slice ||
         !run.project ||

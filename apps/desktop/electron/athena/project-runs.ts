@@ -44,9 +44,10 @@
 // - **Cancel and log** are the HPC page's (hpc-view-job.ts), for the job of a run named by its token.
 // - **The channels** (`athena:projects:*`) are row F39's: not registered while it is off, and each call asks the row
 //   again and must come from the main frame of one of the app's own windows. What reaches the cluster needs row F19 too.
+// - **A job on Expedition** (F39 slice 18) is in the same record, with its place, and a ticket has one job at a time in
+//   both. What is asked of one goes to expedition-project-runs.ts; nothing here asks the cluster about it.
 // - With the row off nothing is written. No path, value or title is logged: a job's id and the word of the answer only.
 
-import { randomBytes } from 'node:crypto'
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -54,6 +55,7 @@ import type { BrowserWindow, IpcMain } from 'electron'
 import type { Client } from 'ssh2'
 
 import type { AthenaClientConfig } from './client-config'
+import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
 import { type HpcAgentSessions, hpcWindowChannel } from './hpc-agent-session'
 import { type HpcSessionValues, hpcWriteFolders } from './hpc-agent-session-types'
@@ -91,6 +93,7 @@ import { statusOf } from './hpc-status'
 import { hpcViewJobCancel, type HpcViewJobOptions, hpcViewJobOutput } from './hpc-view-job'
 import { onMainPoliciesChanged } from './main-policy'
 import { policyRefusalMessage } from './policy-seams'
+import { proposedRun } from './project-proposals'
 import { findResults, readResult, type ResultPlaces } from './project-results'
 import { findLostRuns, type LostRunsAsk, runCandidates, type RunFinding } from './project-run-lost'
 import {
@@ -120,7 +123,7 @@ import {
   type ProjectScriptResult
 } from './project-slice-types'
 import type { ProjectSlices } from './project-slices'
-import { askOf, isRecord, type PlannedRun, plannedRun, sentScript, shownScript, submitOf, TOKEN } from './project-submit'
+import { askOf, isRecord, newRunToken, type PlannedRun, plannedRun, sentScript, shownScript, submitOf, TOKEN } from './project-submit'
 
 /** In `$HERMES_HOME/athena`. */
 export const PROJECT_RUNS_FILE = 'project-runs.json'
@@ -186,8 +189,6 @@ async function within(work: Promise<unknown>, ms: number): Promise<void> {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
-
-const newToken = (): string => randomBytes(8).toString('hex')
 
 /** Whether a run is not over: its ticket has no other meanwhile, and it is never dropped. */
 export const projectRunActive = (run: Pick<ProjectRun, 'state'>): boolean =>
@@ -388,7 +389,7 @@ function runOf(job: HpcKeptJob, more: Partial<ProjectRun> = {}): ProjectRun {
     slice: null,
     state: 'submitted',
     submittedAt: job.submittedAt,
-    token: newToken(),
+    token: newRunToken(),
     usage: null,
     values: job.values,
     ...more
@@ -513,13 +514,34 @@ export interface ProjectRunsOptions {
   timings?: Partial<ProjectRunTimings>
 }
 
+/** What runs the jobs of the other place, for what a window asks of one (expedition-project-runs.ts, F39 slice 18). */
+export interface ProjectRunsElsewhere {
+  cancel: (input: unknown) => Promise<ProjectRunCancelResult>
+  logOf: (input: unknown) => Promise<ProjectRunLogResult>
+  resultOf: (input: unknown) => Promise<ProjectResultFile>
+  scriptOf: (input: unknown) => Promise<ProjectScriptResult>
+  /** The app quits: nothing is looked for any more. */
+  stop: () => void
+  submit: (input: unknown) => Promise<ProjectRunSubmitResult>
+}
+
+/** Whether a job is on the HPC: what asks the cluster of a run looks at these only. */
+const onHpc = (run: Pick<ProjectRun, 'place'>): boolean => run.place !== 'expedition'
+
+/** The record in this main, by its folder: Expedition is installed after the HPC, and shares it. */
+const installed = new Map<string, ProjectRuns>()
+
+export const projectRunsOf = (athenaDir: string): null | ProjectRuns => installed.get(athenaDir) ?? null
+
 export class ProjectRuns implements HpcRunRecord {
   private readonly now: () => number
   private readonly timings: ProjectRunTimings
   /** The Submits on a ticket that are being checked: their run is in the record once they are sent. */
-  private readonly sending = new Set<HpcTicketRun>()
+  readonly sending = new Set<HpcTicketRun>()
   /** The runs whose submission is not answered yet: nobody looks for them. */
-  private readonly underWay = new Set<string>()
+  readonly underWay = new Set<string>()
+  /** The jobs on Expedition; null while main has none there. */
+  elsewhere: null | ProjectRunsElsewhere = null
   /** The runs of chats that were found after the chat was told that they may be lost. */
   private readonly foundLater = new Set<string>()
   /** The runs of chats nobody can account for, that the user knows of and went on. */
@@ -543,6 +565,30 @@ export class ProjectRuns implements HpcRunRecord {
     return this.options.on()
   }
 
+  /** The slices of the projects' plans. */
+  get slices(): null | ProjectSlices {
+    return this.options.slices ?? null
+  }
+
+  /** Whether what a window names, a run, a proposal or a slice, is a job on Expedition. */
+  isElsewhere(input: unknown): boolean {
+    const { previous, slice, token } = isRecord(input) ? input : {}
+    const named = token ?? previous
+
+    try {
+      if (typeof named === 'string' && TOKEN.test(named)) {
+        const { athenaDir } = this.options
+        const run = readProjectRuns(athenaDir).find(known => known.token === named) ?? proposedRun(athenaDir, named)
+
+        return run !== undefined && !onHpc(run)
+      }
+
+      return typeof slice === 'string' && this.slices?.of(slice)?.place === 'expedition'
+    } catch {
+      return false
+    }
+  }
+
   /** Nothing is looked for any more: the app quits. */
   stop(): void {
     clearTimeout(this.lookAgain?.timer)
@@ -550,7 +596,9 @@ export class ProjectRuns implements HpcRunRecord {
 
   /** Every run, as the windows are told them: without the chat's id. */
   list(): ProjectRunView[] {
-    return readProjectRuns(this.options.athenaDir).map(({ notify: _notify, saidAt: _saidAt, session: _session, ...run }) => run)
+    return readProjectRuns(this.options.athenaDir).map(({ notify: _notify, saidAt: _saidAt, session: _session, ...run }) =>
+      run.expedition ? { ...run, expedition: { ...run.expedition, before: undefined } } : run
+    )
   }
 
   /**
@@ -568,14 +616,14 @@ export class ProjectRuns implements HpcRunRecord {
 
     this.update(runs => {
       const kept = new Map(jobs.map(job => [job.id, job]))
-      const known = new Set(runs.map(run => run.jobId))
+      const known = new Set(runs.filter(onHpc).map(run => run.jobId))
 
       const missing = jobs
         .filter(job => !known.has(job.id) && Date.parse(job.ended?.at ?? job.submittedAt) >= since)
         .map(job => (job.ended ? endedRun(runOf(job), job, null) : runOf(job)))
 
       const now = runs.map(run => {
-        const job = run.jobId === null ? undefined : kept.get(run.jobId)
+        const job = run.jobId === null || !onHpc(run) ? undefined : kept.get(run.jobId)
 
         return projectRunActive(run) && job?.ended ? endedRun(run, job, null) : run
       })
@@ -589,7 +637,7 @@ export class ProjectRuns implements HpcRunRecord {
     const kept = new Set(jobs.map(job => job.id))
 
     for (const run of readProjectRuns(this.options.athenaDir)) {
-      if (projectRunActive(run) && run.jobId !== null && !kept.has(run.jobId)) {
+      if (onHpc(run) && projectRunActive(run) && run.jobId !== null && !kept.has(run.jobId)) {
         this.keep(run, run.jobId)
       }
     }
@@ -609,7 +657,7 @@ export class ProjectRuns implements HpcRunRecord {
 
   begin(start: HpcRunStart): HpcSubmitResult | { token: string } {
     const { script, session, slice, ticket } = start
-    const token = ticket?.token ?? newToken()
+    const token = ticket?.token ?? newRunToken()
     let refused: HpcSubmitResult | null = null
 
     try {
@@ -664,7 +712,7 @@ export class ProjectRuns implements HpcRunRecord {
   }
 
   /** The run could not be written down on this computer, so it is not sent. */
-  private notRecorded(error: unknown): Extract<HpcSubmitResult, { status: 'not_recorded' }> {
+  notRecorded(error: unknown): Extract<HpcSubmitResult, { status: 'not_recorded' }> {
     return {
       message: messageOf(error),
       ...(error instanceof RecordProblem ? { record: error.record } : {}),
@@ -722,7 +770,7 @@ export class ProjectRuns implements HpcRunRecord {
       return null
     }
 
-    const own = (run: ProjectRun) => run.origin === 'chat' && run.session === session && run.script === script
+    const own = (run: ProjectRun) => onHpc(run) && run.origin === 'chat' && run.session === session && run.script === script
 
     const lost = () =>
       readProjectRuns(this.options.athenaDir).filter(
@@ -759,23 +807,25 @@ export class ProjectRuns implements HpcRunRecord {
   }
 
   unsettled(): string[] {
-    return readProjectRuns(this.options.athenaDir).filter(unsettled).map(run => run.token)
+    return this.unsettledRuns().map(run => run.token)
   }
 
-  /** The jobs of the runs that are not over. */
+  /** The jobs on the HPC of the runs that are not over. */
   activeJobs(): ReadonlySet<string> {
-    const active = this.options.on() ? readProjectRuns(this.options.athenaDir).filter(projectRunActive) : []
+    const active = this.options.on()
+      ? readProjectRuns(this.options.athenaDir).filter(run => onHpc(run) && projectRunActive(run))
+      : []
 
     return new Set(active.map(run => run.jobId).filter(id => id !== null))
   }
 
-  /** The runs that may have a job main does not know of. */
+  /** The runs that may have a job on the HPC main does not know of. */
   unsettledRuns(): ProjectRun[] {
-    return readProjectRuns(this.options.athenaDir).filter(run => run.state === 'intended' || run.state === 'unknown')
+    return readProjectRuns(this.options.athenaDir).filter(run => onHpc(run) && unsettled(run))
   }
 
   /** The run that is in the way of a ticket's: the ticket's own, or one of the job it would repeat. */
-  private ofTicket(
+  ofTicket(
     runs: readonly ProjectRun[],
     { item, previous: token }: Pick<HpcTicketRun, 'item' | 'previous'>
   ): ProjectRun | undefined {
@@ -791,21 +841,22 @@ export class ProjectRuns implements HpcRunRecord {
           // A chat submitted the same script again since the job stopped.
           (run.item === null &&
             run.script === previous?.script &&
+            run.place === previous.place &&
             Date.parse(run.intendedAt) > over))
     )
   }
 
   /** The run that is in the way of a chat's job: a ticket's, of the same script. */
-  private ofScript(runs: readonly ProjectRun[], script: string): ProjectRun | undefined {
-    return runs.find(run => projectRunActive(run) && run.item !== null && run.script === script)
+  ofScript(runs: readonly ProjectRun[], script: string, place: ProjectRun['place'] = 'hpc'): ProjectRun | undefined {
+    return runs.find(run => projectRunActive(run) && run.item !== null && run.script === script && run.place === place)
   }
 
   /** The run of a ticket that is not over, for the job of a chat that works on a slice of it. */
-  private ofItem(runs: readonly ProjectRun[], item: null | string): ProjectRun | undefined {
+  ofItem(runs: readonly ProjectRun[], item: null | string): ProjectRun | undefined {
     return item === null ? undefined : runs.find(run => projectRunActive(run) && run.item === item)
   }
 
-  private busyWith(run: ProjectRun): Extract<HpcSubmitResult, { status: 'already_running' | 'checking' }> {
+  busyWith(run: ProjectRun): Extract<HpcSubmitResult, { status: 'already_running' | 'checking' }> {
     return {
       job_id: run.jobId,
       since: run.submittedAt ?? run.intendedAt,
@@ -837,7 +888,7 @@ export class ProjectRuns implements HpcRunRecord {
     }
 
     const waiting = readProjectRuns(this.options.athenaDir).filter(
-      run => run.slice !== null && run.state === 'ended' && run.results === undefined && !this.lookingAt.has(run.token)
+      run => onHpc(run) && run.slice !== null && run.state === 'ended' && run.results === undefined && !this.lookingAt.has(run.token)
     )
 
     for (const run of waiting) {
@@ -909,7 +960,7 @@ export class ProjectRuns implements HpcRunRecord {
   private lookFor(client: Client, which: (run: ProjectRun) => boolean): Promise<ReadonlyMap<string, RunFinding>> {
     const mine = this.looking.then(async () => {
       const runs = readProjectRuns(this.options.athenaDir).filter(
-        run => (unsettled(run) || this.doubted(run)) && which(run)
+        run => onHpc(run) && (unsettled(run) || this.doubted(run)) && which(run)
       )
 
       if (runs.length === 0) {
@@ -1278,7 +1329,7 @@ export class ProjectRuns implements HpcRunRecord {
 
     return new Set([
       ...readHpcKeptJobs(athenaDir).map(job => job.id),
-      ...readProjectRuns(athenaDir).flatMap(run => [run.jobId ?? [], run.late?.jobId ?? []].flat())
+      ...readProjectRuns(athenaDir).filter(onHpc).flatMap(run => [run.jobId ?? [], run.late?.jobId ?? []].flat())
     ])
   }
 
@@ -1309,7 +1360,7 @@ export class ProjectRuns implements HpcRunRecord {
 
     this.update(runs =>
       runs.map(run => {
-        if (run.jobId === null || !projectRunActive(run)) {
+        if (run.jobId === null || !onHpc(run) || !projectRunActive(run)) {
           return run
         }
 
@@ -1430,7 +1481,7 @@ export class ProjectRuns implements HpcRunRecord {
       previous,
       project,
       slice,
-      token: newToken()
+      token: newRunToken()
     }
 
     this.sending.add(run)
@@ -1684,7 +1735,7 @@ export class ProjectRuns implements HpcRunRecord {
   }
 
   /** Every run of the record, to change it. Throws when it is there and cannot be read whole. */
-  private whole(): ProjectRun[] {
+  whole(): ProjectRun[] {
     const { problem, runs } = loadProjectRuns(this.options.athenaDir)
 
     if (problem) {
@@ -1698,7 +1749,7 @@ export class ProjectRuns implements HpcRunRecord {
    * Change the record: `next` answers the runs to keep. It is written, and the windows are told, only when that changed
    * something. Throws when it cannot be read or written: then it is as it was.
    */
-  private change(next: (runs: ProjectRun[]) => ProjectRun[]): void {
+  change(next: (runs: ProjectRun[]) => ProjectRun[]): void {
     const { athenaDir } = this.options
     const since = this.now() - PROJECT_RUNS_DAYS * 86_400_000
 
@@ -1720,7 +1771,7 @@ export class ProjectRuns implements HpcRunRecord {
    * As `change`, for what is known of a job already. Never throws: that is in `hpc-jobs.json` too, or the cluster says it
    * again. Answers whether the record has it.
    */
-  private update(next: (runs: ProjectRun[]) => ProjectRun[]): boolean {
+  update(next: (runs: ProjectRun[]) => ProjectRun[]): boolean {
     try {
       this.change(next)
 
@@ -1766,17 +1817,38 @@ export function installAthenaProjectRuns(options: InstallProjectRunsOptions): Pr
     }
   })
 
+  installed.set(options.athenaDir, runs)
+
   const guarded = hpcWindowChannel(clientConfig, live, PROJECTS_FEATURE)
 
-  /** A channel that reaches the cluster: with row F19 on too. */
-  const clustered = <T>(channel: string, run: (payload: unknown) => T) =>
-    guarded(channel, payload => {
-      if (!row(HPC_CLUSTER_FEATURE)) {
+  const behind =
+    <T>(feature: string, channel: string, run: (payload: unknown) => T) =>
+    (payload: unknown): T => {
+      if (!row(feature)) {
         throw new Error(policyRefusalMessage('ipc', channel))
       }
 
       return run(payload)
+    }
+
+  /** A channel that reaches the cluster: with row F19 on too. */
+  const clustered = <T>(channel: string, run: (payload: unknown) => T) =>
+    guarded(channel, behind(HPC_CLUSTER_FEATURE, channel, run))
+
+  /** One that reaches the place of the job it names: the cluster, or Expedition, with row F28 on (F39 slice 18). */
+  const placed = <T>(channel: string, here: (payload: unknown) => T, there: (its: ProjectRunsElsewhere, payload: unknown) => T) => {
+    const onCluster = behind(HPC_CLUSTER_FEATURE, channel, here)
+
+    const onExpedition = behind(EXPEDITION_FEATURE, channel, payload => {
+      if (!runs.elsewhere) {
+        throw new Error(policyRefusalMessage('ipc', channel))
+      }
+
+      return there(runs.elsewhere, payload)
     })
+
+    return guarded(channel, payload => (runs.isElsewhere(payload) ? onExpedition(payload) : onCluster(payload)))
+  }
 
   ipcMain.handle(
     PROJECT_RUN_CHANNELS.runs,
@@ -1784,16 +1856,16 @@ export function installAthenaProjectRuns(options: InstallProjectRunsOptions): Pr
   )
   ipcMain.handle(
     PROJECT_RUN_CHANNELS.submit,
-    clustered(PROJECT_RUN_CHANNELS.submit, payload => runs.submit(payload))
+    placed(PROJECT_RUN_CHANNELS.submit, payload => runs.submit(payload), (its, payload) => its.submit(payload))
   )
   // The user's own acts, as on the HPC page: the pause of the agent's access does not stop them.
   ipcMain.handle(
     PROJECT_RUN_CHANNELS.cancel,
-    clustered(PROJECT_RUN_CHANNELS.cancel, payload => runs.cancel(payload))
+    placed(PROJECT_RUN_CHANNELS.cancel, payload => runs.cancel(payload), (its, payload) => its.cancel(payload))
   )
   ipcMain.handle(
     PROJECT_RUN_CHANNELS.log,
-    clustered(PROJECT_RUN_CHANNELS.log, payload => runs.logOf(payload))
+    placed(PROJECT_RUN_CHANNELS.log, payload => runs.logOf(payload), (its, payload) => its.logOf(payload))
   )
 
   // A run nobody can settle but the user: their own act too.
@@ -1806,23 +1878,22 @@ export function installAthenaProjectRuns(options: InstallProjectRunsOptions): Pr
     clustered(PROJECT_RUN_CHANNELS.settle, payload => runs.settle(payload))
   )
 
-  /** A channel of the slices of plans (F39 slice 11): with row F39c on too. */
-  const ofSlices = <T>(channel: string, run: (payload: unknown) => T) =>
-    clustered(channel, payload => {
-      if (!row(PLANS_FEATURE)) {
-        throw new Error(policyRefusalMessage('ipc', channel))
-      }
-
-      return run(payload)
-    })
-
+  // The slices of plans (F39 slice 11): with row F39c on too.
   ipcMain.handle(
     PROJECT_SLICE_CHANNELS.script,
-    ofSlices(PROJECT_SLICE_CHANNELS.script, payload => runs.scriptOf(payload))
+    placed(
+      PROJECT_SLICE_CHANNELS.script,
+      behind(PLANS_FEATURE, PROJECT_SLICE_CHANNELS.script, payload => runs.scriptOf(payload)),
+      (its, payload) => behind(PLANS_FEATURE, PROJECT_SLICE_CHANNELS.script, its.scriptOf)(payload)
+    )
   )
   ipcMain.handle(
     PROJECT_SLICE_CHANNELS.result,
-    ofSlices(PROJECT_SLICE_CHANNELS.result, payload => runs.resultOf(payload))
+    placed(
+      PROJECT_SLICE_CHANNELS.result,
+      behind(PLANS_FEATURE, PROJECT_SLICE_CHANNELS.result, payload => runs.resultOf(payload)),
+      (its, payload) => behind(PLANS_FEATURE, PROJECT_SLICE_CHANNELS.result, its.resultOf)(payload)
+    )
   )
 
   const start = () => {
@@ -1842,6 +1913,11 @@ export function installAthenaProjectRuns(options: InstallProjectRunsOptions): Pr
     close: () => {
       unsubscribe()
       runs.stop()
+      runs.elsewhere?.stop()
+
+      if (installed.get(options.athenaDir) === runs) {
+        installed.delete(options.athenaDir)
+      }
     }
   })
 }

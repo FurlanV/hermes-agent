@@ -8,10 +8,10 @@
 import type { ProjectJob } from '../folders/project-running'
 import type { HpcJobsView } from '../managed/hpc-jobs-view'
 import { JOB_CARD } from '../managed/job-card-words'
-import { hpcJobKey } from '../managed/job-output-seen'
 
 import { named, unblockedWords } from './backlog-words'
 import { DAY_TEXT, queuedWords, runningWords, UNDO_TEXT } from './day-words'
+import { jobKeyOf, jobPlace, ticketJobs } from './expedition-job'
 import { FOREIGN_TEXT } from './foreign-words'
 import { jobClock } from './job-clock'
 import { nowWords } from './plan-words'
@@ -70,7 +70,7 @@ const jobsOfTickets = ({ items, now, view }: DoingContext): Doing[] => {
 
     return [
       run.state === 'running'
-        ? ofTicket(item, true, runningWords(ran, endsBy, new Date(now)))
+        ? ofTicket(item, true, runningWords(ran, endsBy, new Date(now), jobPlace(run)))
         : ofTicket(item, false, queuedWords(run))
     ]
   })
@@ -80,10 +80,10 @@ const jobsOfTickets = ({ items, now, view }: DoingContext): Doing[] => {
 
 /** The jobs that chats started. One that belongs to a ticket is told there. */
 const jobsOfChats = ({ items, jobs }: DoingContext): Doing[] => {
-  const known = new Set(items.flatMap(item => item.runs.flatMap(run => (run.job_id ? [hpcJobKey(run.job_id)] : []))))
+  const known = ticketJobs(items)
 
   return jobs
-    .filter(({ key }) => !known.has(key))
+    .filter(job => !known.has(jobKeyOf(job)))
     .map(job => ({
       id: job.key,
       job,

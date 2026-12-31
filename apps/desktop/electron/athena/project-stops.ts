@@ -31,7 +31,7 @@ export class ProjectStops {
   hpcJob(jobId: string): From {
     const id = jobId.split('_')[0]
     const kept = readHpcKeptJobs(this.options.athenaDir).find(job => job.id === id)
-    const run = readProjectRuns(this.options.athenaDir).find(one => one.jobId === id)
+    const run = readProjectRuns(this.options.athenaDir).find(one => one.jobId === id && one.place !== 'expedition')
 
     return { chat: kept?.session ?? run?.session, script: kept?.script ?? run?.script, ticket: Boolean(run?.project) }
   }
@@ -39,7 +39,11 @@ export class ProjectStops {
   expeditionJob(projectId: string, jobId: string): From {
     const kept = readExpeditionKeptJobs(this.options.athenaDir).find(job => job.id === jobId && job.projectId === projectId)
 
-    return { chat: kept?.chat, script: kept?.script }
+    const run = readProjectRuns(this.options.athenaDir).find(
+      one => one.jobId === jobId && one.expedition?.projectId === projectId
+    )
+
+    return { chat: kept?.chat ?? run?.session, script: kept?.script ?? run?.script, ticket: Boolean(run?.project) }
   }
 
   /** Whether main asks. */

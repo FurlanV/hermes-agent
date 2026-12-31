@@ -18,6 +18,7 @@ import { useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 
+import { $expeditionLevel } from '../managed/expedition-view'
 import { $hpcConnection } from '../managed/hpc-connection'
 
 import { BACKLOG_TAB, pageParams } from './address'
@@ -188,7 +189,9 @@ function FixRow({ item: now, onAnswering, onOpen, row }: TicketRowProps) {
   const item = sent ?? now
   const run = activeRun(item)
   const last = endedRun(item)
-  const fixes = last && !run ? usableFixes(item.fixes) : []
+  // Where the role may only read, the ticket says why nothing is submitted.
+  const reads = useStore($expeditionLevel) === 'read' && last?.place === 'expedition'
+  const fixes = last && !run && !reads ? usableFixes(item.fixes) : []
 
   // Once connected there is nothing left to do about "not connected" but to submit.
   useEffect(() => {

@@ -3,6 +3,8 @@
  * for. Memory, time and CPUs can be changed, with the fields and the rules of the job dialog (hpc-job-dialog.tsx). Main
  * checks the values again and submits; it takes the script and the folder from the job that is repeated, never from here.
  *
+ * A job on Expedition (slice 18) has nothing to change here: its Submit opens main's own dialog, where its size is.
+ *
  * What a job reads and writes is "Not known": it runs with all the rights of the user's account, and nothing says which
  * files it uses.
  */
@@ -21,13 +23,15 @@ import {
   type HpcJobValues
 } from '../../../electron/athena/hpc-job-types'
 import type { ProjectRunValues } from '../../../electron/athena/project-run-types'
+import { $expeditionLevel } from '../managed/expedition-view'
 import { $hpcConnection } from '../managed/hpc-connection'
 import { HpcField } from '../managed/hpc-field'
 import { HPC_JOB_DIALOG, HPC_JOB_PROBLEMS } from '../managed/hpc-job-dialog'
 
+import { EXPEDITION_TEXT, expeditionSize, jobPlace, PLACE_NAMES, sizeWords, timeoutWords } from './expedition-job'
 import { $projectRuns } from './store'
 import { asksForWords, TICKET_TEXT, worstCaseWords } from './words'
-import { jobValues, wireName, type WorkFix, type WorkItem, type WorkRun } from './work-types'
+import { jobValues, type ProposedJob, wireName, type WorkFix, type WorkRun } from './work-types'
 
 /** The values the user may change here. The others are the fix's. */
 const EDITABLE = ['memory', 'time', 'cpusPerTask'] as const satisfies readonly HpcJobField[]
@@ -51,11 +55,54 @@ export function Row({ children, hint, label, mono }: { children: ReactNode; hint
   )
 }
 
-/** The script and the folder of a job that main has no run of: one that Athena proposes (slice 05). */
-type JobPlace = NonNullable<WorkItem['proposal']>
+/** The script and the folder of a job that main has no run of. */
+type JobPlace = ProposedJob
+
+interface RunRowsProps {
+  job?: JobPlace
+  run: WorkRun
+  values: HpcJobValues | null
+}
 
 /** What a job asks for and where it runs. `values` null: a number is not one the cluster takes. */
-export function RunRows({ job, run, values }: { job?: JobPlace; run: WorkRun; values: HpcJobValues | null }) {
+export function RunRows(props: RunRowsProps) {
+  return jobPlace(props.run) === 'expedition' ? <ExpeditionRows job={props.job} run={props.run} /> : <HpcRows {...props} />
+}
+
+/** The same of a job on Expedition (slice 18). `asks`: what it asks for, when it is not what the run did. */
+export function ExpeditionRows({ asks, job, run }: { asks?: ProjectRunValues; job?: JobPlace; run: WorkRun }) {
+  const runs = useStore($projectRuns)
+  const kept = runs.get(run.token) ?? runs.get(run.previous ?? '')
+  const size = expeditionSize(asks ?? run.asked_for)
+  const project = kept?.expedition?.projectName ?? job?.project_name
+
+  return (
+    <dl className="m-0 border-t border-(--ui-stroke-tertiary)">
+      <Row label={TICKET_TEXT.runsOn}>{PLACE_NAMES.expedition}</Row>
+      {project ? <Row label={EXPEDITION_TEXT.project}>{project}</Row> : null}
+      {job || kept ? (
+        <Row label={EXPEDITION_TEXT.script} mono>
+          {(job ?? kept)!.script}
+        </Row>
+      ) : null}
+      {size?.arguments ? (
+        <Row label={EXPEDITION_TEXT.arguments} mono>
+          {size.arguments}
+        </Row>
+      ) : null}
+      <Row label={TICKET_TEXT.asksFor}>{size ? sizeWords(size) : TICKET_TEXT.notKnown}</Row>
+      <Row label={TICKET_TEXT.worst}>{timeoutWords(size)}</Row>
+      <Row hint={EXPEDITION_TEXT.readsHint} label={TICKET_TEXT.reads}>
+        {TICKET_TEXT.notKnown}
+      </Row>
+      <Row hint={EXPEDITION_TEXT.writesHint} label={TICKET_TEXT.writes}>
+        {TICKET_TEXT.notKnown}
+      </Row>
+    </dl>
+  )
+}
+
+function HpcRows({ job, run, values }: RunRowsProps) {
   const { username } = useStore($hpcConnection)
   const runs = useStore($projectRuns)
   // A run has the script and the folder of the one it repeats.
@@ -139,26 +186,13 @@ export function Choices({
   )
 }
 
-/** The fixes whose values the job dialog's rules know. */
-export const usableFixes = (fixes: readonly WorkFix[]): readonly WorkFix[] => fixes.filter(fix => jobValues(fix.values))
+/** The fixes whose values the rules of the job's place know. */
+export const usableFixes = (fixes: readonly WorkFix[]): readonly WorkFix[] =>
+  fixes.filter(({ values }) => jobValues(values) !== null || expeditionSize(values) !== null)
 
 const textsOf = (fix: WorkFix): Record<HpcJobField, string> => hpcJobTexts(jobValues(fix.values)!)
 
-export function NextRunForm({
-  about,
-  children,
-  fixes,
-  job,
-  legend = TICKET_TEXT.ways(fixes.length),
-  onChange,
-  onChoose,
-  onSubmit,
-  refusal,
-  refused,
-  run,
-  submitLabel = TICKET_TEXT.submit,
-  then
-}: {
+interface NextRunFormProps {
   /** What stands under the choices about the chosen one, such as its script (slice 11). */
   about?: (chosen: string) => ReactNode
   /** Beside Submit. */
@@ -181,7 +215,27 @@ export function NextRunForm({
   submitLabel?: string
   /** What happens after it. */
   then: string
-}) {
+}
+
+export function NextRunForm(props: NextRunFormProps) {
+  return jobPlace(props.run) === 'expedition' ? <ExpeditionRunForm {...props} /> : <HpcRunForm {...props} />
+}
+
+function HpcRunForm({
+  about,
+  children,
+  fixes,
+  job,
+  legend = TICKET_TEXT.ways(fixes.length),
+  onChange,
+  onChoose,
+  onSubmit,
+  refusal,
+  refused,
+  run,
+  submitLabel = TICKET_TEXT.submit,
+  then
+}: NextRunFormProps) {
   const [chosen, setChosen] = useState(fixes[0]!.id)
   const fix = fixes.find(({ id }) => id === chosen) ?? fixes[0]!
   const [values, setValues] = useState(() => textsOf(fix))
@@ -276,6 +330,78 @@ export function NextRunForm({
         {children}
       </div>
       <p className="text-label text-(--ui-text-tertiary)">{then}</p>
+    </form>
+  )
+}
+
+/** The Submit of a job on Expedition. Its values are the fix's: the user sees and changes them in main's dialog. */
+function ExpeditionRunForm({
+  about,
+  children,
+  fixes,
+  job,
+  legend = TICKET_TEXT.ways(fixes.length),
+  onChange,
+  onChoose,
+  onSubmit,
+  refusal,
+  run,
+  submitLabel = EXPEDITION_TEXT.submit,
+  then
+}: NextRunFormProps) {
+  const [chosen, setChosen] = useState(fixes[0]!.id)
+  const [busy, setBusy] = useState(false)
+  const [back, setBack] = useState(0)
+  const submitButton = useRef<HTMLButtonElement>(null)
+  const why = useId()
+  const fix = fixes.find(({ id }) => id === chosen) ?? fixes[0]!
+  const reads = useStore($expeditionLevel) === 'read'
+
+  // It lost the focus to the dialog, and then was busy.
+  useEffect(() => {
+    if (back > 0) {
+      submitButton.current?.focus()
+    }
+  }, [back])
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+
+    if (!busy && !reads) {
+      setBusy(true)
+      await onSubmit(fix.values, fix.id)
+      setBusy(false)
+      setBack(count => count + 1)
+    }
+  }
+
+  return (
+    <form className="grid min-w-0 gap-4" noValidate onSubmit={event => void submit(event)}>
+      {legend === null ? null : (
+        <Choices
+          choices={fixes}
+          chosen={fix.id}
+          disabled={busy}
+          legend={legend}
+          onChoose={id => {
+            setChosen(id)
+            onChange?.()
+            onChoose?.(id)
+          }}
+        />
+      )}
+      {about?.(fix.id)}
+      <ExpeditionRows asks={fix.values} job={job} run={run} />
+      {refusal}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button aria-describedby={why} disabled={busy || reads} ref={submitButton} type="submit">
+          {busy ? TICKET_TEXT.submitting : submitLabel}
+        </Button>
+        {children}
+      </div>
+      <p className={cn('text-label', reads ? 'text-(--ui-text-secondary)' : 'text-(--ui-text-tertiary)')} id={why}>
+        {reads ? EXPEDITION_TEXT.readOnly : `${EXPEDITION_TEXT.confirm} ${then}`}
+      </p>
     </form>
   )
 }

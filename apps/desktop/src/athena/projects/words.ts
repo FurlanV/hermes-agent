@@ -11,6 +11,7 @@ import type {
 import { type JobLook, slurmJobLook, slurmJobWord } from '../managed/job-state-mark'
 import { clockWords, slurmSeconds, timeWords } from '../managed/job-time'
 
+import { endWord, EXPEDITION_TEXT, expeditionProblem, jobPlace, type JobPlaceName, PLACE_NAMES } from './expedition-job'
 import { overWords, scriptWords } from './slice-words'
 import { activeRun, isBeingCancelled, isUnsettledRun, type NoAnswer, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
@@ -178,8 +179,10 @@ export function ticketState(item: WorkItem): { look: JobLook | null; text: strin
   // Blocked is no status: the plugin works it out from what the ticket waits for.
   const text = item.group === 'blocked' ? 'Blocked' : statusName(item.status)
 
-  const onHpc =
-    run?.state === 'running' ? `${text}, running on HPC` : run?.state === 'submitted' ? `${text}, queued on HPC` : text
+  const place = run ? PLACE_NAMES[jobPlace(run)] : ''
+
+  const withJob =
+    run?.state === 'running' ? `${text}, running on ${place}` : run?.state === 'submitted' ? `${text}, queued on ${place}` : text
 
   if (isUnsettledRun(run)) {
     return { look: 'waiting', text: unsettledWords(run) }
@@ -201,16 +204,16 @@ export function ticketState(item: WorkItem): { look: JobLook | null; text: strin
       return { look: 'waiting', text }
 
     case 'working':
-      return { look: 'running', text: onHpc }
+      return { look: 'running', text: withJob }
 
     default:
       // In To do with a job the user let run (slice 14).
-      return { look: null, text: onHpc }
+      return { look: null, text: withJob }
   }
 }
 
 /** What the user can do about a refusal, beside changing the numbers. */
-export type RefusalAction = 'chat' | 'connect' | 'hpc'
+export type RefusalAction = 'chat' | 'connect' | 'expedition' | 'hpc'
 
 export interface RefusalWords {
   action?: RefusalAction
@@ -258,8 +261,62 @@ const CHECK_FIRST: RefusalWords = {
 
 const withoutStop = (text: string): string => text.trim().replace(/[.\s]+$/, '')
 
-/** Why main did not submit, and what to do about it. `folder`: where the job runs, when it is known. */
-export function submitRefusal(refusal: SubmitRefusal, folder: null | string = null): RefusalWords {
+const NOT_SENT = 'Nothing was submitted.'
+
+/** What main said of a job on Expedition, where it is not what it says of one on the HPC; else null. */
+function expeditionRefusal(refusal: SubmitRefusal): null | RefusalWords {
+  switch (refusal.status) {
+    case 'checking':
+
+    case 'no_answer':
+
+    case 'submit_unknown':
+      return {
+        text: 'Expedition did not say whether it took the job. Athena looks for it, and this ticket says what it found. Do not submit it again before that.'
+      }
+
+    case 'expedition':
+      return expeditionProblem(refusal.failure, NOT_SENT)
+
+    case 'expedition_level':
+      return { text: EXPEDITION_TEXT.readOnly }
+
+    case 'invalid':
+      return { text: `Expedition does not take these values. ${NOT_SENT}` }
+
+    case 'not_confirmed':
+      return {
+        text:
+          refusal.why === 'no_window' || refusal.why === 'too_many_dialogs'
+            ? `Athena could not show you the job. ${NOT_SENT} Close the other questions, then try again.`
+            : `You did not press Submit in the dialog. ${NOT_SENT}`
+      }
+
+    case 'paused':
+      return {
+        action: 'expedition',
+        text: `You paused Athena’s access to Expedition. ${NOT_SENT} Resume it in Settings, then submit again.`
+      }
+
+    case 'slice_script':
+      return { text: scriptWords(refusal, 'expedition') }
+
+    default:
+      return null
+  }
+}
+
+/**
+ * Why main did not submit, and what to do about it. `folder`: where the job runs, when it is known. `place`: where it was
+ * to run.
+ */
+export function submitRefusal(refusal: SubmitRefusal, folder: null | string = null, place: JobPlaceName = 'hpc'): RefusalWords {
+  const own = place === 'expedition' ? expeditionRefusal(refusal) : null
+
+  if (own) {
+    return own
+  }
+
   switch (refusal.status) {
     case 'already_running':
       return {
@@ -399,11 +456,29 @@ const CANCEL_REFUSALS = {
   unknown_run: 'Athena no longer has the record of this job. Cancel it on the HPC page.'
 } as const
 
+const EXPEDITION_CANCEL_REFUSALS = {
+  bad_request: CANCEL_REFUSALS.bad_request,
+  no_answer: 'Athena did not get an answer. Look at the Expedition page to see whether the job was cancelled.',
+  not_found: 'This job has nothing to cancel on Expedition.',
+  other_user: 'This job is another user’s. Athena cancels only your own jobs.',
+  unknown_run: 'Athena no longer has the record of this job. Cancel it on the Expedition page.'
+} as const
+
 /** Why main did not cancel the job; null when it did. */
-export function cancelRefusal(refusal: NoAnswer | ProjectRunCancelResult): null | string {
+export function cancelRefusal(refusal: NoAnswer | ProjectRunCancelResult, place: JobPlaceName = 'hpc'): null | string {
+  if (place === 'expedition' && Object.hasOwn(EXPEDITION_CANCEL_REFUSALS, refusal.status)) {
+    return EXPEDITION_CANCEL_REFUSALS[refusal.status as keyof typeof EXPEDITION_CANCEL_REFUSALS]
+  }
+
   switch (refusal.status) {
     case 'already_ended':
-      return `The job has already ended${refusal.state ? ` (${slurmJobWord(refusal.state)})` : ''}.`
+      return `The job has already ended${refusal.state ? ` (${endWord(refusal.state)})` : ''}.`
+
+    case 'expedition':
+      return expeditionProblem(refusal.failure, 'The job was not cancelled.').text
+
+    case 'expedition_level':
+      return EXPEDITION_TEXT.readOnly
 
     case 'failed':
       return refusal.message ? `Slurm did not cancel the job: ${refusal.message}` : CANCEL_REFUSALS.bad_request

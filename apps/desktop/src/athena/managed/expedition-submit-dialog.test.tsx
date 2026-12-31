@@ -205,6 +205,41 @@ describe('the Expedition job dialog', () => {
     expect(main.answers).toEqual([])
   })
 
+  test('a ticket’s job names the ticket and its slice, runs once, and says when it may take longer than the plan', async () => {
+    const plan = () => screen.getByTestId('athena-expedition-submit-plan').textContent
+
+    const main = fakeMain([
+      { ...request('r1', { timeout: 30 }), alwaysAsk: true, reason: '', slice: { minutes: 30, position: 2, title: 'Every site' }, ticket: 'Count the visits' }
+    ])
+
+    open(main)
+
+    const dialog = await shown()
+
+    expect(dialog.textContent).toContain('You started it from its ticket.')
+    expect(screen.getByTestId('athena-expedition-submit-ticket').textContent).toBe('Count the visits')
+    expect(screen.getByTestId('athena-expedition-submit-slice').textContent).toBe('2. Every site')
+
+    // No chat asks, so there is no session, no reason, no schedule and nothing to be asked less often.
+    for (const part of ['reason', 'session', 'dont-ask']) {
+      expect(screen.queryByTestId(`athena-expedition-submit-${part}`)).toBeNull()
+    }
+
+    expect(field('schedule')).toBeNull()
+    expect(plan()).toBe('The plan gives this slice at most 30 minutes.')
+
+    for (const timeout of ['45', '']) {
+      choose('timeout', timeout)
+      expect(plan()).toContain('lets this job run longer')
+    }
+
+    choose('timeout', '20')
+    expect(plan()).toBe('The plan gives this slice at most 30 minutes.')
+    submit()
+    await gone()
+    expect(main.submitted).toMatchObject([{ runs_after: null, schedule: null, timeout: 20 }])
+  })
+
   test('Submit sends the values as the user left them, with "Do not ask again" when ticked', async () => {
     const main = fakeMain([request('r1')])
 

@@ -82,6 +82,8 @@ import { expeditionEnvironmentNames, expeditionJobReader } from './expedition-jo
 import { type ExpeditionKeptJob, keepExpeditionJob, readExpeditionKeptJobs } from './expedition-kept-jobs'
 import { expeditionRefusalRecorder, type ExpeditionRefusedId } from './expedition-level'
 import { expeditionJobUser, expeditionKeyUser } from './expedition-owner'
+import { type ExpeditionRunTimings, installExpeditionRuns } from './expedition-project-runs'
+import { expeditionRunName } from './expedition-run-name'
 import { expeditionRunsFolder, expeditionRunWrapper, expeditionWrapperPath } from './expedition-runs'
 import { readExpeditionSessionOptions } from './expedition-session-options'
 import type { ExpeditionRuntime } from './expedition-session-types'
@@ -114,6 +116,7 @@ import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
 import { projectAnswer } from './project-rule-types'
 import { projectRules, type ProjectRules } from './project-rules'
+import type { ProjectRecordProblem } from './project-run-types'
 
 export interface ExpeditionSubmitTimings {
   /** How long the operation waits for the user's answer before it closes the dialog. */
@@ -355,8 +358,75 @@ export type ExpeditionSubmitResult =
   | { problems: Record<string, string>; status: 'invalid' }
   /** The level of the chat's Athena project went down while the dialog was open (F39 slice 05): nothing was done. */
   | { project: string; status: 'project_level' | 'project_paused' }
+  | ExpeditionRunRefusal
   | { status: 'closed' | 'declined' | 'no_window' | 'session_required' | 'timed_out' | 'too_many_dialogs' }
   | { status: ExpeditionCallFailure }
+
+/**
+ * What the record of the projects' runs says in the way of a job, or of what became of it (F39 slice 18). Nothing was
+ * created, but for `submit_unknown`: the workbench did not answer, and main asks it until it knows.
+ */
+export type ExpeditionRunRefusal =
+  /** A run of the same work is not over; `checking`: nobody knows yet whether it was submitted. */
+  | { job_id: null | string; since: string; status: 'already_running' | 'checking' }
+  /** The run could not be written down on this computer (project-runs.ts). */
+  | { message: string; record?: ProjectRecordProblem; status: 'not_recorded' }
+  | { project: string; status: 'project_paused' }
+  /** The chat works on a slice that is not started, is over, or runs in another place. */
+  | { position: number; status: 'slice_not_open' }
+  /** The chat works on a slice, whose job is a new one that runs once. */
+  | { status: 'slice_new_job' }
+  | { status: 'submit_unknown' }
+  /** What the slice's files are now could not be read, so what the job makes could not be told from them. */
+  | { status: ExpeditionCallFailure }
+
+/** A job that is about to be created. */
+export interface ExpeditionRunStart {
+  asked: boolean
+  chat: null | string
+  projectId: string
+  projectName: string
+  script: string
+  /** The ticket it is for, when the user submits it there. */
+  ticket?: {
+    before?: Record<string, string>
+    item: string
+    previous: null | string
+    project: string
+    scriptSha256: string
+    slice: null | string
+  }
+  values: ExpeditionJobValues
+}
+
+/**
+ * The record of the projects' runs, as a job is created with it (expedition-project-runs.ts): it is written down before
+ * the workbench is asked, and what the workbench did not answer is looked for, never sent again.
+ */
+export interface ExpeditionRunRecord {
+  /** Write the run down. Null: row F39 is off, and nothing is kept. */
+  begin: (start: ExpeditionRunStart) => Promise<{ token: string } | ExpeditionRunRefusal | null>
+  /** The job is there. False: that could not be written down, so its run is not started now. */
+  created: (token: string, jobId: string) => boolean
+  /** The workbench gave no answer to the creation: what became of it. */
+  lost: (token: string, failure: ExpeditionCallFailure) => Promise<'not_submitted' | 'unknown' | { jobId: string }>
+  notSubmitted: (token: string) => void
+  on: () => boolean
+  /** The submission is answered: from here on the record looks after the run. */
+  over: (token: string) => void
+  /** A job the chat asked for before, of which it never heard what became; asked of the workbench first. */
+  repeated: (chat: null | string, projectId: string, script: string) => Promise<ExpeditionRunRefusal | null>
+  /** Start the job's one run. */
+  start: (token: string) => Promise<'unknown' | { failure: ExpeditionCallFailure } | { runId: string }>
+  /** What a chat's plan says of a job it asks for. */
+  work: (
+    chat: null | string
+  ) => { refused: ExpeditionRunRefusal } | { slice: NonNullable<ExpeditionSubmitRequest['slice']> } | null
+}
+
+/** Whether a call that failed so may have been carried out. */
+export const expeditionMayHave = (failure: ExpeditionCallFailure): boolean =>
+  failure === 'unreachable' || failure === 'workbench_error'
 
 type Settled = { closed: 'closed' | 'declined' } | { dontAskAgain: boolean; values: ExpeditionJobValues }
 
@@ -382,6 +452,13 @@ interface Proposal {
   script: string
 }
 
+/** A job the user approved, and what it was proposed with. */
+export interface ExpeditionNewJob extends Pick<ExpeditionRunStart, 'chat' | 'projectId' | 'projectName' | 'script' | 'ticket'> {
+  jobs?: readonly ExpeditionJobChoice[]
+  proposed: ExpeditionJobValues
+  runtimes: readonly ExpeditionRuntime[]
+}
+
 export interface ExpeditionSubmitsOptions {
   /** `$HERMES_HOME/athena`: where the ids of Athena's jobs are kept. */
   athenaDir: string
@@ -396,6 +473,8 @@ export interface ExpeditionSubmitsOptions {
   onChange?: (requests: ExpeditionSubmitRequest[]) => void
   /** Slice 32: a refusal of the rules, recorded as a policy decision (another user's job). */
   onRefused?: (tool: 'expedition_submit', refusal: { code: string; subject: string }) => void
+  /** The record of the projects' runs (F39 slice 18). Default: none, and a job is created with nothing written down. */
+  record?: ExpeditionRunRecord
   /** The projects' rules (F39 slice 05). Default: none, and every chat is as one in no project. */
   rules?: Pick<ProjectRules, 'any' | 'forChat' | 'pausedIn' | 'shown'>
   timings?: Partial<ExpeditionSubmitTimings>
@@ -503,7 +582,7 @@ export class ExpeditionSubmits {
   /** The requests waiting for the user, as the windows are told them. */
   requests(): ExpeditionSubmitRequest[] {
     return [...this.open.values()].map(
-      ({ alwaysAsk, chat: _, chatProject, chatShown, id, job, kind, options, projectId, projectName, reason, script, session, values }) => ({
+      ({ alwaysAsk, chat: _, chatProject, chatShown, id, job, kind, options, projectId, projectName, reason, script, session, slice, ticket, values }) => ({
         id,
         ...(alwaysAsk ? { alwaysAsk } : {}),
         ...(chatShown ? { chat: chatShown } : {}),
@@ -516,6 +595,8 @@ export class ExpeditionSubmits {
         reason,
         script,
         session,
+        ...(slice ? { slice } : {}),
+        ...(ticket === undefined ? {} : { ticket }),
         values
       })
     )
@@ -559,6 +640,11 @@ export class ExpeditionSubmits {
       return { ok: false, problems: checked.problems }
     }
 
+    // F39 slice 18: the job of a ticket, or of a plan's slice, runs once. Its dialog offers no schedule.
+    if ((request.ticket !== undefined || request.slice !== undefined) && expeditionJobRepeats(checked.values)) {
+      return { ok: false, problems: { schedule: 'invalid' } }
+    }
+
     const scrubber = this.options.expedition.scrubber()
 
     // The key typed into a field would go to the workbench in the job: refused as it is in a proposal.
@@ -586,6 +672,49 @@ export class ExpeditionSubmits {
     this.close(request, { dontAskAgain, values: checked.values })
 
     return { ok: true }
+  }
+
+  /**
+   * Show the job of a ticket, which the user submits there (F39 slice 18), and wait for their Submit in the dialog: it
+   * always opens, and what they leave in it is what counts.
+   */
+  async confirm(
+    shown: { ticket: string } & Omit<ExpeditionSubmitRequest, 'alwaysAsk' | 'id'>
+  ): Promise<{ status: 'closed' | 'declined' | 'no_window' | 'timed_out' | 'too_many_dialogs' } | { values: ExpeditionJobValues }> {
+    const request = this.ask(null, { ...shown, alwaysAsk: true })
+
+    if ('status' in request) {
+      return request as { status: 'no_window' | 'too_many_dialogs' }
+    }
+
+    return (await this.wait(request, new AbortController().signal)) as { status: 'closed' } | { values: ExpeditionJobValues }
+  }
+
+  /**
+   * What the agent asked for, as a job to propose where its project lets Athena start none (F39 slice 18): the script and
+   * the values as it gave them, which main checks when the user submits it. Null for a change, a new run of a job, and
+   * for what is no proposal.
+   */
+  suggested(args: Record<string, unknown>): null | { reason: string; script: string; values: Record<string, null | number | string> } {
+    let proposal: ExpeditionSubmitResult | Proposal
+
+    try {
+      proposal = this.readArgs(args)
+    } catch {
+      return null
+    }
+
+    if ('status' in proposal || proposal.jobId !== null || !emptyValue(proposal.given.schedule) || !emptyValue(proposal.given.runs_after)) {
+      return null
+    }
+
+    const checked = expeditionFilePath(proposal.script)
+    const usable = 'path' in checked && checked.path !== '' && !insideAthenaFolder(checked.path)
+    const clean = this.options.expedition.scrubber().text(JSON.stringify(proposal)) === JSON.stringify(proposal)
+
+    return usable && clean && this.reasonProblem(proposal.reason) === null
+      ? { reason: proposal.reason, script: checked.path, values: proposal.given }
+      : null
   }
 
   /** The key was removed, or row F28 went off: the open dialogs close, and "Do not ask again" is forgotten. */
@@ -1344,7 +1473,22 @@ export class ExpeditionSubmits {
     if ('failure' in run || !ID(runId)) {
       this.log(`[athena] expedition job: ${job.id}'s new run did not start`)
 
-      return { ...common, failure: 'failure' in run ? run.failure : 'workbench_error', status: 'run_not_started' }
+      // F39 slice 18: it may have started all the same, and nobody runs it twice.
+      const failure = 'failure' in run ? run.failure : 'workbench_error'
+      const since = this.options.record?.on() && expeditionMayHave(failure) ? await this.runSince(projectId, job) : null
+
+      if (since === null) {
+        return { ...common, failure, status: 'run_not_started' }
+      }
+
+      return since === 'unknown'
+        ? { status: 'submit_unknown' }
+        : {
+            ...common,
+            changed: EXPEDITION_RUN_FIELDS.filter(field => values[field] !== proposed[field]),
+            run_id: since,
+            status: 'run_started'
+          }
     }
 
     this.log(`[athena] expedition job: started run ${runId} of ${job.id}${asked ? '' : ' with no dialog'}`)
@@ -1355,6 +1499,14 @@ export class ExpeditionSubmits {
       run_id: runId,
       status: 'run_started'
     }
+  }
+
+  /** The run of a job that is newer than the last one main saw; `unknown` when there is none to see. */
+  private async runSince(projectId: string, job: ExpeditionSubmitJob): Promise<string> {
+    const read = await expeditionJobReader(this.options.expedition).runsOf(projectId, job.id, 1)
+    const newest = 'failure' in read ? undefined : read.runs[0]?.id
+
+    return newest === undefined || newest === job.lastRun?.id ? 'unknown' : newest
   }
 
   private async propose(args: Record<string, unknown>, call: ExpeditionSocketCall): Promise<ExpeditionSubmitResult> {
@@ -1371,6 +1523,17 @@ export class ExpeditionSubmits {
 
     if (!session) {
       return { status: 'session_required' }
+    }
+
+    // F39 slice 18: a chat that works on a slice of a plan submits the job of that slice, and no other.
+    const work = proposal.changes ? null : (this.options.record?.work(proposal.chat) ?? null)
+
+    if (work && 'refused' in work) {
+      return work.refused
+    }
+
+    if (work && (proposal.jobId !== null || !emptyValue(proposal.given.schedule) || !emptyValue(proposal.given.runs_after))) {
+      return { status: 'slice_new_job' }
     }
 
     // Slice 33: a change to a job of the project; slice 32: a new run of one.
@@ -1394,6 +1557,12 @@ export class ExpeditionSubmits {
       return script.status === 'invalid' && reason
         ? { problems: { ...script.problems, reason }, status: 'invalid' }
         : script
+    }
+
+    const earlier = await this.options.record?.repeated(proposal.chat, projectId, script.path)
+
+    if (earlier) {
+      return earlier
     }
 
     const connection = this.options.expedition.state().connection
@@ -1431,6 +1600,7 @@ export class ExpeditionSubmits {
       chat: proposal.chat,
       jobs: options.jobs,
       projectId,
+      projectName: session.projectName,
       proposed: values.values,
       runtimes: options.runtimes,
       script: script.path
@@ -1453,6 +1623,7 @@ export class ExpeditionSubmits {
       reason: proposal.reason,
       script: script.path,
       session: { cpu: session.values.cpu, gpu: session.values.gpu, memory: session.values.memory },
+      slice: work && 'slice' in work ? work.slice : undefined,
       values: values.values
     })
 
@@ -1500,6 +1671,11 @@ export class ExpeditionSubmits {
 
   /** While the dialog was open the chat came to another Athena project, or its project's level went down or was paused. */
   private changedMeanwhile(request: Open): null | { project: string; status: 'project_level' | 'project_paused' } | { status: 'session_required' } {
+    // A ticket's job is no chat's: who asked for it looks at its project again.
+    if (request.ticket !== undefined) {
+      return null
+    }
+
     const rule = this.options.rules?.forChat(request.chat) ?? null
 
     if (rule?.moved || (rule?.project?.id ?? null) !== request.project) {
@@ -1527,17 +1703,34 @@ export class ExpeditionSubmits {
    * work: nobody can call it off half way. `asked`: whether the user approved it in a dialog, or "Do not ask again"
    * covered it.
    */
-  private async create(
-    job: {
-      chat: null | string
-      jobs?: readonly ExpeditionJobChoice[]
-      projectId: string
-      proposed: ExpeditionJobValues
-      runtimes: readonly ExpeditionRuntime[]
-      script: string
-    },
+  async create(job: ExpeditionNewJob, values: ExpeditionJobValues, asked: boolean): Promise<ExpeditionSubmitResult> {
+    const { record } = this.options
+    const { chat, projectId, projectName, script, ticket } = job
+    // F39 slice 18: written down before anything of it reaches the workbench.
+    const begun = (await record?.begin({ asked, chat, projectId, projectName, script, ticket, values })) ?? null
+
+    if (!begun || !record) {
+      return this.createAs(job, values, asked, null)
+    }
+
+    if ('status' in begun) {
+      this.log(`[athena] expedition job: not created: ${begun.status}`)
+
+      return begun
+    }
+
+    try {
+      return await this.createAs(job, values, asked, { record, token: begun.token })
+    } finally {
+      record.over(begun.token)
+    }
+  }
+
+  private async createAs(
+    job: ExpeditionNewJob,
     values: ExpeditionJobValues,
-    asked: boolean
+    asked: boolean,
+    run: null | { record: ExpeditionRunRecord; token: string }
   ): Promise<ExpeditionSubmitResult> {
     // Slice 46: on a runtime the wrapper serves, main writes it into `.athena/runs/` and makes it the job's script,
     // so the run's output is kept in a file beside it (expedition-runs.ts). Main's own write: the agent's file tool
@@ -1559,6 +1752,7 @@ export class ExpeditionSubmits {
       })
 
       if ('failure' in written) {
+        run?.record.notSubmitted(run.token)
         this.log(`[athena] expedition job: the run wrapper was not written (${written.failure}); nothing created`)
 
         return { status: written.failure }
@@ -1568,20 +1762,33 @@ export class ExpeditionSubmits {
     }
 
     const created = await expeditionOpCall(this.options.expedition, 'createJob', {
-      body: expeditionJobRequestBody(output.output === 'kept' ? output.wrapper : job.script, values),
+      body: expeditionJobRequestBody(
+        output.output === 'kept' ? output.wrapper : job.script,
+        run ? { ...values, name: expeditionRunName(values.name, run.token) } : values
+      ),
       params: { project_id: job.projectId }
     })
 
-    if ('failure' in created) {
-      this.log(`[athena] expedition job: the workbench did not create it (${created.failure})`)
-
-      return { status: created.failure }
-    }
-
-    const id = isRecord(created.body) ? text(created.body.id) : null
+    let id = 'failure' in created || !isRecord(created.body) ? null : text(created.body.id)
 
     if (!ID(id)) {
-      return { status: 'workbench_error' }
+      const failure = 'failure' in created ? created.failure : 'workbench_error'
+      const became = !run ? null : expeditionMayHave(failure) ? await run.record.lost(run.token, failure) : 'not_submitted'
+
+      if (became === 'unknown') {
+        this.log('[athena] expedition job: the workbench did not answer; whether it created the job is not known')
+
+        return { status: 'submit_unknown' }
+      }
+
+      if (became === null || became === 'not_submitted') {
+        run?.record.notSubmitted(run.token)
+        this.log(`[athena] expedition job: the workbench did not create it (${failure})`)
+
+        return { status: failure }
+      }
+
+      id = became.jobId
     }
 
     try {
@@ -1611,22 +1818,40 @@ export class ExpeditionSubmits {
       ...output
     }
 
-    const run = await expeditionOpCall(this.options.expedition, 'createJobRun', {
-      body: {},
-      params: { job_id: id, project_id: job.projectId }
-    })
+    if (run && !run.record.created(run.token, id)) {
+      // The job is there and does not run: the record starts it when it can be written (expedition-project-runs.ts).
+      return { status: 'submit_unknown' }
+    }
 
-    const runId = 'failure' in run || !isRecord(run.body) ? null : text(run.body.id)
+    const started = await (run ? run.record.start(run.token) : this.startFirst(job.projectId, id))
 
-    if ('failure' in run || !ID(runId)) {
+    if (started === 'unknown') {
+      return { status: 'submit_unknown' }
+    }
+
+    if ('failure' in started) {
       this.log(`[athena] expedition job: created ${id}; its run did not start`)
 
-      return { ...common, failure: 'failure' in run ? run.failure : 'workbench_error', status: 'run_not_started' }
+      return { ...common, failure: started.failure, status: 'run_not_started' }
     }
+
+    const { runId } = started
 
     this.log(`[athena] expedition job: created ${id} and started run ${runId}${asked ? '' : ' with no dialog'}`)
 
     return { ...common, changed, run_id: runId, status: 'submitted' }
+  }
+
+  /** Start the first run of a new job. */
+  private async startFirst(projectId: string, id: string): Promise<{ failure: ExpeditionCallFailure } | { runId: string }> {
+    const run = await expeditionOpCall(this.options.expedition, 'createJobRun', {
+      body: {},
+      params: { job_id: id, project_id: projectId }
+    })
+
+    const runId = 'failure' in run || !isRecord(run.body) ? null : text(run.body.id)
+
+    return ID(runId) ? { runId } : { failure: 'failure' in run ? run.failure : 'workbench_error' }
   }
 
   /** Open a request for the user. */
@@ -1645,12 +1870,13 @@ export class ExpeditionSubmits {
       settle = resolve
     })
 
-    const rule = this.options.rules?.forChat(chat) ?? null
-    const named = this.options.rules?.shown(chat)
+    const rules = shown.ticket === undefined ? this.options.rules : undefined
+    const rule = rules?.forChat(chat) ?? null
+    const named = rules?.shown(chat)
 
     const request: Open = {
       ...shown,
-      ...(this.options.rules?.any() ? { alwaysAsk: true as const } : {}),
+      ...(rules?.any() ? { alwaysAsk: true as const } : {}),
       chat,
       chatProject: named?.chatProject,
       chatShown: named?.chat,
@@ -1681,11 +1907,16 @@ export interface InstallExpeditionSubmitsOptions {
   attention?: () => void
   /** The running client-config source: its snapshot says whether row F28 is on. */
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>
-  expedition: Pick<Expedition, 'call' | 'onPause' | 'onRemoved' | 'paused' | 'scrubber' | 'state'>
+  expedition: Pick<
+    Expedition,
+    'call' | 'download' | 'downloadTo' | 'onPause' | 'onRemoved' | 'onSaved' | 'paused' | 'scrubber' | 'state'
+  >
   ipcMain: Pick<IpcMain, 'handle'>
   /** Tests only: the window channels' levels (default `EXPEDITION_CHANNEL_LEVELS`). */
   levels?: ExpeditionChannelLevels['levels']
   log: (line: string) => void
+  /** Tests only: the pace of the record's looks (F39 slice 18). */
+  runTimings?: Partial<ExpeditionRunTimings>
   timings?: Partial<ExpeditionSubmitTimings>
 }
 
@@ -1693,7 +1924,10 @@ export function installAthenaExpeditionSubmits(options: InstallExpeditionSubmits
   const live = () => options.allWindows().filter(win => !win.isDestroyed() && !win.webContents.isDestroyed())
   const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
-  const submits = new ExpeditionSubmits({
+  // F39 slice 18: a job is in the record of the projects' runs before it is on the workbench.
+  const runs = installExpeditionRuns({ ...options, submits: () => submits, timings: options.runTimings })
+
+  const submits: ExpeditionSubmits = new ExpeditionSubmits({
     athenaDir: options.athenaDir,
     attention: options.attention,
     expedition: options.expedition,
@@ -1701,6 +1935,7 @@ export function installAthenaExpeditionSubmits(options: InstallExpeditionSubmits
     log: options.log,
     // Slice 32: another user's job is refused, and the refusal recorded with surface `expedition`.
     onRefused: (tool, refusal) => recordRefusal(tool, refusal),
+    record: runs ?? undefined,
     rules: projectRules(options),
     onChange: requests => {
       for (const win of live()) {

@@ -2,6 +2,7 @@
 // runtime imports, so the renderer and the sandboxed preload can use these. What main does with them is in
 // project-runs.ts.
 
+import type { ExpeditionCallFailure } from './expedition-call'
 import type { HpcSessionProblems } from './hpc-agent-session-types'
 import type { ProjectRunFile, ProjectScriptRefusal, SliceMost, SliceOver } from './project-slice-types'
 
@@ -39,7 +40,13 @@ export type ProjectRunValues = Record<string, null | number | string>
  */
 export type ProjectRunState = 'ended' | 'intended' | 'not_submitted' | 'running' | 'submitted' | 'unknown'
 
-/** How a run ended, in Slurm's words. */
+/** Where a run's job is. */
+export type ProjectRunPlace = 'expedition' | 'hpc'
+
+/**
+ * How a run ended, in Slurm's words. A job on Expedition ends in the same ones where they fit, and else as `NO_RUNTIME`,
+ * `QUOTA`, `SKIPPED` or `NOT_STARTED` (it was created, and its run never began).
+ */
 export interface ProjectRunEnd {
   /** When main saw it. */
   at: string
@@ -47,6 +54,8 @@ export interface ProjectRunEnd {
   endedAt?: string
   /** `0:0`; empty when the accounting did not say. */
   exitCode: string
+  /** The workbench's own words of why a run failed. For the user's eyes: they are given to no model. */
+  reason?: string
   /** `COMPLETED`, `OUT_OF_MEMORY`, `TIMEOUT`…; for an array, the count of its tasks by state. Empty: not known. */
   state: string
 }
@@ -67,12 +76,26 @@ export interface ProjectRunLate {
   jobId: string
 }
 
+/** What main keeps of a run on Expedition beside its job's id. */
+export interface ProjectRunOnExpedition {
+  /** What the files its slice names were before it, by their names (expedition-run-files.ts). Not sent to the windows. */
+  before?: Record<string, string>
+  /** The workbench's project the job is in. */
+  projectId: string
+  projectName: string
+  /** When main asked for the job's run, written down before it asked: it asks once. Absent: it did not ask yet. */
+  runAskedAt?: string
+  runId?: string
+}
+
 /** One job Athena submitted, from a chat or from a ticket, as `project-runs.json` keeps it. */
 export interface ProjectRun {
   /** Whether the user was asked: false when "Do not ask again" covered a chat's job. */
   asked: boolean
   end: null | ProjectRunEnd
-  /** The folder on the cluster the job ran in; null when it is not known (a job of an older Athena). */
+  /** For a job on Expedition only. */
+  expedition?: ProjectRunOnExpedition
+  /** The folder on the cluster the job ran in; null when it is not known (a job of an older Athena), or is none. */
   folder: null | string
   intendedAt: string
   /** The ticket; null for a chat's job, unless the chat works on a slice of one. */
@@ -85,7 +108,7 @@ export interface ProjectRun {
   origin: 'chat' | 'ticket'
   /** The job's log on the cluster; null when Slurm did not name it. */
   output: null | string
-  place: 'hpc'
+  place: ProjectRunPlace
   /** The token of the run this one repeats. */
   previous: null | string
   /**
@@ -100,6 +123,7 @@ export interface ProjectRun {
    * Absent: they were not looked for yet, or it is no slice's.
    */
   results?: ProjectRunFile[]
+  /** Its full path on the HPC, or its path in the workbench's project. */
   script: string
   /** The script's SHA-256 as it was read just before `sbatch`; null when it is not known. */
   scriptSha256: null | string
@@ -154,11 +178,26 @@ export interface ProjectRunNotConnected {
   status: 'not_connected'
 }
 
+/** The workbench did not do it, and nothing was done. `failure`: why, as for the agent's tools (expedition-call.ts). */
+export interface ProjectRunNoExpedition {
+  failure: ExpeditionCallFailure
+  status: 'expedition'
+}
+
+/** The role's level for Expedition is `read` (expedition-level.ts). */
+export interface ProjectRunExpeditionLevel {
+  status: 'expedition_level'
+}
+
 /** Why the record of the runs is not written: it is no record (`damaged`), or one of a newer Athena (`newer`). */
 export type ProjectRecordProblem = 'damaged' | 'newer'
 
 export type ProjectRunSubmitResult =
+  | ProjectRunExpeditionLevel
+  | ProjectRunNoExpedition
   | ProjectRunNotConnected
+  /** A job on Expedition: the user did not press Submit in Athena's dialog, or it could not be shown. */
+  | { status: 'not_confirmed'; why: 'closed' | 'declined' | 'no_window' | 'timed_out' | 'too_many_dialogs' }
   | ProjectScriptRefusal
   /** The values are more than the slice's worst case, by these. Nothing was sent: the user says whether they want it. */
   | { most: SliceMost; over: SliceOver[]; status: 'over_plan' }
@@ -223,6 +262,8 @@ export type ProjectRunSubmitResult =
     }
 
 export type ProjectRunCancelResult =
+  | ProjectRunExpeditionLevel
+  | ProjectRunNoExpedition
   | ProjectRunNotConnected
   | { state: string; status: 'already_ended' }
   /** `message`: Slurm's words when it refused. */
@@ -230,6 +271,7 @@ export type ProjectRunCancelResult =
   | { status: 'bad_request' | 'cancelled' | 'not_found' | 'other_user' | 'slurm_unavailable' | 'unknown_run' }
 
 export type ProjectRunLogResult =
+  | ProjectRunNoExpedition
   | ProjectRunNotConnected
   /** The file's end; `truncated`: the file is longer than that. */
   | { status: 'ok'; text: string; truncated: boolean }
@@ -241,6 +283,8 @@ export type ProjectRunLogResult =
         | 'file_missing'
         | 'no_output_file'
         | 'not_found'
+        /** A job on Expedition with a runtime whose output Athena cannot keep (expedition-runs.ts). */
+        | 'not_kept'
         | 'not_text'
         | 'other_user'
         | 'slurm_unavailable'

@@ -2,6 +2,7 @@
 
 import { mostTexts, type SliceMost, type SliceOver } from '../../../electron/athena/project-slice-types'
 
+import { expeditionProblem, type JobPlaceName } from './expedition-job'
 import type { Plan, PlanSlice, SliceFile } from './plan-store'
 import { nextSlice, type ScriptRefusal, sliceAtHand, waitsForSubmit } from './slice-store'
 import { memoryWords, plural, type RefusalWords, submitRefusal } from './words'
@@ -33,12 +34,14 @@ export const SLICE_TEXT = {
   file: (name: string) => `What is in ${name}`,
   filesNone: 'The plan names no file for this slice. Look at what it made yourself.',
   filesNotLooked: 'Athena has not looked for its files on the HPC yet. They show here once the HPC is connected.',
+  filesNotLookedExpedition: 'Athena has not looked for its files on Expedition yet. They show here once Expedition is connected.',
   gone: 'Not there',
   inChat: 'Athena works on it in a chat.',
   jobOf: (position: number) => `The job of slice ${position}`,
   judgeOff:
     'Athena goes on by itself only after a test that it can check: that a file is there, or how many lines it has. All other results wait for you, and so does the last slice. The project’s level still decides about each job.',
   loading: 'Reading the script on the HPC…',
+  loadingExpedition: 'Reading the script on Expedition…',
   made: 'What it made',
   more: 'And more.',
   newScript: 'Athena wrote this script. Read it before you submit it.',
@@ -57,7 +60,7 @@ export const SLICE_TEXT = {
   starting: 'Starting…',
   stop: 'Stop',
   stopConfirm: 'Stop and cancel the job',
-  stopJob: 'Its job is cancelled. What it wrote so far stays on the HPC. The slices before it stay done.',
+  stopJob: 'Its job is cancelled. What it wrote so far stays where it is. The slices before it stay done.',
   stopKeep: 'Let it go on',
   stopped: 'Stopped',
   stops: 'Stop for my check after each slice',
@@ -206,8 +209,14 @@ const SCRIPT = {
   unread: (script: string) => `Athena cannot read the script ${script} as text, or may not go where it is.`
 } as const
 
-export const scriptWords = ({ problem, script }: { problem: keyof typeof SCRIPT; script: string }): string =>
-  `${SCRIPT[problem](script)} Nothing was started.`
+const EXPEDITION_SCRIPT: Partial<typeof SCRIPT> = {
+  gone: script => `The script ${script} is not in its project on Expedition any more. Change the plan, or ask Athena in a chat to write it there again.`
+}
+
+export const scriptWords = (
+  { problem, script }: { problem: keyof typeof SCRIPT; script: string },
+  place: JobPlaceName = 'hpc'
+): string => `${((place === 'expedition' && EXPEDITION_SCRIPT[problem]) || SCRIPT[problem])(script)} Nothing was started.`
 
 const OFFLINE: RefusalWords = {
   action: 'connect',
@@ -219,10 +228,13 @@ const NO_FOLDER: RefusalWords = {
 }
 
 /** Why a slice was not started: main was asked before anything changed. */
-export function startRefusal(refusal: ScriptRefusal): RefusalWords {
+export function startRefusal(refusal: ScriptRefusal, place: JobPlaceName = 'hpc'): RefusalWords {
   switch (refusal.status) {
+    case 'expedition':
+      return expeditionProblem(refusal.failure, 'Nothing was started.')
+
     case 'slice_script':
-      return { text: scriptWords(refusal) }
+      return { text: scriptWords(refusal, place) }
 
     case 'not_connected':
       return refusal.reason === 'host_key_mismatch' || refusal.reason === 'host_key_unknown'
@@ -237,10 +249,15 @@ export function startRefusal(refusal: ScriptRefusal): RefusalWords {
       return NO_FOLDER
 
     case 'paused':
-      return {
-        action: 'hpc',
-        text: 'You paused Athena’s access to the HPC, so nothing was started. Resume it on the HPC page, then start again.'
-      }
+      return place === 'expedition'
+        ? {
+            action: 'expedition',
+            text: 'You paused Athena’s access to Expedition, so nothing was started. Resume it in Settings, then start again.'
+          }
+        : {
+            action: 'hpc',
+            text: 'You paused Athena’s access to the HPC, so nothing was started. Resume it on the HPC page, then start again.'
+          }
 
     case 'project_paused':
       return { text: 'You paused this project, so nothing was started.' }

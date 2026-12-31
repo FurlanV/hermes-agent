@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 
 import { PLAN_WRITE, planParams } from './address'
 import { refusalWords } from './backlog-words'
+import { jobPlace } from './expedition-job'
 import { $planningOn } from './gate'
 import { usePause } from './pause'
 import { SentBefore, usePlanModel } from './plan-sent'
@@ -20,7 +21,7 @@ import { startPlan, stopPlan } from './plan-store'
 import { nowWords, PLAN_TEXT, planLine, SENT_TEXT } from './plan-words'
 import { RefusalNote } from './refusal'
 import { openSliceChat } from './slice-chats'
-import { type ScriptRefusal, startApproved } from './slice-store'
+import { startApproved, type Started } from './slice-store'
 import { asksOfPlan, SLICE_TEXT, sliceName, startRefusal } from './slice-words'
 import type { WorkItem } from './work-types'
 
@@ -140,7 +141,7 @@ function StartPlan({ item }: { item: WorkItem }) {
   const paused = usePause(item.project_id)
   const open = useOpenPlan()
   const { busy, failure, run } = useAct()
-  const [refusal, setRefusal] = useState<null | ScriptRefusal>(null)
+  const [refusal, setRefusal] = useState<Extract<Started, { status: 'refused' }> | null>(null)
   const next = item.plan?.slices.find(({ status }) => status !== 'passed')
 
   const start = () =>
@@ -150,7 +151,7 @@ function StartPlan({ item }: { item: WorkItem }) {
       const started = await startApproved(item)
 
       if (started?.status === 'refused') {
-        setRefusal(started.refusal)
+        setRefusal(started)
 
         return
       }
@@ -176,7 +177,7 @@ function StartPlan({ item }: { item: WorkItem }) {
       {failure ? <Failure>{failure}</Failure> : null}
       {refusal ? (
         <div className="basis-full">
-          <RefusalNote words={startRefusal(refusal)} />
+          <RefusalNote words={startRefusal(refusal.refusal, jobPlace(refusal))} />
         </div>
       ) : null}
     </>

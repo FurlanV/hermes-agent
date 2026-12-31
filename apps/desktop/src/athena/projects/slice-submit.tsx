@@ -1,7 +1,8 @@
 /**
  * The Submit of a slice's job, and of a script that Athena changed for a job that stopped (F39 slice 11).
  *
- * - `useShownScript(ask)`: what main would send, read on the HPC. It is asked again once the HPC is connected.
+ * - `useShownScript(ask)`: what main would send, read on the HPC or on Expedition (slice 18). It is asked again once that
+ *   is connected.
  * - `SliceSubmit`: the form under the plan. The user sees the script and the numbers, and presses Submit: that is the
  *   approval of both. Main compares the script with the one that was shown (`scriptSha256`) and the numbers with the
  *   slice's worst case. More than that is told first, and sent only by another press.
@@ -15,9 +16,12 @@ import { Button } from '@/components/ui/button'
 
 import type { ProjectRunSubmit, ProjectRunValues } from '../../../electron/athena/project-run-types'
 import type { ProjectScriptAsk } from '../../../electron/athena/project-slice-types'
+import { $expedition } from '../managed/expedition'
+import { expeditionItemState } from '../managed/expedition-status-item'
 import { $hpcConnection } from '../managed/hpc-connection'
 
 import { refusalWords } from './backlog-words'
+import { EXPEDITION_TEXT, jobPlace, type JobPlaceName, mostOnExpedition } from './expedition-job'
 import { NextRunForm, usableFixes } from './next-run'
 import type { Plan, PlanSlice } from './plan-store'
 import { Refusal, RefusalNote } from './refusal'
@@ -40,10 +44,13 @@ export interface ScriptLook {
 /** `ask` null: nothing is asked. */
 export function useShownScript(ask: null | ProjectScriptAsk): ScriptLook {
   const { state } = useStore($hpcConnection)
+  const workbench = useStore($expedition)
   const [look, setLook] = useState<Pick<ScriptLook, 'refusal' | 'shown'> & { of: string }>({ of: '', refusal: null, shown: null })
   const [asked, setAsked] = useState(0)
   const key = ask === null ? '' : JSON.stringify(ask)
   const connected = state === 'connected'
+  // A key that was saved, or refused, since: the script may be read now.
+  const keyed = workbench ? expeditionItemState(workbench) === 'connected' : false
 
   useEffect(() => {
     if (!key) {
@@ -65,28 +72,28 @@ export function useShownScript(ask: null | ProjectScriptAsk): ScriptLook {
     return () => {
       there = false
     }
-  }, [asked, connected, key])
+  }, [asked, connected, key, keyed])
 
   // What was read for another choice is not this one's.
   return { again: () => setAsked(count => count + 1), ...(look.of === key ? look : { refusal: null, shown: null }) }
 }
 
 /** The script, or why there is none, in the form of a Submit. */
-export function ScriptPart({ look: { again, refusal, shown } }: { look: ScriptLook }) {
+export function ScriptPart({ look: { again, refusal, shown }, place = 'hpc' }: { look: ScriptLook; place?: JobPlaceName }) {
   if (shown) {
     return <ScriptShown shown={shown} />
   }
 
   return refusal ? (
     <div className="grid justify-items-start gap-2">
-      <RefusalNote words={startRefusal(refusal)} />
+      <RefusalNote words={startRefusal(refusal, place)} />
       <Button onClick={again} size="sm" type="button" variant="outline">
         {SLICE_TEXT.tryAgain}
       </Button>
     </div>
   ) : (
     <p className="text-body text-(--ui-text-secondary)" role="status">
-      {SLICE_TEXT.loading}
+      {place === 'expedition' ? SLICE_TEXT.loadingExpedition : SLICE_TEXT.loading}
     </p>
   )
 }
@@ -110,12 +117,14 @@ export const afterRefusal = (refusal: null | SubmitRefusal): Partial<ProjectRunS
       ? { above: true }
       : {}
 
-export const submitLabel = (refusal: null | SubmitRefusal): string =>
+export const submitLabel = (refusal: null | SubmitRefusal, place: JobPlaceName = 'hpc'): string =>
   refusal?.status === 'script_changed'
     ? TICKET_TEXT.submitChanged
     : refusal?.status === 'over_plan'
       ? SLICE_TEXT.above
-      : TICKET_TEXT.submit
+      : place === 'expedition'
+        ? EXPEDITION_TEXT.submit
+        : TICKET_TEXT.submit
 
 /** Its own next job, where there is nothing to choose. */
 const OWN = 'own'
@@ -126,7 +135,7 @@ const asRun = (values: ProjectRunValues, token: null | string, slice: PlanSlice)
   end_state: null,
   ended_at: null,
   job_id: null,
-  place: 'hpc',
+  place: slice.place,
   previous: null,
   slice_id: slice.id,
   state: 'not_submitted',
@@ -157,6 +166,7 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
   const [sent, setSent] = useState<null | string>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const { state } = useStore($hpcConnection)
+  const place = jobPlace(slice)
   const own = scriptAsk(item, slice)
 
   const ask: ProjectScriptAsk =
@@ -192,7 +202,7 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
       return true
     }
 
-    setFailure(started.status === 'changed' ? changedWords(started.changed) : startRefusal(started.refusal).text)
+    setFailure(started.status === 'changed' ? changedWords(started.changed) : startRefusal(started.refusal, place).text)
 
     return false
   }
@@ -226,6 +236,7 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
   const fixes = ways.length > 0 ? ways : shown ? [{ id: OWN, text: '', title: '', values: shown.values }] : []
   const values = fixes[0]?.values ?? {}
   const run = asRun(values, slice.work?.run?.token ?? null, slice)
+  const most = shown?.most ? (place === 'expedition' ? mostOnExpedition(shown.most) : mostWords(shown.most)) : null
   const asked = { ...itemNow(item), chat: slice.work?.chat?.session_id ?? null }
 
   return (
@@ -241,7 +252,7 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
         <p className="text-body font-medium text-(--status-success)" role="status">{`Submitted, as job ${sent}.`}</p>
       ) : fixes.length === 0 ? (
         <>
-          <ScriptPart look={look} />
+          <ScriptPart look={look} place={place} />
           {children}
         </>
       ) : (
@@ -249,8 +260,8 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
           about={id =>
             id === OWN || id === OFFER ? (
               <>
-                <ScriptPart look={look} />
-                {shown?.most ? <p className="text-label text-(--ui-text-tertiary)">{mostWords(shown.most)}</p> : null}
+                <ScriptPart look={look} place={place} />
+                {most ? <p className="text-label text-(--ui-text-tertiary)">{most}</p> : null}
               </>
             ) : null
           }
@@ -270,17 +281,20 @@ export function SliceSubmit({ children, item, plan, slice }: { children?: ReactN
           }
           refused={refusal?.status === 'invalid' ? refusal.problems : null}
           run={run}
-          submitLabel={submitLabel(refusal)}
+          submitLabel={submitLabel(refusal, place)}
           then={SLICE_TEXT.submitThen}
         >
-          <Button
-            onClick={() => void editSliceScript(itemNow(item), slice)}
-            title={SLICE_TEXT.editScriptHint}
-            type="button"
-            variant="outline"
-          >
-            {SLICE_TEXT.editScript}
-          </Button>
+          {/* Its changed script would be a new file on the HPC: one on Expedition is changed there, in a chat. */}
+          {place === 'hpc' ? (
+            <Button
+              onClick={() => void editSliceScript(itemNow(item), slice)}
+              title={SLICE_TEXT.editScriptHint}
+              type="button"
+              variant="outline"
+            >
+              {SLICE_TEXT.editScript}
+            </Button>
+          ) : null}
           {children}
         </NextRunForm>
       )}

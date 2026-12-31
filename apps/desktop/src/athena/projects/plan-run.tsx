@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
+import { EXPEDITION_TEXT, jobPlace } from './expedition-job'
 import { $planningOn } from './gate'
 import { usePause } from './pause'
 import { Failure, useAct } from './plan-part'
@@ -87,7 +88,7 @@ export function useStart(item: WorkItem): {
     failure: failure ? (
       <Failure>{failure}</Failure>
     ) : answer?.status === 'refused' ? (
-      <RefusalNote words={startRefusal(answer.refusal)} />
+      <RefusalNote words={startRefusal(answer.refusal, jobPlace(answer))} />
     ) : answer?.status === 'changed' ? (
       <Failure>{changedWords(answer.changed)}</Failure>
     ) : null,
@@ -245,7 +246,9 @@ function AtWork({ item, slice }: { item: WorkItem; slice: PlanSlice }) {
 
   const words = job
     ? job.state === 'intended'
-      ? TICKET_TEXT.checkingWhy
+      ? slice.place === 'expedition'
+        ? EXPEDITION_TEXT.checking
+        : TICKET_TEXT.checkingWhy
       : job.state === 'unknown'
         ? TICKET_TEXT.unknownWhy
         : `${job.state === 'running' ? TICKET_TEXT.runningNow : TICKET_TEXT.queued}${job.job_id ? ` It is job ${job.job_id}.` : ''}`
@@ -264,7 +267,7 @@ function AtWork({ item, slice }: { item: WorkItem; slice: PlanSlice }) {
             {SLICE_TEXT.openChat}
           </Button>
         ) : null}
-        {!job && slice.place !== 'hpc' && slice.status === 'running' ? (
+        {!job && slice.place === 'laptop' && slice.status === 'running' ? (
           <Button
             disabled={busy}
             onClick={() => void run(async () => void (await sliceReady(item, slice)))}

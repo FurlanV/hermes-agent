@@ -30,10 +30,10 @@ const PICTURE_BYTES = 2 * 1024 * 1024
 const isPicture = (name: string): boolean => /\.(jpe?g|png)$/i.test(name)
 const isSmall = ({ name, size }: SliceFile): boolean => size !== null && size <= (isPicture(name) ? PICTURE_BYTES : SHOWN_BYTES)
 
-/** A file on the HPC, read when it is shown. */
+/** A file on the HPC or on Expedition, read when it is shown. */
 function useContent(file: SliceFile, token: null | string): { failed: boolean; file: SliceFile } {
   const { name, place, size } = file
-  const reads = place === 'hpc' && token !== null && isSmall(file)
+  const reads = place !== 'laptop' && token !== null && isSmall(file)
   const [read, setRead] = useState<Partial<SliceFile> | { failed: true } | null>(null)
 
   useEffect(() => {
@@ -169,7 +169,7 @@ function Made({ project, result, slice }: { project: string; result: SliceResult
         </ul>
       ) : (
         <p className="text-body text-(--ui-text-secondary)">
-          {result.looked || slice.work?.names.length === 0 ? SLICE_TEXT.filesNone : SLICE_TEXT.filesNotLooked}
+          {result.looked || slice.work?.names.length === 0 ? SLICE_TEXT.filesNone : slice.place === 'expedition' ? SLICE_TEXT.filesNotLookedExpedition : SLICE_TEXT.filesNotLooked}
         </p>
       )}
     </div>

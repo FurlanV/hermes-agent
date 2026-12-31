@@ -179,7 +179,7 @@ export function fakeSlices(activeGateway: unknown, items: WorkItem[], plans: Rec
       }, {
         fixes: [],
         offer: null,
-        runs: fake.items.find(({ id }) => id === request.item)!.runs.map(run => (run.token === NEW_TOKEN ? { ...run, slice_id: slice.id } : run)),
+        runs: fake.items.find(({ id }) => id === request.item)!.runs.map(run => (run.token === NEW_TOKEN ? { ...run, place: slice.place, slice_id: slice.id } : run)),
         undo: null
       })
     }
@@ -281,7 +281,7 @@ export function fakeSlices(activeGateway: unknown, items: WorkItem[], plans: Rec
       const { item, slice } = ofSlice(params)
 
       return set(item.id, slice.id, {
-        status: slice.place === 'hpc' ? slice.status : 'running',
+        status: slice.place === 'laptop' ? 'running' : slice.status,
         work: { ...slice.work!, chat: { name: null, session_id: params.session_id as string } }
       })
     }

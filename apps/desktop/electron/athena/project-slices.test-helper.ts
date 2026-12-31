@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { PROJECTS_DB } from './project-chats'
 
 const TABLES = `
-  CREATE TABLE IF NOT EXISTS athena_work_items (id TEXT PRIMARY KEY, project_id TEXT);
+  CREATE TABLE IF NOT EXISTS athena_work_items (id TEXT PRIMARY KEY, project_id TEXT, title TEXT);
   CREATE TABLE IF NOT EXISTS athena_work_locations (id TEXT PRIMARY KEY, project_id TEXT, place TEXT, path TEXT, is_main INTEGER, state TEXT);
   CREATE TABLE IF NOT EXISTS athena_work_plans (id TEXT PRIMARY KEY, item_id TEXT, status TEXT);
   CREATE TABLE IF NOT EXISTS athena_work_plan_sources (plan_id TEXT, location_id TEXT, path TEXT, method TEXT, fingerprint TEXT);
@@ -23,6 +23,8 @@ type Value = null | number | string
 export interface PlannedSlice {
   /** The files it said it would show. */
   names?: string[]
+  /** Where it runs. Default: the HPC. */
+  place?: 'expedition' | 'hpc' | 'laptop'
   /** The place of its script and its path there, with its SHA-256 as the user approved it. */
   script?: { file: string; location: string; sha256: null | string }
   title?: string
@@ -36,7 +38,7 @@ export interface Plans {
   link: (slice: string, chat: null | string) => void
   /** A script that waits for the user on the ticket. */
   offer: (id: string, script: string, more?: { item?: string; previous?: string; slice?: string }) => void
-  place: (id: string, place: 'hpc' | 'laptop', folder: string) => void
+  place: (id: string, place: 'expedition' | 'hpc' | 'laptop', folder: string) => void
   /** What the plugin does to a slice. */
   set: (slice: string, status: string) => void
   /** Slices `s_1`, `s_2`… of an approved plan, all of which wait. */
@@ -65,7 +67,7 @@ export function plans(athenaDir: string, project: string, item: string): Plans {
 
   let started = 0
 
-  put('items', { id: item, project_id: project })
+  put('items', { id: item, project_id: project, title: 'Compare the two sites' })
 
   return {
     approve: status => put('plans', { id: 'n_1', item_id: item, status }),
@@ -78,13 +80,13 @@ export function plans(athenaDir: string, project: string, item: string): Plans {
     slices: (...all) => {
       put('plans', { id: 'n_1', item_id: item, status: 'approved' })
 
-      for (const [at, { names = [], script, title = `Slice ${at + 1}`, worst = [60, 2, 2048, 0] }] of all.entries()) {
+      for (const [at, { names = [], place = 'hpc', script, title = `Slice ${at + 1}`, worst = [60, 2, 2048, 0] }] of all.entries()) {
         const id = `s_${at + 1}`
 
         put('slices', {
           id,
           location_id: script?.location ?? null,
-          place: 'hpc',
+          place,
           plan_id: 'n_1',
           position: at + 1,
           script_path: script?.file ?? null,

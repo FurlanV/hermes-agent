@@ -9,11 +9,12 @@ import { hpcJobKey } from '../managed/job-output-seen'
 import { type JobLook, slurmJobLook, slurmJobWord } from '../managed/job-state-mark'
 import { slurmSeconds, timeWords } from '../managed/job-time'
 
+import { endLook, jobKeyOf, jobPlace, ownEnd, ticketJobs, worstOnExpedition } from './expedition-job'
 import { endedWords } from './foreign-words'
 import { PLACE_WORDS, placeStatus, type Reach } from './location-words'
 import type { Place } from './locations'
 import { limitWords, unsettledWords } from './words'
-import { activeRun, asksWhose, endedRun, isUnsettledRun, jobValues, type WorkItem, type WorkRun } from './work-types'
+import { activeRun, asksWhose, endedRun, isUnsettledRun, jobValues, proposedRun, type WorkItem, type WorkRun } from './work-types'
 
 export const COMPUTE_TEXT = {
   adminLimit: (level: string) => `Your administrator set the highest level to “${level}”, for every project.`,
@@ -152,7 +153,12 @@ function runningWords(live: HpcViewJob | undefined, values: HpcJobValues | null)
 
 function endWords(run: WorkRun, now: number): string {
   const state = run.end_state ?? ''
-  const look = slurmJobLook(state)
+  const look = endLook(state)
+  const own = ownEnd(state)
+
+  if (own) {
+    return own
+  }
 
   if (state === '') {
     return 'Ended, result not known'
@@ -180,7 +186,7 @@ function stateOf(run: WorkRun | null, live: HpcViewJob | undefined, now: number)
 
   switch (run.state) {
     case 'ended':
-      return { look: slurmJobLook(run.end_state ?? ''), state: endWords(run, now) }
+      return { look: endLook(run.end_state ?? ''), state: endWords(run, now) }
 
     case 'running':
       return { look: 'running', state: runningWords(live, jobValues(run.asked_for)) }
@@ -203,7 +209,7 @@ const QUESTIONS: Readonly<Record<string, string>> = {
 
 function nextOf(item: WorkItem, run: WorkRun | null, level: ProjectLevel): string {
   if (isUnsettledRun(run)) {
-    return run?.state === 'unknown' ? 'You say whether it was submitted' : 'Athena asks the HPC'
+    return run?.state === 'unknown' ? 'You say whether it was submitted' : jobPlace(run!) === 'expedition' ? 'Athena asks Expedition' : 'Athena asks the HPC'
   }
 
   if (run && run.state !== 'ended' && run.state !== 'not_submitted') {
@@ -225,22 +231,26 @@ function nextOf(item: WorkItem, run: WorkRun | null, level: ProjectLevel): strin
 function ticketRows(items: readonly WorkItem[], live: ReadonlyMap<string, HpcViewJob>, level: ProjectLevel, now: number) {
   return items.flatMap((item): JobRow[] => {
     const run = activeRun(item) ?? endedRun(item) ?? item.runs[0] ?? null
-    const planned = item.proposal && !activeRun(item) ? jobValues(item.fixes[0]?.values ?? {}) : null
+    const planned = item.proposal && !activeRun(item) ? proposedRun(item) : null
+    // The one the row is about.
+    const shown = planned ?? run
 
-    if (!run && !item.proposal) {
+    if (!shown) {
       return []
     }
 
+    const place = jobPlace(shown)
+
     return [
       {
-        ...stateOf(item.proposal && !activeRun(item) ? null : run, live.get(run?.job_id ?? ''), now),
+        ...stateOf(planned ? null : run, place === 'hpc' ? live.get(run?.job_id ?? '') : undefined, now),
         key: item.id,
         link: { item: item.id },
         next: nextOf(item, run, level),
         note: null,
-        place: PLACE_WORDS.hpc,
+        place: PLACE_WORDS[place],
         title: item.title,
-        worst: worstRowWords(planned ?? (run && jobValues(run.asked_for)))
+        worst: place === 'expedition' ? worstOnExpedition(shown.asked_for) : worstRowWords(jobValues(shown.asked_for))
       }
     ]
   })
@@ -320,8 +330,8 @@ export function jobRows(facts: {
   now?: number
 }): JobRow[] {
   const live = new Map(facts.hpcJobs.map(job => [job.id, job]))
-  const onTickets = new Set(facts.items.flatMap(item => item.runs.map(run => hpcJobKey(run.job_id ?? ''))))
-  const fromChats = facts.chatJobs.filter(({ key }) => !onTickets.has(key))
+  const onTickets = ticketJobs(facts.items)
+  const fromChats = facts.chatJobs.filter(job => !onTickets.has(jobKeyOf(job)))
   const foreign = foreignRows(facts.items)
   const asked = facts.items.filter(({ id }) => foreign.some(({ key }) => key === id))
 

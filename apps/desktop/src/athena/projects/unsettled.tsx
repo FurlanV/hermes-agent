@@ -19,21 +19,37 @@ import { requestRoute } from '@/store/recovery-requests'
 
 import { HPC_PAGE_ROUTE } from '../../../electron/athena/hpc-view-types'
 import type { ProjectRunCandidatesResult, ProjectRunSettle } from '../../../electron/athena/project-run-types'
+import { $expedition, type ExpeditionState } from '../managed/expedition'
+import { openExpeditionSettings } from '../managed/expedition-settings-page'
 import { $hpcConnection, connectToHpc, type HpcConnection } from '../managed/hpc-connection'
 
+import { EXPEDITION_TEXT, jobPlace } from './expedition-job'
 import { Choices } from './next-run'
 import { $projectRuns, readCandidates, settleRun } from './store'
 import { candidateWords, lateWords, settleRefusal, TICKET_TEXT } from './words'
 import type { NoAnswer, WorkItem, WorkRun } from './work-types'
 
-type LostRun = Pick<WorkRun, 'state' | 'token'>
+type LostRun = Pick<WorkRun, 'place' | 'state' | 'token'>
 
 /** Resolves when the page has the ticket as it is now. `settled`: main took the user's word, or had its own. */
 type OnSettled = (settled: boolean) => Promise<void>
 
+/** What keeps main from asking Expedition, that the user can do something about; null when there is nothing. */
+export const cannotAskExpedition = (state: ExpeditionState | null): 'key' | 'paused' | null =>
+  !state || !state.key.saved || state.key.refused ? 'key' : state.paused ? 'paused' : null
+
 /** What keeps main from asking the HPC; null when it can. */
 export const cannotAsk = ({ paused, state }: HpcConnection): 'offline' | 'paused' | null =>
   state === 'not_connected' || state === 'lost' || state === 'connecting' ? 'offline' : paused ? 'paused' : null
+
+/** What helps when Expedition cannot be asked whether it took the job: its key, or the pause (slice 18). */
+function ToExpedition() {
+  return cannotAskExpedition(useStore($expedition)) ? (
+    <Button onClick={() => openExpeditionSettings()} size="sm" type="button" variant="outline">
+      {EXPEDITION_TEXT.settings}
+    </Button>
+  ) : null
+}
 
 function ToTheHpc() {
   const connection = useStore($hpcConnection)
@@ -206,6 +222,11 @@ export function LateJob({ item }: { item: WorkItem }) {
 
 export function UnsettledRun({ onSettled, run }: { onSettled: OnSettled; run: LostRun }) {
   const blocked = cannotAsk(useStore($hpcConnection))
+
+  // Expedition always says in the end whether it has the job: there is nothing the user would have to settle.
+  if (jobPlace(run) === 'expedition') {
+    return <ToExpedition />
+  }
 
   // While paused the user can still answer: main reads the queue for the user, not for the agent.
   return run.state === 'unknown' && blocked !== 'offline' ? (

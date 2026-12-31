@@ -17,6 +17,7 @@ import { moveOnBoard } from './backlog-store'
 import { refusalWords } from './backlog-words'
 import { type ColumnId, columnsOf, meaningOf, type Moving, type Whose } from './board-columns'
 import { BOARD_TEXT, jobWords, MOVE_ASKS, NOT_MOVED, SAID } from './board-words'
+import { jobPlace } from './expedition-job'
 import { cancelRun, itemNow } from './store'
 import { cancelRefusal } from './words'
 import { activeRun, type WorkItem } from './work-types'
@@ -120,7 +121,8 @@ const endOf = (column: readonly WorkItem[], item: WorkItem): null | string =>
 
 /** Main cancels the job, and the ticket then goes where the user put it. */
 async function cancelAndMove({ after, item, to }: Asking): Promise<void> {
-  const refusal = cancelRefusal(await cancelRun(activeRun(item)!.token))
+  const run = activeRun(item)!
+  const refusal = cancelRefusal(await cancelRun(run.token), jobPlace(run))
 
   if (refusal) {
     throw new Error(refusal)
