@@ -27,6 +27,8 @@ export const DAY_TEXT = {
   planning: 'Writing the plan. You review it before anything is built.',
   see: 'See what happened',
   sending: 'Submitting…',
+  /** After a button's words: the script is another one than the last run's, and main said so. */
+  withChanged: ', with the changed script',
   takeLonger: (count: number) => (count === 1 ? 'One more takes longer.' : `${count} more take longer.`),
   tryAgain: 'Try again',
   you: 'You'

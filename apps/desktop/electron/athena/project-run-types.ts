@@ -39,6 +39,8 @@ export type ProjectRunState = 'ended' | 'intended' | 'not_submitted' | 'running'
 export interface ProjectRunEnd {
   /** When main saw it. */
   at: string
+  /** When Slurm says the job ended, by the clock of this computer. Absent when it did not say. */
+  endedAt?: string
   /** `0:0`; empty when the accounting did not say. */
   exitCode: string
   /** `COMPLETED`, `OUT_OF_MEMORY`, `TIMEOUT`…; for an array, the count of its tasks by state. Empty: not known. */
@@ -49,6 +51,16 @@ export interface ProjectRunEnd {
 export interface ProjectRunUsage {
   elapsedSeconds: null | number
   maxRssMb: null | number
+}
+
+/**
+ * The job `sbatch` had after the user said that nothing was submitted for the run. `how`: `cancelled` before it could do
+ * much, by the command that submitted it or by main; `ended`: it was over when main found it; `runs`: Slurm did not take
+ * the cancel yet, and main tries again.
+ */
+export interface ProjectRunLate {
+  how: 'cancelled' | 'ended' | 'runs'
+  jobId: string
 }
 
 /** One job Athena submitted, from a chat or from a ticket, as `project-runs.json` keeps it. */
@@ -62,6 +74,8 @@ export interface ProjectRun {
   /** The ticket; null for a chat's job. */
   item: null | string
   jobId: null | string
+  /** Absent for a run that had no such job. */
+  late?: ProjectRunLate
   /** Whether the chat is told when the job ends (hpc-jobs.ts `HpcKeptJob.notify`), for a job that is found later. */
   notify?: boolean
   origin: 'chat' | 'ticket'
@@ -70,6 +84,11 @@ export interface ProjectRun {
   place: 'hpc'
   /** The token of the run this one repeats. */
   previous: null | string
+  /**
+   * When the user said what became of the run (ISO): for a day the cluster is still asked whether `sbatch` had a job for
+   * it after that. Not sent to the windows.
+   */
+  saidAt?: string
   /** The project; null for a chat's job, whose project the plugin works out from `session`. */
   project: null | string
   script: string
@@ -87,7 +106,7 @@ export interface ProjectRun {
 }
 
 /** A run as the windows are told it. */
-export type ProjectRunView = Omit<ProjectRun, 'notify' | 'session'>
+export type ProjectRunView = Omit<ProjectRun, 'notify' | 'saidAt' | 'session'>
 
 /** The user's Submit on a ticket. The script and the folder are those of the run it repeats, never the window's. */
 export interface ProjectRunSubmit {
@@ -95,6 +114,11 @@ export interface ProjectRunSubmit {
   /** The token of the run to repeat. */
   previous: string
   project: string
+  /**
+   * The SHA-256 of a script the user was told had changed (`script_changed`), and submits all the same. Main compares it:
+   * a script that changed once more is told again. Left out, the script must be that of the run it repeats.
+   */
+  scriptSha256?: string
   /** The values the user saw, by the names a run keeps them under; one left out is as the previous run had it. */
   values: ProjectRunValues
 }
@@ -111,17 +135,26 @@ export interface ProjectRunNotConnected {
   status: 'not_connected'
 }
 
+/** Why the record of the runs is not written: it is no record (`damaged`), or one of a newer Athena (`newer`). */
+export type ProjectRecordProblem = 'damaged' | 'newer'
+
 export type ProjectRunSubmitResult =
   | ProjectRunNotConnected
   /** The ticket has a run that is not over. `since`: when it was submitted (ISO); `jobId`: null while it is sent. */
   | { jobId: null | string; since: string; status: 'already_running' }
-  /** The ticket has a run main does not know the outcome of: whether it was submitted is asked, or is the user's to say. */
-  | { since: string; status: 'checking' }
+  /**
+   * A run of the ticket's work main does not know the outcome of: whether it was submitted is asked, or is the user's to
+   * say. `token`: that run; it is not always one of the ticket's own, when a chat submitted the script again.
+   */
+  | { since: string; status: 'checking'; token: string }
   /**
    * The run could not be written down before it was sent, on this computer or in the user's home on the cluster, so it
-   * was not sent. `message`: the system's words, such as "No space left on device".
+   * was not sent. `message`: the system's words, such as "No space left on device". `record`: main's own record of the
+   * runs is there and cannot be read whole, so it is not written over; `message` says which file it is.
    */
-  | { message: string; status: 'not_recorded'; where: 'cluster' | 'computer' }
+  | { message: string; record?: ProjectRecordProblem; status: 'not_recorded'; where: 'cluster' | 'computer' }
+  /** The job script is not the one of the run it repeats. Submitted with `sha256` as `scriptSha256`, it is this one. */
+  | { script: string; sha256: string; status: 'script_changed' }
   /** The cluster's own check, or `sbatch`, refused the job: its words. */
   | { exit_code: null | number; message: string; status: 'refused_by_cluster' | 'submit_failed' }
   /** The environment setup of the saved session failed: what it printed. */
@@ -131,7 +164,13 @@ export type ProjectRunSubmitResult =
       /** With `sbatch_lines`: the options of the script's `#SBATCH` lines the values do not cover. */
       options?: string[]
       problem:
-        'denied_path' | 'not_a_file' | 'outside_write_folders' | 'sbatch_lines' | 'unreadable' | 'unresolvable'
+        | 'changing'
+        | 'denied_path'
+        | 'not_a_file'
+        | 'outside_write_folders'
+        | 'sbatch_lines'
+        | 'unreadable'
+        | 'unresolvable'
       script: string
       status: 'script_refused'
     }
@@ -204,6 +243,8 @@ export type ProjectRunSettleResult =
   /** Settled: as the user said, or main found the job after all when it looked once more. */
   | { jobId: string; status: 'submitted' }
   | { status: 'not_submitted' }
+  /** The user's word could not be written down on the cluster, so nothing changed: the system's words. */
+  | { message: string; status: 'not_recorded'; where: 'cluster' }
   | {
       status:
         | 'bad_request'

@@ -116,6 +116,11 @@ export const HPC_WORKFLOW_MAX_JOBS = 10_000
 
 /** One proposed job waiting for the user in the Athena window. */
 export interface HpcJobRequest {
+  /**
+   * When the chat's earlier try of this script was sent (ISO, F39 slice 02): set, and only then, when main cannot say
+   * whether that one was submitted. The dialog says that it may be running.
+   */
+  earlier?: string
   /** Made by main for this request; an answer names it. */
   id: string
   /**

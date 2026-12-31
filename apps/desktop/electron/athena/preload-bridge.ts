@@ -406,11 +406,12 @@ export function exposeAthenaBridge(): void {
     // F39 slice 01: the runs of the projects' work. `submit` is the user's Submit on a ticket: it names the run to
     // repeat, and never a script or a folder. The calls reject while feature row F39 is off.
     projects: {
-      submit: (request: { item: string; previous: string; project: string; values: unknown }) =>
+      submit: (request: { item: string; previous: string; project: string; scriptSha256?: string; values: unknown }) =>
         ipcRenderer.invoke(PROJECT_RUN_SUBMIT, {
           item: String(request?.item),
           previous: String(request?.previous),
           project: String(request?.project),
+          ...(request?.scriptSha256 === undefined ? {} : { scriptSha256: String(request.scriptSha256) }),
           values: request?.values
         }),
       cancel: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_CANCEL, { token: String(run?.token) }),

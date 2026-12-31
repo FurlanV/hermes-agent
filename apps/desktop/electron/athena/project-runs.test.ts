@@ -328,7 +328,7 @@ describe.skipIf(!posix)('what is refused, with nothing submitted', () => {
     expect(await app.submit(token)).toEqual({ status: 'submit_unknown' })
     // Each is in the record (slice 02): the first is over, the other stays in the ticket's way.
     expect(app.runs().map(run => run.state)).toEqual(['intended', 'not_submitted', 'ended'])
-    expect(await app.submit(token)).toEqual({ since: app.runs()[0]!.intendedAt, status: 'checking' })
+    expect(await app.submit(token)).toEqual({ since: app.runs()[0]!.intendedAt, status: 'checking', token: app.runs()[0]!.token })
   }, 60_000)
 
   test('no saved session has a folder that holds the script', async () => {

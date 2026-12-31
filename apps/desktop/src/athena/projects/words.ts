@@ -4,11 +4,12 @@ import { hpcJobTotals, type HpcJobValues } from '../../../electron/athena/hpc-jo
 import type {
   ProjectRunCancelResult,
   ProjectRunCandidate,
+  ProjectRunLate,
   ProjectRunNotConnected,
   ProjectRunSettleResult
 } from '../../../electron/athena/project-run-types'
 import { type JobLook, slurmJobLook, slurmJobWord } from '../managed/job-state-mark'
-import { slurmSeconds, timeWords } from '../managed/job-time'
+import { clockWords, slurmSeconds, timeWords } from '../managed/job-time'
 
 import { activeRun, isUnsettledRun, type NoAnswer, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
@@ -53,6 +54,8 @@ export const TICKET_TEXT = {
   noJobList: 'Athena could not read your jobs on the HPC.',
   noJobs: 'None of your jobs on the HPC could be this one.',
   notKnown: 'Not known',
+  otherUnknown:
+    'Another run of this job was sent, from a chat or another ticket, and the HPC does not say whether it took it. Look at your jobs, then tell Athena. Nothing more was submitted.',
   openChat: 'Open the chat',
   openHpc: 'Open the HPC page',
   partition: 'Slurm partition',
@@ -64,6 +67,7 @@ export const TICKET_TEXT = {
   runsOnAs: (user: null | string) => (user ? `HPC, as ${user}` : 'HPC'),
   script: 'Job script',
   submit: 'Submit to HPC',
+  submitChanged: 'Submit the changed script',
   submitted: 'Submitted. The ticket moved to Working.',
   submittedOnly: 'Submitted.',
   submitting: 'Submitting…',
@@ -207,6 +211,7 @@ const OFFLINE: Readonly<Record<ProjectRunNotConnected['reason'], RefusalWords>> 
 }
 
 const SCRIPT = {
+  changing: 'The job script kept changing while Athena submitted it.',
   denied_path: 'The job script is in a folder that your lab’s administrator keeps Athena out of.',
   not_a_file: 'The job script is not there any more.',
   outside_write_folders: 'The job script is not in a folder that you let Athena write in.',
@@ -219,19 +224,6 @@ const CHECK_FIRST: RefusalWords = {
   text: 'Athena does not know whether the HPC took the job. Look for it on the HPC page before you submit again.'
 }
 
-function clock(at: string): string {
-  const time = new Date(at)
-  const today = time.toDateString() === new Date().toDateString()
-
-  return Number.isNaN(time.getTime())
-    ? at
-    : time.toLocaleString(undefined, {
-        ...(today ? {} : { day: 'numeric', month: 'short' }),
-        hour: '2-digit',
-        minute: '2-digit'
-      })
-}
-
 const withoutStop = (text: string): string => text.trim().replace(/[.\s]+$/, '')
 
 /** Why main did not submit, and what to do about it. `folder`: where the job runs, when it is known. */
@@ -239,7 +231,7 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
   switch (refusal.status) {
     case 'already_running':
       return {
-        text: `Already running since ${clock(refusal.since)}${refusal.jobId ? `, as job ${refusal.jobId}` : ''}. Nothing more was submitted.`
+        text: `Already running since ${clockWords(refusal.since)}${refusal.jobId ? `, as job ${refusal.jobId}` : ''}. Nothing more was submitted.`
       }
 
     case 'checking':
@@ -257,6 +249,14 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
     case 'not_connected':
       return OFFLINE[refusal.reason] ?? OFFLINE.not_signed_in
     case 'not_recorded': {
+      if (refusal.record) {
+        // Main's words name the file, and what to do with it.
+        return {
+          ...(refusal.record === 'damaged' ? { action: 'hpc' } : {}),
+          text: `Nothing was submitted. ${refusal.message}`
+        }
+      }
+
       const why = withoutStop(refusal.message)
 
       return {
@@ -284,6 +284,11 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
       return {
         action: 'chat',
         text: 'This job asks for local scratch, which Athena cannot ask for now. Nothing was submitted. Ask for the job again in its chat.'
+      }
+
+    case 'script_changed':
+      return {
+        text: `${refusal.script} changed since the last run. Nothing was submitted. Look at what changed in it, then submit it.`
       }
 
     case 'script_refused':
@@ -373,10 +378,35 @@ const SETTLE_REFUSALS = {
 } as const
 
 /** Why the user's word for a run was not taken; null when the run is settled. */
-export const settleRefusal = (result: NoAnswer | ProjectRunSettleResult): null | string =>
-  result.status === 'submitted' || result.status === 'not_submitted' || result.status === 'not_unknown'
-    ? null
-    : SETTLE_REFUSALS[result.status]
+export function settleRefusal(result: NoAnswer | ProjectRunSettleResult): null | string {
+  switch (result.status) {
+    case 'not_recorded': {
+      const why = withoutStop(result.message)
+
+      return `Athena could not write this down in your home on the HPC${why ? `: ${why}` : ''}. Nothing changed. Make room there, then answer again.`
+    }
+
+    case 'not_submitted':
+
+    case 'not_unknown':
+
+    case 'submitted':
+      return null
+
+    default:
+      return SETTLE_REFUSALS[result.status]
+  }
+}
+
+const LATE: Readonly<Record<ProjectRunLate['how'], string>> = {
+  cancelled: 'Athena cancelled it.',
+  ended: 'It has ended. Look at what it wrote before you submit again.',
+  runs: 'Athena could not cancel it yet and tries again. You can cancel it on the HPC page.'
+}
+
+/** A try the user said was not submitted, for which the HPC had a job after that. */
+export const lateWords = ({ how, jobId }: ProjectRunLate): string =>
+  `The HPC took an earlier try of this job after all, as job ${jobId}. ${LATE[how]}`
 
 /** "align.sh, running, 12 min" */
 export function candidateWords({ elapsed, name, partition, state }: ProjectRunCandidate): string {

@@ -71,16 +71,18 @@ export const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
  * `--test-only`; `sbatch.fail` makes the real one fail, `sbatch.odd` makes it say no id, and `sbatch.slow` makes it slow.
  * `sbatch.timeout`: the job is in the queue, and `sbatch` says that Slurm did not answer in time. `sbatch.dies` ends the
  * shell that called it, with nothing it could write down any more, once the job is in the queue; with `before` in the
- * file, before that.
+ * file, before that. `sbatch.says`: its words when it fails. `sbatch.waits`: it tries until that is gone.
  */
 export const SBATCH = String.raw`#!/bin/bash
-{ echo "--- $PWD"; printf '%s\n' "$@"; } >> "$HOME/sbatch.log"
+# Written at once: two chats may ask at the same time.
+cat <<< "$(printf '%s\n' "--- $PWD" "$@")" >> "$HOME/sbatch.log"
 comment='(null)'
 for a in "$@"; do case $a in --test-only) test=1 ;; --mem=999G) big=1 ;; --comment=*) comment=${"$"}{a#--comment=} ;; esac; done
 if [ -n "$big" ]; then echo "sbatch: error: Memory specification can not be satisfied" >&2; exit 1; fi
 [ -n "$test" ] && exit 0
 [ -e "$HOME/sbatch.slow" ] && sleep 1
-if [ -e "$HOME/sbatch.fail" ]; then echo "sbatch: error: Invalid account" >&2; exit 1; fi
+while [ -e "$HOME/sbatch.waits" ]; do sleep 0.05; done
+if [ -e "$HOME/sbatch.fail" ]; then cat "$HOME/sbatch.says" 2>/dev/null || echo "sbatch: error: Invalid account"; exit 1; fi >&2
 if [ -e "$HOME/sbatch.odd" ]; then echo "submitted, I think"; exit 0; fi
 if grep -qs before "$HOME/sbatch.dies"; then kill -9 "$PPID"; exit 1; fi
 until mkdir "$HOME/sbatch.lock" 2>/dev/null; do sleep 0.01; done
@@ -90,18 +92,19 @@ S=$(printf '\037')
 echo "$n$S$n$S$(id -un)$S""PENDING$S""short$S""0:00$S""1:00:00$S""1$S""1G$S(None)$S$comment$S""lab_a$S""1$S""job" >> "$HOME/squeue.txt"
 if [ -e "$HOME/sbatch.dies" ]; then kill -9 "$PPID"; exit 1; fi
 if [ -e "$HOME/sbatch.timeout" ]; then
-  echo "sbatch: error: Batch job submission failed: Socket timed out on send/recv operation" >&2; exit 1
+  { cat "$HOME/sbatch.says" 2>/dev/null || echo "sbatch: error: Batch job submission failed: Socket timed out on send/recv operation"; } >&2; exit 1
 fi
 echo "$n"
 `
 
 /**
  * `squeue`: the lines of `squeue.txt`, filtered by `-u` and `-j`; without the account and the nodes unless asked; the id
- * and the comment alone when only they are. It does not answer while `squeue.down` is there.
+ * and the comment alone when only they are. It does not answer while `squeue.down` is there, or `squeue.hangs`.
  */
 export const SQUEUE = String.raw`#!/bin/bash
 echo "squeue $*" >> "$HOME/slurm.log"
 [ -e "$HOME/squeue.down" ] && exit 1
+[ -e "$HOME/squeue.hangs" ] && exec sleep 5
 u=; j=; f=
 while [ $# -gt 0 ]; do case $1 in -u) u=$2; shift ;; -j) j=$2; shift ;; -o) f=$2; shift ;; esac; shift; done
 [ -f "$HOME/squeue.txt" ] || exit 0
@@ -115,12 +118,13 @@ awk -F "$(printf '\037')" -v OFS="$(printf '\037')" -v u="$u" -v j="$j" -v f="$f
 
 /**
  * `sacct`: the lines of `sacct.txt`, a job's steps with it, as `squeue` above. `--helpformat` says the fields of
- * `sacct.fields`; the comments and the submit lines are the file `sacct.lines`. It does not answer while `sacct.down` is
- * there.
+ * `sacct.fields`; the comments and the submit lines are the file `sacct.lines`. It does not answer while `sacct.down` or
+ * `sacct.hangs` is there.
  */
 export const SACCT = String.raw`#!/bin/bash
 echo "sacct $*" >> "$HOME/slurm.log"
 [ -e "$HOME/sacct.down" ] && exit 1
+[ -e "$HOME/sacct.hangs" ] && exec sleep 5
 if [ "$1" = --helpformat ]; then echo "JobID User State"; cat "$HOME/sacct.fields" 2>/dev/null; exit 0; fi
 j=; o=
 while [ $# -gt 0 ]; do case $1 in -u|-S) shift ;; -j) j=$2; shift ;; -o) o=$2; shift ;; esac; shift; done
@@ -136,6 +140,7 @@ awk -F "$(printf '\037')" -v OFS="$(printf '\037')" -v j=",$j," -v o="$o" '
 
 export const SCANCEL = String.raw`#!/bin/bash
 echo "scancel $*" >> "$HOME/slurm.log"
+[ -e "$HOME/scancel.fail" ] && exit 1
 for id; do :; done
 grep -v "^$id$(printf '\037')" "$HOME/squeue.txt" > "$HOME/squeue.new"; mv "$HOME/squeue.new" "$HOME/squeue.txt"
 `
@@ -227,10 +232,15 @@ export const start = (h: ShellHarness, id: string): void =>
       .join('\n')
   )
 
-/** The job leaves the queue, and the accounting says how. */
-export function end(h: ShellHarness, id: string, state: string, used: { elapsed?: string; exit?: string; memory?: string } = {}): void {
+/** The job leaves the queue, and the accounting says how; `ended`: when, by the clock of the cluster. */
+export function end(
+  h: ShellHarness,
+  id: string,
+  state: string,
+  used: { elapsed?: string; ended?: string; exit?: string; memory?: string } = {}
+): void {
   const line = (job: string, user: string, memory: string) =>
-    [job, user, state, used.exit ?? '0:0', used.elapsed ?? '00:04:00', '01:00:00', '1', '1G', memory, '00:03:00', 'short', 'a', 'b', 'lab_a', '1', 'job']
+    [job, user, state, used.exit ?? '0:0', used.elapsed ?? '00:04:00', '01:00:00', '1', '1G', memory, '00:03:00', 'short', 'a', used.ended ?? 'b', 'lab_a', '1', 'job']
       .join(S)
       .concat('\n')
 

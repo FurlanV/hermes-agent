@@ -123,7 +123,7 @@ describe.skipIf(!posix)('the app is killed while a job is submitted', () => {
     const [run] = next.runs()
 
     expect(run).toMatchObject({ item: 'w_00000001', jobId: null, state: 'intended', submittedAt: null })
-    expect(await next.submit(token)).toEqual({ since: run!.intendedAt, status: 'checking' })
+    expect(await next.submit(token)).toEqual({ since: run!.intendedAt, status: 'checking', token: run!.token })
 
     // The default times: no receipt is an answer, whatever its age.
     const connected = await restart(h, next)
@@ -269,7 +269,7 @@ describe.skipIf(!posix)('nobody can say what became of a run', () => {
     const run = all.app.runs()[0]!
 
     expect(run.state).toBe('unknown')
-    expect(await all.app.submit(all.token)).toEqual({ since: run.intendedAt, status: 'checking' })
+    expect(await all.app.submit(all.token)).toEqual({ since: run.intendedAt, status: 'checking', token: run.token })
 
     return { ...all, run }
   }
@@ -601,7 +601,8 @@ describe.skipIf(!posix)('what the cluster says of a run', () => {
       expect(slurmCalls(h, 'sacct').at(-1)).toContain('-S now-2days')
     }
 
-    const old = new Date(Date.now() - 120_000)
+    // `sbatch` tries again by itself: a command that wrote nothing yet is new for three times as long.
+    const old = new Date(Date.now() - 240_000)
 
     utimesSync(path.join(receipts(h), run.token), old, old)
     expect(await findLostRuns(h.cluster.client!, [run], { freshMs: 60_000, now: Date.now() - 3600_000, timeoutMs: 10_000 })).toEqual(

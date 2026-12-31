@@ -11,7 +11,8 @@
  * the title, and what the user did is said aloud.
  *
  * While nobody has confirmed whether the last run was submitted (slice 02), the page says so and has no Submit
- * (unsettled.tsx). The run that is sent from this page is not such a run: its form stays until main answered.
+ * (unsettled.tsx). The run that is sent from this page is not such a run: its form stays until main answered, and the
+ * ticket cannot be closed meanwhile. A script that is not the one that ran is told, and submitted by a second press.
  */
 
 import { useStore } from '@nanostores/react'
@@ -52,7 +53,7 @@ import { Decided, DoneWhen, Goal, NotUsed, Part } from './story'
 import { projectTab } from './tabs'
 import { TicketActions } from './ticket-actions'
 import { LastAnswer } from './undo-answer'
-import { cannotAsk, UnsettledRun } from './unsettled'
+import { cannotAsk, LateJob, UnsettledRun } from './unsettled'
 import { cancelRefusal, checkHint, submitRefusal, TICKET_TEXT, ticketState } from './words'
 import { activeRun, endedRun, isUnsettledRun, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
@@ -133,7 +134,8 @@ function StoppedRun({
   onSending,
   onSent,
   refusal,
-  run
+  run,
+  sending
 }: {
   item: WorkItem
   /** Another run is not over: the page shows that one. */
@@ -145,6 +147,7 @@ function StoppedRun({
   /** What main said of the last Submit. */
   refusal: null | SubmitRefusal
   run: WorkRun
+  sending: boolean
 }) {
   const { state } = useStore($hpcConnection)
   const fixes = usableFixes(item.fixes)
@@ -159,11 +162,14 @@ function StoppedRun({
   // It is about this form.
   useEffect(() => () => onRefusal(null), [onRefusal])
 
+  // The script the user was told of; main tells again when it is another one by then.
+  const changed = refusal?.status === 'script_changed' ? { scriptSha256: refusal.sha256 } : {}
+
   const submit = async (values: ProjectRunValues) => {
     onRefusal(null)
     onSending(true)
 
-    const result = await submitRun({ item: item.id, previous: run.token, project: item.project_id, values })
+    const result = await submitRun({ item: item.id, previous: run.token, project: item.project_id, values, ...changed })
 
     if (result.status === 'submitted') {
       onSent({ jobId: result.jobId, token: result.token, values })
@@ -203,11 +209,13 @@ function StoppedRun({
     <NextRunForm
       fixes={fixes}
       onSubmit={submit}
-      refusal={refusal ? <Refusal chat={item.chat} refusal={refusal} run={run} /> : null}
+      refusal={refusal ? <Refusal item={item} onSettled={() => onRefusal(null)} refusal={refusal} run={run} /> : null}
       refused={refusal?.status === 'invalid' ? refusal.problems : null}
       run={run}
+      submitLabel={refusal?.status === 'script_changed' ? TICKET_TEXT.submitChanged : TICKET_TEXT.submit}
     >
-      <Answers item={item} />
+      {/* Its job may be starting: a ticket that is closed would not hear of it. */}
+      <Answers disabled={sending} item={item} />
     </NextRunForm>
   )
 }
@@ -218,7 +226,17 @@ const failureWords = (error: unknown): string =>
     : TICKET_TEXT.failed(error instanceof Error ? error.message : String(error))
 
 /** One of the user's answers, as a button. */
-function Answer({ children, main = false, onAnswer }: { children: string; main?: boolean; onAnswer: () => Promise<void> }) {
+function Answer({
+  children,
+  disabled = false,
+  main = false,
+  onAnswer
+}: {
+  children: string
+  disabled?: boolean
+  main?: boolean
+  onAnswer: () => Promise<void>
+}) {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<null | string>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -246,7 +264,7 @@ function Answer({ children, main = false, onAnswer }: { children: string; main?:
   return (
     <>
       <Button
-        disabled={busy}
+        disabled={busy || disabled}
         onClick={() => void answer()}
         ref={button}
         type="button"
@@ -264,14 +282,14 @@ function Answer({ children, main = false, onAnswer }: { children: string; main?:
 }
 
 /** The answers to the question of a ticket. Those that are a fix start with Submit. */
-function Answers({ item, main }: { item: WorkItem; main?: boolean }) {
+function Answers({ disabled, item, main }: { disabled?: boolean; item: WorkItem; main?: boolean }) {
   const { ask } = item
   const fixes = new Set(item.fixes.map(({ id }) => id))
 
   return ask?.options
     .filter(({ id }) => !fixes.has(id))
     .map(({ id, label }) => (
-      <Answer key={id} main={main} onAnswer={() => answerAsk(item, ask.id, id)}>
+      <Answer disabled={disabled} key={id} main={main} onAnswer={() => answerAsk(item, ask.id, id)}>
         {label}
       </Answer>
     ))
@@ -384,12 +402,14 @@ function Side({
     }
   }, [already, cancelled, sent])
 
+  const inTheWay = refusal?.status === 'checking'
+
   // So is the button of an answer that settled the run.
   useEffect(() => {
     if (document.activeElement === document.body) {
       heading.current?.focus()
     }
-  }, [unsettled])
+  }, [inTheWay, unsettled])
 
   if (!run && !check && !stopped) {
     return null
@@ -437,6 +457,7 @@ function Side({
           <CancelJob onCancelled={() => setCancelled(run.token)} run={run} />
         ) : null}
       </div>
+      <LateJob item={item} />
       {check ? (
         <>
           <p className="text-body text-(--ui-text-secondary)">{checkHint(ended)}</p>
@@ -455,6 +476,7 @@ function Side({
           onSent={onSent}
           refusal={refusal}
           run={stopped}
+          sending={sending}
         />
       ) : null}
       {run && unsettled ? <UnsettledRun onSettled={() => refreshWork(item.project_id).catch(() => undefined)} run={run} /> : null}

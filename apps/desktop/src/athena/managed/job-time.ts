@@ -53,6 +53,20 @@ export function slurmSeconds(text: string): null | number {
     : first * MINUTE + second
 }
 
+/** A moment of today as its time ("08:15"), an earlier one with its day; the text itself when it is no time. */
+export function clockWords(at: string): string {
+  const time = new Date(at)
+  const today = time.toDateString() === new Date().toDateString()
+
+  return Number.isNaN(time.getTime())
+    ? at
+    : time.toLocaleString(undefined, {
+        ...(today ? {} : { day: 'numeric', month: 'short' }),
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+}
+
 /** A length of time in its two largest units, rounded down: "40 s", "12 min", "2 h 5 min", "1 day 2 h", "3 days". */
 export function timeWords(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds))

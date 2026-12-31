@@ -7,6 +7,9 @@
 //   and nothing has the token        not known: the user decides (project-runs.ts `settle`)
 //   the cluster did not say          asked again later
 //
+// A run the user settled is looked for a day longer (`saidAt`): `sbatch` may have had its job after they said that nothing
+// was submitted. The receipt says what the command did with it then (`late`); a job that nobody cancelled has the token.
+//
 // The laptop's clock decides nothing that is a matter of minutes: how new a receipt is, the cluster says.
 
 import type { Client } from 'ssh2'
@@ -30,10 +33,13 @@ const ON_ITS_WAY_MS = 10 * 60_000
 /** The most jobs the user is shown to choose from. */
 const MAX_CANDIDATES = 50
 
-/** `unknown`: the cluster has no job of the run, and cannot say that there was none. `unsure`: ask again later. */
-export type RunFinding = 'not_submitted' | 'unknown' | 'unsure' | { jobId: string }
+/**
+ * `unknown`: the cluster has no job of the run, and cannot say that there was none. `unsure`: ask again later. `late`: the
+ * job `sbatch` had after the user said that nothing was submitted, and whether the command cancelled it.
+ */
+export type RunFinding = 'not_submitted' | 'unknown' | 'unsure' | { cancelled: boolean; late: string } | { jobId: string }
 
-type Asked = Pick<ProjectRun, 'intendedAt' | 'token'>
+type Asked = Pick<ProjectRun, 'intendedAt' | 'saidAt' | 'token'>
 
 export interface LostRunsAsk {
   /** A receipt without an id that is newer than this may still get one. */
@@ -60,7 +66,12 @@ export async function findLostRuns(
     return all('unsure')
   }
 
-  const open = runs.filter(({ token }) => receipts.get(token) === 'open' || receipts.get(token) === 'fresh')
+  // A receipt the user closed says `none`, whatever became of the command.
+  const open = runs.filter(({ saidAt, token }) => {
+    const receipt = receipts.get(token)
+
+    return receipt === 'open' || receipt === 'fresh' || (receipt === 'none' && saidAt !== undefined)
+  })
 
   const jobs =
     open.length > 0
@@ -71,7 +82,7 @@ export async function findLostRuns(
       : null
 
   return new Map(
-    runs.map(({ intendedAt, token }): [string, RunFinding] => {
+    runs.map(({ intendedAt, saidAt, token }): [string, RunFinding] => {
       const receipt = receipts.get(token)
 
       if (receipt === undefined) {
@@ -79,10 +90,10 @@ export async function findLostRuns(
       }
 
       if (typeof receipt === 'object') {
-        return [token, { jobId: receipt.id }]
+        return [token, 'late' in receipt ? receipt : { jobId: receipt.id }]
       }
 
-      if (receipt === 'none') {
+      if (receipt === 'none' && saidAt === undefined) {
         return [token, 'not_submitted']
       }
 
@@ -98,6 +109,10 @@ export async function findLostRuns(
 
       if (jobId !== undefined) {
         return [token, { jobId }]
+      }
+
+      if (receipt === 'none') {
+        return [token, 'not_submitted']
       }
 
       // A queue that did not answer may have it. An accounting that did not is no reason to wait: the user may know.
@@ -117,7 +132,11 @@ export async function runCandidates(
   scrubber: Pick<HpcScrubber, 'text'>,
   { now, timeoutMs }: Pick<LostRunsAsk, 'now' | 'timeoutMs'>
 ): Promise<null | ProjectRunCandidate[]> {
-  const read = await readHpcJobs(client, { accounting: { days: daysSince(run.intendedAt, now) }, timeoutMs })
+  const read = await readHpcJobs(client, {
+    accounting: { days: daysSince(run.intendedAt, now) },
+    queueAlone: true,
+    timeoutMs
+  })
 
   if (typeof read === 'string' || read.queue === null) {
     return null

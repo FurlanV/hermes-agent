@@ -56,8 +56,12 @@
 //   cluster (`HpcRunRecord`, project-runs.ts), and the command that runs `sbatch` leaves a receipt there
 //   (hpc-receipt.ts). When its answer is lost, main looks for the job by its receipt before it answers, so the agent is
 //   told of a job that was submitted. A submission that cannot be written down, here or there, is not made
-//   (`not_recorded`), and a chat's job that would repeat one a ticket runs now is refused (`already_running`). With the
-//   row off a job is submitted as before F39.
+//   (`not_recorded`), and a chat's job that would repeat one a ticket runs now is refused (`already_running`). A chat's
+//   job whose earlier try nobody can account for asks the user, also where they said not to ask again: the dialog says so
+//   (`earlier`). With the row off a job is submitted as before F39.
+// - **The script that was read is the one that is submitted.** Its SHA-256 is compared on the cluster just before
+//   `sbatch`, with row F39 on or off. One that changed since is read and checked again, a few times; a ticket's Submit is
+//   answered `script_changed`, as when the script is not the one of the job it repeats.
 
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -95,7 +99,13 @@ import {
   sameHpcJobField
 } from './hpc-job-types'
 import { hpcJobPlaces } from './hpc-queue'
-import { hpcReceiptCommand, openHpcReceipts, readHpcReceiptAnswer, removeOldHpcReceipts } from './hpc-receipt'
+import {
+  hpcReceiptCommand,
+  hpcScriptSame,
+  openHpcReceipts,
+  readHpcReceiptAnswer,
+  removeOldHpcReceipts
+} from './hpc-receipt'
 import { HPC_RUN_MAX_COMMAND_BYTES, hpcChatKey, type HpcCommandCheck, type HpcRunSessions, type HpcShellReady } from './hpc-run'
 import type { HpcShell, HpcShellStart } from './hpc-shell'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
@@ -103,6 +113,7 @@ import { type HpcStatusWord, statusOf } from './hpc-status'
 import type { HpcClusterTiers } from './hpc-tier-types'
 import type { HpcTierReader } from './hpc-tiers'
 import { NO_RUN_STOP, type RunStop } from './project-run-dev'
+import type { ProjectRecordProblem } from './project-run-types'
 
 export interface HpcJobsTimings {
   /** How long main looks for a job whose answer was lost, before it answers that it does not know (F39 slice 02). */
@@ -128,6 +139,9 @@ export const HPC_JOBS_TIMINGS: HpcJobsTimings = Object.freeze({
 
 /** Room in the request's deadline beside the waits: the sign-in, the path check, the answer. */
 const DEADLINE_ROOM_MS = 40_000
+
+/** How often a script that changes while it is submitted is read again. */
+const SCRIPT_TRIES = 3
 
 /** More dialogs than any use opens at once: past it a job is not shown. */
 const MAX_OPEN_REQUESTS = 8
@@ -237,10 +251,17 @@ const wire = (values: HpcJobValues): HpcWireJob => {
 
 /**
  * Why a script is not submitted: where it is; or its `#SBATCH` lines set what main's flags would not cover
- * (`sbatch_lines`, with the options), or main could not read them (`unreadable`: not text, or too long).
+ * (`sbatch_lines`, with the options), or main could not read them (`unreadable`: not text, or too long); or it was
+ * another script each time main had checked it (`changing`).
  */
 export type HpcJobScriptProblem =
-  'denied_path' | 'not_a_file' | 'outside_write_folders' | 'sbatch_lines' | 'unreadable' | 'unresolvable'
+  | 'changing'
+  | 'denied_path'
+  | 'not_a_file'
+  | 'outside_write_folders'
+  | 'sbatch_lines'
+  | 'unreadable'
+  | 'unresolvable'
 
 /** The `result` of a `submit` request. */
 export type HpcSubmitResult =
@@ -282,8 +303,13 @@ export type HpcSubmitResult =
    * `checking`: main does not know yet whether that one was submitted.
    */
   | { job_id: null | string; since: string; status: 'already_running' | 'checking' }
-  /** The submission could not be written down, on this computer or on the cluster, so it was not made: the system's words. */
-  | { message: string; status: 'not_recorded'; where: 'cluster' | 'computer' }
+  /**
+   * The submission could not be written down, on this computer or on the cluster, so it was not made: the system's words.
+   * `record`: main's own record is there and cannot be read whole.
+   */
+  | { message: string; record?: ProjectRecordProblem; status: 'not_recorded'; where: 'cluster' | 'computer' }
+  /** A ticket's: the script is not the one of the run it repeats, nor the one the user confirmed. */
+  | { script: string; sha256: string; status: 'script_changed' }
   | { status: Exclude<HpcStatusWord, 'connected'> }
   // A workflow run (slice 28): refused by the deny list; started and still running; or already over.
   | { code: string; message: string; program: null | string; status: 'refused' }
@@ -369,16 +395,27 @@ export interface HpcRunRecord {
   notSubmitted: (token: string) => unknown
   /** The submission is answered. What is not known of its run by now is looked for from here on. */
   over: (token: string) => void
-  /** Before the user is asked: the refusal of a chat's job that a run which is not over makes already. */
-  repeated: (job: { script: string; session: null | string }) => Promise<HpcSubmitResult | null>
+  /**
+   * Before the user is asked: why a chat's job is not submitted, when a run of the same work is not over (`refused`); or,
+   * when nobody can say whether the chat's earlier tries of it were submitted, the time of the last one and their tokens
+   * (`earlier`). `known`: such tries the user knows of and goes on; they are not answered again.
+   */
+  repeated: (job: {
+    known?: readonly string[]
+    script: string
+    session: null | string
+  }) => Promise<null | { earlier: { since: string; tokens: string[] } } | { refused: HpcSubmitResult }>
   /** A job was submitted, and is kept. */
   submitted: (submitted: HpcSubmittedJob) => void
   /** The tokens of the runs main does not know the outcome of. */
   unsettled: () => string[]
 }
 
-/** How `sbatch` went. `sure`: whether it is known that nothing was submitted. */
-type Sent = { answer: HpcSubmitResult; sure: boolean } | { id: string }
+/**
+ * How `sbatch` went. `sure`: whether it is known that nothing was submitted. `changed`: the script is not the one main
+ * read, so it was not run.
+ */
+type Sent = 'changed' | { answer: HpcSubmitResult; sure: boolean } | { id: string }
 
 /** The run of a ticket whose job is submitted (project-runs.ts): passed through to the record. */
 export interface HpcTicketRun {
@@ -395,6 +432,8 @@ export interface HpcTicketSubmit {
   run: HpcTicketRun
   /** The script of the run it repeats, a full path. */
   script: string
+  /** The SHA-256 the script must have; null when it is not known. */
+  scriptSha256: null | string
   /** As `ticketValues` answered them. */
   values: HpcJobValues
 }
@@ -508,10 +547,20 @@ const sbatchWords = (values: HpcJobValues, script: string, extra: readonly strin
 
 /**
  * The command line main runs in the chat's shell: `sbatch`, the given words, the flags, then the script; in a subshell
- * with the shell's exported `SBATCH_*` variables removed, so they neither reach `sbatch` nor stay changed after.
+ * with the shell's exported `SBATCH_*` variables removed, so they neither reach `sbatch` nor stay changed after. `same`:
+ * only while the script has this SHA-256; else the command prints `other` and fails.
  */
-export function hpcSbatchCommand(values: HpcJobValues, script: string, extra: readonly string[]): string {
-  return `(unset $(compgen -A export SBATCH_); exec ${sbatchWords(values, script, extra)})`
+export function hpcSbatchCommand(
+  values: HpcJobValues,
+  script: string,
+  extra: readonly string[],
+  same: null | { other: string; sha256: string } = null
+): string {
+  const check = same
+    ? `${hpcScriptSame({ path: script, sha256: same.sha256 })} ;; *) builtin printf '%s\\n' ${shellQuote(same.other)}; exit 1 ;; esac; `
+    : ''
+
+  return `(unset $(compgen -A export SBATCH_); ${check}exec ${sbatchWords(values, script, extra)})`
 }
 
 /** The jobs Athena submitted, newest first. Empty when there is no file, or none this build can read. */
@@ -604,7 +653,8 @@ export class HpcJobs {
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcJobRequest[] {
     return [...this.open.values()].map(
-      ({ id, offersScratch, reason, script, tiers, values, workflow, workingDirectory }) => ({
+      ({ earlier, id, offersScratch, reason, script, tiers, values, workflow, workingDirectory }) => ({
+        ...(earlier ? { earlier } : {}),
         id,
         ...(offersScratch ? { offersScratch } : {}),
         reason,
@@ -1039,22 +1089,26 @@ export class HpcJobs {
     }
 
     // A ticket runs this script now, or this chat was not told of a job it submitted (F39 slice 02).
-    const repeated = await this.options.runs?.repeated({ script: script.path, session: proposal.chat })
+    const same = { script: script.path, session: proposal.chat }
+    const repeated = await this.options.runs?.repeated(same)
 
-    if (repeated) {
-      return repeated
+    if (repeated && 'refused' in repeated) {
+      return repeated.refused
     }
 
-    // "Do not ask again" (slice 33): a job at or under what the user allowed in this chat goes without a dialog.
+    const earlier = repeated && 'earlier' in repeated ? repeated.earlier : null
+
+    // "Do not ask again" (slice 33): a job at or under what the user allowed in this chat goes without a dialog; but not
+    // one whose earlier try may be running, which they did not know when they allowed it.
     const allowed = this.allowed.get(key)
 
-    if (allowed && hpcJobWithin(checked.values, allowed)) {
+    if (allowed && !earlier && hpcJobWithin(checked.values, allowed)) {
       this.log('[athena] hpc job: within what the user allowed in this chat; no dialog')
 
       return this.submit(key, proposal.chat, { proposed: checked.values, script: script.path }, checked.values, false)
     }
 
-    const request = this.ask(key, proposal, script.path, checked.values, folders.workingDirectory, null, await tiers)
+    const request = this.ask(key, proposal, script.path, checked.values, folders.workingDirectory, null, await tiers, earlier?.since)
 
     if ('status' in request) {
       return request
@@ -1064,6 +1118,15 @@ export class HpcJobs {
 
     if ('status' in settled) {
       return settled
+    }
+
+    if (earlier) {
+      // The earlier job may have been found while the dialog was open.
+      const again = await this.options.runs?.repeated({ ...same, known: earlier.tokens })
+
+      if (again && 'refused' in again) {
+        return again.refused
+      }
     }
 
     return this.submit(key, proposal.chat, { proposed: request.values, script: request.script }, settled.values, true)
@@ -1119,7 +1182,7 @@ export class HpcJobs {
     const script = await this.tested({ client: first.client, ready: first.ready }, key, ticket.script, values, folders)
 
     return 'path' in script
-      ? this.submit(key, null, { proposed: values, script: script.path }, values, true, run)
+      ? this.submit(key, null, { expected: ticket.scriptSha256, proposed: values, script: script.path }, values, true, run)
       : script
   }
 
@@ -1233,18 +1296,36 @@ export class HpcJobs {
     }
   }
 
+  /** Submit an approved job. A script that is another one when `sbatch` would read it is checked again from the start. */
+  private async submit(...job: Parameters<HpcJobs['submitOnce']>): Promise<HpcSubmitResult> {
+    const { script } = job[2]
+
+    for (let tries = 0; tries < SCRIPT_TRIES; tries += 1) {
+      const answer = await this.submitOnce(...job)
+
+      if (answer !== 'changed') {
+        return answer
+      }
+
+      this.log('[athena] hpc job: the script changed while it was submitted; not submitted')
+    }
+
+    return { problem: 'changing', script, status: 'script_refused' }
+  }
+
   /**
-   * Submit an approved job in the chat's shell. Main's own wait: nobody can call it off half way. `asked`: whether
-   * the user approved it (in a dialog, or on a ticket), or "Do not ask again" covered it.
+   * Submit an approved job in the chat's shell, once. Main's own wait: nobody can call it off half way. `asked`: whether
+   * the user approved it (in a dialog, or on a ticket), or "Do not ask again" covered it. `expected`: the SHA-256 a
+   * ticket's script must have. `changed`: a chat's script is not the one that was read, and nothing was submitted.
    */
-  private async submit(
+  private async submitOnce(
     key: string,
     chat: null | string,
-    job: { proposed: HpcJobValues; script: string },
+    job: { expected?: null | string; proposed: HpcJobValues; script: string },
     values: HpcJobValues,
     asked: boolean,
     ticket: HpcTicketRun | null = null
-  ): Promise<HpcSubmitResult> {
+  ): Promise<'changed' | HpcSubmitResult> {
     const second = await this.ready(key)
 
     if ('status' in second) {
@@ -1253,6 +1334,21 @@ export class HpcJobs {
 
     if (!('start' in second.ready)) {
       return second.ready
+    }
+
+    const { runs, runStop = NO_RUN_STOP } = this.options
+    const keeps = runs?.keeps(ticket) ?? false
+    // Before the script is read: little time passes between that and `sbatch`.
+    let receipts: null | { root: string } = null
+
+    if (keeps) {
+      const opened = await this.receiptsOf(second.client)
+
+      if ('status' in opened) {
+        return opened
+      }
+
+      receipts = opened
     }
 
     // Again, with the values the user approved: a field emptied in the dialog sends no flag, and the script may have
@@ -1265,20 +1361,17 @@ export class HpcJobs {
       return lines
     }
 
-    const { runs, runStop = NO_RUN_STOP } = this.options
+    if (job.expected && lines.sha256 !== job.expected) {
+      this.log('[athena] hpc job: the script is not the one of the run it repeats; not submitted')
+
+      return { script: job.script, sha256: lines.sha256, status: 'script_changed' }
+    }
+
     const { start } = second.ready
     const notify = this.options.sessions.jobNotices?.(key) ?? false
-    let receipts: null | { root: string } = null
     let token: null | string = null
 
-    if (runs?.keeps(ticket)) {
-      const opened = await this.receiptsOf(second.client)
-
-      if ('status' in opened) {
-        return opened
-      }
-
-      receipts = opened
+    if (runs && keeps) {
       await runStop.at('before_write')
 
       const begun = runs.begin({
@@ -1306,10 +1399,29 @@ export class HpcJobs {
         await runStop.at('after_write')
       }
 
-      const sent = await this.send(second.client, start, { key, script: job.script, values }, receipts && token ? { root: receipts.root, token } : null)
+      const sent = await this.send(
+        second.client,
+        start,
+        { key, script: job.script, sha256: lines.sha256, values },
+        receipts && token ? { root: receipts.root, token } : null
+      )
 
       if (token !== null) {
         await runStop.at('after_sbatch')
+      }
+
+      if (sent === 'changed') {
+        if (token !== null) {
+          runs?.notSubmitted(token)
+        }
+
+        if (!ticket) {
+          return sent
+        }
+
+        const now = await this.scriptLines(second.client, job.script, values)
+
+        return 'sha256' in now ? { script: job.script, sha256: now.sha256, status: 'script_changed' } : now
       }
 
       const known = await this.known(sent, token)
@@ -1380,14 +1492,15 @@ export class HpcJobs {
     return { message: clusterText(this.options.cluster.scrubber().text(words)), status: 'not_recorded', where: 'cluster' }
   }
 
-  /** Run `sbatch` in the chat's shell: once for its token when a receipt is kept, else as it is. */
+  /** Run `sbatch` in the chat's shell on the script main read: once for its token when a receipt is kept. */
   private async send(
     client: Client,
     start: HpcShellStart,
-    job: { key: string; script: string; values: HpcJobValues },
+    job: { key: string; script: string; sha256: string; values: HpcJobValues },
     receipt: null | { root: string; token: string }
   ): Promise<Sent> {
     const words = ['--parsable', `--comment=${hpcJobTag(job.key, receipt?.token)}`]
+    const other = `__ATHENA_CHANGED_${randomBytes(8).toString('hex')}__`
 
     const outcome = await this.options.shell.run({
       client,
@@ -1395,11 +1508,12 @@ export class HpcJobs {
         ? hpcReceiptCommand({
             root: receipt.root,
             sbatch: sbatchWords(job.values, job.script, words),
+            script: { path: job.script, sha256: job.sha256 },
             tag: hpcJobTag(job.key, receipt.token),
             token: receipt.token,
             waitSeconds: this.options.runStop?.secondsBeforeId()
           })
-        : hpcSbatchCommand(job.values, job.script, words),
+        : hpcSbatchCommand(job.values, job.script, words, { other, sha256: job.sha256 }),
       cpuSeconds: 0,
       key: job.key,
       nice: false,
@@ -1442,6 +1556,10 @@ export class HpcJobs {
       return this.receiptSays(client, outcome, receipt.token)
     }
 
+    if (outcome.output.includes(other)) {
+      return 'changed'
+    }
+
     const id = outcome.exitCode === 0 ? hpcParsableJobId(outcome.output) : null
 
     if (id !== null) {
@@ -1473,6 +1591,9 @@ export class HpcJobs {
         return { id: said.id }
       }
 
+      case 'changed':
+        return 'changed'
+
       case 'failed':
         return {
           answer: { exit_code: done.exitCode, message: clusterText(said.text), status: 'submit_failed' },
@@ -1497,7 +1618,7 @@ export class HpcJobs {
    * What is known of a submission in the end: its job's id (`kept`: the record has kept it already), or the answer. One
    * whose answer was lost is looked for first, when it was written down.
    */
-  private async known(sent: Sent, token: null | string): Promise<HpcSubmitResult | { id: string; kept: boolean }> {
+  private async known(sent: Exclude<Sent, 'changed'>, token: null | string): Promise<HpcSubmitResult | { id: string; kept: boolean }> {
     if ('id' in sent) {
       return { id: sent.id, kept: false }
     }
@@ -1570,7 +1691,8 @@ export class HpcJobs {
     values: HpcJobValues,
     workingDirectory: string,
     workflow: HpcWorkflowRun | null,
-    tiers: HpcClusterTiers | null
+    tiers: HpcClusterTiers | null,
+    earlier?: string
   ): HpcSubmitResult | Open {
     if (!this.options.hasWindow()) {
       return { status: 'no_window' }
@@ -1587,6 +1709,8 @@ export class HpcJobs {
     })
 
     const request: Open = {
+      // Nobody can say whether an earlier try of it was submitted (F39 slice 02).
+      ...(earlier ? { earlier } : {}),
       id: randomBytes(16).toString('hex'),
       key,
       // The scratch line, for a job script while row F23 is on (F23 slice 04).

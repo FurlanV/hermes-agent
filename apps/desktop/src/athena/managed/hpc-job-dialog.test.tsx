@@ -20,6 +20,7 @@ import type { HpcClusterTiers } from '../../../electron/athena/hpc-tier-types'
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { $hpcJobRequests } from './hpc-job'
 import { AthenaHpcJobDialog, HPC_JOB_DIALOG, HPC_JOB_PROBLEMS } from './hpc-job-dialog'
+import { clockWords } from './job-time'
 import { LUNA, managedSnapshot } from './managed-models-fixture'
 
 const FOLDER = '/hpf/largeprojects/tcagstor/users/researcher1/run1'
@@ -531,3 +532,20 @@ describe('the wall-time tier line of the HPC job dialog (F23 slice 07)', () => {
   })
 })
 
+
+test('an earlier try of the job may be running: the dialog says since when, before the numbers', async () => {
+  const main = fakeMain([{ ...request('1'), earlier: '2026-12-31T08:15:00.000Z' }])
+
+  open(main)
+  await shown()
+
+  const note = screen.getByTestId('athena-hpc-job-earlier')
+
+  expect(note.textContent).toContain(clockWords('2026-12-31T08:15:00.000Z'))
+  expect(note.textContent).toMatch(/may run twice/)
+  // Read with the dialog's title.
+  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.contains(note)).toBe(true)
+
+  act(() => main.push([request('2')]))
+  await waitFor(() => expect(screen.queryByTestId('athena-hpc-job-earlier')).toBeNull())
+})

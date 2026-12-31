@@ -146,7 +146,8 @@ export function NextRunForm({
   onSubmit,
   refusal,
   refused,
-  run
+  run,
+  submitLabel = TICKET_TEXT.submit
 }: {
   /** Beside Submit. */
   children?: ReactNode
@@ -159,6 +160,7 @@ export function NextRunForm({
   refused: null | Readonly<Record<string, string>>
   /** The job that is repeated. */
   run: WorkRun
+  submitLabel?: string
 }) {
   const [chosen, setChosen] = useState(fixes[0]!.id)
   const fix = fixes.find(({ id }) => id === chosen) ?? fixes[0]!
@@ -247,7 +249,7 @@ export function NextRunForm({
       {refusal}
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={busy} ref={submitButton} type="submit">
-          {busy ? TICKET_TEXT.submitting : TICKET_TEXT.submit}
+          {busy ? TICKET_TEXT.submitting : submitLabel}
         </Button>
         {children}
       </div>

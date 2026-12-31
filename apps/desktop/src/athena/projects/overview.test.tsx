@@ -363,6 +363,20 @@ describe('an answer that starts a job', () => {
     })
   })
 
+  test('its script changed: the row says so, and the second press submits that very script', async () => {
+    const fake = fakeAthena(activeGateway, [outOfMemory()])
+    fake.projects.submit.mockResolvedValueOnce({ script: '/hpf/lab/align.sh', sha256: 'a'.repeat(64), status: 'script_changed' })
+    renderProject()
+    await rows()
+    press('Rerun with 2 GB')
+    expect((await screen.findByRole('alert')).textContent).toContain('/hpf/lab/align.sh changed since the last run')
+
+    press('Rerun with 2 GB, with the changed script')
+    await waitFor(() => expect(fake.projects.submit).toHaveBeenCalledTimes(2))
+    expect(fake.projects.submit.mock.calls[0]![0]).not.toHaveProperty('scriptSha256')
+    expect(fake.projects.submit.mock.calls[1]![0]).toMatchObject({ scriptSha256: 'a'.repeat(64) })
+  })
+
   test('two ways to fix it are two buttons, each with its worst case', async () => {
     fakeAthena(activeGateway, [twoFixes()])
     renderProject()

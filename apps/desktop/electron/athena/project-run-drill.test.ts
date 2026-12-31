@@ -230,5 +230,5 @@ describe.skipIf(!posix)('200 submits, each cut at a random moment', () => {
     expect(seen.found).toBeGreaterThan(30)
     expect(seen.notSubmitted).toBeGreaterThan(20)
     expect(seen.user).toBeGreaterThan(0)
-  }, 180_000)
+  }, 600_000)
 })

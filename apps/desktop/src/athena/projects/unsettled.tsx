@@ -7,7 +7,8 @@
  * - `unknown`: the HPC cannot say, so the user does: it is one of their jobs, or it was not submitted. Main looks once
  *   more before it takes the answer.
  *
- * The words over it are the page's own status line (ticket.tsx).
+ * The words over it are the page's own status line (ticket.tsx). A run of a chat, or of another ticket, that is in the way
+ * of this one is settled here too, under the refusal of Submit.
  */
 
 import { useStore } from '@nanostores/react'
@@ -21,9 +22,14 @@ import type { ProjectRunCandidatesResult, ProjectRunSettle } from '../../../elec
 import { $hpcConnection, connectToHpc, type HpcConnection } from '../managed/hpc-connection'
 
 import { Choices } from './next-run'
-import { readCandidates, settleRun } from './store'
-import { candidateWords, settleRefusal, TICKET_TEXT } from './words'
-import type { NoAnswer, WorkRun } from './work-types'
+import { $projectRuns, readCandidates, settleRun } from './store'
+import { candidateWords, lateWords, settleRefusal, TICKET_TEXT } from './words'
+import type { NoAnswer, WorkItem, WorkRun } from './work-types'
+
+type LostRun = Pick<WorkRun, 'state' | 'token'>
+
+/** Resolves when the page has the ticket as it is now. `settled`: main took the user's word, or had its own. */
+type OnSettled = (settled: boolean) => Promise<void>
 
 /** What keeps main from asking the HPC; null when it can. */
 export const cannotAsk = ({ paused, state }: HpcConnection): 'offline' | 'paused' | null =>
@@ -101,8 +107,8 @@ function Jobs({
   )
 }
 
-/** The user's two answers. `onSettled` resolves when the page has the ticket as it is now. */
-function Decide({ onSettled, run }: { onSettled: () => Promise<void>; run: WorkRun }) {
+/** The user's two answers. */
+function Decide({ onSettled, run }: { onSettled: OnSettled; run: LostRun }) {
   const { token } = run
   const [found, setFound] = useState<NoAnswer | null | ProjectRunCandidatesResult>(null)
   const [asked, setAsked] = useState(0)
@@ -135,11 +141,11 @@ function Decide({ onSettled, run }: { onSettled: () => Promise<void>; run: WorkR
     setBusy(true)
     setRefusal(null)
 
-    const result = await settleRun(answer)
+    const refused = settleRefusal(await settleRun(answer))
 
-    await onSettled()
+    await onSettled(refused === null)
     setBusy(false)
-    setRefusal(settleRefusal(result))
+    setRefusal(refused)
   }
 
   return (
@@ -186,7 +192,19 @@ function Decide({ onSettled, run }: { onSettled: () => Promise<void>; run: WorkR
   )
 }
 
-export function UnsettledRun({ onSettled, run }: { onSettled: () => Promise<void>; run: WorkRun }) {
+/** The last try of a ticket that had a job after the user said that it had none. */
+export function LateJob({ item }: { item: WorkItem }) {
+  const kept = useStore($projectRuns)
+  const late = item.runs.map(({ token }) => kept.get(token)?.late).find(Boolean)
+
+  return late ? (
+    <p className="text-body text-(--ui-text-secondary)" data-testid="athena-ticket-late" role="status">
+      {lateWords(late)}
+    </p>
+  ) : null
+}
+
+export function UnsettledRun({ onSettled, run }: { onSettled: OnSettled; run: LostRun }) {
   const blocked = cannotAsk(useStore($hpcConnection))
 
   // While paused the user can still answer: main reads the queue for the user, not for the agent.

@@ -262,6 +262,17 @@ describe('when the HPC cannot say', () => {
   })
 })
 
+test.each([
+  ['cancelled', /^The HPC took an earlier try of this job after all, as job 1001\. Athena cancelled it\.$/],
+  ['ended', /job 1001\. It has ended\. Look at what it wrote/],
+  ['runs', /job 1001\. Athena could not cancel it yet and tries again/]
+] as const)('a try that was said not to be submitted had a job after all: %s', async (how, words) => {
+  await open(lastRun('not_submitted'), fake => void (fake.kept = [{ late: { how, jobId: '1001' }, token: UNSETTLED_TOKEN }]))
+
+  expect((await screen.findByTestId('athena-ticket-late')).textContent).toMatch(words)
+  expect(submit()).toBeTruthy()
+})
+
 describe('what this page submits', () => {
   /** A Submit that main has written down and not answered yet. */
   async function sending() {

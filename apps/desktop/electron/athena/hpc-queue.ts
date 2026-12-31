@@ -119,7 +119,25 @@ export interface HpcJobsRead {
   queue: HpcQueuedJob[] | null
   /** Every line, the newest first. Null: `sacct` did not answer, its answer was cut, or it was not asked. */
   accounting: HpcAccountedJob[] | null
+  /**
+   * What makes a time of the cluster's (`HpcAccountedJob.end`, read as if it were UTC) one of this computer's, in
+   * milliseconds: the clock of the cluster, and its zone, may be others. Absent when the cluster did not say the time.
+   */
+  clock?: number
 }
+
+/** When a job ended, by the clock of this computer: the latest end of its lines. Null when one of them has none. */
+export function hpcEndedAt(read: Pick<HpcJobsRead, 'accounting' | 'clock'>, jobId: string): null | number {
+  const ends = (read.accounting ?? []).filter(line => line.jobId === jobId).map(line => clusterTime(line.end))
+
+  return read.clock === undefined || ends.length === 0 || ends.some(end => end === null)
+    ? null
+    : Math.max(...ends.map(Number)) + read.clock
+}
+
+/** `2026-12-31T08:15:00`, in milliseconds, as if it were UTC. */
+const clusterTime = (text: string): null | number =>
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(text) ? Date.parse(`${text}Z`) : null
 
 export type HpcQueueFailure = 'failed' | 'unreachable'
 
@@ -131,6 +149,8 @@ export interface HpcJobsAsk {
    * which stays the last one.
    */
   detail?: boolean
+  /** An accounting that does not answer in time is null, as one that is down: the queue is the answer. */
+  queueAlone?: boolean
   timeoutMs: number
 }
 
@@ -311,6 +331,7 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
     `S=$(printf '\\037')`,
     `me=$(id -un) || exit 0`,
     `echo "${mark}:me:$me"`,
+    ...(accounting ? [`echo "${mark}:now:$(date +%Y-%m-%dT%H:%M:%S)"`] : []),
     `if q=$(squeue -h -u "$me" -o ${shellQuote(detail ? QUEUE_FORMAT_DETAIL : QUEUE_FORMAT)} 2>/dev/null); then`,
     `  echo ${mark}:queue:up; [ -z "$q" ] || printf '%s\\n' "$q" | sed 's/^/${mark}:q:/'; echo ${mark}:queue:end`,
     `else echo ${mark}:queue:down; fi`,
@@ -335,6 +356,8 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
     )
   }
 
+  // Before the read, so a job never seems to have ended later than it did.
+  const before = Date.now()
   const result = await runScript(client, script, args, ask.timeoutMs, READ_MAX_BYTES)
 
   if (!result) {
@@ -342,10 +365,11 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
   }
 
   const lines = marked(result, mark)
+  const now = clusterTime(lines.find(line => line.startsWith('now:'))?.slice(4) ?? '')
   const user = lines.find(line => line.startsWith('me:'))?.slice(3) ?? ''
 
   // Part of the queue is worse than none: a job that is not in it would be over.
-  if (user === '' || result.timedOut || (lines.includes('queue:up') && !lines.includes('queue:end'))) {
+  if (user === '' || (result.timedOut && !(ask.queueAlone && lines.includes('queue:end'))) || (lines.includes('queue:up') && !lines.includes('queue:end'))) {
     return 'failed'
   }
 
@@ -365,7 +389,7 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
         )
       : null
 
-  return { accounting: accounted, queue, user }
+  return { accounting: accounted, ...(now === null ? {} : { clock: before - now }), queue, user }
 }
 
 /** The jobs of the runs that were asked for, by the token of the run. Null: that part of Slurm did not answer. */
@@ -376,7 +400,8 @@ export interface HpcTokenJobs {
 
 /**
  * The signed-in user's jobs whose comment or submit line has one of these tokens (16 hex characters each), in the queue
- * and in the accounting of the last `days` days. For an array it is the array's id.
+ * and in the accounting of the last `days` days. For an array it is the array's id. An accounting that hangs does not take
+ * the queue's answer with it, and one that was cut is none.
  */
 export async function findHpcJobsByToken(
   client: Client,
@@ -390,12 +415,13 @@ export async function findHpcJobsByToken(
     `me=$(id -un) || exit 0`,
     `echo ${mark}:me`,
     `w=$1; shift`,
-    `each() { for t; do printf '%s\\n' "$rows" | grep -F -- "$t" | sed "s/^/${mark}:$from:$t:/"; done; }`,
-    `if rows=$(squeue -h -u "$me" -o "%i$S%k" 2>/dev/null); then from=q; echo ${mark}:queue:up; each "$@"; fi`,
+    // One line of each: the tasks of an array have its token too.
+    `each() { for t; do printf '%s\\n' "$rows" | grep -F -m 1 -- "$t" | sed "s/^/${mark}:$from:$t:/"; done; echo ${mark}:$from:end; }`,
+    `if rows=$(squeue -h -u "$me" -o "%i$S%k" 2>/dev/null); then from=q; each "$@"; fi`,
     `known=$(sacct --helpformat 2>/dev/null); fields=JobID`,
     `for f in Comment SubmitLine; do case $known in *"$f"*) fields=$fields,$f ;; esac; done`,
     `if rows=$(sacct -n -X -P --delimiter="$S" -u "$me" -S "$w" -o "$fields" 2>/dev/null); then`,
-    `  from=a; echo ${mark}:acct:up; each "$@"; fi`
+    `  from=a; each "$@"; fi`
   ].join('\n')
 
   const result = await runScript(client, script, [`now-${Math.round(ask.days)}days`, ...tokens], ask.timeoutMs)
@@ -406,22 +432,17 @@ export async function findHpcJobsByToken(
 
   const lines = marked(result, mark)
 
-  if (!lines.includes('me') || result.timedOut) {
-    return 'failed'
-  }
+  const found = (from: 'a' | 'q'): null | ReadonlyMap<string, string> =>
+    lines.includes(`${from}:end`)
+      ? new Map(
+          lines
+            .map(line => new RegExp(`^${from}:([0-9a-f]+):([1-9]\\d*)(?:_[^${SEP}]*)?${SEP}`).exec(line))
+            .filter(match => match !== null)
+            .map(match => [match[1]!, match[2]!])
+        )
+      : null
 
-  const found = (from: 'a' | 'q'): ReadonlyMap<string, string> =>
-    new Map(
-      lines
-        .map(line => new RegExp(`^${from}:([0-9a-f]+):([1-9]\\d*)(?:_[^${SEP}]*)?${SEP}`).exec(line))
-        .filter(match => match !== null)
-        .map(match => [match[1]!, match[2]!])
-    )
-
-  return {
-    accounting: lines.includes('acct:up') ? found('a') : null,
-    queue: lines.includes('queue:up') ? found('q') : null
-  }
+  return lines.includes('me') ? { accounting: found('a'), queue: found('q') } : 'failed'
 }
 
 /** How one cancel went. */

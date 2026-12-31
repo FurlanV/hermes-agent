@@ -30,6 +30,8 @@
  *   in the cluster's default partition (the partition field empty, or naming it): the tiers were seen only there. The
  *   line is part of the wall-time field's description, so a screen reader reads it with the field. Without tiers (row
  *   F23 off, the read failed or is not done, a workflow run) there is no line, as before F23.
+ * - An earlier try of the same job may be running (`earlier`, F39 slice 02): said before anything else, as part of the
+ *   dialog's description. Main opens the dialog for it also after "Do not ask again".
  */
 
 import { useStore } from '@nanostores/react'
@@ -63,6 +65,7 @@ import { hpcClusterTiersOf, hpcTierFor, hpcTiersHold, hpcTierTimeText } from '..
 
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
 import { $hpcJobRequests, answerHpcJob, connectHpcJobs, type HpcJobRequest } from './hpc-job'
+import { clockWords } from './job-time'
 
 export const HPC_JOB_DIALOG = {
   account: 'Slurm account',
@@ -75,6 +78,8 @@ export const HPC_JOB_DIALOG = {
   decline: 'Decline',
   dontAskAgain: 'Do not ask again in this chat for jobs of this size or smaller',
   dontAskAgainHint: 'Until you quit Athena. A larger job, or one in another chat, still asks.',
+  earlier: (at: string) =>
+    `This chat submitted this job script before, at ${clockWords(at)}, and Athena does not know whether the HPC took it. That job may be waiting or running. If you submit now, it may run twice. Look at your jobs on the HPC page first.`,
   failed: 'Athena could not take your answer. Try again.',
   gpus: 'GPUs per node',
   groupArray: 'Array',
@@ -284,9 +289,16 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
     >
       <DialogHeader className="px-5 pb-4 pr-10 pt-4">
         <DialogTitle>{HPC_JOB_DIALOG.title}</DialogTitle>
-        <DialogDescription className="text-body text-(--ui-text-secondary)">
-          {HPC_JOB_DIALOG.intro}
-          <span className="block text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.introNote}</span>
+        <DialogDescription asChild className="text-body text-(--ui-text-secondary)">
+          <div>
+            {HPC_JOB_DIALOG.intro}
+            <span className="block text-(--ui-text-tertiary)">{HPC_JOB_DIALOG.introNote}</span>
+            {request.earlier ? (
+              <div className="mt-3">
+                <HpcCallout data-testid="athena-hpc-job-earlier">{HPC_JOB_DIALOG.earlier(request.earlier)}</HpcCallout>
+              </div>
+            ) : null}
+          </div>
         </DialogDescription>
       </DialogHeader>
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 pb-4" data-testid="athena-hpc-job-body">

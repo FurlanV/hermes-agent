@@ -27,7 +27,8 @@ import type {
   ProjectRunSettleResult,
   ProjectRunSubmit,
   ProjectRunSubmitResult,
-  ProjectRunValues
+  ProjectRunValues,
+  ProjectRunView
 } from '../../../electron/athena/project-run-types'
 import { FolderPage } from '../folders/folder-page'
 import { $managedFolders } from '../folders/store'
@@ -241,6 +242,8 @@ const folder = { created_at: 1, location: '~/Documents/Athena', path: PATH, proj
 export interface FakeAthena {
   /** The tickets, as the plugin has them now. */
   items: WorkItem[]
+  /** What main has beside the tickets' runs, or says more of one of them, by its token. */
+  kept: ({ token: string } & Partial<ProjectRunView>)[]
   /** Main says that its record changed. */
   mainChanged: () => void
   /** What changed since the user was there, as the plugin says it. */
@@ -365,6 +368,7 @@ export function fakeAthena(
 
   const fake: FakeAthena = {
     items,
+    kept: [],
     mainChanged: () => listeners.forEach(listener => listener()),
     news: [],
     projects: {
@@ -376,18 +380,25 @@ export function fakeAthena(
 
         return () => void listeners.delete(listener)
       }),
-      runs: vi.fn(async () =>
-        fake.items.flatMap(item =>
+      runs: vi.fn(async () => {
+        const kept = new Map(fake.kept.map(run => [run.token, run]))
+
+        const runs = fake.items.flatMap(item =>
           item.runs.map(({ previous, token }) => ({
             folder: RUN_FOLDER,
             previous,
             script: `${RUN_FOLDER}/align.sh`,
-            token
+            token,
+            ...kept.get(token)
           }))
-        ) as never
-      ),
+        )
+
+        return [...fake.kept.filter(({ token }) => !runs.some(run => run.token === token)), ...runs] as never
+      }),
       settle: vi.fn(async answer => {
         const jobId = 'jobId' in answer ? answer.jobId : null
+
+        fake.kept = fake.kept.map(run => (run.token === answer.token ? { ...run, state: 'not_submitted' } : run))
 
         fake.items = fake.items.map(item => ({
           ...item,

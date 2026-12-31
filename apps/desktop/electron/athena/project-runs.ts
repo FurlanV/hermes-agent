@@ -11,11 +11,17 @@
 //   - **Written before it is sent** (slice 02). A run is `intended`, on disk, before anything of it reaches the cluster; a
 //     run that cannot be written is not sent. One step checks that no run of the same work is not over and writes it
 //     (`begin`): two windows, two chats, or a ticket and a chat at once get one job.
+//   - **A record that cannot be read whole is not written over**: a damaged file, or a newer Athena's, may hold runs that
+//     are not over. Nothing is submitted then (`not_recorded`, with `record`), and the user is told which file it is.
 // - **After a crash, or an answer that never came** (slice 02), main asks the cluster (project-run-lost.ts, `look`): at
 //   the start, each time the connection is up, and again some minutes later while a run is not settled. The answer is
 //   the job, or that nothing was submitted, or that nobody can know: the run is `unknown`, and stays in its ticket's way
 //   until the user says what became of it (`settle`). Main never decides that. While access is paused, or with no
 //   connection, nothing is asked and the run stays as it is.
+//   - **The user's word is written into the receipt** before it counts, so an `sbatch` that still tries, and gets its job
+//     after all, cancels it (hpc-receipt.ts). For a day the looks ask about such a run too: what the command did is kept
+//     with it (`late`). A job nobody cancelled is the run's after all, unless the work was submitted again since: then
+//     main cancels it.
 // - **The state** follows from what the watch of Athena's jobs reads anyway (hpc-job-watch.ts, `onRead`): no read of its
 //   own. How long a job ran and the most memory it held are in the same lines of the accounting.
 // - **Submit on a ticket.** The window names the ticket, the run to repeat and the values the user saw. The script and
@@ -27,10 +33,14 @@
 //     (hpc-saved-sessions.ts). With none the answer is `no_folder`.
 //   - A ticket has one run at a time: a second Submit, also of another window, is answered `already_running`, or
 //     `checking` while it is not known whether the one before was submitted. A chat's job of the ticket's script counts
-//     when it was submitted after the job that the ticket repeats had ended.
+//     when it was submitted after the job that the ticket repeats had ended, by Slurm's word: main sees an end later.
+//     Where Slurm did not say when, every one submitted after that job counts. `checking` names the run in the way, so the
+//     user can settle a chat's too.
+//   - The script must be the one of the run it repeats, by its SHA-256. Another one is submitted when the user says so for
+//     that very script (`script_changed`, `scriptSha256`).
 // - **A chat's `hpc_submit`** is refused `already_running` for a script that a ticket runs now. A job of the chat's own
 //   whose answer was lost, and that was found later, is told the same way, once: the agent asks again because it never
-//   heard of it.
+//   heard of it. While nobody can say what became of such a job, the user is asked in the dialog, once for each.
 // - **Cancel and log** are the HPC page's (hpc-view-job.ts), for the job of a run named by its token.
 // - **The channels** (`athena:projects:*`) are row F39's: not registered while it is off, and each call asks the row
 //   again and must come from the main frame of one of the app's own windows. What reaches the cluster needs row F19 too.
@@ -65,13 +75,16 @@ import {
   updateHpcKeptJobs
 } from './hpc-jobs'
 import {
+  cancelHpcJob,
   HPC_JOB_ID,
   type HpcAccountedJob,
+  hpcEndedAt,
   hpcJobOwner,
   hpcJobPlaces,
   type HpcJobsRead,
   hpcMemoryBytes
 } from './hpc-queue'
+import { closeHpcReceipt } from './hpc-receipt'
 import { hpcChatKey, hpcShellKey } from './hpc-run'
 import { readHpcSavedSessions } from './hpc-saved-sessions'
 import { statusOf } from './hpc-status'
@@ -81,9 +94,11 @@ import { policyRefusalMessage } from './policy-seams'
 import { findLostRuns, type LostRunsAsk, runCandidates, type RunFinding } from './project-run-lost'
 import {
   PROJECT_RUN_CHANNELS,
+  type ProjectRecordProblem,
   type ProjectRun,
   type ProjectRunCancelResult,
   type ProjectRunCandidatesResult,
+  type ProjectRunLate,
   type ProjectRunLogResult,
   type ProjectRunNotConnected,
   type ProjectRunSettle,
@@ -134,7 +149,11 @@ const MAX_RESOLVED_FOLDERS = 64
 /** The longest id of a project or a ticket taken from a window. */
 const MAX_ID_LENGTH = 128
 
+/** How long the cluster is asked about a run after the user said what became of it. */
+const DOUBTED_MS = 86_400_000
+
 const TOKEN = /^[0-9a-f]{16}$/
+const SHA256 = /^[0-9a-f]{64}$/
 
 const STATES: ReadonlySet<string> = new Set<ProjectRunState>([
   'ended',
@@ -173,30 +192,83 @@ const unsettled = (run: Pick<ProjectRun, 'state'>): boolean => run.state === 'in
 
 // ── The record ──────────────────────────────────────────────────────────────
 
+/** The record is there, and holds what this build cannot read: it is not written over. */
+class RecordProblem extends Error {
+  constructor(
+    readonly record: ProjectRecordProblem,
+    file: string
+  ) {
+    super(
+      record === 'newer'
+        ? `The record of your jobs is from a newer version of Athena: ${file}. Update Athena.`
+        : `The record of your jobs is damaged: ${file}. Check your jobs on the HPC page, then move this file to another ` +
+            'folder and restart Athena.'
+    )
+  }
+}
+
+/**
+ * The runs this build can read, the newest first, and why others may be lost when the file is written: null when none
+ * would be. Throws the system's error when the file is there and cannot be read.
+ */
+function loadProjectRuns(athenaDir: string): { problem: null | RecordProblem; runs: ProjectRun[] } {
+  const file = path.join(athenaDir, PROJECT_RUNS_FILE)
+  let text: string
+
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch (error) {
+    if (isMissing(error)) {
+      return { problem: null, runs: [] }
+    }
+
+    throw error
+  }
+
+  let data: { runs?: unknown; v?: unknown } | null
+
+  try {
+    data = JSON.parse(text) as typeof data
+  } catch {
+    data = null
+  }
+
+  if (data?.v !== VERSION || !Array.isArray(data.runs)) {
+    const newer = typeof data?.v === 'number' && data.v > VERSION
+
+    return { problem: new RecordProblem(newer ? 'newer' : 'damaged', file), runs: [] }
+  }
+
+  let problem: null | RecordProblem = null
+
+  const runs = data.runs.filter((run): run is ProjectRun => {
+    const given = (run ?? {}) as Partial<ProjectRun>
+
+    // Without a token nothing can be asked about it.
+    if (typeof given.token !== 'string' || !TOKEN.test(given.token)) {
+      return false
+    }
+
+    if (typeof given.state === 'string' && !STATES.has(given.state)) {
+      problem = new RecordProblem('newer', file)
+
+      return false
+    }
+
+    const whole = given.state !== undefined && typeof given.script === 'string' && isRecord(given.values)
+
+    problem ??= whole ? null : new RecordProblem('damaged', file)
+
+    return whole
+  })
+
+  return { problem, runs }
+}
+
 /** The runs, the newest first. Empty when there is no file, or none this build can read. */
 export function readProjectRuns(athenaDir: string): ProjectRun[] {
   try {
-    const data = JSON.parse(readFileSync(path.join(athenaDir, PROJECT_RUNS_FILE), 'utf8')) as {
-      runs?: unknown
-      v?: unknown
-    }
-
-    if (data.v !== VERSION || !Array.isArray(data.runs)) {
-      return []
-    }
-
-    return data.runs.filter((run): run is ProjectRun => {
-      const given = (run ?? {}) as Partial<ProjectRun>
-
-      return (
-        typeof given.token === 'string' &&
-        TOKEN.test(given.token) &&
-        typeof given.script === 'string' &&
-        STATES.has(String(given.state)) &&
-        Boolean(given.values) &&
-        typeof given.values === 'object'
-      )
-    })
+    return loadProjectRuns(athenaDir).runs
   } catch {
     return []
   }
@@ -273,13 +345,22 @@ export function projectRunUsage(lines: readonly HpcAccountedJob[]): null | Proje
   return usage.elapsedSeconds === null && usage.maxRssMb === null ? null : usage
 }
 
-/** A run as its kept job says it ended. */
-const endedRun = (run: ProjectRun, job: HpcKeptJob, lines: readonly HpcAccountedJob[]): ProjectRun => ({
-  ...run,
-  end: { at: job.ended!.at, exitCode: job.ended!.exitCode, state: job.ended!.state },
-  state: 'ended',
-  usage: projectRunUsage(lines)
-})
+/** A run as its kept job says it ended, with what the read that saw it says of the job. */
+function endedRun(run: ProjectRun, job: HpcKeptJob, read: null | Pick<HpcJobsRead, 'accounting' | 'clock'>): ProjectRun {
+  const endedAt = read ? hpcEndedAt(read, job.id) : null
+
+  return {
+    ...run,
+    end: {
+      at: job.ended!.at,
+      ...(endedAt === null ? {} : { endedAt: new Date(endedAt).toISOString() }),
+      exitCode: job.ended!.exitCode,
+      state: job.ended!.state
+    },
+    state: 'ended',
+    usage: projectRunUsage(read?.accounting?.filter(line => line.jobId === job.id) ?? [])
+  }
+}
 
 /** The run of a job, a chat's unless a ticket is named. */
 function runOf(job: HpcKeptJob, more: Partial<ProjectRun> = {}): ProjectRun {
@@ -318,19 +399,30 @@ const isId = (value: unknown): value is string =>
 
 /** A window's Submit, or null for anything else: another field (a script, a folder) is no request. */
 function submitOf(input: unknown): null | ProjectRunSubmit {
-  if (!isRecord(input) || Object.keys(input).some(name => !['item', 'previous', 'project', 'values'].includes(name))) {
+  const names = ['item', 'previous', 'project', 'scriptSha256', 'values']
+
+  if (!isRecord(input) || Object.keys(input).some(name => !names.includes(name))) {
     return null
   }
 
-  const { item, previous, project, values } = input
+  const { item, previous, project, scriptSha256, values } = input
+
+  const confirmed = typeof scriptSha256 === 'string' && SHA256.test(scriptSha256) ? { scriptSha256 } : {}
 
   return isId(item) &&
     isId(project) &&
     typeof previous === 'string' &&
     TOKEN.test(previous) &&
+    (scriptSha256 === undefined || 'scriptSha256' in confirmed) &&
     isRecord(values) &&
     Object.keys(values).every(name => HPC_WIRE_JOB_FIELDS.includes(name))
-    ? { item, previous, project, values: values as ProjectRunSubmit['values'] }
+    ? {
+        item,
+        previous,
+        project,
+        ...confirmed,
+        values: values as ProjectRunSubmit['values']
+      }
     : null
 }
 
@@ -360,7 +452,7 @@ const notConnected = (reason: ProjectRunNotConnected['reason']): ProjectRunNotCo
   status: 'not_connected'
 })
 
-/** The answer of a ticket's submission, as the window is told it. */
+/** The answer of a ticket's submission, as the window is told it. `token`: its run, or the one that is in its way. */
 function submitAnswer(result: HpcSubmitResult, token: string): ProjectRunSubmitResult {
   switch (result.status) {
     case 'submitted':
@@ -370,7 +462,7 @@ function submitAnswer(result: HpcSubmitResult, token: string): ProjectRunSubmitR
       return { jobId: result.job_id, since: result.since, status: 'already_running' }
 
     case 'checking':
-      return { since: result.since, status: 'checking' }
+      return { since: result.since, status: 'checking', token }
 
     case 'connection_lost':
 
@@ -390,6 +482,8 @@ function submitAnswer(result: HpcSubmitResult, token: string): ProjectRunSubmitR
     case 'not_recorded':
 
     case 'refused_by_cluster':
+
+    case 'script_changed':
 
     case 'script_refused':
 
@@ -449,6 +543,8 @@ export class ProjectRuns implements HpcRunRecord {
   private readonly underWay = new Set<string>()
   /** The runs of chats that were found after the chat was told that they may be lost. */
   private readonly foundLater = new Set<string>()
+  /** The runs of chats nobody can account for, that the user knows of and went on. */
+  private readonly passedOver = new Set<string>()
   /** The look that is under way; the next one starts after it. */
   private looking: Promise<unknown> = Promise.resolve()
   /** The next look by the clock. */
@@ -473,7 +569,7 @@ export class ProjectRuns implements HpcRunRecord {
 
   /** Every run, as the windows are told them: without the chat's id. */
   list(): ProjectRunView[] {
-    return readProjectRuns(this.options.athenaDir).map(({ notify: _notify, session: _session, ...run }) => run)
+    return readProjectRuns(this.options.athenaDir).map(({ notify: _notify, saidAt: _saidAt, session: _session, ...run }) => run)
   }
 
   /**
@@ -495,16 +591,18 @@ export class ProjectRuns implements HpcRunRecord {
 
       const missing = jobs
         .filter(job => !known.has(job.id) && Date.parse(job.ended?.at ?? job.submittedAt) >= since)
-        .map(job => (job.ended ? endedRun(runOf(job), job, []) : runOf(job)))
+        .map(job => (job.ended ? endedRun(runOf(job), job, null) : runOf(job)))
 
-      return [
-        ...missing,
-        ...runs.map(run => {
-          const job = run.jobId === null ? undefined : kept.get(run.jobId)
+      const now = runs.map(run => {
+        const job = run.jobId === null ? undefined : kept.get(run.jobId)
 
-          return projectRunActive(run) && job?.ended ? endedRun(run, job, []) : run
-        })
-      ].sort((a, b) => b.intendedAt.localeCompare(a.intendedAt))
+        return projectRunActive(run) && job?.ended ? endedRun(run, job, null) : run
+      })
+
+      // By their times only when there is no other way to place them: the clock may have been set back.
+      return missing.length === 0
+        ? now
+        : [...missing, ...now].sort((a, b) => b.intendedAt.localeCompare(a.intendedAt))
     })
 
     const kept = new Set(jobs.map(job => job.id))
@@ -571,10 +669,20 @@ export class ProjectRuns implements HpcRunRecord {
       this.underWay.delete(token)
       this.options.log(`[athena] project runs: a run could not be written down: ${messageOf(error)}`)
 
-      return { message: messageOf(error), status: 'not_recorded', where: 'computer' }
+      return this.notRecorded(error)
     }
 
     return refused ?? { token }
+  }
+
+  /** The run could not be written down on this computer, so it is not sent. */
+  private notRecorded(error: unknown): Extract<HpcSubmitResult, { status: 'not_recorded' }> {
+    return {
+      message: messageOf(error),
+      ...(error instanceof RecordProblem ? { record: error.record } : {}),
+      status: 'not_recorded',
+      where: 'computer'
+    }
   }
 
   over(token: string): void {
@@ -621,28 +729,41 @@ export class ProjectRuns implements HpcRunRecord {
     return run?.state === 'not_submitted' ? 'not_submitted' : 'unknown'
   }
 
-  async repeated({ script, session }: { script: string; session: null | string }): Promise<HpcSubmitResult | null> {
+  async repeated({ known = [], script, session }: Parameters<HpcRunRecord['repeated']>[0]): ReturnType<HpcRunRecord['repeated']> {
     if (!this.options.on()) {
       return null
     }
 
     const own = (run: ProjectRun) => run.origin === 'chat' && run.session === session && run.script === script
 
+    const lost = () =>
+      readProjectRuns(this.options.athenaDir).filter(
+        run => own(run) && unsettled(run) && !this.underWay.has(run.token)
+      )
+
     // The chat's last answer for this script was "not known": the cluster may say by now.
-    if (readProjectRuns(this.options.athenaDir).some(run => own(run) && unsettled(run) && !this.underWay.has(run.token))) {
+    if (lost().length > 0) {
       await within(this.look(), REPEATED_MS)
     }
 
     const runs = readProjectRuns(this.options.athenaDir)
     const active = this.ofScript(runs, script) ?? runs.find(run => own(run) && projectRunActive(run) && this.foundLater.has(run.token))
 
-    if (!active) {
-      return null
+    if (active) {
+      this.foundLater.delete(active.token)
+
+      return { refused: this.busyWith(active) }
     }
 
-    this.foundLater.delete(active.token)
+    for (const token of known) {
+      this.passedOver.add(token)
+    }
 
-    return this.busyWith(active)
+    const earlier = lost().filter(run => !this.passedOver.has(run.token))
+
+    return earlier.length > 0
+      ? { earlier: { since: earlier[0]!.intendedAt, tokens: earlier.map(run => run.token) } }
+      : null
   }
 
   unsettled(): string[] {
@@ -662,6 +783,8 @@ export class ProjectRuns implements HpcRunRecord {
     { item, previous: token }: Pick<HpcTicketRun, 'item' | 'previous'>
   ): ProjectRun | undefined {
     const previous = runs.find(run => run.token === token)
+    // Slurm's word of when it stopped: main saw it later. Without it, whatever was submitted after it is in the way.
+    const over = previous?.end ? Date.parse(previous.end.endedAt ?? previous.submittedAt ?? previous.intendedAt) : NaN
 
     return runs.find(
       run =>
@@ -672,8 +795,7 @@ export class ProjectRuns implements HpcRunRecord {
           // A chat submitted the same script again since the job stopped.
           (run.item === null &&
             run.script === previous?.script &&
-            previous.end !== null &&
-            Date.parse(run.intendedAt) > Date.parse(previous.end.at)))
+            Date.parse(run.intendedAt) > over))
     )
   }
 
@@ -710,7 +832,9 @@ export class ProjectRuns implements HpcRunRecord {
    */
   private lookFor(client: Client, which: (run: ProjectRun) => boolean): Promise<ReadonlyMap<string, RunFinding>> {
     const mine = this.looking.then(async () => {
-      const runs = readProjectRuns(this.options.athenaDir).filter(run => unsettled(run) && which(run))
+      const runs = readProjectRuns(this.options.athenaDir).filter(
+        run => (unsettled(run) || this.doubted(run)) && which(run)
+      )
 
       if (runs.length === 0) {
         return new Map<string, RunFinding>()
@@ -722,7 +846,7 @@ export class ProjectRuns implements HpcRunRecord {
         await this.settled(client, token, finding)
       }
 
-      const left = [...found.values()]
+      const left = runs.filter(unsettled).map(run => found.get(run.token))
 
       if (left.includes('unsure')) {
         this.lookSoon(Math.min(this.timings.againMs, this.timings.soonMs * 2 ** this.notSaid))
@@ -733,6 +857,8 @@ export class ProjectRuns implements HpcRunRecord {
           this.lookSoon(this.timings.againMs)
         }
       }
+
+      this.lookForLate()
 
       return found
     })
@@ -750,6 +876,22 @@ export class ProjectRuns implements HpcRunRecord {
 
   private ask(): LostRunsAsk {
     return { freshMs: this.timings.freshMs, now: this.now(), timeoutMs: this.timings.stepMs }
+  }
+
+  /** Whether the cluster may still have a job for a run the user settled. */
+  private doubted(run: ProjectRun): boolean {
+    return run.saidAt !== undefined && this.now() - Date.parse(run.saidAt) < DOUBTED_MS
+  }
+
+  /** One look once no `sbatch` tries any more for the runs the user settled, and more while Slurm took no cancel. */
+  private lookForLate(): void {
+    for (const run of readProjectRuns(this.options.athenaDir).filter(known => this.doubted(known))) {
+      const wait = Date.parse(run.saidAt!) + 3 * this.timings.freshMs - this.now()
+
+      if (run.late || wait > 0) {
+        this.lookSoon(run.late ? this.timings.againMs : wait)
+      }
+    }
   }
 
   /** The next look comes `ms` from now, or before that when one was to come sooner: it is for every run. */
@@ -775,7 +917,23 @@ export class ProjectRuns implements HpcRunRecord {
 
   /** What a look found of one run. */
   private async settled(client: Client, token: string, finding: RunFinding): Promise<void> {
-    if (finding === 'unsure') {
+    const run = readProjectRuns(this.options.athenaDir).find(known => known.token === token)
+
+    if (!run || finding === 'unsure') {
+      return
+    }
+
+    if (typeof finding === 'object' && 'late' in finding) {
+      await this.late(client, token, finding.late, finding.cancelled)
+
+      return
+    }
+
+    if (!unsettled(run)) {
+      if (typeof finding === 'object') {
+        await this.foundAfterAll(client, run, finding.jobId)
+      }
+
       return
     }
 
@@ -791,6 +949,59 @@ export class ProjectRuns implements HpcRunRecord {
     await this.found(client, token, finding.jobId)
   }
 
+  /** The cluster has a job of a run the user settled. */
+  private async foundAfterAll(client: Client, { jobId: said, token }: ProjectRun, jobId: string): Promise<void> {
+    if (said === jobId) {
+      this.update(runs => runs.map(run => (run.token === token ? { ...run, saidAt: undefined } : run)))
+
+      return
+    }
+
+    // It is the run's after all, unless the user named another, or submitted the work again: also while it was looked at.
+    const free = said === null && !this.again(token)
+
+    if (!free || (!(await this.found(client, token, jobId)) && this.again(token))) {
+      await this.late(client, token, jobId, false)
+    }
+  }
+
+  /** Whether the work of a run was submitted again since the user said that it was not submitted. */
+  private again(token: string): boolean {
+    const runs = readProjectRuns(this.options.athenaDir)
+    const { saidAt = '', script } = runs.find(run => run.token === token) ?? {}
+
+    return runs.some(
+      run => run.token !== token && run.script === script && run.state !== 'not_submitted' && run.intendedAt >= saidAt
+    )
+  }
+
+  /** `sbatch` had this job after the user said that nothing was submitted: it does not go on, and the run says so. */
+  private async late(client: Client, token: string, jobId: string, cancelled: boolean): Promise<void> {
+    let how: ProjectRunLate['how'] = 'cancelled'
+
+    if (!cancelled) {
+      const answer = await cancelHpcJob(client, jobId, this.timings.stepMs)
+      const outcome = typeof answer === 'string' ? answer : answer.outcome
+
+      how = outcome === 'cancelled' ? outcome : outcome === 'ended' || outcome === 'not_found' ? 'ended' : 'runs'
+    }
+
+    this.options.log(`[athena] project runs: a run that was said not to be submitted had job ${jobId}: ${how}`)
+    this.update(runs =>
+      runs.map(run =>
+        run.token === token
+          ? {
+              ...run,
+              late: { how, jobId },
+              saidAt: how === 'runs' ? (run.saidAt ?? new Date(this.now()).toISOString()) : undefined,
+              state: unsettled(run) ? 'not_submitted' : run.state
+            }
+          : run
+      )
+    )
+    this.options.onQueueChanged?.('cancelled')
+  }
+
   /** The job of a run whose answer was lost: it is kept as if the answer had come. Whether it is in the record. */
   private async found(client: Client, token: string, jobId: string): Promise<boolean> {
     const { cluster } = this.options
@@ -798,7 +1009,7 @@ export class ProjectRuns implements HpcRunRecord {
     const clean = (place: null | string) => (place === null ? null : cluster.scrubber().text(place))
     const run = readProjectRuns(this.options.athenaDir).find(known => known.token === token)
 
-    if (!run || !unsettled(run)) {
+    if (!run || run.jobId !== null || (!unsettled(run) && (run.saidAt === undefined || this.again(token)))) {
       return run?.jobId === jobId
     }
 
@@ -854,7 +1065,15 @@ export class ProjectRuns implements HpcRunRecord {
         .filter(run => run.token === token || run.jobId !== job.id)
         .map(run =>
           run.token === token
-            ? { ...run, folder, jobId: job.id, output: job.output ?? null, state: 'submitted', submittedAt: job.submittedAt }
+            ? {
+                ...run,
+                folder,
+                jobId: job.id,
+                output: job.output ?? null,
+                saidAt: undefined,
+                state: 'submitted',
+                submittedAt: job.submittedAt
+              }
             : run
         )
     )
@@ -918,20 +1137,52 @@ export class ProjectRuns implements HpcRunRecord {
       return { status: now?.state === 'not_submitted' ? 'not_submitted' : 'not_unknown' }
     }
 
-    if ('jobId' in answer) {
-      return this.isJob(client, token, answer.jobId)
-    }
-
+    const jobId = 'jobId' in answer ? answer.jobId : null
     // The user's word counts once the queue has been read and does not have the job.
-    if (finding !== 'unknown') {
-      return { status: 'slurm_unavailable' }
+    const refused = jobId === null ? null : await this.notTheirs(client, jobId)
+
+    if (refused || (jobId === null && finding !== 'unknown')) {
+      return refused ?? { status: 'slurm_unavailable' }
     }
 
-    return { status: this.notSubmitted(token) ? 'not_submitted' : 'failed' }
+    // `sbatch` may still be at it: a job it gets from here on is cancelled by the command that asked for it.
+    const closed = await closeHpcReceipt(client, token, this.timings.stepMs)
+
+    if (closed === 'unreachable') {
+      return notConnected('connection_lost')
+    }
+
+    if (typeof closed === 'object' && 'refused' in closed) {
+      return { message: this.options.cluster.scrubber().text(closed.refused), status: 'not_recorded', where: 'cluster' }
+    }
+
+    // It was faster.
+    const its = typeof closed === 'object' ? closed.id : jobId
+
+    if (its !== null && !(await this.found(client, token, its))) {
+      return { status: 'failed' }
+    }
+
+    const said = closed !== 'closed' || this.said(token, its === null)
+
+    return !said ? { status: 'failed' } : its === null ? { status: 'not_submitted' } : { jobId: its, status: 'submitted' }
   }
 
-  /** The user says that a run is this job: one of theirs, and no other run's. */
-  private async isJob(client: Client, token: string, jobId: string): Promise<ProjectRunSettleResult> {
+  /** The user's word is taken; the cluster is asked for a day whether `sbatch` had a job all the same. */
+  private said(token: string, notSubmitted: boolean): boolean {
+    const saidAt = new Date(this.now()).toISOString()
+
+    const kept = this.update(runs =>
+      runs.map(run => (run.token === token ? { ...run, saidAt, state: notSubmitted ? 'not_submitted' : run.state } : run))
+    )
+
+    this.lookForLate()
+
+    return kept
+  }
+
+  /** Why a run cannot be this job: another run's, or not one of the user's. */
+  private async notTheirs(client: Client, jobId: string): Promise<null | ProjectRunSettleResult> {
     if (this.knownJobs().has(jobId)) {
       return { status: 'known_job' }
     }
@@ -942,11 +1193,7 @@ export class ProjectRuns implements HpcRunRecord {
       return notConnected('connection_lost')
     }
 
-    if (owner.owner !== 'user') {
-      return { status: owner.owner }
-    }
-
-    return (await this.found(client, token, jobId)) ? { jobId, status: 'submitted' } : { status: 'failed' }
+    return owner.owner === 'user' ? null : { status: owner.owner }
   }
 
   /** The jobs that have a run, or that Athena submitted. */
@@ -955,7 +1202,7 @@ export class ProjectRuns implements HpcRunRecord {
 
     return new Set([
       ...readHpcKeptJobs(athenaDir).map(job => job.id),
-      ...readProjectRuns(athenaDir).flatMap(run => run.jobId ?? [])
+      ...readProjectRuns(athenaDir).flatMap(run => [run.jobId ?? [], run.late?.jobId ?? []].flat())
     ])
   }
 
@@ -997,7 +1244,7 @@ export class ProjectRuns implements HpcRunRecord {
             told.add(run.jobId)
           }
 
-          return endedRun(run, job, read.accounting?.filter(line => line.jobId === run.jobId) ?? [])
+          return endedRun(run, job, read)
         }
 
         const queued = read.queue?.filter(line => line.jobId === run.jobId) ?? []
@@ -1022,7 +1269,14 @@ export class ProjectRuns implements HpcRunRecord {
     }
 
     const { item, project } = request
-    const runs = readProjectRuns(this.options.athenaDir)
+    let runs: ProjectRun[]
+
+    try {
+      runs = this.whole()
+    } catch (error) {
+      return submitAnswer(this.notRecorded(error), '')
+    }
+
     const previous = runs.find(run => run.token === request.previous)
 
     // A chat's job names no ticket yet; another ticket's run is not this one's to repeat.
@@ -1055,7 +1309,7 @@ export class ProjectRuns implements HpcRunRecord {
     this.sending.add(run)
 
     try {
-      const answer = await this.send(run, previous, request.values)
+      const answer = await this.send(run, previous, request)
 
       this.options.log(`[athena] project runs: a ticket's Submit: ${answer.status}`)
 
@@ -1156,11 +1410,11 @@ export class ProjectRuns implements HpcRunRecord {
   private async send(
     run: HpcTicketRun,
     previous: ProjectRun,
-    given: ProjectRunSubmit['values']
+    request: ProjectRunSubmit
   ): Promise<ProjectRunSubmitResult> {
     const { cluster, jobs, sessions } = this.options
     const { script } = previous
-    const values = jobs.ticketValues({ ...previous.values, ...given })
+    const values = jobs.ticketValues({ ...previous.values, ...request.values })
 
     if (!values) {
       return { status: 'bad_request' }
@@ -1208,7 +1462,12 @@ export class ProjectRuns implements HpcRunRecord {
     }
 
     try {
-      return submitAnswer(await jobs.submitTicket({ key, run, script, values: values.values }), run.token)
+      const scriptSha256 = request.scriptSha256 ?? previous.scriptSha256
+      const answer = await jobs.submitTicket({ key, run, script, scriptSha256, values: values.values })
+      // Another run of the same work came first.
+      const other = answer.status === 'checking' ? this.ofTicket(readProjectRuns(this.options.athenaDir), run) : undefined
+
+      return submitAnswer(answer, other?.token ?? run.token)
     } finally {
       sessions.closeForTicket(key)
     }
@@ -1257,6 +1516,17 @@ export class ProjectRuns implements HpcRunRecord {
     return folders.find((_, at) => resolved.placed[at] && insideFolder(script, resolved.placed[at]))?.values ?? null
   }
 
+  /** Every run of the record, to change it. Throws when it is there and cannot be read whole. */
+  private whole(): ProjectRun[] {
+    const { problem, runs } = loadProjectRuns(this.options.athenaDir)
+
+    if (problem) {
+      throw problem
+    }
+
+    return runs
+  }
+
   /**
    * Change the record: `next` answers the runs to keep. It is written, and the windows are told, only when that changed
    * something. Throws when it cannot be read or written: then it is as it was.
@@ -1265,16 +1535,7 @@ export class ProjectRuns implements HpcRunRecord {
     const { athenaDir } = this.options
     const since = this.now() - PROJECT_RUNS_DAYS * 86_400_000
 
-    try {
-      // A file that is there and cannot be read is not written over: it may hold runs that are not over.
-      closeSync(openSync(path.join(athenaDir, PROJECT_RUNS_FILE), 'r'))
-    } catch (error) {
-      if (!isMissing(error)) {
-        throw error
-      }
-    }
-
-    const runs = readProjectRuns(athenaDir)
+    const runs = this.whole()
 
     const kept = next(runs).filter(
       run => projectRunActive(run) || Date.parse(run.end?.at ?? run.intendedAt) >= since

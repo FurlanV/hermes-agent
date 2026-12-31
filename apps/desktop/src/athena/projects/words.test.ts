@@ -67,6 +67,12 @@ test('the user’s word for a run that was not taken says why; one that settled 
   }
 })
 
+test('the user`s word that could not be written on the cluster', () => {
+  expect(settleRefusal({ message: 'No space left on device.', status: 'not_recorded', where: 'cluster' })).toMatch(
+    /home on the HPC: No space left on device\. Nothing changed\./
+  )
+})
+
 test('the time that "Needs you" takes', () => {
   expect([5, 60, 95].map(NEEDS_YOU_TEXT.total)).toEqual(['About 5 min', 'About 1 h', 'About 1 h 35 min'])
 })
@@ -80,9 +86,13 @@ describe('a refused Submit', () => {
 
   const REFUSALS: readonly (readonly [SubmitRefusal, RegExp, ReturnType<typeof submitRefusal>['action']])[] = [
     [{ jobId: '7', since: new Date().toISOString(), status: 'already_running' }, /^Already running since .*, as job 7\./, undefined],
-    [{ since: new Date().toISOString(), status: 'checking' }, /still checks .* Nothing more was submitted/, undefined],
+    [{ since: new Date().toISOString(), status: 'checking', token: '0' }, /still checks .* Nothing more was submitted/, undefined],
     [{ message: 'No space left on device.', status: 'not_recorded', where: 'cluster' }, /home on the HPC: No space left on device\. Nothing/, undefined],
     [{ message: '', status: 'not_recorded', where: 'computer' }, /on this computer\. Nothing was submitted/, undefined],
+    [{ message: 'It is damaged: /x/runs.json. Move it.', record: 'damaged', status: 'not_recorded', where: 'computer' }, /^Nothing was submitted\. It is damaged: \/x\/runs\.json\. Move it\.$/, 'hpc'],
+    [{ message: 'Update Athena.', record: 'newer', status: 'not_recorded', where: 'computer' }, /^Nothing was submitted\. Update Athena\.$/, undefined],
+    [{ script, sha256: '', status: 'script_changed' }, /changed since the last run\. Nothing was submitted/, undefined],
+    [{ problem: 'changing', script, status: 'script_refused' }, /kept changing/, 'chat'],
     [{ problems: { memory: 'invalid' }, status: 'invalid' }, /does not take these numbers/, undefined],
     [{ status: 'no_folder' }, /have not let Athena work in/, 'chat'],
     [{ reason: 'not_signed_in', status: 'not_connected' }, /is not connected/, 'connect'],

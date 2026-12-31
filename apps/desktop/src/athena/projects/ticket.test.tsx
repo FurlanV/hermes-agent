@@ -284,10 +284,15 @@ describe('the next run', () => {
     await press(TICKET_TEXT.submit)
     const submitting = screen.getByRole<HTMLButtonElement>('button', { name: TICKET_TEXT.submitting })
     expect(submitting.disabled).toBe(true)
+    // Nor can the ticket be closed while its job may start.
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Close without a rerun' }).disabled).toBe(true)
     fireEvent.submit(submitting.closest('form')!)
     await act(async () => answer({ status: 'busy' }))
 
     expect(fake.projects.submit).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Close without a rerun' }).disabled).toBe(false)
+    )
   })
 
   test('without a fix there is no Submit: the chat, or closing the ticket', async () => {
@@ -488,6 +493,47 @@ describe('a refused Submit', () => {
     expect(button(TICKET_TEXT.cancelJob)).toBeTruthy()
     expect(said().textContent).toMatch(/^Already running since .*\d:\d\d.*, as job 4104\. Nothing more was submitted\.$/)
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: TICKET_TEXT.thisRun }))
+  })
+
+  test('the script is another one: it says so, and the second Submit is for that very script', async () => {
+    const fake = await open(outOfMemory())
+    const changed = { script: '/hpf/projects/lab/align.sh', sha256: 'a'.repeat(64), status: 'script_changed' as const }
+
+    fake.projects.submit.mockResolvedValueOnce(changed).mockResolvedValueOnce({ ...changed, sha256: 'b'.repeat(64) })
+    await press(TICKET_TEXT.submit)
+
+    expect((await screen.findByRole('alert')).textContent).toContain('/hpf/projects/lab/align.sh changed since the last run')
+    expect(document.activeElement).toBe(button(TICKET_TEXT.submitChanged))
+    expect(fake.projects.submit.mock.calls[0]![0]).not.toHaveProperty('scriptSha256')
+
+    // It changed once more.
+    await press(TICKET_TEXT.submitChanged)
+    expect(fake.projects.submit.mock.calls[1]![0]).toMatchObject({ scriptSha256: 'a'.repeat(64) })
+    await press(TICKET_TEXT.submitChanged)
+    expect(fake.projects.submit.mock.calls[2]![0]).toMatchObject({ scriptSha256: 'b'.repeat(64) })
+    await waitFor(() => expect(said().textContent).toBe(TICKET_TEXT.submitted))
+  })
+
+  test('a chat`s try of the script is not known: the user settles it here, and Submit is free', async () => {
+    const fake = await open(outOfMemory())
+    const token = '00000000000000cc'
+
+    fake.kept = [{ state: 'unknown', token }]
+    fake.projects.submit.mockResolvedValueOnce({ since: new Date().toISOString(), status: 'checking', token })
+    await press(TICKET_TEXT.submit)
+    act(() => fake.mainChanged())
+
+    await waitFor(() => expect(screen.getByTestId('athena-ticket-refusal').textContent).toBe(TICKET_TEXT.otherUnknown))
+    expect(fake.projects.candidates).toHaveBeenCalledExactlyOnceWith({ token })
+    // As a click does.
+    button(TICKET_TEXT.wasNotSubmitted).focus()
+    await press(TICKET_TEXT.wasNotSubmitted)
+    expect(fake.projects.settle).toHaveBeenCalledExactlyOnceWith({ notSubmitted: true, token })
+    await waitFor(() => expect(screen.queryByTestId('athena-ticket-refusal')).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: TICKET_TEXT.nextRun }))
+
+    await press(TICKET_TEXT.submit)
+    await waitFor(() => expect(said().textContent).toBe(TICKET_TEXT.submitted))
   })
 
   test('no answer from main: it does not say that nothing was submitted', async () => {

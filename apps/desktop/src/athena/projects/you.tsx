@@ -154,6 +154,9 @@ function FixRow({ item: now, onAnswering, onOpen, row }: TicketRowProps) {
     }
   }, [state])
 
+  // The script the user was told of, as on the ticket: the next press submits that one.
+  const changed = refusal?.status === 'script_changed' ? { scriptSha256: refusal.sha256 } : {}
+
   const submit = async (fix: WorkFix) => {
     setSent(now)
     setRefusal(null)
@@ -162,7 +165,8 @@ function FixRow({ item: now, onAnswering, onOpen, row }: TicketRowProps) {
       item: item.id,
       previous: last!.token,
       project: item.project_id,
-      values: fix.values
+      values: fix.values,
+      ...changed
     })
 
     if (result.status === 'submitted') {
@@ -195,13 +199,15 @@ function FixRow({ item: now, onAnswering, onOpen, row }: TicketRowProps) {
           type="button"
           variant={at === 0 ? 'default' : 'outline'}
         >
-          {sent && fixes.length === 1 ? DAY_TEXT.sending : fixLabel(item, fix)}
+          {sent && fixes.length === 1
+            ? DAY_TEXT.sending
+            : `${fixLabel(item, fix)}${refusal?.status === 'script_changed' ? DAY_TEXT.withChanged : ''}`}
         </Button>
       ))}
       <OpenTicket item={item} label={DAY_TEXT.see} link={fixes.length > 0} onOpen={onOpen} />
       {refusal && last ? (
         <div className="basis-full">
-          <Refusal chat={item.chat} refusal={refusal} run={last} />
+          <Refusal item={item} onSettled={() => setRefusal(null)} refusal={refusal} run={last} />
         </div>
       ) : null}
     </OpenRow>

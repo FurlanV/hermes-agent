@@ -9,14 +9,54 @@ import { HPC_PAGE_ROUTE } from '../../../electron/athena/hpc-view-types'
 import { $hpcConnection, connectToHpc } from '../managed/hpc-connection'
 import { openHpcJobChat } from '../managed/hpc-jobs-section'
 
-import { $projectRuns } from './store'
+import { $projectRuns, refreshWork } from './store'
+import { UnsettledRun } from './unsettled'
 import { submitRefusal, TICKET_TEXT } from './words'
-import type { SubmitRefusal, WorkRun } from './work-types'
+import type { SubmitRefusal, WorkItem, WorkRun } from './work-types'
 
-export function Refusal({ chat, refusal, run }: { chat: null | string; refusal: SubmitRefusal; run: WorkRun }) {
+/** Why main did not submit, with what to do about it. `onSettled`: a run that was in the way is not any more. */
+export function Refusal({
+  item,
+  onSettled,
+  refusal,
+  run
+}: {
+  item: WorkItem
+  onSettled: () => void
+  refusal: SubmitRefusal
+  run: WorkRun
+}) {
+  const { chat } = item
   const connecting = useStore($hpcConnection).state === 'connecting'
-  const folder = useStore($projectRuns).get(run.token)?.folder ?? null
-  const { action, text } = submitRefusal(refusal, folder)
+  const kept = useStore($projectRuns)
+  const other = refusal.status === 'checking' ? kept.get(refusal.token) : undefined
+
+  // The ticket's own is settled in place of the form.
+  if (other?.state === 'unknown' && !item.runs.some(({ token }) => token === other.token)) {
+    return (
+      <>
+        <p
+          className="text-label break-words text-(--status-danger)"
+          data-testid="athena-ticket-refusal"
+          role="alert"
+        >
+          {TICKET_TEXT.otherUnknown}
+        </p>
+        <UnsettledRun
+          onSettled={async settled => {
+            await refreshWork(item.project_id).catch(() => undefined)
+
+            if (settled) {
+              onSettled()
+            }
+          }}
+          run={other}
+        />
+      </>
+    )
+  }
+
+  const { action, text } = submitRefusal(refusal, kept.get(run.token)?.folder ?? null)
 
   return (
     <div className="grid justify-items-start gap-2" data-testid="athena-ticket-refusal" role="alert">
