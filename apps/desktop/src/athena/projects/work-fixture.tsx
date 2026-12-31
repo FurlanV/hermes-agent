@@ -44,6 +44,7 @@ import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
 import { $lastPage } from './address'
 import { $dayTime } from './day-head'
 import { $projectLevels } from './level'
+import { forgetStarts } from './start-store'
 import { $projectBoards, $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
 import { $inboxOpened, $openQuestions, $summaryError, $workSummary, type WorkSummary } from './summary'
 import { forgetVisits } from './visit'
@@ -800,6 +801,7 @@ export function setUpProject(): () => void {
     $projectBoards.set({})
     $projectDays.set({})
     $dayTime.set(0)
+    forgetStarts()
     forgetVisits()
     $projectWork.set({})
     $workMissing.set(false)

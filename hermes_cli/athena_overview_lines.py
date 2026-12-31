@@ -194,10 +194,10 @@ def _write(conn, project_id: str, line: Optional[Line], change: Change, places: 
     return line_id
 
 
-def apply(conn, project_id: str, session_id: str, changes: Iterable[Change], places: frozenset[str],
+def apply(conn, project_id: str, session_id: Optional[str], changes: Iterable[Change], places: frozenset[str],
           now: float) -> Applied:
-    """Make the changes read from ``session_id``, a chat that used ``places``, as far as the rules let them, inside the
-    caller's write transaction. A change that makes a difference to a line replaces the last update as what
+    """Make the changes read from ``session_id``, a chat that used ``places`` (``None``: from the project's files), as far
+    as the rules let them, inside the caller's write transaction. A change that makes a difference to a line replaces the last update as what
     :func:`undo` takes back."""
     order = {"remove": 0, "replace": 1, "add": 2}
     wanted = sorted(changes, key=lambda change: order[change.op])

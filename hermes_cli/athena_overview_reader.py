@@ -48,7 +48,7 @@ from hermes_cli.athena_overview import (
     places_text,
 )
 from hermes_cli.athena_chat_access import EXPEDITION, HPC, chat_places
-from hermes_cli.athena_overview_writer import Message, NotRead, Reading, Route, ask, turnless, weight
+from hermes_cli.athena_overview_writer import TASK, Message, NotRead, Reading, Route, ask, turnless, weight
 from hermes_cli.sqlite_util import write_txn
 
 logger = logging.getLogger(__name__)
@@ -298,6 +298,27 @@ _turns: dict[tuple[str, str], _Turn] = {}
 _turns_lock = threading.Lock()
 
 
+def answering(session_id: str) -> bool:
+    """Whether the chat is in a turn now."""
+    with _turns_lock:
+        return (str(_db()), session_id) in _turns
+
+
+_read_elsewhere: set[tuple[str, str]] = set()
+
+
+@contextlib.contextmanager
+def nothing_else_reads(project_id: str) -> Iterator[None]:
+    """While the first draft of a project reads its chats (``hermes_cli/athena_overview_start.py``), :func:`resume` plans
+    none of them."""
+    key = (str(_db()), project_id)
+    _read_elsewhere.add(key)
+    try:
+        yield
+    finally:
+        _read_elsewhere.discard(key)
+
+
 def _db() -> Path:
     from hermes_cli import projects_db as pdb
     return pdb.projects_db_path()
@@ -391,6 +412,8 @@ def resume(conn, project_id: Optional[str], session_id: str = "") -> None:
             f"SELECT project_id, session_id, places FROM {READS} WHERE pending = 1 "
             f"AND (project_id IS ? OR session_id = ?) AND project_id NOT IN (SELECT project_id FROM {PAUSED})",
             (project_id, session_id)).fetchall():
+        if (str(_db()), str(project)) in _read_elsewhere:
+            continue
         model = _model_for(models, _used(str(session), places))
         if model is not None and model.provider:
             _queue.plan(_Key(_db(), str(project), str(session)), time.monotonic() + QUIET_SECONDS, only_new=True)
@@ -443,17 +466,22 @@ def _earlier(conn, project_id: str, models: Sequence[Model]) -> list[str]:
     return [i for i in ids if (places := chat_places(i)) is not None and _model_for(models, places) is not None]
 
 
+def from_the_start(conn, project_id: str, session_ids: Iterable[str]) -> None:
+    """Whatever was read of these chats before, all of them is to be read."""
+    with write_txn(conn):
+        conn.executemany(f"INSERT INTO {READS} (project_id, session_id, since, through, pending) "
+                         "VALUES (?, ?, 0, 0, 1) ON CONFLICT(project_id, session_id) DO UPDATE SET since = 0, "
+                         "through = 0, until = NULL, pending = 1, skipped = 0",
+                         [(project_id, session_id) for session_id in session_ids])
+
+
 def read_earlier(conn, project_id: str) -> None:
     """Read the project's chats from their beginning: the user asked."""
     models = writer_models()
     if models is None or is_paused(conn, project_id):
         return
     ids = _earlier(conn, project_id, models)
-    with write_txn(conn):
-        conn.executemany(f"INSERT INTO {READS} (project_id, session_id, since, through, pending) "
-                         "VALUES (?, ?, 0, 0, 1) ON CONFLICT(project_id, session_id) DO UPDATE SET since = 0, "
-                         "through = 0, until = NULL, pending = 1, skipped = 0",
-                         [(project_id, session_id) for session_id in ids])
+    from_the_start(conn, project_id, ids)
     for session_id in ids:
         _queue.plan(_Key(_db(), project_id, session_id), time.monotonic())
 
@@ -503,9 +531,10 @@ def _may_read(session_id: str, model: Model, called: frozenset[str]) -> bool:
         for chosen in models))
 
 
-def read_chat(key: _Key) -> bool:
+def read_chat(key: _Key, task: str = TASK) -> bool:
     """Read what the chat said since it was last read, and change the overview by it. ``False`` when nothing could be
-    asked (no model may read it, or none can be reached). Raises :class:`NotRead` when a request failed."""
+    asked (no model may read it, or none can be reached). Raises :class:`NotRead` when a request failed. ``task``: what
+    the request is called."""
     from hermes_cli import projects_db as pdb
     from hermes_cli.athena_overview_lines import apply
     from persistence.conversation.messages import TranscriptRead, TranscriptView
@@ -538,7 +567,7 @@ def read_chat(key: _Key) -> bool:
         if project is None:
             return False
         route = Route(model.provider, model.model, _base_url(model.provider),
-                      lambda: _may_read(key.session_id, model, called))
+                      lambda: _may_read(key.session_id, model, called), task)
         last = float(until) if until is not None else float("inf")
         mine = [message for message in messages if since < message.at <= last]
         fresh = [message for message in mine if message.at > through]

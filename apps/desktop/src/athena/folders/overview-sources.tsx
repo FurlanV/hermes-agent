@@ -144,8 +144,16 @@ function OtherSources({ folder, sources }: { folder: null | string; sources: rea
   )
 }
 
-/** "· Annotate both cohorts +2", on one line. */
-export function LineSources({ folder, sources }: { folder: null | string; sources: readonly OverviewSource[] }) {
+/** "· Annotate both cohorts +2", on one line. `lead`: words before the name, instead of the dot. */
+export function LineSources({
+  folder,
+  lead,
+  sources
+}: {
+  folder: null | string
+  lead?: string
+  sources: readonly OverviewSource[]
+}) {
   const [first, ...others] = sources
 
   if (!first) {
@@ -165,8 +173,8 @@ export function LineSources({ folder, sources }: { folder: null | string; source
 
   return (
     <span className="inline-flex max-w-full items-baseline text-label whitespace-nowrap text-(--ui-text-tertiary)">
-      <span aria-hidden className="shrink-0 pe-1">
-        ·
+      <span aria-hidden={lead ? undefined : true} className="shrink-0 pe-1">
+        {lead ?? '·'}
       </span>
       <SourceName className="max-w-56 min-w-0 truncate" tip={tip.length > 0 ? tip : null} view={view} />
       {others.length > 0 ? <OtherSources folder={folder} sources={others} /> : null}

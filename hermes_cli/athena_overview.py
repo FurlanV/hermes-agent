@@ -11,6 +11,8 @@ theirs. Athena writes lines from the project's chats, with a model an administra
 - ``hermes_cli/athena_overview_lines.py``: the rules a change goes through, undo and suggestions.
 
 A line can also be saved from a message of a chat (``hermes_cli/athena_overview_saved.py``, F39 slice 16).
+The first lines of a project that had none can also come from its files (``hermes_cli/athena_overview_start.py``, F39
+slice 15).
 
 **What a chat is told** (:func:`turn_note`). A note on the user's next message, as for files added to the project
 (``hermes_cli/athena_folder_notes.py``), and never the system prompt: the provider's prompt cache keeps working. A chat
@@ -56,6 +58,7 @@ SUGGESTIONS = "athena_overview_suggestions"
 REFUSED = "athena_overview_refused"
 READS = "athena_overview_reads"
 PAUSED = "athena_overview_paused"
+DRAFTS = "athena_overview_drafts"
 
 _PROJECT = "TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE"
 _LINE = f"INTEGER NOT NULL REFERENCES {LINES}(id) ON DELETE CASCADE"
@@ -137,6 +140,15 @@ _SCHEMA = (
     PRIMARY KEY (project_id, session_id)
 )""",
     f"CREATE TABLE IF NOT EXISTS {PAUSED} (project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE)",
+    # The first draft of an overview (hermes_cli/athena_overview_start.py). ``files``: the paths that were read.
+    f"""CREATE TABLE IF NOT EXISTS {DRAFTS} (
+    project_id  TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    state       TEXT NOT NULL,
+    why         TEXT NOT NULL DEFAULT '',
+    chats       INTEGER NOT NULL DEFAULT 0,
+    files       TEXT NOT NULL DEFAULT '[]',
+    confirmed   INTEGER NOT NULL DEFAULT 0
+)""",
 )
 _ADDED = ((LINES, "places", "TEXT NOT NULL DEFAULT ''"), (TOLD, "lines", "TEXT"))
 """Columns the first tables did not have (a store made by an earlier build of this slice)."""
@@ -157,8 +169,9 @@ class OverviewRefused(ValueError):
 
 @dataclass(frozen=True)
 class Source:
-    """What a line rests on. ``kind``: ``chat`` (a message) or ``file`` (what the chat read at ``path``). ``typed``: the
-    user's own words. ``at``: when the message was sent. ``gone``: its chat was deleted, and the quote with it."""
+    """What a line rests on. ``kind``: ``chat`` (a message) or ``file`` (what the chat read at ``path``; without a chat, a
+    file of the project that the first draft was made from). ``typed``: the user's own words. ``at``: when the message
+    was sent. ``gone``: its chat was deleted, and the quote with it."""
 
     kind: str
     session_id: Optional[str]
@@ -353,9 +366,14 @@ def set_overview(conn, project_id: str, sections: Any, seen: Any) -> None:
 # ── what the page shows ──────────────────────────────────────────────────────
 
 
+def _of_a_file(source: Source) -> bool:
+    """Whether the source is a file of the project itself, not one a chat read."""
+    return source.kind == "file" and source.session_id is None
+
+
 def _source_view(source: Source, chats: ChatTitles) -> dict[str, Any]:
     title = chats(source.session_id) if source.session_id and not source.gone else None
-    gone = source.gone or title is None
+    gone = source.gone or (title is None and not _of_a_file(source))
     return {"kind": source.kind, "session_id": source.session_id, "title": title, "path": source.path,
             "message": None if gone else source.message,
             "quote": None if gone else source.quote, "gone": gone}
@@ -429,6 +447,8 @@ def _from(line: Line, chats: ChatTitles) -> str:
     chat = f'the chat "{named[:80]}"' if named else "a deleted chat" if title is None else "a chat"
     if source.kind == "file" and source.path:
         path, _changed = defuse(" ".join(source.path.split()))
+        if _of_a_file(source):
+            return f"from the project's file {path[:200]}"
         return f"from {path[:200]}, read in {chat}"
     return f"from {chat}"
 
@@ -490,6 +510,14 @@ def _in_history(history: Optional[Iterable[Any]]) -> bool:
                for field in ("api_content", "content"))
 
 
+def _to_tell(conn, project_id: str, places: frozenset[str]) -> list[Line]:
+    """The lines a chat with these places may be told. One that Athena drafted from a file is told once the user has looked
+    at the draft: the file's words may be a stranger's, and nobody typed them."""
+    drafted = conn.execute(f"SELECT 1 FROM {DRAFTS} WHERE project_id = ? AND confirmed = 0", (project_id,)).fetchone()
+    return [line for line in lines_of(conn, project_id) if line.places <= places
+            and not (drafted and line.owner == "athena" and any(_of_a_file(source) for source in line.sources))]
+
+
 def turn_note(conn, session_id: str, cwd: Optional[str], history: Optional[Iterable[Any]] = None, *,
               places: frozenset[str] = frozenset(), chats: ChatTitles = lambda _session: "") -> str:
     """The note about the overview for the chat ``session_id`` before its next model request, ``""`` when it knows what
@@ -499,7 +527,7 @@ def turn_note(conn, session_id: str, cwd: Optional[str], history: Optional[Itera
     ensure_schema(conn)
     folder = folder_at(conn, cwd) if cwd else None
     project_id = folder.project_id if folder is not None else None
-    lines = [line for line in lines_of(conn, project_id) if line.places <= places] if project_id is not None else []
+    lines = _to_tell(conn, project_id, places) if project_id is not None else []
     told = conn.execute(f"SELECT project_id, digest, lines FROM {TOLD} WHERE session_id = ?", (session_id,)).fetchone()
     if not lines:
         if told is None:

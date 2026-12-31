@@ -157,6 +157,75 @@ export function NotRead({ folder }: { folder: BacklogFolder }) {
   )
 }
 
+/** What the user picks of the files, and changes about them. */
+export interface BacklogPicks {
+  change: (path: string, choice: Choice) => void
+  choices: Readonly<Record<string, Choice>>
+  /** What an import is asked for: the files with a tick. */
+  rows: readonly BacklogPick[]
+  tick: (all: boolean) => void
+}
+
+/** `files`: those that have no ticket. All are picked until the user takes a tick. */
+export function useBacklogPicks(files: readonly BacklogFile[]): BacklogPicks {
+  /** By path: a new look at the folder keeps what the user chose. */
+  const [choices, setChoices] = useState<Readonly<Record<string, Choice>>>({})
+
+  return {
+    change: (path, choice) => setChoices(last => ({ ...last, [path]: choice })),
+    choices,
+    rows: files
+      .filter(({ path }) => !choices[path]?.out)
+      .map(({ group, path, sha256 }): BacklogPick => {
+        const choice = choices[path]
+        const waits = choice?.group === 'blocked' && choice.waits?.trim()
+
+        return { group: choice?.group ?? group, path, sha256, ...(waits ? { waits_for: waits } : {}) }
+      }),
+    tick: all => setChoices(last => Object.fromEntries(files.map(({ path }) => [path, { ...last[path], out: !all }])))
+  }
+}
+
+/** The files to pick from, under one tick for all of them. */
+export function BacklogPickList({
+  disabled,
+  files,
+  picks: { change, choices, rows, tick }
+}: {
+  disabled: boolean
+  files: readonly BacklogFile[]
+  picks: BacklogPicks
+}) {
+  const all = useId()
+
+  return (
+    <div>
+      <div className="flex items-center gap-3 border-b border-(--ui-stroke-tertiary) pt-2 pb-2.5">
+        <Checkbox
+          checked={rows.length === files.length ? true : rows.length > 0 ? 'indeterminate' : false}
+          disabled={disabled}
+          id={all}
+          onCheckedChange={checked => tick(checked === true)}
+        />
+        <label className="text-label text-(--ui-text-secondary)" htmlFor={all}>
+          {REVIEW_TEXT.all}
+        </label>
+      </div>
+      <ul>
+        {files.map(file => (
+          <FileRow
+            choice={choices[file.path] ?? {}}
+            disabled={disabled}
+            file={file}
+            key={file.path}
+            onChange={choice => change(file.path, choice)}
+          />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function BacklogReview({
   files,
   folder,
@@ -171,13 +240,12 @@ export function BacklogReview({
   onImported: (answer: BacklogImported) => void
   projectId: string
 }) {
-  const all = useId()
-  /** By path: a new look at the folder keeps what the user chose. */
-  const [choices, setChoices] = useState<Readonly<Record<string, Choice>>>({})
+  const title = useId()
+  const picks = useBacklogPicks(files)
+  const { rows } = picks
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<null | string>(null)
   const submit = useRef<HTMLButtonElement>(null)
-  const picked = files.filter(({ path }) => !choices[path]?.out)
 
   // It lost the focus while it was busy.
   useEffect(() => {
@@ -191,17 +259,7 @@ export function BacklogReview({
     setFailure(null)
 
     try {
-      onImported(
-        await importBacklog(
-          projectId,
-          picked.map(({ group, path, sha256 }): BacklogPick => {
-            const choice = choices[path]
-            const waits = choice?.group === 'blocked' && choice.waits?.trim()
-
-            return { group: choice?.group ?? group, path, sha256, ...(waits ? { waits_for: waits } : {}) }
-          })
-        )
-      )
+      onImported(await importBacklog(projectId, rows))
     } catch (error) {
       setFailure(refusalWords(error))
       setBusy(false)
@@ -210,42 +268,15 @@ export function BacklogReview({
 
   return (
     <section
-      aria-labelledby={`${all}-title`}
+      aria-labelledby={title}
       className="@container/review grid max-w-3xl gap-3"
       data-testid="athena-backlog-review"
     >
-      <h2 className="text-section text-foreground" id={`${all}-title`}>
+      <h2 className="text-section text-foreground" id={title}>
         {REVIEW_TEXT.title(files.length, folder.folder)}
       </h2>
       <p className="max-w-prose text-body text-(--ui-text-secondary)">{REVIEW_TEXT.hint}</p>
-      <div>
-        <div className="flex items-center gap-3 border-b border-(--ui-stroke-tertiary) pt-2 pb-2.5">
-          <Checkbox
-            checked={picked.length === files.length ? true : picked.length > 0 ? 'indeterminate' : false}
-            disabled={busy}
-            id={all}
-            onCheckedChange={checked =>
-              setChoices(last =>
-                Object.fromEntries(files.map(({ path }) => [path, { ...last[path], out: checked !== true }]))
-              )
-            }
-          />
-          <label className="text-label text-(--ui-text-secondary)" htmlFor={all}>
-            {REVIEW_TEXT.all}
-          </label>
-        </div>
-        <ul>
-          {files.map(file => (
-            <FileRow
-              choice={choices[file.path] ?? {}}
-              disabled={busy}
-              file={file}
-              key={file.path}
-              onChange={choice => setChoices(last => ({ ...last, [file.path]: choice }))}
-            />
-          ))}
-        </ul>
-      </div>
+      <BacklogPickList disabled={busy} files={files} picks={picks} />
       <NotRead folder={folder} />
       {/* Always in sight: the list is longer than the page. */}
       <div className="sticky bottom-0 -mb-7 grid gap-2 bg-(--ui-chat-surface-background) pt-3 pb-5">
@@ -255,8 +286,8 @@ export function BacklogReview({
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          <Button disabled={busy || picked.length === 0} onClick={() => void run()} ref={submit} type="button">
-            {busy ? REVIEW_TEXT.importing : REVIEW_TEXT.import(picked.length)}
+          <Button disabled={busy || rows.length === 0} onClick={() => void run()} ref={submit} type="button">
+            {busy ? REVIEW_TEXT.importing : REVIEW_TEXT.import(rows.length)}
           </Button>
           <Button disabled={busy} onClick={onClose} type="button" variant="ghost">
             {REVIEW_TEXT.cancel}
