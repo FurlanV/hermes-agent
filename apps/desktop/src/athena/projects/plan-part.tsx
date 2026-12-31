@@ -14,9 +14,14 @@ import { Button } from '@/components/ui/button'
 import { PLAN_WRITE, planParams } from './address'
 import { refusalWords } from './backlog-words'
 import { $planningOn } from './gate'
+import { usePause } from './pause'
 import { SentBefore, usePlanModel } from './plan-sent'
 import { startPlan, stopPlan } from './plan-store'
 import { nowWords, PLAN_TEXT, planLine, SENT_TEXT } from './plan-words'
+import { RefusalNote } from './refusal'
+import { openSliceChat } from './slice-chats'
+import { type ScriptRefusal, startApproved } from './slice-store'
+import { asksOfPlan, SLICE_TEXT, sliceName, startRefusal } from './slice-words'
 import type { WorkItem } from './work-types'
 
 /** One change on its way, and why the last one did not happen. */
@@ -126,10 +131,63 @@ function OpenPlan({ item, main = false }: { item: WorkItem; main?: boolean }) {
   ) : null
 }
 
+/**
+ * Start of an approved plan from a list (slice 11). The plan's page opens with it: the job to submit is there, and so is
+ * what the start needs and does not have. A version that was not approved is started where the user sees it.
+ */
+function StartPlan({ item }: { item: WorkItem }) {
+  const on = useStore($planningOn)
+  const paused = usePause(item.project_id)
+  const open = useOpenPlan()
+  const { busy, failure, run } = useAct()
+  const [refusal, setRefusal] = useState<null | ScriptRefusal>(null)
+  const next = item.plan?.slices.find(({ status }) => status !== 'passed')
+
+  const start = () =>
+    run(async () => {
+      setRefusal(null)
+
+      const started = await startApproved(item)
+
+      if (started?.status === 'refused') {
+        setRefusal(started.refusal)
+
+        return
+      }
+
+      open(item.id)
+
+      if (started?.status === 'started' && started.how === 'chat') {
+        await openSliceChat(item, started.plan.slices.find(({ position }) => position === next?.position)!)
+      }
+    })
+
+  return on && item.plan?.status === 'approved' && !item.plan.now && item.status === 'ready' && next?.status === 'waiting' ? (
+    <>
+      <Button
+        aria-label={PLAN_TEXT.labelOf(SLICE_TEXT.start(next.position), item.title)}
+        disabled={busy || paused !== null}
+        onClick={() => void start()}
+        size="sm"
+        type="button"
+      >
+        {busy ? SLICE_TEXT.starting : SLICE_TEXT.start(next.position)}
+      </Button>
+      {failure ? <Failure>{failure}</Failure> : null}
+      {refusal ? (
+        <div className="basis-full">
+          <RefusalNote words={startRefusal(refusal)} />
+        </div>
+      ) : null}
+    </>
+  ) : null
+}
+
 /** What a row of the Backlog tab has for the ticket's plan. */
 export const PlanActions = ({ item, note }: { item: WorkItem; note?: string }) => (
   <>
     <StopPlan item={item} />
+    <StartPlan item={item} />
     <OpenPlan item={item} />
     {item.group === 'ready' ? <PlanThis item={item} note={note} /> : null}
   </>
@@ -162,7 +220,7 @@ export function PlanPart({ item }: { item: WorkItem }) {
   const { busy, failure, run } = useAct()
   const { plan } = item
   const writing = Boolean(plan?.now)
-  const line = planLine(item)
+  const line = asksOfPlan(item) ? item.ask!.question : planLine(item)
 
   // The button that had the focus is gone.
   useEffect(() => {
@@ -190,12 +248,14 @@ export function PlanPart({ item }: { item: WorkItem }) {
       {plan?.version ? (
         <>
           <ol className="grid gap-1 text-label text-(--ui-text-secondary)">
-            {plan.slices.map(({ position, title }) => (
-              <li className="break-words" key={position}>{`${position}. ${title}`}</li>
+            {plan.slices.map(slice => (
+              <li className="break-words" key={slice.position}>
+                {sliceName(slice)}
+              </li>
             ))}
           </ol>
           <div>
-            <OpenPlan item={item} main={on && item.status === 'plan_review'} />
+            <OpenPlan item={item} main={on && (item.status === 'plan_review' || asksOfPlan(item))} />
           </div>
         </>
       ) : canPlan(item) ? (

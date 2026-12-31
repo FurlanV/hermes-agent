@@ -11,6 +11,7 @@ import type {
 import { type JobLook, slurmJobLook, slurmJobWord } from '../managed/job-state-mark'
 import { clockWords, slurmSeconds, timeWords } from '../managed/job-time'
 
+import { overWords, scriptWords } from './slice-words'
 import { activeRun, isBeingCancelled, isUnsettledRun, type NoAnswer, type SubmitRefusal, type WorkItem, type WorkRun } from './work-types'
 
 export const TICKET_TEXT = {
@@ -99,6 +100,7 @@ export const NEEDS_YOU_TEXT = {
   decide: 'Decide',
   foreign_job: 'Answer',
   move: 'Answer',
+  slice: 'Answer',
   start: 'Look at the job',
   label: (action: string, title: string) => `${action}: ${title}`,
   minutes: (count: number) => `${count} min`,
@@ -320,6 +322,20 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
       return {
         text: `${refusal.script} changed since the last run. Nothing was submitted. Look at what changed in it, then submit it.`
       }
+
+    case 'slice_script':
+      return { text: scriptWords(refusal) }
+
+    case 'slice_not_open':
+      return {
+        text: 'This slice is not waiting for a job any more: it runs, it was stopped, or the plan changed. Nothing was submitted.'
+      }
+
+    case 'over_plan':
+      return { text: overWords(refusal.over, refusal.most) }
+
+    case 'project_paused':
+      return { text: 'You paused this project, so nothing was submitted. Let it go on, on its Overview, then submit again.' }
 
     case 'script_refused':
       return {

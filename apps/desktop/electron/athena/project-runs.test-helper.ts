@@ -490,6 +490,15 @@ export function kill(h: ShellHarness, app: App): string {
     }
   }
 
+  // Hermes's files of the projects and the chats, which a test may have.
+  for (const name of ['projects.db', 'state.db']) {
+    const file = path.join(path.dirname(app.athenaDir), name)
+
+    if (existsSync(file)) {
+      copyFileSync(file, path.join(path.dirname(athenaDir), name))
+    }
+  }
+
   // What the test's process still runs of it finds no connection, and waits for one for ever.
   Object.defineProperty(app.cluster, 'client', { value: null })
   app.cluster.signInQuietly = () => new Promise(() => {})

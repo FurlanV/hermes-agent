@@ -1402,7 +1402,8 @@
           "project_tickets",
           "project_suggest",
           "project_propose",
-          "project_decide"
+          "project_decide",
+          "project_start"
         ],
         "toolsets": [
           "project_work"
@@ -1420,7 +1421,7 @@
         "trainee",
         "admin"
       ],
-      "sha256": "6447c1ff8a8b2ac9dc8ac8ae1b02f9e69eefd54c7cf65b21e06ef1b117f95c6b",
+      "sha256": "80dcb6a5acc2397ca246f7550dd941242e35aa63d5f6221924d66f60e51f029a",
       "source": {
         "package": "athena_projects",
         "version": "0.1.0"

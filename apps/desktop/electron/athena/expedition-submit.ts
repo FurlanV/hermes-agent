@@ -354,7 +354,7 @@ export type ExpeditionSubmitResult =
   | { problem: 'not_in_project'; runs_after: string; status: 'parent_refused' }
   | { problems: Record<string, string>; status: 'invalid' }
   /** The level of the chat's Athena project went down while the dialog was open (F39 slice 05): nothing was done. */
-  | { project: string; status: 'project_level' }
+  | { project: string; status: 'project_level' | 'project_paused' }
   | { status: 'closed' | 'declined' | 'no_window' | 'session_required' | 'timed_out' | 'too_many_dialogs' }
   | { status: ExpeditionCallFailure }
 
@@ -397,7 +397,7 @@ export interface ExpeditionSubmitsOptions {
   /** Slice 32: a refusal of the rules, recorded as a policy decision (another user's job). */
   onRefused?: (tool: 'expedition_submit', refusal: { code: string; subject: string }) => void
   /** The projects' rules (F39 slice 05). Default: none, and every chat is as one in no project. */
-  rules?: Pick<ProjectRules, 'any' | 'forChat' | 'shown'>
+  rules?: Pick<ProjectRules, 'any' | 'forChat' | 'pausedIn' | 'shown'>
   timings?: Partial<ExpeditionSubmitTimings>
 }
 
@@ -1498,12 +1498,18 @@ export class ExpeditionSubmits {
     return this.changedMeanwhile(request) ?? settled
   }
 
-  /** While the dialog was open the chat came to another Athena project, or its project's level went down. */
-  private changedMeanwhile(request: Open): null | { project: string; status: 'project_level' } | { status: 'session_required' } {
+  /** While the dialog was open the chat came to another Athena project, or its project's level went down or was paused. */
+  private changedMeanwhile(request: Open): null | { project: string; status: 'project_level' | 'project_paused' } | { status: 'session_required' } {
     const rule = this.options.rules?.forChat(request.chat) ?? null
 
     if (rule?.moved || (rule?.project?.id ?? null) !== request.project) {
       return { status: 'session_required' }
+    }
+
+    const paused = this.options.rules?.pausedIn(request.chat)
+
+    if (paused) {
+      return { project: paused.name, status: 'project_paused' }
     }
 
     return rule && projectAnswer(rule.level, 'expedition') === 'never'

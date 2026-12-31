@@ -45,6 +45,8 @@ export const PROJECT_RULE_CHANNELS = Object.freeze({
   changed: 'athena:projects:level-changed',
   /** renderer → main: the user's jobs that run in these folders on the HPC (project-folder-jobs.ts). It only reads. */
   folderJobs: 'athena:projects:folder-jobs',
+  /** renderer → main: the user pauses a project, or lets it go on (slice 11). The only way it is done. */
+  pause: 'athena:projects:slice-pause',
   /** renderer → main: a project's level. */
   read: 'athena:projects:level',
   /** renderer → main: the user sets a project's level. The only way it is set. */
@@ -75,6 +77,8 @@ export interface ProjectLevelView {
   level: ProjectLevel
   /** The levels that cannot be chosen now, with why. */
   off: Partial<Record<ProjectLevel, ProjectLevelOff>>
+  /** The user paused the project (F39 slice 11): nothing new starts in it. `at`: since when (ISO), where it is known. */
+  paused?: { at?: string }
   problem?: ProjectLevelProblem
 }
 
@@ -117,5 +121,7 @@ export interface ProjectRulesApi {
   level: (ask: { project: string }) => Promise<ProjectLevelResult>
   /** A project's level changed, here or in another window. Returns the unsubscribe. */
   onLevelChanged: (callback: () => void) => () => void
+  /** Row F39c too. The answer has the pause as it is now. */
+  pause: (choice: { paused: boolean; project: string }) => Promise<ProjectLevelResult>
   setLevel: (choice: { level: ProjectLevel; project: string }) => Promise<ProjectLevelResult>
 }

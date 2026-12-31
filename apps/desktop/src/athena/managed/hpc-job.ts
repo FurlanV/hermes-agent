@@ -70,8 +70,9 @@ export async function answerHpcJob(answer: HpcJobAnswer): Promise<HpcJobAnswerRe
   try {
     const result = (await jobApi()?.answer(answer)) ?? null
 
-    // Taken, or answered elsewhere: either way it is no longer waiting. Main says so too, to every window.
-    if (result && (result.ok || 'reason' in result)) {
+    // Taken, or answered elsewhere: either way it is no longer waiting. Main says so too, to every window. One that is
+    // more than its slice may use (F39 slice 11) waits for the user's second word.
+    if (result && (result.ok || ('reason' in result && result.reason === 'gone'))) {
       $hpcJobRequests.set($hpcJobRequests.get().filter(request => request.id !== answer.id))
     }
 

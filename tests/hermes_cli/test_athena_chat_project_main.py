@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from hermes_cli import projects_db as pdb
-from hermes_cli.athena_project_level import level_of, rule_of_chat
+from hermes_cli.athena_project_level import level_of, paused, rule_of_chat
 from hermes_constants import get_hermes_home
 from tests.hermes_cli.test_athena_chat_project import _chat, _git, _repo, conn, disk, switch
 from tests.hermes_cli.test_athena_folder_notes import store
@@ -134,3 +134,16 @@ def test_the_lower_of_the_file_and_the_desktops_note_counts(tmp_path, monkeypatc
     if key:
         (tmp_path / "athena" / "project-note-key.bin").write_bytes(b"sealed")
     assert level_of("p") == level
+
+
+def test_a_project_is_paused_when_the_file_or_the_desktops_note_says_so(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    assert not paused("p")
+    kept, noted = {"level": "asks"}, {"level": "asks", "name": "Lab"}
+    for in_file, in_note in ((True, True), (True, False), (False, True)):
+        _written("project-rules.json", {"v": 1, "projects": {"p": {**kept, "paused": in_file}, "q": kept}})
+        _written("project-note.json", {"v": 1, "projects": {"p": {**noted, "paused": in_note}}, "chats": {}})
+        assert paused("p") and not paused("q")
+    _written("project-rules.json", {"v": 1, "projects": {"p": {**kept, "paused": "yes"}}})
+    (tmp_path / "athena" / "project-note.json").write_text("{")
+    assert not paused("p") and level_of("p") == "suggests"

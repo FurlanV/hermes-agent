@@ -13,7 +13,9 @@ import { refusedBy, undoOf } from './work-fixture'
 import type { WorkItem, WorkPlan } from './work-types'
 
 export const sliceOf = (position: number, over: Partial<PlanSlice> = {}): PlanSlice => ({
+  code_can_judge: false,
   data: 'data/visits.csv, one site of 2023',
+  how: over.place && over.place !== 'hpc' ? 'chat' : 'job',
   id: `s_${position}`,
   place: 'hpc',
   position,
@@ -22,6 +24,7 @@ export const sliceOf = (position: number, over: Partial<PlanSlice> = {}): PlanSl
   status: 'waiting',
   test: 'The sum is the number you know',
   title: position === 1 ? 'One site, one year' : 'Every site',
+  work: null,
   worst: { cpus: 4, gpus: 0, memory_mb: 16_384, minutes: 120 },
   worst_from: { elapsed: 4800, job_id: '4101', kind: 'run', used_mb: 9_216 },
   ...over
@@ -60,6 +63,7 @@ export const planOf = (over: Partial<Plan> = {}): Plan => ({
     sourceOf('README.md')
   ],
   status: 'in_review',
+  stops: true,
   unchecked: [],
   version: 1,
   ...over
@@ -109,7 +113,7 @@ export function fakePlans(activeGateway: unknown, items: WorkItem[], plans: Reco
               failed: null,
               id: now?.id ?? null,
               now: null,
-              slices: now?.slices.map(({ position, shows, status, title }) => ({ position, shows, status, title })) ?? [],
+              slices: now?.slices.map(({ id: slice, position, shows, status, title }) => ({ id: slice, position, shows, status, title })) ?? [],
               status: (now?.status as WorkPlan['status']) ?? null,
               version: now?.version ?? null,
               ...plan
@@ -183,9 +187,12 @@ export function fakePlans(activeGateway: unknown, items: WorkItem[], plans: Reco
         question: null,
         slices: slices.map(({ worst, ...slice }, at) => ({
           ...slice,
+          code_can_judge: false,
+          how: slice.script && slice.place === 'hpc' ? ('job' as const) : ('chat' as const),
           id: `s_${version}_${at}`,
           position: at + 1,
-          status: 'waiting',
+          status: 'waiting' as const,
+          work: null,
           worst: { ...NO_WORST, ...worst },
           worst_from: worst ? { kind: 'user' } : { kind: 'none' }
         })),

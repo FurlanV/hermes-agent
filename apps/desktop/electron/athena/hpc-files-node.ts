@@ -49,7 +49,7 @@ export const HPC_FILES_SCRIPT = String.raw`
 # The Athena HPC file script: one step of the file tool on the login node.
 #
 #   $1 mark   starts every line of the answer
-#   $2 step   resolve | look | tree | list | read | write | put | get | delete | origin | restore | trash | size | empty
+#   $2 step   resolve | look | tree | found | list | read | write | put | get | delete | origin | restore | trash | size | empty
 #   $3...     the step's arguments, each "b" and then base64
 M=$1; S=$2; shift 2
 d() { printf %s "$1" | cut -c2- | base64 -d; }
@@ -181,6 +181,25 @@ look | tree)
   out payload
   LC_ALL=C ls -f -1 -p -- "$r" 2>/dev/null | head -n "$((max + 2))" | base64
   out end
+  out done
+  ;;
+found)
+  # $1 the most bytes of a file whose lines are counted, $2... paths: each that is a file, by its number, with where it
+  # really is, its size, when it was written and its lines (none for a file with a zero byte). Reads, and changes nothing.
+  max=$(d "$1"); shift; n=0
+  for f; do
+    r=$(phys "$(d "$f")" follow) || r=
+    if [ -n "$r" ] && [ -f "$r" ] && [ -r "$r" ]; then
+      size=$(wc -c < "$r" | tr -d ' '); lines=
+      when=$(stat -c %Y -- "$r" 2>/dev/null || stat -f %m -- "$r" 2>/dev/null)
+      if [ "$size" -le "$max" ] && [ "$(tr -d '\000' < "$r" | wc -c | tr -d ' ')" = "$size" ]; then
+        # The last line has no end in some files.
+        lines=$(awk 'END { print NR }' "$r")
+      fi
+      out "found:$n:$(e "$r"):$size:$when:$lines"
+    fi
+    n=$((n + 1))
+  done
   out done
   ;;
 list)
@@ -344,6 +363,7 @@ esac
 export type HpcFilesStep =
   | 'delete'
   | 'empty'
+  | 'found'
   | 'get'
   | 'list'
   | 'look'

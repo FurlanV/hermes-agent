@@ -14,6 +14,9 @@
  * While nobody has confirmed whether the last run was submitted (slice 02), the page says so and has no Submit
  * (unsettled.tsx). The run that is sent from this page is not such a run: its form stays until main answered, and the
  * ticket cannot be closed meanwhile. A script that is not the one that ran is told, and submitted by a second press.
+ *
+ * With row F39c on (slice 11) a stopped job has "Edit script": Athena writes a changed one in the ticket's chat and offers
+ * it, and it stands beside the fixes with the lines that changed. A slice of a plan goes on from the plan's page.
  */
 
 import { useStore } from '@nanostores/react'
@@ -45,6 +48,8 @@ import { NextRunForm, RunRows, runValues, usableFixes } from './next-run'
 import { PlanPage } from './plan'
 import { hasPlanPart, PlanPart } from './plan-part'
 import { Refusal } from './refusal'
+import { afterRefusal, OFFER, offerFix, ScriptPart, submitLabel, useShownScript } from './slice-submit'
+import { asksOfPlan, SLICE_TEXT } from './slice-words'
 import {
   $projectRuns,
   answerAsk,
@@ -58,6 +63,7 @@ import {
 } from './store'
 import { Decided, DoneWhen, Goal, NotUsed, Part, YouSaid } from './story'
 import { useProjectTab } from './tabs'
+import { talkThrough } from './talk'
 import { TicketActions } from './ticket-actions'
 import { LastAnswer } from './undo-answer'
 import { cannotAsk, LateJob, UnsettledRun } from './unsettled'
@@ -163,7 +169,14 @@ function StoppedRun({
   sending: boolean
 }) {
   const { state } = useStore($hpcConnection)
-  const fixes = usableFixes(item.fixes)
+  const planning = useStore($planningOn)
+  const offer = planning && item.offer?.previous === run.token ? item.offer : null
+  const fixes = [...usableFixes(item.fixes), ...(offer ? [offerFix(offer, run)] : [])]
+  /** Which of them is chosen. */
+  const [chosen, setChosen] = useState<null | string>(null)
+  const offered = offer !== null && (chosen ?? fixes[0]!.id) === OFFER
+  const ask = { item: item.id, previous: run.token, project: item.project_id, ...(offered ? { offer: offer.id } : {}) }
+  const look = useShownScript(offered ? ask : null)
   const asksToMove = useProjectLevel(item.project_id).view?.level === 'suggests'
 
   // Once connected there is nothing left to do about "not connected" but to submit.
@@ -176,14 +189,14 @@ function StoppedRun({
   // It is about this form.
   useEffect(() => () => onRefusal(null), [onRefusal])
 
-  // The script the user was told of; main tells again when it is another one by then.
-  const changed = refusal?.status === 'script_changed' ? { scriptSha256: refusal.sha256 } : {}
-
   const submit = async (values: ProjectRunValues) => {
+    // The script the user was told of, or shown; main tells again when it is another one by then.
+    const seen = { ...(look.shown ? { scriptSha256: look.shown.sha256 } : {}), ...afterRefusal(refusal) }
+
     onRefusal(null)
     onSending(true)
 
-    const result = await submitRun({ item: item.id, previous: run.token, project: item.project_id, values, ...changed })
+    const result = await submitRun({ ...ask, ...seen, values })
 
     if (result.status === 'submitted') {
       onSent({ jobId: result.jobId, token: result.token, values })
@@ -213,6 +226,7 @@ function StoppedRun({
               {TICKET_TEXT.openChat}
             </Button>
           ) : null}
+          <EditScript item={item} run={run} />
           <Answers item={item} />
         </div>
       </>
@@ -221,20 +235,38 @@ function StoppedRun({
 
   return (
     <NextRunForm
+      about={id => (id === OFFER ? <ScriptPart look={look} /> : null)}
       fixes={fixes}
-      job={item.proposal ?? undefined}
+      job={item.proposal ?? (look.shown ? { folder: null, script: look.shown.script, token: '' } : undefined)}
       legend={item.proposal ? TICKET_TEXT.proposedLegend : undefined}
+      onChange={() => onRefusal(null)}
+      onChoose={setChosen}
       onSubmit={submit}
       refusal={refusal ? <Refusal item={item} onSettled={() => onRefusal(null)} refusal={refusal} run={run} /> : null}
       refused={refusal?.status === 'invalid' ? refusal.problems : null}
       run={run}
-      submitLabel={refusal?.status === 'script_changed' ? TICKET_TEXT.submitChanged : TICKET_TEXT.submit}
+      submitLabel={submitLabel(refusal)}
       then={asksToMove ? TICKET_TEXT.thenAsks : TICKET_TEXT.then}
     >
+      <EditScript item={item} run={run} />
       {/* Its job may be starting: a ticket that is closed would not hear of it. */}
       <Answers disabled={sending} item={item} />
     </NextRunForm>
   )
+}
+
+/** The chat in which Athena writes a changed script for the job that stopped. */
+function EditScript({ item, run }: { item: WorkItem; run: WorkRun }) {
+  return useStore($planningOn) && !item.proposal && run.state === 'ended' ? (
+    <Button
+      onClick={() => void talkThrough(item, SLICE_TEXT.editDraft(item.title, item.happened?.words ?? null))}
+      title={SLICE_TEXT.editScriptHint}
+      type="button"
+      variant="outline"
+    >
+      {SLICE_TEXT.editScript}
+    </Button>
+  ) : null
 }
 
 const failureWords = (error: unknown): string =>
@@ -412,9 +444,11 @@ function Side({
   const isSent = run !== null && run.token === sent?.token
   const unsettled = isUnsettledRun(run)
   const check = !run && item.status === 'needs_you' && item.ask?.kind === 'check'
+  const ofPlan = asksOfPlan(item) || Boolean(last?.slice_id && item.plan?.slices.some(({ id }) => id === last.slice_id))
   // The user put it back in work, or in To do: its job can still be run again.
   const again = item.fixes.length > 0 && (item.status === 'todo' || item.status === 'working')
-  const stopped = !run && !check && (again || item.status === 'needs_you') ? last : null
+  // A slice of a plan goes on from the plan, where it is started again first.
+  const stopped = !run && !check && !ofPlan && (again || item.status === 'needs_you') ? last : null
   const move = !run && item.ask?.kind === 'move' ? item.ask : null
 
   // The button that had the focus is gone.

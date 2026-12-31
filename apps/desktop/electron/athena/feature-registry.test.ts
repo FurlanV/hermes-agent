@@ -147,7 +147,7 @@ describe('the feature registry', () => {
   test('F39c, a ticket becomes a plan: off by default; a plan that exists can be read with it off', () => {
     expect(FEATURE_ROWS.find(row => row.id === 'F39c')).toEqual({
       area: 'Projects',
-      entries: ['rpc:plugin.athena_projects.plan.*'],
+      entries: ['ipc:athena:projects:slice-*', 'rpc:plugin.athena_projects.plan.*', 'rpc:plugin.athena_projects.slice.*'],
       id: 'F39c',
       mark: 'disable',
       title: 'The Project section: a ticket becomes a plan'

@@ -79,7 +79,13 @@ function Day({
       <div className={`${COLUMNS} @min-[48rem]/project:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]`} ref={columns}>
         {day.rows.length > 0 ? <You day={day} items={items} onOpen={open} time={time} /> : <NothingToDo path={path} />}
         <div className="grid min-w-0 gap-6">
-          <Meanwhile chats={chats} items={items} onOpen={open} since={visit ? (visit.since ?? visit.opened) : null} />
+          <Meanwhile
+            chats={chats}
+            items={items}
+            onOpen={open}
+            projectId={projectId}
+            since={visit ? (visit.since ?? visit.opened) : null}
+          />
           <Instructions projectId={projectId} />
         </div>
       </div>

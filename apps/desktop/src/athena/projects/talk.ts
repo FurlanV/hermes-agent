@@ -11,7 +11,7 @@
 import { atom, computed } from 'nanostores'
 
 import { NEW_CHAT_ROUTE, sessionRoute } from '@/app/routes'
-import { $freshDraftKey, newSessionDraftAnnouncedFor } from '@/store/composer'
+import { $freshDraftKey, newSessionDraftAnnouncedFor, stashSessionDraft, takeSessionDraft } from '@/store/composer'
 import { notifyError } from '@/store/notifications'
 import { projectIdForCwd, requestStartWorkSession } from '@/store/projects'
 import { requestRoute } from '@/store/recovery-requests'
@@ -22,7 +22,7 @@ import { $newChatPlace } from '../folders/new-chat-project'
 import { $managedFolders } from '../folders/store'
 
 import { TALK_TEXT } from './decision-words'
-import { $suggestionsOn } from './gate'
+import { $planningOn, $suggestionsOn } from './gate'
 import { askPlugin, keepOne, WORK_RPC } from './store'
 import type { WorkItem } from './work-types'
 
@@ -47,9 +47,49 @@ export const $openTalk = computed(
       : null
 )
 
-export async function talkThrough({ id, project_id: project, talk, title }: WorkItem): Promise<void> {
+/** Opens a stored chat, with `text` in its message box unless the user has something there. */
+export function openChatWith(chat: string, text?: string): void {
+  if (text && !takeSessionDraft(chat).text.trim()) {
+    stashSessionDraft(chat, text, [])
+  }
+
+  requestRoute(sessionRoute(chat))
+}
+
+/**
+ * Opens a new chat in the project's folder. `onDraft` gets the key of its draft; it is not called when the folder is gone,
+ * which is told.
+ */
+export async function openDraftIn(project: string, onDraft: (draft: string) => void, text?: string): Promise<void> {
+  const path = $managedFolders.get().get(project)?.path
+
+  if (!path || (await folderGone(path))) {
+    return
+  }
+
+  const off = $freshDraftKey.listen(draft => {
+    off()
+    onDraft(draft)
+  })
+
+  requestStartWorkSession(path, text)
+}
+
+/** Whether `chat`, which was opened now, is what became of the draft. Another chat that is opened was not announced. */
+export const isChatOf = (draft: string | undefined, chat: null | string, before: null | string | undefined): chat is string =>
+  Boolean(chat) && !before && draft === $freshDraftKey.get() && newSessionDraftAnnouncedFor(chat)
+
+/** Whether the chat is still in the project: the user may have taken its draft out of it. */
+export function isInProject(chat: string, project: string): boolean {
+  const cwd = $sessions.get().find(row => sessionMatchesStoredId(row, chat))?.cwd
+
+  return !cwd || projectIdForCwd(cwd) === project
+}
+
+/** `text`: what the message box starts with. */
+export async function talkThrough({ id, project_id: project, talk, title }: WorkItem, text?: string): Promise<void> {
   if (talk) {
-    requestRoute(sessionRoute(talk.session_id))
+    openChatWith(talk.session_id, text)
 
     return
   }
@@ -63,32 +103,19 @@ export async function talkThrough({ id, project_id: project, talk, title }: Work
     return
   }
 
-  const path = $managedFolders.get().get(project)?.path
-
-  if (!path || (await folderGone(path))) {
-    return
-  }
-
-  const off = $freshDraftKey.listen(draft => {
-    off()
-    $talk.set({ chat: null, draft, item: id, project, title })
-  })
-
-  requestStartWorkSession(path)
+  await openDraftIn(project, draft => $talk.set({ chat: null, draft, item: id, project, title }), text)
 }
 
 export function installTicketChats(): () => void {
   return $selectedStoredSessionId.listen((chat, before) => {
     const talk = $talk.get()
 
-    // Another chat that is opened is not the draft's: only the draft's own was announced.
-    if (!chat || before || talk?.draft !== $freshDraftKey.get() || !newSessionDraftAnnouncedFor(chat)) {
+    if (!talk || !isChatOf(talk.draft, chat, before)) {
       return
     }
 
-    const cwd = $sessions.get().find(row => sessionMatchesStoredId(row, chat))?.cwd
-
-    if (!$suggestionsOn.get() || (cwd && projectIdForCwd(cwd) !== talk.project)) {
+    // The chat in which a script is changed (slice 11) is the ticket's too, by row F39c.
+    if (!($suggestionsOn.get() || $planningOn.get()) || !isInProject(chat, talk.project)) {
       $talk.set(null)
 
       return

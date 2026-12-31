@@ -13,7 +13,7 @@
  * - `$workMissing`: the gateway has no such plugin (an older one, or it is off). The page is then as it was, and nothing
  *   is asked until a page opens again.
  * - `submitRun`, `cancelRun`, `readRunLog` and, for a run nobody has confirmed (slice 02), `readCandidates` and
- *   `settleRun` ask main, and `cancelForeign` for a job that was not started from here (slice 22). They never reject: no
+ *   `settleRun` ask main, `readScript` and `readResultFile` for the job of a slice (slice 11), and `cancelForeign` for a job that was not started from here (slice 22). They never reject: no
  *   answer is the refusal `no_answer`.
  */
 
@@ -36,6 +36,13 @@ import type {
   ProjectRunSubmitResult,
   ProjectRunView
 } from '../../../electron/athena/project-run-types'
+import type {
+  ProjectResultAsk,
+  ProjectResultFile,
+  ProjectScriptAsk,
+  ProjectScriptResult,
+  ProjectSlicesApi
+} from '../../../electron/athena/project-slice-types'
 import { foldersRequest } from '../folders/store'
 
 import { $projectWorkOn } from './gate'
@@ -75,7 +82,7 @@ export const $workMissing = atom(false)
 /** Main's runs by token: the folder and the script of a job. */
 export const $projectRuns = atom<ReadonlyMap<string, ProjectRunView>>(new Map())
 
-type ProjectsApi = AthenaProjectsApi & ProjectForeignJobsApi
+type ProjectsApi = AthenaProjectsApi & ProjectForeignJobsApi & ProjectSlicesApi
 
 export const projectsApi = (): ProjectsApi | undefined =>
   (window as { athenaDesktop?: { projects?: ProjectsApi } }).athenaDesktop?.projects
@@ -125,6 +132,7 @@ export const readItem = (item: WorkItem): WorkItem => ({
   group: item.group ?? null,
   happened: item.happened ?? null,
   merged_into: item.merged_into ?? null,
+  offer: item.offer ?? null,
   overlaps: item.overlaps ?? null,
   proposal: item.proposal ?? null,
   plan: item.plan ? { ...item.plan, slices: list(item.plan.slices) } : null,
@@ -304,6 +312,14 @@ export const cancelForeign = (token: string): Promise<NoAnswer | ProjectRunCance
 
 export const readRunLog = (token: string): Promise<NoAnswer | ProjectRunLogResult> =>
   askMain(api => api.log({ token }))
+
+/** The script and the values a Submit would send (slice 11). It submits nothing. */
+export const readScript = (ask: ProjectScriptAsk): Promise<NoAnswer | ProjectScriptResult> =>
+  askMain(api => api.sliceScript(ask))
+
+/** A file a slice made on the HPC (slice 11). */
+export const readResultFile = (ask: ProjectResultAsk): Promise<NoAnswer | ProjectResultFile> =>
+  askMain(api => api.sliceResult(ask))
 
 /** The user's jobs that may be a run whose submission is not known. */
 export const readCandidates = (token: string): Promise<NoAnswer | ProjectRunCandidatesResult> =>

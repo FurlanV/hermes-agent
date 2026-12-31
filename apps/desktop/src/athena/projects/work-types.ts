@@ -81,9 +81,10 @@ export interface WorkUndo {
 export interface WorkAsk {
   id: string
   /** `start`: whether to start a job Athena proposed. `move`: whether the ticket moves now that its job ended. */
-  kind: 'check' | 'decide' | 'fix' | 'foreign_job' | 'move' | 'review' | 'start'
+  kind: 'check' | 'decide' | 'fix' | 'foreign_job' | 'move' | 'review' | 'slice' | 'start'
   minutes: null | number
-  options: readonly { id: string; label: string }[]
+  /** `slice`: the question is of this slice of the plan (slice 11), and is answered on the plan's page. */
+  options: readonly { id: string; label: string; position?: number; slice?: string }[]
   question: string
   state: string
 }
@@ -188,9 +189,21 @@ export interface WorkPlan {
   id: null | string
   /** One is being written: it waits for its turn, or these files were read so far. */
   now: null | { files: readonly string[]; step: 'reading' | 'waiting' }
-  slices: readonly { position: number; shows: string; status: string; title: string }[]
+  slices: readonly { id?: string; position: number; shows: string; status: string; title: string }[]
   status: 'approved' | 'in_review' | 'rejected' | null
   version: null | number
+}
+
+/** A job script Athena wrote in a chat and offers for a Submit (slice 11): a path, and why. Main reads what is in it. */
+export interface WorkOffer {
+  chat: { name: null | string; session_id: string } | null
+  created_at: number
+  id: string
+  /** The run whose script it changes. */
+  previous: null | string
+  reason: string
+  script: string
+  slice_id: null | string
 }
 
 export interface WorkItem {
@@ -225,6 +238,7 @@ export interface WorkItem {
   /** The ticket that got its words. */
   merged_into: null | WorkOther
   minutes: null | number
+  offer: null | WorkOffer
   /** Where it came from: a `job`, a `chat`, the backlog folder (`import`) or the `user`. */
   origin: string
   /** The ticket a suggestion says the same as. */
@@ -346,6 +360,10 @@ export const isUnsettledRun = (run: null | WorkRun): boolean => run?.state === '
 
 /** The job that is not over; null when there is none. */
 export const activeRun = (item: WorkItem): null | WorkRun => item.runs.find(isActiveRun) ?? null
+
+/** The slice the ticket's question is about (slice 11): it is answered on the plan's page, beside what the slice made. */
+export const askedSlice = ({ ask }: WorkItem): null | number =>
+  ask?.options.find(({ slice }) => slice !== undefined)?.position ?? null
 
 /** Whether the ticket waits for the user to say whose its job is. */
 export const asksWhose = (item: WorkItem): boolean => item.ask?.kind === 'foreign_job'

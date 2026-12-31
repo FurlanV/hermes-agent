@@ -6,13 +6,13 @@ where the project says so. It writes what the user chose to ``$HERMES_HOME/athen
 
 - ``athena_guard`` refuses ``ssh`` to the cluster and Slurm commands in a chat of a project, and asks before a job script
   is written where the project only suggests;
-- ``athena_projects`` asks before it moves a ticket there.
+- ``athena_projects`` asks before it moves a ticket there, and starts no plan and no slice of a project the user paused.
 
 **The lower level counts.** The Desktop keeps a note of its own beside that file (``project-note.json``, its
 ``project-note.ts``): each level again, and the project it last knew each chat in. It signs the note; here only that
 there is a signature where there is a key for it is looked at, since the key is the Desktop's alone. A project neither
 names, and a level nobody knows, count as ``asks``. A file that is there and cannot be read makes every project
-``suggests`` until the user sets its level in the Desktop.
+``suggests`` until the user sets its level in the Desktop. A project is paused when either file says so.
 """
 
 from __future__ import annotations
@@ -84,6 +84,13 @@ def level_of(project_id: str) -> str:
     """``suggests`` or ``asks``: the user's choice for the project, or the admin's highest when that is lower."""
     kept = _kept()
     return SUGGESTS if kept.lost else _lower(kept.highest, kept.levels.get(project_id, ASKS))
+
+
+def paused(project_id: str) -> bool:
+    """Whether the user paused the project (F39 slice 11): nothing new starts in it. By either file, so that taking the
+    word out of one of them starts nothing. A file that cannot be read says nothing: the level is the lowest then."""
+    said = (((kept or {}).get("projects") or {}).get(project_id) for kept in (_read("project-rules.json"), _note()))
+    return any(isinstance(entry, dict) and entry.get("paused") is True for entry in said)
 
 
 def _place(chat: str) -> Optional[tuple[str, str]]:

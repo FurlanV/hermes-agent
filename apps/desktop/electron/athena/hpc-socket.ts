@@ -97,6 +97,7 @@ import { projectRules } from './project-rules'
 import { installAthenaProjectRules } from './project-rules-ipc'
 import { type RunStop, runStopFromEnv } from './project-run-dev'
 import { installAthenaProjectRuns, type ProjectRunTimings } from './project-runs'
+import { ProjectSlices } from './project-slices'
 import { ProjectStops } from './project-stops'
 
 export interface HpcSocketTimings {
@@ -676,6 +677,18 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
 
   const rules = projectRules(options)
 
+  // The slices of the projects' plans (F39 slice 11): what a chat's or a ticket's job is held to.
+  const slices = new ProjectSlices({
+    athenaDir: options.athenaDir,
+    // A script that is on this computer goes there by slice 13's copy, which asks nobody: ProjectSlices compares its
+    // SHA-256 with the approved one before and after.
+    bring: ask => bring.sendTo(ask),
+    deniedPaths,
+    on: () => rules.pauses(),
+    paused: project => rules.paused(project),
+    pausedIn: chat => rules.pausedIn(chat)
+  })
+
   const level = installAthenaProjectRules({
     allWindows: options.allWindows,
     clientConfig: options.clientConfig,
@@ -752,6 +765,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
         told: () => runs.proposed()
       }),
       shown: chat => rules.shown(chat),
+      ticket: run => slices.ticket(run),
+      work: (chat, workflow) => slices.work(chat, workflow),
       workflow: (folder, key) => foreign.workflow(folder, key)
     },
     // Every job is in the record of the projects' runs too, while row F39 is on (project-runs.ts), and is written down
@@ -851,6 +866,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       }
     },
     sessions,
+    slices,
     timings: options.runTimings
   })
 

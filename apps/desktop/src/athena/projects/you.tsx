@@ -21,13 +21,14 @@ import { Button } from '@/components/ui/button'
 import { $hpcConnection } from '../managed/hpc-connection'
 
 import { BACKLOG_TAB, pageParams } from './address'
-import { refusalWords } from './backlog-words'
+import { named, refusalWords } from './backlog-words'
 import { aboutWords, asSaid, DAY_TEXT, decidedWords, fixLabel, rerunWords, timeName, whyWords } from './day-words'
 import { FOREIGN_MINE, ForeignAnswers } from './foreign-job'
 import { FOREIGN_TEXT, foreignWords } from './foreign-words'
 import { usableFixes } from './next-run'
 import { PLAN_TEXT, planLine } from './plan-words'
 import { Refusal } from './refusal'
+import { asksOfPlan } from './slice-words'
 import { answerAsk, submitRun } from './store'
 import { SUGGESTION_TEXT } from './suggestion-words'
 import { refreshAnswered } from './summary'
@@ -281,6 +282,21 @@ function CheckRow({ item, onOpen, row }: TicketRowProps) {
   )
 }
 
+/** A slice of a plan that waits for the user (slice 11): they answer on the plan's page, beside what it made. */
+function SliceRow({ item, onOpen, row }: TicketRowProps) {
+  const checks = item.ask?.options.some(({ id }) => id === 'passed')
+
+  return (
+    <OpenRow
+      row={row}
+      title={item.ask?.question ?? item.title}
+      words={[`${named(item)}.`, item.ask?.kind === 'fix' ? happenedWords(item) : null, whyWords(row.why, item.unblocks)]}
+    >
+      <OpenTicket item={item} label={checks ? DAY_TEXT.check : PLAN_TEXT.open} onOpen={ticket => onOpen(ticket, true)} />
+    </OpenRow>
+  )
+}
+
 /** A plan that waits for the user's answer (slice 09), which they give on its page. */
 function ReviewRow({ item, onOpen, row }: TicketRowProps) {
   return (
@@ -327,10 +343,12 @@ const OPENS_TICKET = ofTicket(TaskRow)
 const ROWS: Readonly<Record<string, (props: RowProps) => ReactNode>> = {
   check: ofTicket(CheckRow),
   decide: ofTicket(DecideRow),
-  fix: ofTicket(FixRow),
+  // The job of a slice goes on from the plan: there the slice is started again first.
+  fix: ofTicket(props => (asksOfPlan(props.item) ? <SliceRow {...props} /> : <FixRow {...props} />)),
   foreign_job: ofTicket(ForeignRow),
   move: ofTicket(props => <DecideRow {...props} about />),
   review: ofTicket(ReviewRow),
+  slice: ofTicket(SliceRow),
   start: ofTicket(StartRow),
   suggestions: SuggestionsRow
 }

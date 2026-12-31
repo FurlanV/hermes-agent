@@ -19,6 +19,7 @@ import { installAthenaLook } from '../look/look'
 import { installNavOrder } from '../look/nav'
 import { installWindowFrame } from '../look/window-frame'
 import { installProjectInbox } from '../projects/inbox'
+import { installSliceChats } from '../projects/slice-chats'
 import { installTicketChats } from '../projects/talk'
 import { installAppUpdateStatusItem } from '../update/update-status-item'
 import { connectAppUpdate } from '../update/update-store'
@@ -69,6 +70,7 @@ installFolderPages()
 // F39 slice 20: the Inbox of all projects and its row in the left panel, while row F39g is on.
 installProjectInbox()
 // F39 slice 16: a chat that was started from a ticket is connected with it, while row F39b is on.
+installSliceChats()
 installTicketChats()
 // F37 slice 24: an unsent chat's folder follows its project button.
 installNewChatProject()

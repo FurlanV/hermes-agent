@@ -197,6 +197,7 @@ const QUESTIONS: Readonly<Record<string, string>> = {
   check: 'You check the result',
   decide: 'You decide',
   move: 'You say whether it moves',
+  slice: 'You answer on its plan',
   start: 'You start it, or close it'
 }
 

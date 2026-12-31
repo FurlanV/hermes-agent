@@ -31,7 +31,7 @@ export function hermesPlaces(athenaDir: string): Places {
 
     try {
       db.exec(`
-        CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT, archived INTEGER, created_at INTEGER);
+        CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT, archived INTEGER, created_at INTEGER, primary_path TEXT);
         CREATE TABLE IF NOT EXISTS project_folders (project_id TEXT, path TEXT);
         CREATE TABLE IF NOT EXISTS sessions (
           id TEXT PRIMARY KEY, cwd TEXT, git_repo_root TEXT, parent_session_id TEXT, title TEXT, ended_at REAL, end_reason TEXT
@@ -69,7 +69,7 @@ export function hermesPlaces(athenaDir: string): Places {
     onExpedition: (project, id) => located(project, 'expedition', id),
     onHpc: (project, folder) => located(project, 'hpc', folder),
     project: (id, name, folders, archived = false) => {
-      writing(PROJECTS_DB, 'INSERT OR REPLACE INTO projects VALUES (?, ?, ?, ?)', id, name, Number(archived), (made += 1))
+      writing(PROJECTS_DB, 'INSERT OR REPLACE INTO projects (id, name, archived, created_at) VALUES (?, ?, ?, ?)', id, name, Number(archived), (made += 1))
       writing(PROJECTS_DB, 'DELETE FROM project_folders WHERE project_id = ?', id)
 
       for (const folder of folders) {

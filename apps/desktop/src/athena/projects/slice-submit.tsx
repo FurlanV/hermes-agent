@@ -1,0 +1,289 @@
+/**
+ * The Submit of a slice's job, and of a script that Athena changed for a job that stopped (F39 slice 11).
+ *
+ * - `useShownScript(ask)`: what main would send, read on the HPC. It is asked again once the HPC is connected.
+ * - `SliceSubmit`: the form under the plan. The user sees the script and the numbers, and presses Submit: that is the
+ *   approval of both. Main compares the script with the one that was shown (`scriptSha256`) and the numbers with the
+ *   slice's worst case. More than that is told first, and sent only by another press.
+ * - A slice whose job stopped is started again by the Submit: first the start, with all its checks, then the job.
+ */
+
+import { useStore } from '@nanostores/react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+
+import type { ProjectRunSubmit, ProjectRunValues } from '../../../electron/athena/project-run-types'
+import type { ProjectScriptAsk } from '../../../electron/athena/project-slice-types'
+import { $hpcConnection } from '../managed/hpc-connection'
+
+import { refusalWords } from './backlog-words'
+import { NextRunForm, usableFixes } from './next-run'
+import type { Plan, PlanSlice } from './plan-store'
+import { Refusal, RefusalNote } from './refusal'
+import { ScriptShown } from './script-shown'
+import { editSliceScript } from './slice-chats'
+import { scriptAsk, type ScriptRefusal, type ShownScript, startSlice } from './slice-store'
+import { changedWords, mostWords, SLICE_TEXT, startRefusal } from './slice-words'
+import { itemNow, readScript, refreshWork, submitRun } from './store'
+import { submitRefusal, TICKET_TEXT } from './words'
+import type { SubmitRefusal, WorkFix, WorkItem, WorkOffer, WorkRun } from './work-types'
+
+export interface ScriptLook {
+  again: () => void
+  /** Why there is none to show. */
+  refusal: null | ScriptRefusal
+  /** Null until main answered. */
+  shown: null | ShownScript
+}
+
+/** `ask` null: nothing is asked. */
+export function useShownScript(ask: null | ProjectScriptAsk): ScriptLook {
+  const { state } = useStore($hpcConnection)
+  const [look, setLook] = useState<Pick<ScriptLook, 'refusal' | 'shown'> & { of: string }>({ of: '', refusal: null, shown: null })
+  const [asked, setAsked] = useState(0)
+  const key = ask === null ? '' : JSON.stringify(ask)
+  const connected = state === 'connected'
+
+  useEffect(() => {
+    if (!key) {
+      return
+    }
+
+    let there = true
+
+    void readScript(JSON.parse(key) as ProjectScriptAsk).then(answer => {
+      if (there) {
+        setLook(
+          answer.status === 'ok'
+            ? { of: key, refusal: null, shown: answer }
+            : { of: key, refusal: answer.status === 'chat' ? null : answer, shown: null }
+        )
+      }
+    })
+
+    return () => {
+      there = false
+    }
+  }, [asked, connected, key])
+
+  // What was read for another choice is not this one's.
+  return { again: () => setAsked(count => count + 1), ...(look.of === key ? look : { refusal: null, shown: null }) }
+}
+
+/** The script, or why there is none, in the form of a Submit. */
+export function ScriptPart({ look: { again, refusal, shown } }: { look: ScriptLook }) {
+  if (shown) {
+    return <ScriptShown shown={shown} />
+  }
+
+  return refusal ? (
+    <div className="grid justify-items-start gap-2">
+      <RefusalNote words={startRefusal(refusal)} />
+      <Button onClick={again} size="sm" type="button" variant="outline">
+        {SLICE_TEXT.tryAgain}
+      </Button>
+    </div>
+  ) : (
+    <p className="text-body text-(--ui-text-secondary)" role="status">
+      {SLICE_TEXT.loading}
+    </p>
+  )
+}
+
+/** The id of the choice that is the script Athena changed. */
+export const OFFER = 'offer'
+
+/** The changed script as one of the ways to fix a job. Its numbers are those of the job that stopped. */
+export const offerFix = (offer: WorkOffer, run: WorkRun): WorkFix => ({
+  id: OFFER,
+  text: offer.reason,
+  title: SLICE_TEXT.proposed,
+  values: run.asked_for
+})
+
+/** What a next Submit has to say about what main told of the last one. */
+export const afterRefusal = (refusal: null | SubmitRefusal): Partial<ProjectRunSubmit> =>
+  refusal?.status === 'script_changed'
+    ? { scriptSha256: refusal.sha256 }
+    : refusal?.status === 'over_plan'
+      ? { above: true }
+      : {}
+
+export const submitLabel = (refusal: null | SubmitRefusal): string =>
+  refusal?.status === 'script_changed'
+    ? TICKET_TEXT.submitChanged
+    : refusal?.status === 'over_plan'
+      ? SLICE_TEXT.above
+      : TICKET_TEXT.submit
+
+/** Its own next job, where there is nothing to choose. */
+const OWN = 'own'
+
+/** A run of the form before main has one. */
+const asRun = (values: ProjectRunValues, token: null | string, slice: PlanSlice): WorkRun => ({
+  asked_for: values,
+  end_state: null,
+  ended_at: null,
+  job_id: null,
+  place: 'hpc',
+  previous: null,
+  slice_id: slice.id,
+  state: 'not_submitted',
+  submitted_at: null,
+  token: token ?? '',
+  used: true
+})
+
+/** The ways a slice that did not work can go on: the fixes code knows for its job, and the script Athena changed. */
+function waysOf(item: WorkItem, slice: PlanSlice): readonly WorkFix[] {
+  const run = item.runs.find(({ token }) => token === slice.work?.run?.token)
+  const offer = item.offer?.slice_id === slice.id && item.offer.previous ? item.offer : null
+
+  return run && (slice.status === 'failed' || slice.status === 'stopped')
+    ? [...usableFixes(item.fixes), ...(offer ? [offerFix(offer, run)] : [])]
+    : []
+}
+
+export const hasWays = (item: WorkItem, slice: PlanSlice): boolean => waysOf(item, slice).length > 0
+
+export function SliceSubmit({ children, item, plan, slice }: { children?: ReactNode; item: WorkItem; plan: Plan; slice: PlanSlice }) {
+  // A start takes the ticket's question away, and the fixes with it: the user goes on with what they chose from.
+  const [ways] = useState(() => waysOf(item, slice))
+  const [offer] = useState(item.offer)
+  const [chosen, setChosen] = useState(ways[0]?.id ?? OWN)
+  const [refusal, setRefusal] = useState<null | SubmitRefusal>(null)
+  const [failure, setFailure] = useState<null | string>(null)
+  const [sent, setSent] = useState<null | string>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const { state } = useStore($hpcConnection)
+  const own = scriptAsk(item, slice)
+
+  const ask: ProjectScriptAsk =
+    chosen === OWN || (chosen === OFFER && offer)
+      ? { ...own, ...(chosen === OFFER ? { offer: offer!.id } : {}) }
+      : { item: item.id, previous: slice.work!.run!.token, project: item.project_id }
+
+  // The script of a fix is that of the job that stopped: main says so when it is another one by now.
+  const look = useShownScript(chosen === OWN || chosen === OFFER ? ask : null)
+  const { shown } = look
+
+  useEffect(() => {
+    if (state === 'connected') {
+      setRefusal(last => (last && submitRefusal(last).action === 'connect' ? null : last))
+    }
+  }, [state])
+
+  // The form is gone, and the focus with it.
+  useEffect(() => {
+    if (sent) {
+      heading.current?.focus()
+    }
+  }, [sent])
+
+  const start = async (): Promise<boolean> => {
+    if (slice.status === 'starting') {
+      return true
+    }
+
+    const started = await startSlice(item, plan, slice, ask)
+
+    if (started.status === 'started') {
+      return true
+    }
+
+    setFailure(started.status === 'changed' ? changedWords(started.changed) : startRefusal(started.refusal).text)
+
+    return false
+  }
+
+  const submit = async (values: ProjectRunValues) => {
+    setFailure(null)
+
+    try {
+      if (!(await start())) {
+        return
+      }
+
+      const told = afterRefusal(refusal)
+
+      setRefusal(null)
+
+      const result = await submitRun({ ...ask, ...(shown ? { scriptSha256: shown.sha256 } : {}), ...told, values })
+
+      if (result.status === 'submitted') {
+        setSent(result.jobId)
+      } else {
+        setRefusal(result)
+      }
+    } catch (error) {
+      setFailure(refusalWords(error))
+    }
+
+    await refreshWork(item.project_id).catch(() => undefined)
+  }
+
+  const fixes = ways.length > 0 ? ways : shown ? [{ id: OWN, text: '', title: '', values: shown.values }] : []
+  const values = fixes[0]?.values ?? {}
+  const run = asRun(values, slice.work?.run?.token ?? null, slice)
+  const asked = { ...itemNow(item), chat: slice.work?.chat?.session_id ?? null }
+
+  return (
+    <section
+      aria-labelledby="athena-slice-job"
+      className="@container/run grid min-w-0 gap-4 rounded-xl bg-(--ui-bg-quinary) px-5 pt-4.5 pb-5"
+      data-testid="athena-slice-job"
+    >
+      <h2 className="text-section text-foreground outline-none" id="athena-slice-job" ref={heading} tabIndex={-1}>
+        {SLICE_TEXT.jobOf(slice.position)}
+      </h2>
+      {sent ? (
+        <p className="text-body font-medium text-(--status-success)" role="status">{`Submitted, as job ${sent}.`}</p>
+      ) : fixes.length === 0 ? (
+        <>
+          <ScriptPart look={look} />
+          {children}
+        </>
+      ) : (
+        <NextRunForm
+          about={id =>
+            id === OWN || id === OFFER ? (
+              <>
+                <ScriptPart look={look} />
+                {shown?.most ? <p className="text-label text-(--ui-text-tertiary)">{mostWords(shown.most)}</p> : null}
+              </>
+            ) : null
+          }
+          fixes={fixes}
+          job={shown ? { folder: null, script: shown.script, token: '' } : undefined}
+          key={ways.length > 0 ? 'ways' : shown?.sha256}
+          legend={ways.length > 0 ? undefined : null}
+          onChange={() => setRefusal(null)}
+          onChoose={setChosen}
+          onSubmit={submit}
+          refusal={
+            refusal ? (
+              <Refusal item={asked} onSettled={() => setRefusal(null)} refusal={refusal} run={run} />
+            ) : failure ? (
+              <RefusalNote words={{ text: failure }} />
+            ) : null
+          }
+          refused={refusal?.status === 'invalid' ? refusal.problems : null}
+          run={run}
+          submitLabel={submitLabel(refusal)}
+          then={SLICE_TEXT.submitThen}
+        >
+          <Button
+            onClick={() => void editSliceScript(itemNow(item), slice)}
+            title={SLICE_TEXT.editScriptHint}
+            type="button"
+            variant="outline"
+          >
+            {SLICE_TEXT.editScript}
+          </Button>
+          {children}
+        </NextRunForm>
+      )}
+    </section>
+  )
+}

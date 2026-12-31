@@ -9,9 +9,11 @@ import { type ReactNode, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
+import { Check, type Running } from './plan-run'
 import type { Plan, PlanSlice } from './plan-store'
 import { COLUMNS, PLACES, PLAN_TEXT, WORST_TEXT, worstFromWords, worstWords } from './plan-words'
 import { WorstDialog } from './plan-worst'
+import { type Look, SLICE_TEXT, sliceState } from './slice-words'
 import type { WorkItem } from './work-types'
 
 const CELL =
@@ -28,8 +30,8 @@ function Cell({ children, name }: { children: ReactNode; name: string }) {
   )
 }
 
-/** `onSet`: opens the form for it; null when this version cannot be changed. */
-function WorstCell({ onSet, slice }: { onSet: (() => void) | null; slice: PlanSlice }) {
+/** `onSet`: opens the form for it; null when this version cannot be changed. `children`: the user's word on its result. */
+function WorstCell({ children, onSet, slice }: { children?: ReactNode; onSet: (() => void) | null; slice: PlanSlice }) {
   const words = worstWords(slice)
   const from = words ? worstFromWords(slice.worst_from) : null
   // The words name it.
@@ -59,14 +61,72 @@ function WorstCell({ onSet, slice }: { onSet: (() => void) | null; slice: PlanSl
           {words ? WORST_TEXT.change : WORST_TEXT.set}
         </Button>
       ) : null}
+      {children}
     </Cell>
+  )
+}
+
+const LOOKS: Readonly<Record<Look, string>> = {
+  bad: 'text-(--status-danger)',
+  good: 'text-(--status-success)',
+  quiet: 'text-(--ui-text-secondary)',
+  waiting: 'text-(--status-warning)'
+}
+
+/** Whether the user's word on it is asked for, or can still be another: code said that it passed, and nothing followed. */
+function isChecked({ slices }: Plan, slice: PlanSlice): boolean {
+  const next = slices.find(({ position }) => position === slice.position + 1)
+
+  return slice.status === 'checking' || (slice.status === 'passed' && slice.work?.judged_by === 'code' && next?.status === 'waiting')
+}
+
+/** Its name and where it stands, and the way to what it made when that is not what shows under the table. */
+function NameCell({ onShow, shown, slice }: { onShow: () => void; shown: boolean; slice: PlanSlice }) {
+  const { look, text } = sliceState(slice)
+
+  return (
+    <th className={cn(CELL, 'font-normal')} role="rowheader" scope="row">
+      <span className="font-medium text-foreground">{`${slice.position}. ${slice.title}`}</span>
+      <span className={cn('mt-0.5 block text-label', LOOKS[look])} data-testid="athena-slice-state">
+        {text}
+      </span>
+      {slice.work?.ended_at && !shown ? (
+        <Button
+          aria-label={SLICE_TEXT.resultOf(slice.position, slice.title)}
+          className="-ml-2 text-label text-primary hover:text-primary"
+          onClick={onShow}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {SLICE_TEXT.resultWord}
+        </Button>
+      ) : null}
+    </th>
   )
 }
 
 const HEADS = [COLUMNS.slice, COLUMNS.data, COLUMNS.shows, COLUMNS.test, COLUMNS.runs]
 
-/** `open`: the version is in review, and the user may change its worst cases. */
-export function PlanSlices({ item, open, plan }: { item: WorkItem; open: boolean; plan: Plan }) {
+/**
+ * `open`: the version is in review, and the user may change its worst cases. `running`: it can run. `shown`: the slice
+ * whose part is under the table, and `onShow` shows another.
+ */
+export function PlanSlices({
+  item,
+  onShow,
+  open,
+  plan,
+  running,
+  shown
+}: {
+  item: WorkItem
+  onShow: (position: number) => void
+  open: boolean
+  plan: Plan
+  running: null | Running
+  shown: null | PlanSlice
+}) {
   const [setting, setSetting] = useState<null | number>(null)
   const chosen = plan.slices.find(({ position }) => position === setting)
 
@@ -100,20 +160,26 @@ export function PlanSlices({ item, open, plan }: { item: WorkItem; open: boolean
         <tbody className="block @min-[44rem]/ticket:table-row-group" role="rowgroup">
           {plan.slices.map(slice => (
             <tr
-              className="block border-b border-(--ui-stroke-tertiary) py-2.5 @min-[44rem]/ticket:table-row"
+              className={cn(
+                'block border-b border-(--ui-stroke-tertiary) py-2.5 @min-[44rem]/ticket:table-row',
+                // A little wider than the words, which stay under those of the other rows.
+                plan.slices.length > 1 &&
+                  shown?.id === slice.id &&
+                  'bg-(--ui-row-active-background) shadow-[-0.75rem_0_0_var(--ui-row-active-background),0.75rem_0_0_var(--ui-row-active-background)]'
+              )}
               data-testid="athena-plan-slice"
               key={slice.id}
               role="row"
             >
-              <th className={cn(CELL, 'font-normal')} role="rowheader" scope="row">
-                <span className="font-medium text-foreground">{`${slice.position}. ${slice.title}`}</span>
-                {/* What runs is slice 11's to say. */}
-                {slice.status === 'waiting' ? <span className="mt-0.5 block text-label">{PLAN_TEXT.notStarted}</span> : null}
-              </th>
+              <NameCell onShow={() => onShow(slice.position)} shown={shown?.id === slice.id} slice={slice} />
               <Cell name={COLUMNS.data}>{slice.data}</Cell>
               <Cell name={COLUMNS.shows}>{slice.shows}</Cell>
               <Cell name={COLUMNS.test}>{slice.test}</Cell>
-              <WorstCell onSet={open ? () => setSetting(slice.position) : null} slice={slice} />
+              <WorstCell onSet={open && !slice.work ? () => setSetting(slice.position) : null} slice={slice}>
+                {running && isChecked(plan, slice) ? (
+                  <Check item={item} last={slice.position === plan.slices.length} slice={slice} />
+                ) : null}
+              </WorstCell>
             </tr>
           ))}
         </tbody>

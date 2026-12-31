@@ -8,6 +8,7 @@
 //   more after the yes. A job (`submit`) has its own dialog. The plugin's hook, which asks about the same call first, is
 //   told `go`: the user is asked once.
 // - A chat that moved to a project with a higher level, and was not accepted there, has no session: that is its answer.
+// - While the user has paused the project (F39 slice 11) nothing new starts: `project_paused`, for what `starts` work.
 // - In a chat of no project, and with row F39 off, an operation is as it was.
 
 import { expeditionChatOf, type ExpeditionSocketCall } from './expedition-agent-session'
@@ -19,7 +20,7 @@ import type { ProjectRules } from './project-rules'
 
 export interface ExpeditionProjectGateOptions {
   asks: Pick<ProjectAsks, 'ask' | 'waitMs'>
-  rules: Pick<ProjectRules, 'forChat' | 'on' | 'shown'>
+  rules: Pick<ProjectRules, 'forChat' | 'on' | 'pausedIn' | 'shown'>
   /** The gate of the chat's session, for an operation that needs one. */
   session: (op: ExpeditionSocketOp) => ExpeditionSocketOp
 }
@@ -70,6 +71,12 @@ export function expeditionProjectGate(
     ...behind,
     deadlineMs: () => callMs + (op.question && rules.on() ? asks.waitMs(callMs) : 0),
     run: async (args: Record<string, unknown>, call: ExpeditionSocketCall) => {
+      const paused = op.starts ? rules.pausedIn(expeditionChatOf(args)) : null
+
+      if (paused) {
+        return { project: paused.name, status: 'project_paused' }
+      }
+
       const { answer, project } = found(args)
 
       if (answer === 'never') {

@@ -5,6 +5,7 @@
  * - `useProjectLevel(id)`: what main says, asked when a page opens and when a level or the admin's highest changed. Null
  *   before the first answer.
  * - `chooseLevel(id, level)`: answers whether main took it. What is shown is always main's answer, never the choice.
+ * - `pauseProject(id, paused)`: the same for the pause of a project (slice 11), which comes with the level.
  */
 
 import { useStore } from '@nanostores/react'
@@ -27,17 +28,20 @@ export const rulesApi = (): ProjectRulesApi | undefined =>
 
 const NO_ANSWER = { status: 'not_saved' } as const
 
+/** Main has the pause (slice 11). `at`: since when, where it is known. */
+export type Pause = null | { at?: string }
+
 /** Takes over what main says; false when it said nothing of the level. */
 function keep(projectId: string, answer: ProjectLevelResult): boolean {
   if (answer.status !== 'ok') {
     return false
   }
 
-  const { back, level, off, problem } = answer
+  const { back, level, off, paused, problem } = answer
 
   $projectLevels.set({
     ...$projectLevels.get(),
-    [projectId]: { ...(back ? { back } : {}), level, off, ...(problem ? { problem } : {}) }
+    [projectId]: { ...(back ? { back } : {}), level, off, ...(paused ? { paused } : {}), ...(problem ? { problem } : {}) }
   })
 
   return true
@@ -57,6 +61,13 @@ export async function chooseLevel(projectId: string, level: ProjectLevel): Promi
   await load(projectId)
 
   return false
+}
+
+/** The user pauses the project, or lets it go on. Answers whether main took it. */
+export async function pauseProject(projectId: string, paused: boolean): Promise<boolean> {
+  const answer = (await rulesApi()?.pause({ paused, project: projectId }).catch(() => NO_ANSWER)) ?? NO_ANSWER
+
+  return keep(projectId, answer) && Boolean($projectLevels.get()[projectId]?.paused) === paused
 }
 
 export interface ShownLevel {

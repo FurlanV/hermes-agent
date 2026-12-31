@@ -8,6 +8,7 @@ import { queuedWords, runningWords, UNDO_TEXT } from './day-words'
 import { FOREIGN_TEXT } from './foreign-words'
 import { jobClock } from './job-clock'
 import { usableFixes } from './next-run'
+import { sliceNow } from './slice-words'
 import { statusName, unsettledWords } from './words'
 import { activeRun, asksWhose, isBeingCancelled, isUnsettledRun, type WorkItem, type WorkMove, type WorkProposal } from './work-types'
 
@@ -88,6 +89,9 @@ export function actionOf(item: WorkItem): string {
     case 'start':
       return 'Decide'
 
+    case 'slice':
+      return item.ask.options.some(({ id }) => id === 'passed') ? 'Review' : 'Decide'
+
     case 'fix':
       return usableFixes(item.fixes).length > 0 && !activeRun(item) ? 'Choose a fix' : 'Open'
 
@@ -142,7 +146,13 @@ export function noteOf(item: WorkItem, view: HpcJobsView, now: Date): null | str
     return item.ask.question
   }
 
-  if (asksWhose(item)) {
+  const plan = sliceNow(item)
+
+  if (plan) {
+    return plan.words
+  }
+
+  if (asksWhose(item) || item.ask?.kind === 'slice') {
     return sentences(item.ask?.question)
   }
 

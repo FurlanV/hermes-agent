@@ -15,6 +15,7 @@ import { DAY_TEXT, queuedWords, runningWords, UNDO_TEXT } from './day-words'
 import { FOREIGN_TEXT } from './foreign-words'
 import { jobClock } from './job-clock'
 import { nowWords } from './plan-words'
+import { sliceNow } from './slice-words'
 import { unsettledWords } from './words'
 import { activeRun, isBeingCancelled, isUnsettledRun, type WorkItem } from './work-types'
 
@@ -99,6 +100,14 @@ const beingCancelled = ({ items }: DoingContext): Doing[] =>
 const planning = ({ items }: DoingContext): Doing[] =>
   items.filter(({ status }) => status === 'planning').map(item => ofTicket(item, item.plan?.now?.step !== 'waiting', item.plan?.now ? nowWords(item.plan.now) : DAY_TEXT.planning))
 
+/** A slice of a plan that a chat works on (slice 11). One with a job is told by its job. */
+const slices = ({ items }: DoingContext): Doing[] =>
+  items.flatMap(item => {
+    const now = activeRun(item) ? null : sliceNow(item)
+
+    return now ? [ofTicket(item, now.runs, now.words)] : []
+  })
+
 const goAhead = ({ items }: DoingContext): Doing[] =>
   items
     .filter(item => item.status === 'needs_you' && item.ask?.kind === 'fix' && !activeRun(item))
@@ -116,6 +125,7 @@ const KINDS: readonly ((context: DoingContext) => Doing[])[] = [
   jobsOfTickets,
   beingCancelled,
   jobsOfChats,
+  slices,
   planning,
   unblocked,
   goAhead

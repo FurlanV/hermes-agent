@@ -229,8 +229,11 @@ export function planLine({ plan }: WorkItem): null | string {
   const last = plan.failed ? plan.failed.words : null
 
   switch (plan.status) {
-    case 'approved':
-      return `Planned, ${slices(plan.slices.length)}`
+    case 'approved': {
+      const passed = plan.slices.filter(({ status }) => status === 'passed').length
+
+      return `Planned, ${slices(plan.slices.length)}${passed > 0 ? `, ${passed} done` : ''}`
+    }
 
     case 'in_review':
       return `Plan to review, ${slices(plan.slices.length)}`

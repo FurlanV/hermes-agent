@@ -62,14 +62,14 @@ const level = (value: string) => {
   forgetProjectRules(athenaDir)
 }
 
-async function start(chat = 'chat-1', row = 'on', askWaitMs = 5000) {
+async function start(chat = 'chat-1', row = 'on', askWaitMs = 5000, plans = row) {
   const app = await installExpeditionSocketForTest({
     athenaDir,
     baseUrl: standin.url,
     ca: certificates.ca,
     cipher: testCipher(),
     config: { expedition: { level: 'full' } },
-    features: { F28: 'on', F39: row },
+    features: { F28: 'on', F39: row, F39c: plans },
     sessionTimings: { waitMs: 5000 },
     submitTimings: { waitMs: 5000 }
   })
@@ -156,6 +156,37 @@ const WRITES: [string, object][] = [
   ['transfer_ask', { direction: 'upload', local_path: 'a.txt', path: 'a.txt' }],
   ['submit', { cpu: 1, memory: 2, reason: 'A test.', script: 'scripts/hello.py' }]
 ]
+
+describe.skipIf(!posix)('in a project the user paused', () => {
+  const pause = (paused: boolean) => {
+    writeFileSync(path.join(athenaDir, PROJECT_RULES_FILE), JSON.stringify({ projects: { p_1: { paused } }, v: 1 }))
+    forgetProjectRules(athenaDir)
+  }
+
+  test('no job is proposed, one whose dialog was open is not created, and files can be written', async () => {
+    const { ask, job, jobs, press, session } = await start()
+
+    await session()
+
+    const { asked, shown } = await job()
+
+    pause(true)
+    press(shown)
+    expect(await asked).toEqual({ project: 'Pilot', status: 'project_paused' })
+    expect(await ask('submit', { cpu: 1, memory: 2, reason: 'A test.', script: 'scripts/hello.py' })).toEqual({ project: 'Pilot', status: 'project_paused' })
+    expect(jobs()).toEqual([])
+    expect(writes()).toEqual([])
+    expect(await ask('files_ask', { action: 'write', path: 'scripts/hello.py' })).toEqual({ status: 'go' })
+  }, 30_000)
+
+  test('with row F39c off there is no pause', async () => {
+    pause(true)
+
+    const { ask } = await start('chat-1', 'on', 5000, 'off')
+
+    expect(await ask('submit', { cpu: 1, memory: 2, reason: 'A test.', script: 'scripts/hello.py' })).toEqual({ status: 'session_required' })
+  }, 30_000)
+})
 
 describe.skipIf(!posix)('at "Only suggests"', () => {
   test('every write is refused, with no dialog and no card, and reading works', async () => {

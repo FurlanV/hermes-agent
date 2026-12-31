@@ -4,7 +4,8 @@
  * for a version of the user's own (plan-form.tsx).
  *
  * The plugin writes and checks a plan, and says why it cannot be approved yet. Approve names the version by its hash:
- * what the user saw is what they approve. Nothing runs by it.
+ * what the user saw is what they approve. Nothing runs by it. Start is the approval too, and runs the first slice
+ * (plan-run.tsx, slice 11).
  *
  * With row F39c off a plan can only be read.
  */
@@ -19,21 +20,25 @@ import { CheckIcon } from '@/lib/icons'
 
 import { PLAN_NOW, PLAN_PARAM, PLAN_WRITE } from './address'
 import { $planningOn } from './gate'
+import { Paused } from './pause'
 import { PlanChecked } from './plan-checked'
 import { PlanForm } from './plan-form'
 import { Failure, Planning, PlanPart, useAct, useOpenPlan } from './plan-part'
+import { RunBar, shownSlice, SlicePart, useChosenSlice, useRunning } from './plan-run'
 import { NextSendsNote, SentBefore } from './plan-sent'
 import { PlanSlices } from './plan-slices'
 import { approvePlan, type Plan, type PlanVersion, rejectPlan, revisePlan, usePlan } from './plan-store'
 import { PLAN_TEXT, statusWords, versionWhy, versionWords } from './plan-words'
+import { sliceAtHand } from './slice-store'
+import { type Look, runWords } from './slice-words'
 import { $planningModel } from './store'
 import { LastAnswer } from './undo-answer'
 import type { WorkItem } from './work-types'
 
 const LINK = 'text-label text-primary hover:text-primary'
 
-/** From where the plugin takes a next version. */
-const CHANGED_FROM = new Set(['backlog', 'plan_review', 'ready'])
+/** From where the plugin takes a next version. The last three: of a plan that was started, while nothing of it runs. */
+const CHANGED_FROM = new Set(['backlog', 'needs_you', 'plan_review', 'ready', 'todo', 'working'])
 
 /** What the user may do with the version on the page. */
 interface May {
@@ -50,7 +55,7 @@ function mayDo(item: WorkItem, plan: Plan, on: boolean): May {
 
   return {
     answer: counts && plan.status === 'in_review' && item.status === 'plan_review',
-    change: counts && CHANGED_FROM.has(item.status),
+    change: counts && CHANGED_FROM.has(item.status) && sliceAtHand(plan) === null,
     check: counts && (item.status === 'plan_review' || item.status === 'ready') && plan.status !== 'rejected'
   }
 }
@@ -74,7 +79,8 @@ const Words = ({ words }: { words: readonly string[] }) => (
   </ul>
 )
 
-function Answer({ item, plan }: { item: WorkItem; plan: Plan }) {
+/** Where the plan can be started from here, that is the main button, and an approval alone stands beside it. */
+function Answer({ item, plan, starts }: { item: WorkItem; plan: Plan; starts: boolean }) {
   const { busy, failure, run } = useAct()
 
   return (
@@ -86,6 +92,7 @@ function Answer({ item, plan }: { item: WorkItem; plan: Plan }) {
         disabled={busy || plan.blocks.length > 0}
         onClick={() => void run(() => approvePlan(item, plan))}
         type="button"
+        variant={starts ? 'outline' : 'default'}
       >
         {PLAN_TEXT.approve}
       </Button>
@@ -141,9 +148,20 @@ function Settle({ change, item, plan }: { change: boolean; item: WorkItem; plan:
   )
 }
 
-/** A change in words, or by hand. */
-function Change({ item, onText, plan, text }: { item: WorkItem; onText: (text: string) => void; plan: Plan; text: string }) {
-  const id = useId()
+/** A change in words, or by hand. `field`: the id of the field for the words. */
+function Change({
+  field: id,
+  item,
+  onText,
+  plan,
+  text
+}: {
+  field: string
+  item: WorkItem
+  onText: (text: string) => void
+  plan: Plan
+  text: string
+}) {
   const model = useStore($planningModel)
   const open = useOpenPlan()
   const { busy, failure, run } = useAct()
@@ -260,7 +278,24 @@ function Notes({ may, plan }: { may: May; plan: Plan }) {
   )
 }
 
-function Head({ children, item, words }: { children?: ReactNode; item: WorkItem; words: null | string }) {
+const LOOKS: Readonly<Record<Look, string>> = {
+  bad: 'text-(--status-danger)',
+  good: 'text-(--status-success)',
+  quiet: 'text-(--ui-text-secondary)',
+  waiting: 'text-(--status-warning)'
+}
+
+function Head({
+  children,
+  item,
+  look = 'quiet',
+  words
+}: {
+  children?: ReactNode
+  item: WorkItem
+  look?: Look
+  words: null | string
+}) {
   const title = useRef<HTMLHeadingElement>(null)
   const [, setParams] = useSearchParams()
 
@@ -288,7 +323,7 @@ function Head({ children, item, words }: { children?: ReactNode; item: WorkItem;
         <h1 className="text-page-title break-words text-foreground outline-none" ref={title} tabIndex={-1}>
           {item.title}
         </h1>
-        <p className="text-body break-words text-(--ui-text-secondary)" data-testid="athena-plan-status" role="status">
+        <p className={`text-body break-words ${LOOKS[look]}`} data-testid="athena-plan-status" role="status">
           {words}
         </p>
         <Button className={`${LINK} -ml-2`} onClick={openTicket} size="xs" type="button" variant="ghost">
@@ -309,11 +344,29 @@ function Version({ item, plan, versions }: { item: WorkItem; plan: Plan; version
   /** What the user wrote for the next version. It is still there when none came of it. */
   const [asked, setAsked] = useState({ of: plan.id, text: '' })
   const failed = counts && !item.plan?.now ? item.plan?.failed : null
+  const field = useId()
+  const running = useRunning(item, plan)
+  const [chosen, choose] = useChosenSlice(plan)
+  const slice = shownSlice(plan, chosen)
+  const writing = counts && Boolean(item.plan?.now)
+  const runs = !writing && plan.status !== 'superseded' && plan.status !== 'stale' ? runWords(plan) : null
+  const answer = may.answer ? <Answer item={item} plan={plan} starts={running !== null} /> : null
+
+  /** To where the user says what to change; without a model they write the next version. */
+  const toChange = () => {
+    const input = document.getElementById(field)
+
+    if (input) {
+      input.focus()
+    } else {
+      open(item.id, PLAN_WRITE)
+    }
+  }
 
   return (
     <>
-      <Head item={item} words={statusWords(plan, item.plan?.version ?? plan.version, counts && Boolean(item.plan?.now))}>
-        {may.answer ? <Answer item={item} plan={plan} /> : null}
+      <Head item={item} look={runs?.look} words={runs?.text ?? statusWords(plan, item.plan?.version ?? plan.version, writing)}>
+        {running ? <RunBar running={running}>{answer}</RunBar> : answer}
         {plan.status === 'superseded' ? (
           <Button onClick={() => open(item.id)} type="button" variant="outline">
             {PLAN_TEXT.newest}
@@ -329,6 +382,11 @@ function Version({ item, plan, versions }: { item: WorkItem; plan: Plan; version
         </div>
       ) : null}
       {counts ? <LastAnswer item={item} /> : null}
+      {running?.paused ? (
+        <div className="mt-4">
+          <Paused projectId={item.project_id} />
+        </div>
+      ) : null}
       <div className={item.plan?.now && counts ? 'mt-3' : undefined}>{counts ? <Planning item={item} /> : null}</div>
       <Notes may={may} plan={plan} />
       {why || plan.goal ? (
@@ -338,13 +396,15 @@ function Version({ item, plan, versions }: { item: WorkItem; plan: Plan; version
         </div>
       ) : null}
       <div className="mt-6 grid gap-8">
-        <PlanSlices item={item} open={may.answer} plan={plan} />
+        <PlanSlices item={item} onShow={choose} open={may.answer} plan={plan} running={running} shown={slice} />
+        {slice ? <SlicePart onChange={toChange} project={item.project_id} running={running} slice={slice} /> : null}
         <div className="grid items-start gap-x-9 gap-y-8 @min-[52rem]/ticket:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <PlanChecked checks={may.check} item={item} plan={plan} />
           <div className="grid gap-6">
             <Settle change={may.change} item={item} plan={plan} />
             {may.change ? (
               <Change
+                field={field}
                 item={item}
                 onText={text => setAsked({ of: plan.id, text })}
                 plan={plan}

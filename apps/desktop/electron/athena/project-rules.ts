@@ -11,6 +11,10 @@
 //   `levelBack` beside them (`{ "at": ISO, "job": id }`): the level went back to `asks` when the user cancelled a job that
 //   was not started from here (slice 22, `fallBack`). It is there until the user next sets a level.
 //
+//   `paused` and `pausedAt` beside them (slice 11): the user paused the project with "Pause all". The one in the note
+//   counts too, so that taking it out of the file starts nothing. While it holds, no job of the project is submitted,
+//   by a chat, a ticket or a slice, the user's own Submit too: whoever wants one goes on first. What runs goes on.
+//
 //   Only main writes it. The plugin `athena_projects` and the Guard read it (hermes_cli/athena_project_level.py): `max`,
 //   the admin's highest, is in it for them and is left out when there is none. Main goes by the config itself. It reads it once, when it is first asked,
 //   and goes by what it holds from then on: a change of the file by anything else changes nothing here until the app
@@ -54,7 +58,7 @@ import {
   type ProjectLevelResult,
   type ProjectLevelView
 } from './project-rule-types'
-import { PROJECTS_FEATURE } from './project-run-types'
+import { PLANS_FEATURE, PROJECTS_FEATURE } from './project-run-types'
 
 /** In `$HERMES_HOME/athena`. */
 export const PROJECT_RULES_FILE = 'project-rules.json'
@@ -81,6 +85,8 @@ export interface ProjectRulesOptions {
   max: () => ProjectLevel
   /** Whether row F39 is on. */
   on: () => boolean
+  /** Whether row F39c is on: without it there is no pause (default: there is none). */
+  pauses?: () => boolean
 }
 
 type Entry = Record<string, unknown>
@@ -222,6 +228,31 @@ export class ProjectRules {
     return rule && !rule.moved && projectAnswer(rule.level, action) === 'never' ? rule : null
   }
 
+  /** Whether the user paused the project. */
+  paused(project: string): boolean {
+    return (
+      this.pauses() &&
+      (this.held().projects[project]?.paused === true || this.note.get().projects.get(project)?.paused === true)
+    )
+  }
+
+  /** The chat's project when it is paused; of a chat main cannot place, any project that is. */
+  pausedIn(chat: null | string): null | ProjectNamed {
+    const found = this.pauses() ? this.projectOf(chat) : null
+
+    const some =
+      found === 'unknown' ? (allProjects(this.hermesHome) ?? []) : found ? [found, ...(found.other ? [found.other] : [])] : []
+
+    const { id, name } = some.find(project => this.paused(project.id)) ?? {}
+
+    return id === undefined ? null : { id, name: name! }
+  }
+
+  /** Whether plans, their slices and the pause are there: rows F39 and F39c. */
+  pauses(): boolean {
+    return this.on() && (this.options.pauses?.() ?? false)
+  }
+
   projectOf(chat: null | string): ChatProject {
     const found = projectOfChat(this.hermesHome, chat)
 
@@ -320,8 +351,15 @@ export class ProjectRules {
 
     this.note.keep({
       chats: { [chat]: project?.id ?? null },
-      projects: known ? {} : { [project.id]: { level: lower(this.inFile(project.id), 'asks'), name: project.name } }
+      projects: known ? {} : { [project.id]: this.toNote(project.id, project.name) }
     })
+  }
+
+  /** What the note keeps of a project, as the file has it. */
+  private toNote(project: string, name: string): NotedProject {
+    const paused = this.held().projects[project]?.paused === true
+
+    return { level: lower(this.inFile(project), 'asks'), name, ...(paused ? { paused: true as const } : {}) }
   }
 
   /** A project's level, for a window. */
@@ -364,6 +402,35 @@ export class ProjectRules {
     return { status: 'ok', ...this.seen(project.id) }
   }
 
+  /** The user pauses a project in a window, or lets it go on. */
+  pause(input: unknown): ProjectLevelResult {
+    if (!isRecord(input) || typeof input.paused !== 'boolean' || Object.keys(input).length !== 2 || !this.pauses()) {
+      return { status: 'bad_request' }
+    }
+
+    const project = this.known(input.project)
+
+    if (typeof project === 'string') {
+      return { status: project }
+    }
+
+    const { projects } = this.held()
+    const { paused: _paused, pausedAt: _at, ...entry } = projects[project.id] ?? {}
+    const now = input.paused ? { paused: true, pausedAt: new Date().toISOString() } : {}
+
+    try {
+      this.write({ ...projects, [project.id]: { ...entry, ...now } })
+    } catch (error) {
+      this.options.log?.(`[athena] project rules: not kept: ${error instanceof Error ? error.message : String(error)}`)
+
+      return { status: 'not_saved' }
+    }
+
+    this.options.log?.(`[athena] project rules: the user ${input.paused ? 'paused a project' : 'let a project go on'}`)
+
+    return { status: 'ok', ...this.seen(project.id) }
+  }
+
   /**
    * The user cancelled a job in the project that was not started from here: Athena asks before each job from now on. A
    * project where it only suggests stays there. Never throws.
@@ -396,11 +463,13 @@ export class ProjectRules {
   private seen(project: string): ProjectLevelView {
     const back = this.back(project)
     const problem = this.problem(project)
+    const since = this.held().projects[project]?.pausedAt
 
     return {
       ...(back ? { back } : {}),
       level: this.level(project),
       off: this.off(),
+      ...(this.paused(project) ? { paused: typeof since === 'string' ? { at: since } : {} } : {}),
       ...(problem ? { problem } : {})
     }
   }
@@ -511,7 +580,7 @@ export class ProjectRules {
 
     const noted = changed.map((id): [string, NotedProject] => [
       id,
-      { level: lower(this.inFile(id), 'asks'), name: named.find(project => project.id === id)?.name ?? '' }
+      this.toNote(id, named.find(project => project.id === id)?.name ?? '')
     ])
 
     if (noted.length > 0 && !this.note.keep({ projects: Object.fromEntries(noted) })) {
@@ -626,14 +695,17 @@ export function projectRules(options: {
 }): ProjectRules {
   const snapshot = () => options.clientConfig()?.snapshot() ?? null
 
+  const row = (feature: string) => {
+    const current = snapshot()
+
+    return Boolean(current && current.variant !== 'stock' && featureStates(current.config).flag(feature))
+  }
+
   return new ProjectRules({
     athenaDir: options.athenaDir,
     log: options.log,
     max: () => hpcMaxProjectLevel(snapshot()),
-    on: () => {
-      const current = snapshot()
-
-      return Boolean(current && current.variant !== 'stock' && featureStates(current.config).flag(PROJECTS_FEATURE))
-    }
+    on: () => row(PROJECTS_FEATURE),
+    pauses: () => row(PLANS_FEATURE)
   })
 }

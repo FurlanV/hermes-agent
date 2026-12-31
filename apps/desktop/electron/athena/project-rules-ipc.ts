@@ -1,6 +1,6 @@
 // Athena's Project section (F39 slice 05): the channels of a project's level (project-rules.ts). They are row F39's: not
 // registered while it is off, and each call asks the row again and must come from the main frame of one of the app's own
-// windows. This is the only way a level is set.
+// windows. This is the only way a level is set. The pause of a project (slice 11) is row F39c's too.
 
 import type { BrowserWindow, IpcMain } from 'electron'
 
@@ -9,7 +9,7 @@ import { hpcWindowChannel } from './hpc-agent-session'
 import { onMainPoliciesChanged } from './main-policy'
 import { PROJECT_RULE_CHANNELS } from './project-rule-types'
 import type { ProjectRules } from './project-rules'
-import { PROJECTS_FEATURE } from './project-run-types'
+import { PLANS_FEATURE, PROJECTS_FEATURE } from './project-run-types'
 
 export interface InstallProjectRulesOptions {
   allWindows: () => readonly Pick<BrowserWindow, 'isDestroyed' | 'webContents'>[]
@@ -43,6 +43,21 @@ export function installAthenaProjectRules({ allWindows, clientConfig, ipcMain, r
     PROJECT_RULE_CHANNELS.set,
     guarded(PROJECT_RULE_CHANNELS.set, payload => {
       const answer = rules.set(payload)
+
+      if (answer.status === 'ok') {
+        tell()
+      }
+
+      return answer
+    })
+  )
+
+  const pausing = hpcWindowChannel(clientConfig, live, PLANS_FEATURE)
+
+  ipcMain.handle(
+    PROJECT_RULE_CHANNELS.pause,
+    pausing(PROJECT_RULE_CHANNELS.pause, payload => {
+      const answer = rules.pause(payload)
 
       if (answer.status === 'ok') {
         tell()

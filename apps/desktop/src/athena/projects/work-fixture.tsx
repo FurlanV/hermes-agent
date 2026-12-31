@@ -37,6 +37,7 @@ import type {
   ProjectRunValues,
   ProjectRunView
 } from '../../../electron/athena/project-run-types'
+import type { ProjectScriptResult, ProjectSlicesApi } from '../../../electron/athena/project-slice-types'
 import { FolderPage } from '../folders/folder-page'
 import { $managedFolders } from '../folders/store'
 import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
@@ -107,6 +108,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   kind: 'ticket',
   merged_into: null,
   minutes: null,
+  offer: null,
   origin: 'job',
   overlaps: null,
   plan: null,
@@ -339,6 +341,20 @@ export const notFromHere = (job: Partial<ForeignJob> = {}, over: Partial<WorkIte
     ...over
   })
 
+type MainApis = ProjectForeignJobsApi & ProjectRulesApi & ProjectSlicesApi
+
+/** The script the user approved, unchanged. */
+export const shownScript = (over: Partial<Extract<ProjectScriptResult, { status: 'ok' }>> = {}): ProjectScriptResult => ({
+  most: { cpus: 4, gpus: 0, memoryMb: 16_384, minutes: 120 },
+  script: `${RUN_FOLDER}/scripts/count.sh`,
+  sha256: 'a'.repeat(64),
+  state: 'approved',
+  status: 'ok',
+  text: '#!/bin/bash\nRscript count.R --year 2023\n',
+  values: values({ memory: '16G' }),
+  ...over
+})
+
 export interface FakeAthena {
   /** The projects that are archived, by their ids. */
   archived: Set<string>
@@ -358,7 +374,9 @@ export interface FakeAthena {
   level: ProjectLevelView & { refuses?: Exclude<ProjectLevelResult, { status: 'ok' }> }
   /** The level changed elsewhere: in another window, or by an admin. */
   levelChanged: () => void
-  projects: { [Call in keyof (ProjectForeignJobsApi & ProjectRulesApi)]: Mock<(ProjectForeignJobsApi & ProjectRulesApi)[Call]> } & {
+  /** What main says it would send for a slice, or for a script Athena changed (slice 11). */
+  script: ProjectScriptResult
+  projects: { [Call in keyof MainApis]: Mock<MainApis[Call]> } & {
     cancel: Mock<(run: { token: string }) => Promise<ProjectRunCancelResult>>
     candidates: Mock<(run: { token: string }) => Promise<ProjectRunCandidatesResult>>
     log: Mock<(run: { token: string }) => Promise<ProjectRunLogResult>>
@@ -527,6 +545,7 @@ export function fakeAthena(
     levelChanged: () => levelListeners.forEach(listener => listener()),
     mainChanged: () => listeners.forEach(listener => listener()),
     news: [],
+    script: shownScript(),
     projects: {
       cancel: vi.fn(async () => ({ status: 'cancelled' as const })),
       cancelForeign: vi.fn(async ({ token }) => {
@@ -565,6 +584,15 @@ export function fakeAthena(
         levelListeners.add(listener)
 
         return () => void levelListeners.delete(listener)
+      }),
+      pause: vi.fn(async ({ paused }) => {
+        if (!fake.level.refuses) {
+          const { paused: _before, ...rest } = fake.level
+
+          fake.level = paused ? { ...rest, paused: { at: new Date().toISOString() } } : rest
+        }
+
+        return level()
       }),
       runs: vi.fn(async () => {
         const kept = new Map(fake.kept.map(run => [run.token, run]))
@@ -610,6 +638,8 @@ export function fakeAthena(
 
         return jobId ? { jobId, status: 'submitted' as const } : { status: 'not_submitted' as const }
       }),
+      sliceResult: vi.fn(async () => ({ status: 'ok' as const, text: 'week,visits\n1,12\n' })),
+      sliceScript: vi.fn(async () => fake.script),
       submit: vi.fn(async request => {
         fake.items.forEach(item => before.set(item.id, item))
         fake.items = fake.items.map(item =>

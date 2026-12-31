@@ -10,6 +10,7 @@ import { $hpcJobsView } from '../managed/hpc-jobs-view'
 
 import { DAY_TEXT } from './day-words'
 import { type Doing, doingNow } from './doing'
+import { PauseAll, Paused } from './pause'
 import { PlanThis, somePlan } from './plan-part'
 import { SendsNote } from './plan-sent'
 import type { WorkItem } from './work-types'
@@ -55,11 +56,13 @@ export function Meanwhile({
   chats,
   items,
   onOpen,
+  projectId,
   since
 }: {
   chats: null | ProjectChats
   items: readonly WorkItem[]
   onOpen: (ticket: string) => void
+  projectId: string
   since: null | number
 }) {
   const view = useStore($hpcJobsView)
@@ -71,9 +74,13 @@ export function Meanwhile({
 
   return (
     <section aria-labelledby="athena-meanwhile" data-testid="athena-meanwhile">
-      <h2 className="min-h-6 pb-1.5 text-section text-foreground" id="athena-meanwhile">
-        {DAY_TEXT.meanwhile}
-      </h2>
+      <div className="flex min-h-6 flex-wrap items-center justify-between gap-2 pb-1.5">
+        <h2 className="text-section text-foreground" id="athena-meanwhile">
+          {DAY_TEXT.meanwhile}
+        </h2>
+        <PauseAll projectId={projectId} />
+      </div>
+      <Paused projectId={projectId} />
       {doing.length > 0 ? (
         <ul className="border-b border-(--ui-stroke-tertiary)">
           {doing.map(one => (

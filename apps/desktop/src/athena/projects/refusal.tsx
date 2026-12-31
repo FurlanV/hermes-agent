@@ -11,8 +11,32 @@ import { openHpcJobChat } from '../managed/hpc-jobs-section'
 
 import { $projectRuns, refreshWork } from './store'
 import { UnsettledRun } from './unsettled'
-import { submitRefusal, TICKET_TEXT } from './words'
+import { type RefusalWords, submitRefusal, TICKET_TEXT } from './words'
 import type { SubmitRefusal, WorkItem, WorkRun } from './work-types'
+
+/** Words about what was not done, with the button that helps. `chat`: where to ask for it. */
+export function RefusalNote({ chat = null, words: { action, text } }: { chat?: null | string; words: RefusalWords }) {
+  const connecting = useStore($hpcConnection).state === 'connecting'
+
+  return (
+    <div className="grid justify-items-start gap-2" data-testid="athena-ticket-refusal" role="alert">
+      <p className="text-label break-words text-(--status-danger)">{text}</p>
+      {action === 'connect' ? (
+        <Button disabled={connecting} onClick={() => connectToHpc()} size="sm" type="button" variant="outline">
+          {connecting ? TICKET_TEXT.connecting : TICKET_TEXT.connect}
+        </Button>
+      ) : action === 'hpc' ? (
+        <Button onClick={() => requestRoute(HPC_PAGE_ROUTE)} size="sm" type="button" variant="outline">
+          {TICKET_TEXT.openHpc}
+        </Button>
+      ) : action === 'chat' && chat ? (
+        <Button onClick={() => openHpcJobChat(chat)} size="sm" type="button" variant="outline">
+          {TICKET_TEXT.openChat}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
 
 /** Why main did not submit, with what to do about it. `onSettled`: a run that was in the way is not any more. */
 export function Refusal({
@@ -26,8 +50,6 @@ export function Refusal({
   refusal: SubmitRefusal
   run: WorkRun
 }) {
-  const { chat } = item
-  const connecting = useStore($hpcConnection).state === 'connecting'
   const kept = useStore($projectRuns)
   const other = refusal.status === 'checking' ? kept.get(refusal.token) : undefined
 
@@ -56,24 +78,5 @@ export function Refusal({
     )
   }
 
-  const { action, text } = submitRefusal(refusal, kept.get(run.token)?.folder ?? null)
-
-  return (
-    <div className="grid justify-items-start gap-2" data-testid="athena-ticket-refusal" role="alert">
-      <p className="text-label break-words text-(--status-danger)">{text}</p>
-      {action === 'connect' ? (
-        <Button disabled={connecting} onClick={() => connectToHpc()} size="sm" type="button" variant="outline">
-          {connecting ? TICKET_TEXT.connecting : TICKET_TEXT.connect}
-        </Button>
-      ) : action === 'hpc' ? (
-        <Button onClick={() => requestRoute(HPC_PAGE_ROUTE)} size="sm" type="button" variant="outline">
-          {TICKET_TEXT.openHpc}
-        </Button>
-      ) : action === 'chat' && chat ? (
-        <Button onClick={() => openHpcJobChat(chat)} size="sm" type="button" variant="outline">
-          {TICKET_TEXT.openChat}
-        </Button>
-      ) : null}
-    </div>
-  )
+  return <RefusalNote chat={item.chat} words={submitRefusal(refusal, kept.get(run.token)?.folder ?? null)} />
 }

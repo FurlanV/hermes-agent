@@ -62,7 +62,6 @@ import { deniedFolderOf, HPC_CLUSTER_FEATURE, insideFolder } from './hpc-cluster
 import { hpcResolve } from './hpc-files'
 import { hpcJobTime } from './hpc-job-types'
 import {
-  HPC_WIRE_JOB_FIELDS,
   type HpcJobs,
   type HpcKeptJob,
   type HpcRunRecord,
@@ -70,6 +69,7 @@ import {
   type HpcSubmitResult,
   type HpcSubmittedJob,
   type HpcTicketRun,
+  type HpcTicketSubmit,
   keepHpcJob,
   readHpcKeptJobs,
   updateHpcKeptJobs
@@ -91,9 +91,10 @@ import { statusOf } from './hpc-status'
 import { hpcViewJobCancel, type HpcViewJobOptions, hpcViewJobOutput } from './hpc-view-job'
 import { onMainPoliciesChanged } from './main-policy'
 import { policyRefusalMessage } from './policy-seams'
-import { proposedRun } from './project-proposals'
+import { findResults, readResult, type ResultPlaces } from './project-results'
 import { findLostRuns, type LostRunsAsk, runCandidates, type RunFinding } from './project-run-lost'
 import {
+  PLANS_FEATURE,
   PROJECT_RUN_CHANNELS,
   type ProjectRecordProblem,
   type ProjectRun,
@@ -111,6 +112,15 @@ import {
   type ProjectRunView,
   PROJECTS_FEATURE
 } from './project-run-types'
+import {
+  overMost,
+  PROJECT_SLICE_CHANNELS,
+  type ProjectResultFile,
+  type ProjectRunFile,
+  type ProjectScriptResult
+} from './project-slice-types'
+import type { ProjectSlices } from './project-slices'
+import { askOf, isRecord, type PlannedRun, plannedRun, sentScript, shownScript, submitOf, TOKEN } from './project-submit'
 
 /** In `$HERMES_HOME/athena`. */
 export const PROJECT_RUNS_FILE = 'project-runs.json'
@@ -147,14 +157,9 @@ const REPEATED_MS = 10_000
 /** The most folders of saved sessions that are resolved to find a script's: they share one command line. */
 const MAX_RESOLVED_FOLDERS = 64
 
-/** The longest id of a project or a ticket taken from a window. */
-const MAX_ID_LENGTH = 128
-
 /** How long the cluster is asked about a run after the user said what became of it. */
 const DOUBTED_MS = 86_400_000
 
-const TOKEN = /^[0-9a-f]{16}$/
-const SHA256 = /^[0-9a-f]{64}$/
 
 const STATES: ReadonlySet<string> = new Set<ProjectRunState>([
   'ended',
@@ -392,41 +397,6 @@ function runOf(job: HpcKeptJob, more: Partial<ProjectRun> = {}): ProjectRun {
 
 // ── What a window asks ──────────────────────────────────────────────────────
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-
-const isId = (value: unknown): value is string =>
-  typeof value === 'string' && /^[A-Za-z0-9_.:-]+$/.test(value) && value.length <= MAX_ID_LENGTH
-
-/** A window's Submit, or null for anything else: another field (a script, a folder) is no request. */
-function submitOf(input: unknown): null | ProjectRunSubmit {
-  const names = ['item', 'previous', 'project', 'scriptSha256', 'values']
-
-  if (!isRecord(input) || Object.keys(input).some(name => !names.includes(name))) {
-    return null
-  }
-
-  const { item, previous, project, scriptSha256, values } = input
-
-  const confirmed = typeof scriptSha256 === 'string' && SHA256.test(scriptSha256) ? { scriptSha256 } : {}
-
-  return isId(item) &&
-    isId(project) &&
-    typeof previous === 'string' &&
-    TOKEN.test(previous) &&
-    (scriptSha256 === undefined || 'scriptSha256' in confirmed) &&
-    isRecord(values) &&
-    Object.keys(values).every(name => HPC_WIRE_JOB_FIELDS.includes(name))
-    ? {
-        item,
-        previous,
-        project,
-        ...confirmed,
-        values: values as ProjectRunSubmit['values']
-      }
-    : null
-}
-
 /** The token of a request that is `{ token }` and nothing else. */
 const tokenOf = (input: unknown): null | string =>
   isRecord(input) && Object.keys(input).length === 1 && typeof input.token === 'string' && TOKEN.test(input.token)
@@ -497,7 +467,11 @@ function submitAnswer(result: HpcSubmitResult, token: string): ProjectRunSubmitR
 
     case 'busy':
 
+    case 'project_paused':
+
     case 'scratch_unavailable':
+
+    case 'slice_not_open':
 
     case 'slurm_not_trusted':
 
@@ -534,6 +508,8 @@ export interface ProjectRunsOptions {
   /** Told when the user's act changed the queue: what main keeps of it is out of date. */
   onQueueChanged?: (how: 'cancelled' | 'submitted') => void
   sessions: Pick<HpcAgentSessions, 'closeForTicket' | 'openForTicket'>
+  /** The plans' slices (F39 slice 11). Default: none, and a ticket's job is repeated as it ran. */
+  slices?: ProjectSlices
   timings?: Partial<ProjectRunTimings>
 }
 
@@ -552,6 +528,8 @@ export class ProjectRuns implements HpcRunRecord {
   private looking: Promise<unknown> = Promise.resolve()
   /** The next look by the clock. */
   private lookAgain: { at: number; timer: ReturnType<typeof setTimeout> } | null = null
+  /** The runs whose files are being looked for on the cluster. */
+  private readonly lookingAt = new Set<string>()
   /** How many looks by the clock there were since the cluster last said what became of every run. */
   private notSaid = 0
 
@@ -630,14 +608,16 @@ export class ProjectRuns implements HpcRunRecord {
   }
 
   begin(start: HpcRunStart): HpcSubmitResult | { token: string } {
-    const { script, session, ticket } = start
+    const { script, session, slice, ticket } = start
     const token = ticket?.token ?? newToken()
     let refused: HpcSubmitResult | null = null
 
     try {
       // The check and the write are one step: nothing is awaited between them, and only main writes the file.
       this.change(runs => {
-        const active = ticket ? this.ofTicket(runs, ticket) : this.ofScript(runs, script)
+        const active = ticket
+          ? this.ofTicket(runs, ticket)
+          : (this.ofScript(runs, script) ?? this.ofItem(runs, slice?.item ?? null))
 
         if (active) {
           refused = this.busyWith(active)
@@ -650,18 +630,18 @@ export class ProjectRuns implements HpcRunRecord {
           end: null,
           folder: start.folder,
           intendedAt: ticket?.intendedAt ?? new Date(this.now()).toISOString(),
-          item: ticket?.item ?? null,
+          item: ticket?.item ?? slice?.item ?? null,
           jobId: null,
           notify: start.notify,
           origin: ticket ? 'ticket' : 'chat',
           output: null,
           place: 'hpc',
           previous: ticket?.previous ?? null,
-          project: ticket?.project ?? null,
+          project: ticket?.project ?? slice?.project ?? null,
           script,
           scriptSha256: start.scriptSha256,
           session,
-          slice: null,
+          slice: ticket?.slice ?? slice?.id ?? null,
           state: 'intended',
           submittedAt: null,
           token,
@@ -737,7 +717,7 @@ export class ProjectRuns implements HpcRunRecord {
     return run?.state === 'not_submitted' ? 'not_submitted' : 'unknown'
   }
 
-  async repeated({ known = [], script, session }: Parameters<HpcRunRecord['repeated']>[0]): ReturnType<HpcRunRecord['repeated']> {
+  async repeated({ item = null, known = [], script, session }: Parameters<HpcRunRecord['repeated']>[0]): ReturnType<HpcRunRecord['repeated']> {
     if (!this.options.on()) {
       return null
     }
@@ -755,7 +735,11 @@ export class ProjectRuns implements HpcRunRecord {
     }
 
     const runs = readProjectRuns(this.options.athenaDir)
-    const active = this.ofScript(runs, script) ?? runs.find(run => own(run) && projectRunActive(run) && this.foundLater.has(run.token))
+
+    const active =
+      this.ofScript(runs, script) ??
+      this.ofItem(runs, item) ??
+      runs.find(run => own(run) && projectRunActive(run) && this.foundLater.has(run.token))
 
     if (active) {
       this.foundLater.delete(active.token)
@@ -803,8 +787,7 @@ export class ProjectRuns implements HpcRunRecord {
       run =>
         projectRunActive(run) &&
         (run.item === item ||
-          run.token === token ||
-          run.previous === token ||
+          (token !== null && (run.token === token || run.previous === token)) ||
           // A chat submitted the same script again since the job stopped.
           (run.item === null &&
             run.script === previous?.script &&
@@ -815,6 +798,11 @@ export class ProjectRuns implements HpcRunRecord {
   /** The run that is in the way of a chat's job: a ticket's, of the same script. */
   private ofScript(runs: readonly ProjectRun[], script: string): ProjectRun | undefined {
     return runs.find(run => projectRunActive(run) && run.item !== null && run.script === script)
+  }
+
+  /** The run of a ticket that is not over, for the job of a chat that works on a slice of it. */
+  private ofItem(runs: readonly ProjectRun[], item: null | string): ProjectRun | undefined {
+    return item === null ? undefined : runs.find(run => projectRunActive(run) && run.item === item)
   }
 
   private busyWith(run: ProjectRun): Extract<HpcSubmitResult, { status: 'already_running' | 'checking' }> {
@@ -836,7 +824,82 @@ export class ProjectRuns implements HpcRunRecord {
 
     if (client && !paused && this.options.on()) {
       await this.lookFor(client, run => !this.underWay.has(run.token))
+      await this.lookForResults()
     }
+  }
+
+  /** Find the files the slices of ended runs named, once each (F39 slice 11). Tried again at the next look. Never rejects. */
+  private async lookForResults(): Promise<void> {
+    const { cluster, slices } = this.options
+
+    if (!slices?.on()) {
+      return
+    }
+
+    const waiting = readProjectRuns(this.options.athenaDir).filter(
+      run => run.slice !== null && run.state === 'ended' && run.results === undefined && !this.lookingAt.has(run.token)
+    )
+
+    for (const run of waiting) {
+      const { client } = cluster
+
+      if (!client || cluster.paused) {
+        return
+      }
+
+      this.lookingAt.add(run.token)
+
+      try {
+        const slice = slices.of(run.slice!)
+
+        const results: null | ProjectRunFile[] = slice
+          ? await findResults(client, slice.names, run.submittedAt ?? run.intendedAt, this.resultPlaces(slices, run))
+          : []
+
+        if (results) {
+          this.update(runs => runs.map(known => (known.token === run.token ? { ...known, results } : known)))
+        }
+      } catch (error) {
+        this.options.log(`[athena] project runs: the results of a slice were not looked for: ${messageOf(error)}`)
+      } finally {
+        this.lookingAt.delete(run.token)
+      }
+    }
+  }
+
+  private resultPlaces(slices: ProjectSlices, { folder, project }: Pick<ProjectRun, 'folder' | 'project'>): ResultPlaces {
+    const folders = project === null ? [] : slices.folders(project).map(({ path: at }) => at)
+
+    return {
+      denied: this.options.deniedPaths(),
+      folders: folder === null ? folders : [folder, ...folders],
+      timeoutMs: this.timings.stepMs
+    }
+  }
+
+  /** One small file that the slice of a run made, for its result. */
+  async resultOf(input: unknown): Promise<ProjectResultFile> {
+    const { name, token } = isRecord(input) ? input : {}
+    const { slices } = this.options
+
+    if (!isRecord(input) || Object.keys(input).length !== 2 || typeof name !== 'string' || typeof token !== 'string' || !slices) {
+      return { status: 'bad_request' }
+    }
+
+    const run = readProjectRuns(this.options.athenaDir).find(known => known.token === token)
+    const file = run?.results?.find(known => known.name === name)
+
+    if (!run || !file) {
+      return { status: 'unknown_run' }
+    }
+
+    if (file.path === null) {
+      return { status: 'missing' }
+    }
+
+    const connection = await this.connection()
+
+    return 'status' in connection ? connection : readResult(connection.client, file.path, this.resultPlaces(slices, run))
   }
 
   /**
@@ -1050,7 +1113,7 @@ export class ProjectRuns implements HpcRunRecord {
 
     const job: HpcKeptJob = known ?? {
       asked: run.asked,
-      chat: run.item === null ? hpcChatKey(athenaDir, run.session) : hpcShellKey('ticket', run.item),
+      chat: run.origin === 'chat' ? hpcChatKey(athenaDir, run.session) : hpcShellKey('ticket', run.item!),
       id,
       notify: run.notify ?? false,
       output: run.output,
@@ -1271,9 +1334,51 @@ export class ProjectRuns implements HpcRunRecord {
       // The ticket tells how its job ended: no chat's agent is told of a job that is not its own.
       updateHpcKeptJobs(this.options.athenaDir, kept => kept.map(job => (told.has(job.id) ? { ...job, told: true } : job)))
     }
+
+    void this.lookForResults()
   }
 
-  /** The user pressed Submit on a ticket: repeat a run of it with the values they saw. */
+  /** What a Submit would send, for the user to see first (F39 slice 11): nothing is submitted, and nothing is started. */
+  async scriptOf(input: unknown): Promise<ProjectScriptResult> {
+    const asked = askOf(input)
+    const { cluster, slices } = this.options
+
+    if (!asked || !slices) {
+      return { status: 'bad_request' }
+    }
+
+    if (slices.paused(asked.project)) {
+      return { status: 'project_paused' }
+    }
+
+    const planned = plannedRun(asked, readProjectRuns(this.options.athenaDir), this.options.athenaDir, slices)
+
+    if ('status' in planned) {
+      return planned
+    }
+
+    const connection = cluster.paused ? ({ status: 'paused' } as const) : await this.connection()
+
+    if ('status' in connection) {
+      return connection
+    }
+
+    const sent = await sentScript(connection.client, planned, slices, true)
+
+    if ('status' in sent) {
+      return sent.status === 'connection_lost' ? notConnected(sent.status) : sent
+    }
+
+    const session = await this.sessionFor(connection.client, { folder: planned.folder, script: sent.script })
+
+    return session === 'connection_lost'
+      ? notConnected(session)
+      : session
+        ? shownScript(connection.client, planned, sent, slices, session)
+        : { status: 'no_folder' }
+  }
+
+  /** The user pressed Submit on a ticket: repeat a run of it, or start one of its slice, with the values they saw. */
   async submit(input: unknown): Promise<ProjectRunSubmitResult> {
     const request = submitOf(input)
 
@@ -1290,24 +1395,30 @@ export class ProjectRuns implements HpcRunRecord {
       return submitAnswer(this.notRecorded(error), '')
     }
 
-    // F39 slice 05: or a job Athena proposed and did not start (project-proposals.ts).
-    const previous =
-      runs.find(run => run.token === request.previous) ?? proposedRun(this.options.athenaDir, request.previous)
+    const planned = plannedRun(request, runs, this.options.athenaDir, this.options.slices)
 
-    // A chat's job names no ticket yet; another ticket's run is not this one's to repeat.
-    if (!previous || (previous.item ?? item) !== item || (previous.project ?? project) !== project) {
-      return { status: 'unknown_run' }
+    if ('status' in planned) {
+      return planned
+    }
+
+    const previous = planned.previous?.token ?? null
+    const slice = planned.slice?.id ?? null
+    // Asked again as the run is written down (hpc-jobs.ts `submitOnce`).
+    const held = this.options.slices?.ticket({ item, project, slice })
+
+    if (held) {
+      return { status: held.status }
     }
 
     // One run at a time: asked here, so that nothing is checked on the cluster for a second one, and again as the run is
     // written down (`begin`).
-    const active = this.ofTicket(runs, { item, previous: previous.token })
+    const active = this.ofTicket(runs, { item, previous })
 
     if (active) {
       return submitAnswer(this.busyWith(active), active.token)
     }
 
-    const sending = [...this.sending].find(run => run.item === item || run.previous === previous.token)
+    const sending = [...this.sending].find(run => run.item === item || (previous !== null && run.previous === previous))
 
     if (sending) {
       return { jobId: null, since: sending.intendedAt, status: 'already_running' }
@@ -1316,15 +1427,16 @@ export class ProjectRuns implements HpcRunRecord {
     const run: HpcTicketRun = {
       intendedAt: new Date(this.now()).toISOString(),
       item,
-      previous: previous.token,
+      previous,
       project,
+      slice,
       token: newToken()
     }
 
     this.sending.add(run)
 
     try {
-      const answer = await this.send(run, previous, request)
+      const answer = await this.send(run, planned, request)
 
       this.options.log(`[athena] project runs: a ticket's Submit: ${answer.status}`)
 
@@ -1424,12 +1536,12 @@ export class ProjectRuns implements HpcRunRecord {
   /** Submit a run that passed the checks of the record. */
   private async send(
     run: HpcTicketRun,
-    previous: ProjectRun,
+    planned: PlannedRun,
     request: ProjectRunSubmit
   ): Promise<ProjectRunSubmitResult> {
-    const { cluster, jobs, sessions } = this.options
-    const { script } = previous
-    const values = jobs.ticketValues({ ...previous.values, ...request.values })
+    const { cluster, jobs, slices } = this.options
+    const { slice } = planned
+    const values = jobs.ticketValues({ ...planned.values, ...request.values })
 
     if (!values) {
       return { status: 'bad_request' }
@@ -1439,8 +1551,16 @@ export class ProjectRuns implements HpcRunRecord {
       return submitAnswer(values.refused, run.token)
     }
 
-    if (deniedFolderOf(script, this.options.deniedPaths())) {
-      return { problem: 'denied_path', script, status: 'script_refused' }
+    const over = slice ? overMost(values.values, slice.most) : []
+
+    if (slice && over.length > 0 && !request.above) {
+      return { most: slice.most, over, status: 'over_plan' }
+    }
+
+    const named = planned.offer?.script ?? planned.previous?.script
+
+    if (named !== undefined && deniedFolderOf(named, this.options.deniedPaths())) {
+      return { problem: 'denied_path', script: named, status: 'script_refused' }
     }
 
     if (cluster.paused) {
@@ -1458,7 +1578,17 @@ export class ProjectRuns implements HpcRunRecord {
       return { status: 'paused' }
     }
 
-    const session = await this.sessionFor(connection.client, previous)
+    const sent = await sentScript(connection.client, planned, slices, false)
+
+    if ('status' in sent) {
+      return sent.status === 'connection_lost'
+        ? notConnected(sent.status)
+        : sent.status === 'chat'
+          ? { status: 'unknown_run' }
+          : sent
+    }
+
+    const session = await this.sessionFor(connection.client, { folder: planned.folder, script: sent.script })
 
     if (session === 'connection_lost') {
       return notConnected(session)
@@ -1468,21 +1598,43 @@ export class ProjectRuns implements HpcRunRecord {
       return { status: 'no_folder' }
     }
 
-    // The ticket's own shell on the cluster, started afresh for each Submit.
-    const key = hpcShellKey('ticket', run.item)
-    const problems = sessions.openForTicket(key, session, previous.folder ?? session.workingDirectory)
+    let { script } = sent
+
+    if (sent.found?.copy) {
+      const there = await slices!.bring(connection.client, slice!, sent.found)
+
+      if (!('script' in there && 'sha256' in there)) {
+        return 'problem' in there ? there : notConnected('connection_lost')
+      }
+
+      script = there.script
+    }
+
+    const folder = planned.folder ?? slices?.folderOf(run.project, sent.script) ?? session.workingDirectory
+
+    return this.sendIn(session, folder, { run, script, scriptSha256: request.scriptSha256 ?? sent.expected, values: values.values })
+  }
+
+  /** Submit it in the ticket's own shell on the cluster, started afresh for each Submit. */
+  private async sendIn(
+    session: HpcSessionValues,
+    folder: string,
+    job: Omit<HpcTicketSubmit, 'key'>
+  ): Promise<ProjectRunSubmitResult> {
+    const { jobs, sessions } = this.options
+    const key = hpcShellKey('ticket', job.run.item)
+    const problems = sessions.openForTicket(key, session, folder)
 
     if (problems) {
       return { problems, status: 'session_refused' }
     }
 
     try {
-      const scriptSha256 = request.scriptSha256 ?? previous.scriptSha256
-      const answer = await jobs.submitTicket({ key, run, script, scriptSha256, values: values.values })
+      const answer = await jobs.submitTicket({ key, ...job })
       // Another run of the same work came first.
-      const other = answer.status === 'checking' ? this.ofTicket(readProjectRuns(this.options.athenaDir), run) : undefined
+      const other = answer.status === 'checking' ? this.ofTicket(readProjectRuns(this.options.athenaDir), job.run) : undefined
 
-      return submitAnswer(answer, other?.token ?? run.token)
+      return submitAnswer(answer, other?.token ?? job.run.token)
     } finally {
       sessions.closeForTicket(key)
     }
@@ -1652,6 +1804,25 @@ export function installAthenaProjectRuns(options: InstallProjectRunsOptions): Pr
   ipcMain.handle(
     PROJECT_RUN_CHANNELS.settle,
     clustered(PROJECT_RUN_CHANNELS.settle, payload => runs.settle(payload))
+  )
+
+  /** A channel of the slices of plans (F39 slice 11): with row F39c on too. */
+  const ofSlices = <T>(channel: string, run: (payload: unknown) => T) =>
+    clustered(channel, payload => {
+      if (!row(PLANS_FEATURE)) {
+        throw new Error(policyRefusalMessage('ipc', channel))
+      }
+
+      return run(payload)
+    })
+
+  ipcMain.handle(
+    PROJECT_SLICE_CHANNELS.script,
+    ofSlices(PROJECT_SLICE_CHANNELS.script, payload => runs.scriptOf(payload))
+  )
+  ipcMain.handle(
+    PROJECT_SLICE_CHANNELS.result,
+    ofSlices(PROJECT_SLICE_CHANNELS.result, payload => runs.resultOf(payload))
   )
 
   const start = () => {

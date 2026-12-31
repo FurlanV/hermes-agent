@@ -55,7 +55,7 @@ interface Place {
   repository: string
 }
 
-function reading<T>(file: string, read: (db: DatabaseSync) => T): T {
+export function reading<T>(file: string, read: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(file, { readOnly: true, timeout: BUSY_MS })
 
   try {

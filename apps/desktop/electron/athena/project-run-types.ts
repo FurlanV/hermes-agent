@@ -3,9 +3,13 @@
 // project-runs.ts.
 
 import type { HpcSessionProblems } from './hpc-agent-session-types'
+import type { ProjectRunFile, ProjectScriptRefusal, SliceMost, SliceOver } from './project-slice-types'
 
 /** The feature row that gates the Project section: with it off no channel here answers and main keeps no record. */
 export const PROJECTS_FEATURE = 'F39'
+
+/** The row of the plans and their slices, and of the pause of a project. It needs F39. */
+export const PLANS_FEATURE = 'F39c'
 
 /** The channels (mirrored in preload-bridge.ts). Row F39's wildcard (`athena:projects:*`) registers them. */
 export const PROJECT_RUN_CHANNELS = Object.freeze({
@@ -71,7 +75,7 @@ export interface ProjectRun {
   /** The folder on the cluster the job ran in; null when it is not known (a job of an older Athena). */
   folder: null | string
   intendedAt: string
-  /** The ticket; null for a chat's job. */
+  /** The ticket; null for a chat's job, unless the chat works on a slice of one. */
   item: null | string
   jobId: null | string
   /** Absent for a run that had no such job. */
@@ -91,11 +95,17 @@ export interface ProjectRun {
   saidAt?: string
   /** The project; null for a chat's job, whose project the plugin works out from `session`. */
   project: null | string
+  /**
+   * The files its slice names, as main found them on the HPC once the job had ended (F39 slice 11, project-results.ts).
+   * Absent: they were not looked for yet, or it is no slice's.
+   */
+  results?: ProjectRunFile[]
   script: string
   /** The script's SHA-256 as it was read just before `sbatch`; null when it is not known. */
   scriptSha256: null | string
   /** Hermes's id of the chat that submitted it; null for a ticket's. Not sent to the windows. */
   session: null | string
+  /** The slice of a plan it is a job of (F39 slice 11). */
   slice: null | string
   state: ProjectRunState
   submittedAt: null | string
@@ -108,17 +118,26 @@ export interface ProjectRun {
 /** A run as the windows are told it. */
 export type ProjectRunView = Omit<ProjectRun, 'notify' | 'saidAt' | 'session'>
 
-/** The user's Submit on a ticket. The script and the folder are those of the run it repeats, never the window's. */
+/**
+ * The user's Submit on a ticket. The script and the folder are those of the run it repeats, of the slice it starts or of
+ * the script Athena offered: ids main looks up, never a path of the window's.
+ */
 export interface ProjectRunSubmit {
+  /** The user was told that the values are more than the slice's worst case (`over_plan`), and wants them. */
+  above?: true
   item: string
-  /** The token of the run to repeat. */
-  previous: string
+  /** The script Athena wrote and offered on the ticket (F39 slice 11), in place of the one of `previous`. */
+  offer?: string
+  /** The token of the run to repeat. Left out only for the first job of a slice. */
+  previous?: string
   project: string
   /**
    * The SHA-256 of a script the user was told had changed (`script_changed`), and submits all the same. Main compares it:
    * a script that changed once more is told again. Left out, the script must be that of the run it repeats.
    */
   scriptSha256?: string
+  /** The slice whose first job it is (F39 slice 11). It was started before, by the plugin. */
+  slice?: string
   /** The values the user saw, by the names a run keeps them under; one left out is as the previous run had it. */
   values: ProjectRunValues
 }
@@ -140,6 +159,9 @@ export type ProjectRecordProblem = 'damaged' | 'newer'
 
 export type ProjectRunSubmitResult =
   | ProjectRunNotConnected
+  | ProjectScriptRefusal
+  /** The values are more than the slice's worst case, by these. Nothing was sent: the user says whether they want it. */
+  | { most: SliceMost; over: SliceOver[]; status: 'over_plan' }
   /** The ticket has a run that is not over. `since`: when it was submitted (ISO); `jobId`: null while it is sent. */
   | { jobId: null | string; since: string; status: 'already_running' }
   /**
@@ -187,9 +209,13 @@ export type ProjectRunSubmitResult =
         /** No session the user accepted has a folder that holds the script. */
         | 'no_folder'
         | 'paused'
+        /** The user paused the project (F39 slice 11). */
+        | 'project_paused'
         | 'scratch_unavailable'
         /** The cluster has no Slurm programs that only root may change (F39 slice 05, hpc-slurm-programs.ts). */
         | 'slurm_not_trusted'
+        /** The slice was not started, or is over, or its plan is another one by now (F39 slice 11). */
+        | 'slice_not_open'
         /** Whether the job was submitted is not known yet: the run is kept, and main asks the cluster again. */
         | 'submit_unknown'
         | 'too_many'

@@ -32,6 +32,8 @@
  *   F23 off, the read failed or is not done, a workflow run) there is no line, as before F23.
  * - An earlier try of the same job may be running (`earlier`, F39 slice 02): said before anything else, as part of the
  *   dialog's description. Main opens the dialog for it also after "Do not ask again".
+ * - The job of a slice of a plan (`slice`, F39 slice 11): which slice, the most it may use, and what is in the script,
+ *   which Athena wrote. A job of more than that is told with the first Submit, and sent with a second one.
  */
 
 import { useStore } from '@nanostores/react'
@@ -47,6 +49,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
+import { LogView } from '@/components/ui/log-view'
 
 import {
   checkHpcJobValues,
@@ -62,6 +65,8 @@ import {
   hpcWorkflowTotalsText
 } from '../../../electron/athena/hpc-job-types'
 import { hpcClusterTiersOf, hpcTierFor, hpcTiersHold, hpcTierTimeText } from '../../../electron/athena/hpc-tier-types'
+import type { SliceOver } from '../../../electron/athena/project-slice-types'
+import { mostWords, overWords } from '../projects/slice-words'
 
 import { DialogChat } from './dialog-chat'
 import { HpcCallout, HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
@@ -98,6 +103,9 @@ export const HPC_JOB_DIALOG = {
   scratchHint:
     'Such as 20G or 500M: the job’s own space on the node, exactly this size, gone when the job ends. Leave empty for the cluster’s small default. A large amount can mean a longer wait.',
   script: 'Job script',
+  scriptText: 'What the script does',
+  slice: 'Slice of the plan',
+  submitAbove: 'Submit with more than the plan',
   startsIn: 'Runs from',
   submit: 'Submit',
   tasks: 'Tasks',
@@ -151,6 +159,8 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [dontAskAgain, setDontAskAgain] = useState(false)
+  /** What of these values is more than the slice's worst case, as main said. */
+  const [over, setOver] = useState<null | readonly SliceOver[]>(null)
   const form = useRef<HTMLFormElement>(null)
   const [refused, setRefused] = useState(0)
 
@@ -226,6 +236,8 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
 
   const change = (field: HpcJobField, value: string) => {
     setFailed(false)
+    // It was said of the numbers before.
+    setOver(null)
     setProblems(current => ({ ...current, [field]: undefined }))
     setValues(current => ({ ...current, [field]: value }))
   }
@@ -253,6 +265,7 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
       action: 'submit',
       dontAskAgain,
       id: request.id,
+      ...(over ? { overPlan: true as const } : {}),
       values: answered(values, request)
     })
 
@@ -262,6 +275,8 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
       setFailed(true)
     } else if (!result.ok && 'problems' in result) {
       refuse(result.problems)
+    } else if (!result.ok && result.reason === 'over_plan') {
+      setOver(result.over)
     }
   }
 
@@ -274,7 +289,19 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
     value: values[name]
   })
 
+  const { slice } = request
+
   const facts = [
+    ...(slice
+      ? [
+          {
+            label: HPC_JOB_DIALOG.slice,
+            mono: false,
+            testId: 'athena-hpc-job-slice',
+            value: `${slice.position}. ${slice.title}\n${mostWords(slice.most)}`
+          }
+        ]
+      : []),
     { label: HPC_JOB_DIALOG.script, mono: true, testId: 'athena-hpc-job-script', value: request.script },
     { label: HPC_JOB_DIALOG.startsIn, mono: true, testId: 'athena-hpc-job-folder', value: request.workingDirectory },
     { label: HPC_JOB_DIALOG.reason, mono: false, testId: 'athena-hpc-job-reason', value: request.reason }
@@ -324,6 +351,19 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
             </div>
           ))}
         </dl>
+        {request.scriptText === undefined ? null : (
+          <HpcFieldGroup title={HPC_JOB_DIALOG.scriptText}>
+            <LogView
+              aria-label={HPC_JOB_DIALOG.scriptText}
+              className="max-h-56"
+              data-testid="athena-hpc-job-script-text"
+              role="group"
+              tabIndex={0}
+            >
+              {request.scriptText}
+            </LogView>
+          </HpcFieldGroup>
+        )}
         <HpcFieldGroup title={HPC_JOB_DIALOG.groupResources}>
           <HpcFieldRow>
             <HpcField {...field('tasks')} label={HPC_JOB_DIALOG.tasks} width="name" />
@@ -401,6 +441,11 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
             {HPC_JOB_DIALOG.failed}
           </p>
         ) : null}
+        {over && slice ? (
+          <p className="max-w-prose text-label text-(--status-warning)" data-testid="athena-hpc-job-over" role="alert">
+            {overWords(over, slice.most)}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p
             className="min-w-0 text-label text-(--ui-text-tertiary)"
@@ -418,7 +463,7 @@ function JobForm({ request, waiting }: { request: HpcJobRequest; waiting: number
               {HPC_JOB_DIALOG.decline}
             </Button>
             <Button disabled={busy} type="submit">
-              {HPC_JOB_DIALOG.submit}
+              {over ? HPC_JOB_DIALOG.submitAbove : HPC_JOB_DIALOG.submit}
             </Button>
           </DialogFooter>
         </div>

@@ -5,9 +5,9 @@
 // - **The file** is `$HERMES_HOME/athena/project-note.json`, readable by the user only, written whole and renamed into
 //   place:
 //
-//     { "v": 1, "projects": { id: { "level", "name" } }, "chats": { "<hermes's id>": project id }, "sig": 64 hex }
+//     { "v": 1, "projects": { id: { "level", "name", "paused"? } }, "chats": { "<hermes's id>": project id }, "sig": 64 hex }
 //
-//   Only main writes it: when the user sets a level, and when a chat is first seen in a project or its move is accepted
+//   Only main writes it: when the user sets a level or pauses a project, and when a chat is first seen in a project or its move is accepted
 //   (project-rules.ts). hermes_cli/athena_project_level.py reads it, and does not check the signature.
 // - **The signature** is an HMAC-SHA256 with a key only this app can read: it is kept as the HPC's password is
 //   (`HpcSecretStore`, hpc-credential.ts), in `project-note-key.bin`, sealed by the system's secret store. The key is
@@ -49,6 +49,8 @@ const KEY_FORMAT: HpcCredentialFormat<string> = Object.freeze({
 export interface NotedProject {
   level: ProjectLevel
   name: string
+  /** The user paused it (F39 slice 11). */
+  paused?: true
 }
 
 interface Noted {
@@ -68,7 +70,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const signed = ({ chats, projects }: Noted): string =>
   JSON.stringify([
     VERSION,
-    [...projects].map(([id, { level, name }]) => [id, level, name]).sort(([a], [b]) => (a! < b! ? -1 : 1)),
+    [...projects].map(([id, { level, name, paused }]) => [id, level, name, ...(paused ? ['paused'] : [])]).sort(([a], [b]) => (a! < b! ? -1 : 1)),
     [...chats].sort(([a], [b]) => (a < b ? -1 : 1))
   ])
 
@@ -92,7 +94,9 @@ function read(text: string): null | { note: Noted; sig: null | string } {
   const projects = Object.entries(data.projects).flatMap(([id, given]): [string, NotedProject][] => {
     const level = isRecord(given) ? PROJECT_LEVELS.find(known => known === given.level) : undefined
 
-    return isRecord(given) && level && typeof given.name === 'string' ? [[id, { level, name: given.name }]] : []
+    return isRecord(given) && level && typeof given.name === 'string'
+      ? [[id, { level, name: given.name, ...(given.paused === true ? { paused: true as const } : {}) }]]
+      : []
   })
 
   const chats = Object.entries(data.chats).filter((entry): entry is [string, string] => typeof entry[1] === 'string')

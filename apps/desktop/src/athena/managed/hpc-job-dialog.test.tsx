@@ -582,3 +582,39 @@ test('the dialog says which chat asks, and its project, in a job and in a workfl
   act(() => main.push([request('5')]))
   expect(said()).toBeUndefined()
 })
+
+test('the job of a slice of a plan says which, the most it may use and what the script does; more is sent by a second word', async () => {
+  const most = { cpus: 4, gpus: 0, memoryMb: 16 * 1024, minutes: 120 }
+  const slice = { most, position: 1, ticket: 'Count the samples', title: 'One site, one year' }
+  const main = fakeMain([{ ...request('1'), scriptText: '#!/bin/bash\n./align.sh', slice }])
+
+  main.api.answer.mockImplementationOnce(async answer => {
+    main.answers.push(answer)
+
+    return { ok: false, over: ['memory'], reason: 'over_plan' }
+  })
+  open(main)
+  await shown()
+  expect(screen.getByTestId('athena-hpc-job-slice').textContent).toContain('1. One site, one year\nAt most 4 CPUs, 16G of memory')
+  expect(screen.getByRole('group', { name: HPC_JOB_DIALOG.scriptText }).textContent).toBe('#!/bin/bash\n./align.sh')
+
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: HPC_JOB_DIALOG.submit })))
+  expect(screen.getByTestId('athena-hpc-job-over').textContent).toContain('more memory than the worst case')
+  expect(main.answers[0]).not.toHaveProperty('overPlan')
+
+  // It was said of these numbers: other ones are asked about again.
+  fireEvent.change(screen.getByLabelText(HPC_JOB_DIALOG.memory), { target: { value: '12G' } })
+  expect(screen.queryByTestId('athena-hpc-job-over')).toBeNull()
+  main.api.answer.mockResolvedValueOnce({ ok: false, over: ['memory'], reason: 'over_plan' })
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: HPC_JOB_DIALOG.submit })))
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: HPC_JOB_DIALOG.submitAbove })))
+  expect(main.answers.at(-1)).toMatchObject({ action: 'submit', overPlan: true })
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('the dialog of any other job shows no slice and no script text', async () => {
+  open(fakeMain([request('1')]))
+  await shown()
+  expect(screen.queryByTestId('athena-hpc-job-slice')).toBeNull()
+  expect(screen.queryByTestId('athena-hpc-job-script-text')).toBeNull()
+})

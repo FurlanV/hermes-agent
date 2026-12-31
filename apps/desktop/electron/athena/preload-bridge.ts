@@ -91,6 +91,10 @@ const PROJECT_FOLDER_JOBS = 'athena:projects:folder-jobs'
 const PROJECT_ASKS = 'athena:projects:asks'
 const PROJECT_ASK_ANSWER = 'athena:projects:ask-answer'
 const PROJECT_ASKS_CHANGED = 'athena:projects:asks-changed'
+// Mirrors PROJECT_RULE_CHANNELS.pause and PROJECT_SLICE_CHANNELS in project-slice-types.ts (F39 slice 11).
+const PROJECT_PAUSE = 'athena:projects:slice-pause'
+const PROJECT_SLICE_SCRIPT = 'athena:projects:slice-script'
+const PROJECT_SLICE_RESULT = 'athena:projects:slice-result'
 // Mirrors PROJECT_FILE_CHANNELS in project-file-types.ts (F39 slice 12: what is in a project's folders there).
 const PROJECT_FILES_HPC = 'athena:projects:files-hpc'
 const PROJECT_FILES_EXPEDITION = 'athena:projects:files-expedition'
@@ -152,6 +156,23 @@ const SETTINGS_MENU_OPEN = 'athena:settings-menu:open'
 const SETTINGS_MENU_TAKE = 'athena:settings-menu:take'
 // Mirrors WINDOW_CHROME_CHANNEL in window-chrome-types.ts (F37: where the window buttons go under the Athena look).
 const WINDOW_CHROME_PLACE = 'athena:window-chrome:place'
+
+/** A job of a ticket, by the ids main looks it up with (`ProjectScriptAsk`). */
+interface ProjectJobNamed {
+  item: string
+  offer?: string
+  previous?: string
+  project: string
+  slice?: string
+}
+
+const projectJob = (job: ProjectJobNamed): ProjectJobNamed => ({
+  item: String(job?.item),
+  ...(job?.offer === undefined ? {} : { offer: String(job.offer) }),
+  ...(job?.previous === undefined ? {} : { previous: String(job.previous) }),
+  project: String(job?.project),
+  ...(job?.slice === undefined ? {} : { slice: String(job.slice) })
+})
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -432,16 +453,21 @@ export function exposeAthenaBridge(): void {
         ipcRenderer.invoke(EXPEDITION_VIEW_END, { chat: typeof chat === 'string' ? chat : null })
     },
     // F39 slice 01: the runs of the projects' work. `submit` is the user's Submit on a ticket: it names the run to
-    // repeat, and never a script or a folder. The calls reject while feature row F39 is off.
+    // repeat, a slice or an offer (slice 11), and never a script or a folder. The calls reject while feature row F39 is off.
     projects: {
-      submit: (request: { item: string; previous: string; project: string; scriptSha256?: string; values: unknown }) =>
+      submit: (request: { above?: boolean; scriptSha256?: string; values: unknown } & ProjectJobNamed) =>
         ipcRenderer.invoke(PROJECT_RUN_SUBMIT, {
-          item: String(request?.item),
-          previous: String(request?.previous),
-          project: String(request?.project),
+          ...projectJob(request),
+          ...(request?.above === true ? { above: true } : {}),
           ...(request?.scriptSha256 === undefined ? {} : { scriptSha256: String(request.scriptSha256) }),
           values: request?.values
         }),
+      // Slice 11: the script and the values a Submit would send, a file a slice made on the HPC, and the pause.
+      sliceScript: (ask: ProjectJobNamed) => ipcRenderer.invoke(PROJECT_SLICE_SCRIPT, projectJob(ask)),
+      sliceResult: (ask: { name: string; token: string }) =>
+        ipcRenderer.invoke(PROJECT_SLICE_RESULT, { name: String(ask?.name), token: String(ask?.token) }),
+      pause: (choice: { paused: boolean; project: string }) =>
+        ipcRenderer.invoke(PROJECT_PAUSE, { paused: choice?.paused === true, project: String(choice?.project) }),
       cancel: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_CANCEL, { token: String(run?.token) }),
       log: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_LOG, { token: String(run?.token) }),
       // Slice 02: a run main cannot say was submitted: the jobs it may be, and the user's word on it.

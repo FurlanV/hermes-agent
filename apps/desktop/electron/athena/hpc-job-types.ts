@@ -22,6 +22,7 @@
 import { slurmName } from './hpc-cluster-types'
 import type { HpcClusterTiers } from './hpc-tier-types'
 import type { ChatShown } from './project-rule-types'
+import type { SliceOver, SliceShown } from './project-slice-types'
 
 export const HPC_JOB_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can submit a job. */
@@ -135,6 +136,10 @@ export interface HpcJobRequest extends ChatShown {
   reason: string
   /** The job script, a full path on the cluster; empty for a workflow run. */
   script: string
+  /** What is in it: for the job of a slice (F39 slice 11), whose script Athena wrote. */
+  scriptText?: string
+  /** The slice of a plan it is the job of (F39 slice 11), with the most that may use. */
+  slice?: SliceShown
   /**
    * The cluster's wall-time tiers and default partition (F23 slice 07), read on this connection (hpc-tiers.ts): set,
    * and only then, for a job script while row F23 is on and they are known. The dialog says under the wall time which
@@ -163,14 +168,21 @@ export type HpcJobAnswer =
        */
       dontAskAgain?: boolean
       id: string
+      /** The user was told that the values are more than the slice's worst case (`over_plan`), and wants them. */
+      overPlan?: true
       values: HpcJobTexts
     }
 
 /**
- * What main says of an answer: taken; refused with what is wrong with each field (the request stays open); or `gone`
- * (the request was answered in another window, or closed).
+ * What main says of an answer: taken; refused with what is wrong with each field, or because the values are more than the
+ * slice's worst case (`over_plan`, F39 slice 11), and the request stays open; or `gone` (the request was answered in
+ * another window, or closed).
  */
-export type HpcJobAnswerResult = { ok: false; problems: HpcJobProblems } | { ok: false; reason: 'gone' } | { ok: true }
+export type HpcJobAnswerResult =
+  | { ok: false; over: SliceOver[]; reason: 'over_plan' }
+  | { ok: false; problems: HpcJobProblems }
+  | { ok: false; reason: 'gone' }
+  | { ok: true }
 
 /** `window.athenaDesktop.hpcJob` (preload-bridge.ts). Every call is refused while feature row F19 is off. */
 export interface AthenaHpcJobApi {

@@ -44,17 +44,69 @@ export type WorstFrom =
   | { kind: 'script'; path: string }
   | { kind: 'user' }
 
+/** A file a slice said it would make. */
+export interface SliceFile {
+  /** Null for a file that is no text, or that is too long to count. */
+  lines: null | number
+  name: string
+  /** It was there before the slice started. */
+  old: boolean
+  /** Null: it is not there. */
+  path: null | string
+  /** A data URL. */
+  picture?: string
+  place: SlicePlace
+  size: null | number
+  text?: string
+}
+
+/** What code says of a slice's test. */
+export interface TestSays {
+  holds: boolean
+  words: string
+}
+
+/** What a slice that was started did (slice 11). */
+export interface SliceDone {
+  /** The chat that works on it, or did. */
+  chat: { name: null | string; session_id: string } | null
+  ended_at: null | number
+  /** Null: nobody has looked for them yet. */
+  files: null | readonly SliceFile[]
+  /** How its job ended, in words. */
+  happened: null | string
+  /** Who said whether it works. */
+  judged_by: 'code' | 'job' | 'user' | null
+  /** The places whose data the chat had that made it. */
+  marks: readonly SlicePlace[]
+  /** The files it was to make. */
+  names: readonly string[]
+  run: { job_id: null | string; state: string; token: string } | null
+  /** Why it does not work, or what code compared. */
+  said: null | string
+  started_at: number
+  test_says: null | TestSays
+}
+
+export type SliceStatus = 'checking' | 'failed' | 'passed' | 'running' | 'starting' | 'stopped' | 'waiting'
+
 export interface PlanSlice {
+  /** Whether code can say if its test holds. */
+  code_can_judge: boolean
   data: string
+  /** How it starts: with a job the user submits, or in a chat where Athena does it. */
+  how: 'chat' | 'job'
   id: string
   place: SlicePlace
   position: number
   /** Its file in the project; null when it has to be written first. */
   script: null | string
   shows: string
-  status: string
+  status: SliceStatus
   test: string
   title: string
+  /** Null for one that was never started. */
+  work: null | SliceDone
   worst: Worst
   worst_from: WorstFrom
 }
@@ -125,6 +177,8 @@ export interface Plan {
   slices: readonly PlanSlice[]
   sources: readonly PlanSource[]
   status: 'approved' | 'in_review' | 'rejected' | 'stale' | 'superseded'
+  /** Each slice waits for the user's check. The last one always does. */
+  stops: boolean
   /** The places that did not answer when its files were last looked at. */
   unchecked: readonly PlaceTrouble[]
   version: number
@@ -206,15 +260,27 @@ export function usePlan({ id, rev }: WorkItem, version: null | number): PlanLook
   return { answer, error, reload: () => setAsked(count => count + 1) }
 }
 
-async function changePlan(item: WorkItem, method: string, params: Record<string, unknown>): Promise<void> {
+/** One change of a plan, or of a slice of it (slice-store.ts). Answers what the plugin said. */
+export async function askPlan<T extends { item: WorkItem }>(
+  item: WorkItem,
+  method: string,
+  params: Record<string, unknown>
+): Promise<T> {
   try {
-    keepOne((await askPlugin<{ item: WorkItem }>(method, { ...params, rev: item.rev })).item)
+    const answer = await askPlugin<T>(method, { ...params, rev: item.rev })
+
+    keepOne(answer.item)
+
+    return answer
   } catch (error) {
     await refreshWork(item.project_id).catch(() => undefined)
 
     throw error
   }
 }
+
+const changePlan = async (item: WorkItem, method: string, params: Record<string, unknown>): Promise<void> =>
+  void (await askPlan(item, method, params))
 
 export const startPlan = (item: WorkItem): Promise<void> => changePlan(item, PLAN_RPC.start, { item_id: item.id })
 

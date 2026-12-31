@@ -145,10 +145,13 @@ export const usableFixes = (fixes: readonly WorkFix[]): readonly WorkFix[] => fi
 const textsOf = (fix: WorkFix): Record<HpcJobField, string> => hpcJobTexts(jobValues(fix.values)!)
 
 export function NextRunForm({
+  about,
   children,
   fixes,
   job,
   legend = TICKET_TEXT.ways(fixes.length),
+  onChange,
+  onChoose,
   onSubmit,
   refusal,
   refused,
@@ -156,13 +159,19 @@ export function NextRunForm({
   submitLabel = TICKET_TEXT.submit,
   then
 }: {
+  /** What stands under the choices about the chosen one, such as its script (slice 11). */
+  about?: (chosen: string) => ReactNode
   /** Beside Submit. */
   children?: ReactNode
   fixes: readonly WorkFix[]
   job?: JobPlace
-  legend?: string
-  /** Hands the values to main; resolves when it answered. */
-  onSubmit: (values: ProjectRunValues) => Promise<void>
+  /** Null: there is nothing to choose, and the choices are not drawn. */
+  legend?: null | string
+  /** The user chose another way or changed a number: what was said of the last Submit is not of this one. */
+  onChange?: () => void
+  onChoose?: (chosen: string) => void
+  /** Hands the values to main; resolves when it answered. `chosen`: the id of the fix. */
+  onSubmit: (values: ProjectRunValues, chosen: string) => Promise<void>
   /** What main said of the last Submit. */
   refusal: ReactNode
   /** What main said is wrong with each value, by its name there. */
@@ -208,6 +217,8 @@ export function NextRunForm({
     setChosen(next.id)
     setValues(textsOf(next))
     setProblems({})
+    onChange?.()
+    onChoose?.(next.id)
   }
 
   const submit = async (event: FormEvent) => {
@@ -227,19 +238,18 @@ export function NextRunForm({
     const texts = hpcJobTexts(checked.values)
 
     setBusy(true)
-    await onSubmit({
-      ...fix.values,
-      cpus_per_task: checked.values.cpusPerTask,
-      memory: texts.memory,
-      time: texts.time
-    })
+    await onSubmit(
+      { ...fix.values, cpus_per_task: checked.values.cpusPerTask, memory: texts.memory, time: texts.time },
+      fix.id
+    )
     setBusy(false)
     setBack(count => count + 1)
   }
 
   return (
     <form className="grid min-w-0 gap-4" noValidate onSubmit={event => void submit(event)} ref={form}>
-      <Choices choices={fixes} chosen={fix.id} disabled={busy} legend={legend} onChoose={choose} />
+      {legend === null ? null : <Choices choices={fixes} chosen={fix.id} disabled={busy} legend={legend} onChoose={choose} />}
+      {about?.(fix.id)}
       <div className="grid gap-x-4 gap-y-3 @min-[26rem]/run:grid-cols-3">
         {EDITABLE.map(field => (
           <HpcField
@@ -250,6 +260,7 @@ export function NextRunForm({
             onChange={value => {
               setValues(current => ({ ...current, [field]: value }))
               setProblems(current => ({ ...current, [field]: undefined }))
+              onChange?.()
             }}
             problem={problems[field] && HPC_JOB_PROBLEMS[problems[field]]}
             value={values[field]}
