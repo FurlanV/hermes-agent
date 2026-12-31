@@ -8,6 +8,8 @@
 // - The watch reads the queue once per tick whatever the number of chats, notices a job's end with its state (an
 //   array's tasks counted by state), offers the end to the plugin until it says it told the chat, and an end never
 //   told is in the next `jobs` answer once.
+// - Every line of an answer counts, however many there are: a job beside a large array, the tasks of an array that
+//   failed, and those that were cancelled before they started. An answer that was cut says nothing.
 // The login node runs real commands in a throwaway home (hpc-shell.test-helper.ts), with stand-in `squeue`, `sacct`,
 // `scancel` and `scontrol` on its PATH that read and write little files there. The node's commands run as this
 // computer's user, so that is the user `id -un` names.
@@ -29,6 +31,7 @@ import { realHomeTouched, type ShellHarness, startShellHarness } from './hpc-she
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HpcSocketError } from './hpc-socket-types'
 import { everyModel, readPointer, request } from './hpc-socket.test-helper'
+import { hpcViewJobRows } from './hpc-view'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
 
@@ -679,6 +682,126 @@ describe.skipIf(!posix)('the watch: the chat is told when a job ends (slice 31)'
     await watch.tick()
     expect(notified).toEqual([{ jobId: '1001', state: '' }])
     expect(readHpcKeptJobs(h.athenaDir)[0]!.ended).toMatchObject({ state: '' })
+  })
+})
+
+describe.skipIf(!posix)('more lines than a list shows', () => {
+  const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, n) => from + n)
+
+  const watchOf = (h: ShellHarness) =>
+    new HpcJobWatch({ athenaDir: h.athenaDir, cluster: { client: h.cluster.client, paused: false }, enabled: () => true })
+
+  const endOf = (h: ShellHarness, id: string) => readHpcKeptJobs(h.athenaDir).find(job => job.id === id)!.ended?.state
+
+  test('a job beside an array of 250 tasks still runs, and how it ended is known', async () => {
+    const h = await node()
+    const tasks = numbers(0, 249)
+    const array = tasks.map(n => ({ id: `900_${n}`, job: '900' }))
+
+    kept(h, '800')
+    kept(h, '900')
+    queue(h, [...array, { job: '800' }])
+    account(h, [done('800', 'RUNNING'), ...tasks.map(n => done(`900_${n}`, 'RUNNING'))])
+
+    const watch = watchOf(h)
+
+    await watch.tick()
+    await watch.tick()
+    expect(endOf(h, '800')).toBeUndefined()
+
+    queue(h, array)
+    account(h, [done('800', 'FAILED', ME, '1:0'), ...tasks.map(n => done(`900_${n}`, 'RUNNING'))])
+    await watch.tick()
+    expect(endOf(h, '800')).toBe('FAILED')
+    expect(endOf(h, '900')).toBeUndefined()
+
+    // The agent is told as many lines as before.
+    const listed = (await run(hpcJobsOp(h.cluster, { athenaDir: h.athenaDir }))) as { queue: unknown[] }
+
+    expect(listed.queue).toHaveLength(200)
+  }, 60_000)
+
+  test('the tasks of an array that failed are counted, however many there are, and only from every line of it', async () => {
+    const h = await node()
+
+    kept(h, '900')
+    queue(h, [])
+    account(h, numbers(0, 299).map(n => (n < 50 ? done(`900_${n}`, 'FAILED', ME, '1:0') : done(`900_${n}`))))
+
+    const watch = watchOf(h)
+
+    // `hpc_jobs` asks for some days: tasks that ended before them are not in its answer, so it settles no array.
+    await run(hpcJobsOp(h.cluster, { athenaDir: h.athenaDir, watch }))
+    expect(endOf(h, '900')).toBeUndefined()
+    await watch.tick()
+    expect(endOf(h, '900')).toBe('250 COMPLETED, 50 FAILED')
+  }, 60_000)
+
+  test('an answer that was cut says nothing: no job ended', async () => {
+    const h = await node()
+    const program = (name: string, text: string) => writeFileSync(path.join(h.clusterHome, 'bin', name), `#!/bin/bash\n${text}\n`)
+    const endless = (line: string[]) => `yes '${line.join(S)}' | head -c 17000000`
+
+    kept(h, '800')
+    kept(h, '900')
+    queue(h, [{ job: '800' }])
+    account(h, [done('800'), done('900')])
+
+    program('sacct', endless(done('900_1')))
+
+    const read = await readHpcJobs(h.cluster.client!, { accounting: { jobIds: ['800', '900'] }, timeoutMs: 30_000 })
+
+    // The queue came whole before it.
+    expect(read).toMatchObject({ accounting: null, queue: [{ jobId: '800' }] })
+
+    program('squeue', endless(['900', '900_1', ME, 'RUNNING', 'short', '1:00', '1:00:00', '1', '1G', 'n1', '(null)', 'x']))
+    expect(await readHpcJobs(h.cluster.client!, { timeoutMs: 30_000 })).toBe('failed')
+
+    const watch = watchOf(h)
+
+    await watch.tick()
+    await watch.tick()
+    expect(readHpcKeptJobs(h.athenaDir).filter(job => job.ended)).toEqual([])
+  }, 120_000)
+})
+
+describe.skipIf(!posix)('an array that was cancelled', () => {
+  test('its tasks that never started count, in the end of the job and on the HPC page', async () => {
+    const h = await node()
+
+    for (const id of ['900', '901', '902']) {
+      kept(h, id)
+    }
+
+    queue(h, [])
+    account(h, [
+      ...[1, 2, 3, 4, 5].map(n => done(`900_${n}`)),
+      done('900_[6-300]', 'CANCELLED by 42'),
+      done('901_[0-9%2]', 'CANCELLED by 42'),
+      // A list Slurm cut counts as one task at least.
+      done('902_0'),
+      done('902_[1,3,5,...]', 'CANCELLED by 42')
+    ])
+
+    await new HpcJobWatch({
+      athenaDir: h.athenaDir,
+      cluster: { client: h.cluster.client, paused: false },
+      enabled: () => true
+    }).tick()
+
+    expect(readHpcKeptJobs(h.athenaDir).map(job => [job.id, job.ended?.state])).toEqual([
+      ['902', '1 CANCELLED, 1 COMPLETED'],
+      ['901', 'CANCELLED'],
+      ['900', '295 CANCELLED, 5 COMPLETED']
+    ])
+
+    const read = await readHpcJobs(h.cluster.client!, { accounting: { jobIds: ['900'] }, timeoutMs: 10_000 })
+
+    expect(typeof read === 'object' && hpcViewJobRows(read, new Map())[0]).toMatchObject({
+      array: true,
+      state: '295 CANCELLED, 5 COMPLETED',
+      tasks: expect.arrayContaining([expect.objectContaining({ count: 295, id: '900_[6-300]', state: 'CANCELLED' })])
+    })
   })
 })
 

@@ -33,10 +33,16 @@ import { hpcDeniedPaths } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
 import { hpcFactsOn } from './hpc-facts'
 import { athenaQueued } from './hpc-job-list'
-import { hpcJobArray } from './hpc-job-types'
 import { hpcEndState, NOT_ENDED } from './hpc-job-watch'
 import { type HpcKeptJob, readHpcKeptJobs } from './hpc-jobs'
-import { type HpcAccountedJob, type HpcJobsRead, type HpcQueuedJob, readHpcJobs } from './hpc-queue'
+import {
+  HPC_QUEUE_MAX_JOBS,
+  type HpcAccountedJob,
+  type HpcJobsRead,
+  type HpcQueuedJob,
+  hpcTaskCount,
+  readHpcJobs
+} from './hpc-queue'
 import type { HpcShell } from './hpc-shell'
 import { hpcViewJobCancel, hpcViewJobOutput } from './hpc-view-job'
 import { HpcViewSessions } from './hpc-view-sessions'
@@ -119,7 +125,13 @@ function byJob<T extends { jobId: string }>(lines: readonly T[]): Map<string, T[
   const jobs = new Map<string, T[]>()
 
   for (const line of lines) {
-    jobs.set(line.jobId, [...(jobs.get(line.jobId) ?? []), line])
+    const known = jobs.get(line.jobId)
+
+    if (known) {
+      known.push(line)
+    } else {
+      jobs.set(line.jobId, [line])
+    }
   }
 
   return jobs
@@ -128,19 +140,6 @@ function byJob<T extends { jobId: string }>(lines: readonly T[]): Map<string, T[
 /** An exit code worth telling: not success, and one Slurm wrote. */
 const failedExit = (exitCode: string): { exitCode?: string } =>
   /^\d+:\d+$/.test(exitCode) && exitCode !== '0:0' ? { exitCode } : {}
-
-/** How many tasks a line of the queue is: `1234_[6-9%2]` is four. Null: Slurm cut the list (`1234_[1,3,...]`). */
-function queuedTasks(id: string): null | number {
-  const list = /_\[([^\]]*)\]?$/.exec(id)?.[1]
-
-  if (list === undefined) {
-    return 1
-  }
-
-  const tasks = hpcJobArray(list.replace(/%\d+$/, ''))
-
-  return tasks && typeof tasks === 'object' ? tasks.tasks : null
-}
 
 /**
  * An array's tasks for the job's card in its chat (F37 slice 20): the queue's lines, and the accounting's for the tasks
@@ -155,7 +154,7 @@ function viewTasks(
 
   return [
     ...queued.map(line => ({
-      count: queuedTasks(line.id),
+      count: hpcTaskCount(line.id),
       elapsed: clean(line.elapsed),
       id: line.id,
       state: clean(line.state)
@@ -163,13 +162,13 @@ function viewTasks(
     ...accounted
       .filter(line => !listed.has(line.id) && line.id !== line.jobId && !NOT_ENDED.has(line.state))
       .map(line => ({
-        count: 1,
+        count: hpcTaskCount(line.id),
         elapsed: clean(line.elapsed),
         id: line.id,
         state: clean(line.state),
         ...failedExit(line.exitCode)
       }))
-  ]
+  ].slice(0, HPC_QUEUE_MAX_JOBS)
 }
 
 /** The ends main kept of the jobs Athena submitted that the list no longer has: older than its days. */
@@ -183,7 +182,8 @@ export function hpcViewJobEnds(kept: readonly HpcKeptJob[], listed: ReadonlySet<
 
 /**
  * The rows of the list, from one read: one per job or array, the queue's first, then the accounting's jobs that
- * are no longer queued. `kept` is the jobs Athena submitted on this computer, each with its chat's id.
+ * are no longer queued. The newest `HPC_QUEUE_MAX_JOBS` of each, and as many tasks of one array; what a row says of an
+ * array is of all its tasks. `kept` is the jobs Athena submitted on this computer, each with its chat's id.
  */
 export function hpcViewJobRows(
   read: Pick<HpcJobsRead, 'accounting' | 'queue'>,
@@ -196,7 +196,7 @@ export function hpcViewJobRows(
   const ended = byJob<HpcAccountedJob>(read.accounting ?? [])
   const rows: HpcViewJob[] = []
 
-  for (const [id, lines] of queued) {
+  for (const [id, lines] of [...queued].slice(0, HPC_QUEUE_MAX_JOBS)) {
     // What the row shows is a task that runs, when one does.
     const lead = lines.find(line => line.state !== 'PENDING') ?? lines[0]!
     const waiting = lines.every(line => line.state === 'PENDING')
@@ -224,12 +224,8 @@ export function hpcViewJobRows(
     })
   }
 
-  for (const [id, lines] of ended) {
-    // The accounting also lists what is still queued: those are in the queue's rows.
-    if (queued.has(id)) {
-      continue
-    }
-
+  // The accounting also lists what is still queued: those are in the queue's rows.
+  for (const [id, lines] of [...ended].filter(([job]) => !queued.has(job)).slice(0, HPC_QUEUE_MAX_JOBS)) {
     const lead = lines[0]!
     const array = lines.length > 1 || lines.some(line => line.id !== id)
     const ends = lines.map(line => line.end).filter(end => /^\d{4}-\d\d-\d\d/.test(end))

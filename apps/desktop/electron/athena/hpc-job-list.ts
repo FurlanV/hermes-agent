@@ -29,6 +29,7 @@ import {
   cancelHpcJob,
   cancelHpcJobs,
   HPC_JOB_ID,
+  HPC_QUEUE_MAX_JOBS,
   type HpcAccountedJob,
   type HpcQueuedJob,
   readHpcJobs
@@ -135,6 +136,7 @@ export function hpcJobsOp(cluster: Cluster, options: HpcJobListOptions): HpcSock
 
       const queue = (read.queue ?? [])
         .filter(job => only(job.id) || only(job.jobId))
+        .slice(0, HPC_QUEUE_MAX_JOBS)
         .map(job => {
           const said = sentence(job)
 
@@ -159,6 +161,7 @@ export function hpcJobsOp(cluster: Cluster, options: HpcJobListOptions): HpcSock
 
       const recent = (read.accounting ?? [])
         .filter((job: HpcAccountedJob) => only(job.id) && (jobId !== null || !queued.has(job.jobId)))
+        .slice(0, HPC_QUEUE_MAX_JOBS)
         .map(job => ({
           athena: kept.has(job.jobId),
           cpu_time: job.cpuTime,
@@ -331,7 +334,8 @@ export async function hpcAthenaJobs(
     return { cancelled: 0, count: ids.length, ok: true }
   }
 
-  const done = await cancelHpcJobs(signed.client, ids, timeoutMs)
+  // What is left is counted in the answer.
+  const done = await cancelHpcJobs(signed.client, ids.slice(0, HPC_QUEUE_MAX_JOBS), timeoutMs)
 
   if (typeof done === 'string') {
     return { failure: 'failed', ok: false }

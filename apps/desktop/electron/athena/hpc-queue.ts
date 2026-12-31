@@ -10,7 +10,10 @@
 //   may hold a `|`), each line marked with a word made for the run, so what the login profile prints is not read
 //   as a job. The name is the last field.
 // - **What a job is.** A job of an array is one job, by the array's id (`%A` in `squeue`, the part before `_` in
-//   `sacct`): cancelling `1234` cancels every task of it.
+//   `sacct`): cancelling `1234` cancels every task of it. Its tasks that never started are one line, `1234_[6-300]`, in
+//   both (`hpcTaskCount`).
+// - **Every line or none.** A read keeps every line, because the ends of jobs are told from them: what shows a list cuts
+//   it (`HPC_QUEUE_MAX_JOBS`). Each part's end is marked, so an answer that was cut on its way is no answer.
 // - Text from the cluster (a job's name, a pending reason, an output path) is the user's data: it passes the
 //   password scrubber (hpc-scrub.ts) where it leaves main, and is cut to a length here.
 // - **A job by the token of its run** (F39 slice 02, `findHpcJobsByToken`): the token is in the job's comment. The queue
@@ -22,6 +25,7 @@ import { randomBytes } from 'node:crypto'
 import type { Client } from 'ssh2'
 
 import { hpcExec, type HpcExecResult, shellQuote } from './hpc-exec'
+import { hpcJobArray } from './hpc-job-types'
 
 /** The field separator of the lines the cluster prints. */
 const SEP = '\u001f'
@@ -29,7 +33,7 @@ const SEP = '\u001f'
 /** The longest field kept. */
 const MAX_FIELD = 512
 
-/** The most jobs of each list kept: the newest. */
+/** The most jobs of each list shown, and cancelled in one step: the newest. */
 export const HPC_QUEUE_MAX_JOBS = 200
 
 /** The most job ids one step takes. */
@@ -37,6 +41,25 @@ export const HPC_QUEUE_MAX_IDS = 500
 
 /** A Slurm job id, or one task of an array (`1234_5`). */
 export const HPC_JOB_ID = /^[1-9]\d{0,9}(?:_\d{1,7})?$/
+
+/** The same in the accounting, which has the tasks of an array that never started in one line (`1234_[6-300]`). */
+const ACCOUNTED_ID = /^[1-9]\d{0,9}(?:_(?:\d{1,7}|\[[\d,:%.-]+\]?))?$/
+
+/** How much of the queue and the accounting is read: some 40,000 jobs with their steps. */
+const READ_MAX_BYTES = 16 * 1024 * 1024
+
+/** How many tasks a line is: `1234_[6-9%2]` is four. Null: Slurm cut the list (`1234_[1,3,...]`). */
+export function hpcTaskCount(id: string): null | number {
+  const list = /_\[([^\]]*)\]?$/.exec(id)?.[1]
+
+  if (list === undefined) {
+    return 1
+  }
+
+  const tasks = hpcJobArray(list.replace(/%\d+$/, ''))
+
+  return tasks && typeof tasks === 'object' ? tasks.tasks : null
+}
 
 /** A job in the queue (`squeue`). */
 export interface HpcQueuedJob {
@@ -65,7 +88,7 @@ export interface HpcQueuedJob {
 /** A job in the accounting (`sacct`): one line per job, or per task of an array. */
 export interface HpcAccountedJob {
   jobId: string
-  /** `1234`, or `1234_5` for a task of an array. */
+  /** `1234`, or `1234_5` for a task of an array; `1234_[6-300]` for its tasks that never started. */
   id: string
   /** The first word: `CANCELLED by 123` is `CANCELLED`. */
   state: string
@@ -92,9 +115,9 @@ export interface HpcAccountedJob {
 export interface HpcJobsRead {
   /** The account that is signed in, as the cluster names it. */
   user: string
-  /** Null: `squeue` did not answer. */
+  /** Every line. Null: `squeue` did not answer. */
   queue: HpcQueuedJob[] | null
-  /** Null: `sacct` did not answer, or was not asked. */
+  /** Every line, the newest first. Null: `sacct` did not answer, its answer was cut, or it was not asked. */
   accounting: HpcAccountedJob[] | null
 }
 
@@ -131,14 +154,15 @@ export async function runScript(
   client: Client,
   script: string,
   args: readonly string[],
-  timeoutMs: number
+  timeoutMs: number,
+  maxBytes = 2 * 1024 * 1024
 ): Promise<HpcExecResult | null> {
   const encoded = Buffer.from(script, 'utf8').toString('base64')
   const words = args.map(arg => (arg === '' ? "''" : arg))
 
   try {
     return await hpcExec(client, [`bash -lc 'eval "$(echo ${encoded} | base64 -d)"' athena`, ...words].join(' '), {
-      maxBytes: 2 * 1024 * 1024,
+      maxBytes,
       timeoutMs
     })
   } catch {
@@ -224,7 +248,8 @@ function accountingLines(lines: readonly string[], user: string, detail: boolean
       end
     ] = parts
 
-    const dot = id.indexOf('.')
+    // The tasks that never started have no steps; their list may have dots, where Slurm cut it.
+    const dot = id.includes('[') ? -1 : id.indexOf('.')
 
     if (dot > 0) {
       // A step (`1234.batch`): its user is empty; what it used is the job's.
@@ -233,7 +258,7 @@ function accountingLines(lines: readonly string[], user: string, detail: boolean
       continue
     }
 
-    if (owner !== user || !HPC_JOB_ID.test(id)) {
+    if (owner !== user || !ACCOUNTED_ID.test(id)) {
       continue
     }
 
@@ -264,7 +289,7 @@ function accountingLines(lines: readonly string[], user: string, detail: boolean
     }
   }
 
-  return [...jobs.values()].reverse().slice(0, HPC_QUEUE_MAX_JOBS)
+  return [...jobs.values()].reverse()
 }
 
 /**
@@ -287,14 +312,15 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
     `me=$(id -un) || exit 0`,
     `echo "${mark}:me:$me"`,
     `if q=$(squeue -h -u "$me" -o ${shellQuote(detail ? QUEUE_FORMAT_DETAIL : QUEUE_FORMAT)} 2>/dev/null); then`,
-    `  echo ${mark}:queue:up; [ -z "$q" ] || printf '%s\\n' "$q" | sed 's/^/${mark}:q:/'`,
+    `  echo ${mark}:queue:up; [ -z "$q" ] || printf '%s\\n' "$q" | sed 's/^/${mark}:q:/'; echo ${mark}:queue:end`,
     `else echo ${mark}:queue:down; fi`,
     ...(accounting
       ? [
           `w=$1; shift`,
           `if [ -n "$w" ]; then set -- -S "$w"; else j=$(printf '%s,' "$@"); set -- -j "\${j%,}"; fi`,
-          `if a=$(sacct -n -P --delimiter="$S" -u "$me" "$@" -o ${detail ? ACCOUNTING_FIELDS_DETAIL : ACCOUNTING_FIELDS} 2>/dev/null); then`,
-          `  echo ${mark}:acct:up; [ -z "$a" ] || printf '%s\\n' "$a" | sed 's/^/${mark}:a:/'`,
+          // The list of an array's tasks is not cut.
+          `if a=$(SLURM_BITSTR_LEN=0 sacct -n -P --delimiter="$S" -u "$me" "$@" -o ${detail ? ACCOUNTING_FIELDS_DETAIL : ACCOUNTING_FIELDS} 2>/dev/null); then`,
+          `  echo ${mark}:acct:up; [ -z "$a" ] || printf '%s\\n' "$a" | sed 's/^/${mark}:a:/'; echo ${mark}:acct:end`,
           `else echo ${mark}:acct:down; fi`
         ]
       : [])
@@ -309,7 +335,7 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
     )
   }
 
-  const result = await runScript(client, script, args, ask.timeoutMs)
+  const result = await runScript(client, script, args, ask.timeoutMs, READ_MAX_BYTES)
 
   if (!result) {
     return 'unreachable'
@@ -318,7 +344,8 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
   const lines = marked(result, mark)
   const user = lines.find(line => line.startsWith('me:'))?.slice(3) ?? ''
 
-  if (user === '' || result.timedOut) {
+  // Part of the queue is worse than none: a job that is not in it would be over.
+  if (user === '' || result.timedOut || (lines.includes('queue:up') && !lines.includes('queue:end'))) {
     return 'failed'
   }
 
@@ -327,11 +354,10 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
         .filter(line => line.startsWith('q:'))
         .map(line => queueLine(line.slice(2), user, detail))
         .filter((job): job is HpcQueuedJob => job !== null)
-        .slice(0, HPC_QUEUE_MAX_JOBS)
     : null
 
   const accounted =
-    accounting && lines.includes('acct:up')
+    accounting && lines.includes('acct:end')
       ? accountingLines(
           lines.filter(line => line.startsWith('a:')).map(line => line.slice(2)),
           user,

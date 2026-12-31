@@ -24,7 +24,7 @@ import type { Client } from 'ssh2'
 
 import type { HpcJobNoticeDeliver } from './hpc-job-notice'
 import { type HpcJobEnd, type HpcKeptJob, readHpcKeptJobs, updateHpcKeptJobs } from './hpc-jobs'
-import { type HpcAccountedJob, type HpcJobsRead, readHpcJobs } from './hpc-queue'
+import { type HpcAccountedJob, type HpcJobsRead, hpcTaskCount, readHpcJobs } from './hpc-queue'
 
 export const HPC_WATCH_PACE_MS = 120_000
 
@@ -87,7 +87,8 @@ export function hpcEndState(lines: readonly HpcAccountedJob[]): { exitCode: stri
   const counts = new Map<string, number>()
 
   for (const line of lines) {
-    counts.set(line.state, (counts.get(line.state) ?? 0) + 1)
+    // Of a list that Slurm cut, one task at least.
+    counts.set(line.state, (counts.get(line.state) ?? 0) + (hpcTaskCount(line.id) ?? 1))
   }
 
   const states = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -182,7 +183,9 @@ export class HpcJobWatch {
 
   /**
    * What a read of the queue says of the kept jobs: those no longer in it have ended. `strict`: the accounting was
-   * asked about every running kept job, so one it does not know is counted as a miss. Answers the jobs that ended.
+   * asked about every running kept job, so one it does not know is counted as a miss. Otherwise it was asked about some
+   * days, and may lack tasks of an array that ended before them: an array waits for the watch's own read. Answers the
+   * jobs that ended.
    */
   settle(read: HpcJobsRead, strict: boolean): HpcKeptJob[] {
     if (read.queue === null || read.accounting === null) {
@@ -203,7 +206,7 @@ export class HpcJobWatch {
 
         const lines = read.accounting!.filter(line => line.jobId === job.id)
 
-        if (lines.some(line => NOT_ENDED.has(line.state))) {
+        if (lines.some(line => NOT_ENDED.has(line.state)) || (!strict && lines.some(line => line.id !== line.jobId))) {
           return job
         }
 
