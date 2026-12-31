@@ -15,7 +15,7 @@ import { hpcFixtureJob } from '../managed/hpc-view-fixture'
 
 import { projectPagePath } from './address'
 import { COMPUTE_TAB } from './compute'
-import { ACTION_WORDS, ANSWER_WORDS, COMPUTE_TEXT, LEVEL_WORDS, levelSentence } from './compute-words'
+import { ACTION_WORDS, answerWords, COMPUTE_TEXT, LEVEL_WORDS, levelSentence } from './compute-words'
 import { type Location } from './locations'
 import { GIT, homeFolder, onHpc, setUpElsewhere } from './locations-fixture'
 import { PROJECT_LEVEL_LINK, ProjectHeader } from './project-header'
@@ -99,10 +99,13 @@ describe('what Athena may do here', () => {
     expect(chosen()).toEqual([LEVEL_WORDS[level]])
     expect(rules()).toEqual(
       Object.fromEntries(
-        PROJECT_RULES.map(({ action }) => [action, [ACTION_WORDS[action], ANSWER_WORDS[projectAnswer(level, action)]]])
+        PROJECT_RULES.map(({ action }) => [action, [ACTION_WORDS[action], answerWords(action, projectAnswer(level, action))]])
       )
     )
-    expect(screen.getByText(COMPUTE_TEXT.hospital)).toBeTruthy()
+    // No level holds hospital data back, so the row only says the rule, and the line below says who keeps it.
+    expect(rules().outside?.[1]).toBe('Not allowed')
+    expect(screen.getByText(COMPUTE_TEXT.hospital).textContent).toMatch(/your administrator allows.*not by this setting/)
+    expect(screen.getByText(COMPUTE_TEXT.kept)).toBeTruthy()
     expect(screen.getByText(COMPUTE_TEXT.stop)).toBeTruthy()
     // "Never" does not take the user's own Submit away, and only that level needs to say so.
     expect(screen.queryByText(COMPUTE_TEXT.submitYourself) !== null).toBe(level === 'suggests')

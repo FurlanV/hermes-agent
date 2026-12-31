@@ -1,7 +1,7 @@
 /**
  * "What Athena may do here" on the Compute tab (F39 slice 05): the project's level, and what it means for each thing
- * Athena does. The rules are main's own table (electron/athena/project-rule-types.ts), and main holds to it: this only
- * shows it. A level that cannot be chosen says why.
+ * Athena does. The rules are main's own table (electron/athena/project-rule-types.ts): this only shows it, and says
+ * which of them main holds, which are a check, and which one no level holds. A level that cannot be chosen says why.
  */
 
 import { useId, useState } from 'react'
@@ -20,7 +20,7 @@ import {
 import { dayWords } from '../folders/overview-text'
 import { Heading } from '../folders/project-parts'
 
-import { ACTION_WORDS, ANSWER_WORDS, COMPUTE_TEXT, LEVEL_WORDS } from './compute-words'
+import { ACTION_WORDS, answerWords, COMPUTE_TEXT, LEVEL_WORDS } from './compute-words'
 import { chooseLevel, useProjectLevel } from './level'
 
 const ANSWER_LOOKS: Readonly<Record<ProjectAnswer, string>> = {
@@ -92,7 +92,7 @@ function Rules({ level }: { level: ProjectLevel }) {
           key={action}
         >
           <dt className="min-w-0 text-foreground">{ACTION_WORDS[action]}</dt>
-          <dd className={cn('m-0 shrink-0', ANSWER_LOOKS[answers[level]])}>{ANSWER_WORDS[answers[level]]}</dd>
+          <dd className={cn('m-0 shrink-0', ANSWER_LOOKS[answers[level]])}>{answerWords(action, answers[level])}</dd>
         </div>
       ))}
     </dl>
@@ -132,6 +132,7 @@ export function Autonomy({ projectId }: { projectId: string }) {
           <Rules level={view.level} />
           <div className="mt-3 grid gap-1.5 text-label text-pretty text-(--ui-text-tertiary)">
             <p>{COMPUTE_TEXT.hospital}</p>
+            <p>{COMPUTE_TEXT.kept}</p>
             {view.level === 'suggests' ? <p>{COMPUTE_TEXT.submitYourself}</p> : null}
             <p>{COMPUTE_TEXT.stop}</p>
           </div>

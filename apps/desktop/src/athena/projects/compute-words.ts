@@ -22,17 +22,19 @@ export const COMPUTE_TEXT = {
   columns: ['Ticket', 'Runs on', 'State', 'Worst case', 'Next'],
   connectMore: 'Connect more',
   data: 'Data this project uses',
-  dataFailed: (why: string) => `The folders could not be read: ${why}`,
-  dataNone: 'No folders connected yet',
+  dataFailed: (why: string) => `What is connected here could not be read: ${why}`,
+  dataNone: 'Nothing connected yet',
   dataNoneHint: 'A folder or a repository you connect here is told to each chat of this project.',
-  hospital: 'The last rule is set by the hospital and can’t be changed here.',
+  hospital:
+    'The last rule is set by the hospital and can’t be changed here. It is kept by the models your administrator allows and by the hospital’s network, not by this setting.',
   jobs: 'Jobs',
   jobsFailed: (why: string) => `The jobs could not be read: ${why}`,
   jobsNone: 'No jobs yet',
   jobsNoneHint: 'A job that a chat or a ticket of this project starts shows here, with what comes next.',
+  kept: 'The rules for jobs are held by the app itself. The questions before a job script or a write to Expedition come from a check, which can miss one.',
   levelBack: (job: string, day: string) =>
     `Athena asks before each job here since ${day}: job ${job} was not started from here, and not by you.`,
-  levelFailed: 'Athena could not read how far it may go here. Until it can, it asks before each job.',
+  levelFailed: 'Athena could not show how far it may go here. The rules still hold.',
   levels: 'How far Athena may go',
   may: 'What Athena may do here',
   more: (count: number) => `Show ${count} more`,
@@ -41,7 +43,7 @@ export const COMPUTE_TEXT = {
   notSaved: 'That could not be saved, so nothing changed. Try again.',
   notYet: 'not yet',
   notYetHint: 'This version of Athena does not start jobs without asking.',
-  stop: 'Athena cannot stop everything: a script on the HPC that sets Slurm’s settings back, or a command on this computer that hides where it goes, can still start a job.',
+  stop: 'Athena cannot stop everything. A script on the HPC, or a hidden command on this computer, can still start a job. With approvals off, Athena does not ask before it writes a job script or writes to Expedition. Check your jobs on the HPC page.',
   submitYourself: '“Never” is about Athena. You can start a job yourself, with Submit on its ticket.',
   tryAgain: 'Try again'
 } as const
@@ -66,11 +68,15 @@ export const ACTION_WORDS: Readonly<Record<ProjectAction, string>> = {
   small_job: 'Start jobs up to 2 hours, no GPU'
 }
 
-export const ANSWER_WORDS: Readonly<Record<ProjectAnswer, string>> = {
+const ANSWER_WORDS: Readonly<Record<ProjectAnswer, string>> = {
   asks: 'Asks you',
   never: 'Never',
   own: 'On its own'
 }
+
+/** The answer beside a rule. No level holds hospital data back, so that row says the rule and promises nothing. */
+export const answerWords = (action: ProjectAction, answer: ProjectAnswer): string =>
+  action === 'outside' ? 'Not allowed' : ANSWER_WORDS[answer]
 
 // ── the line beside "Jobs" ────────────────────────────────────────────────────
 
