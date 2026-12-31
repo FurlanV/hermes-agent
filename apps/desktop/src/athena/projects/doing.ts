@@ -14,6 +14,7 @@ import { named, unblockedWords } from './backlog-words'
 import { DAY_TEXT, queuedWords, runningWords, UNDO_TEXT } from './day-words'
 import { FOREIGN_TEXT } from './foreign-words'
 import { jobClock } from './job-clock'
+import { nowWords } from './plan-words'
 import { unsettledWords } from './words'
 import { activeRun, isBeingCancelled, isUnsettledRun, type WorkItem } from './work-types'
 
@@ -21,6 +22,8 @@ export interface Doing {
   id: string
   /** A job of a chat, which opens at its card. Anything else is a ticket. */
   job?: ProjectJob
+  /** It came free: the user can have it planned (slice 09). */
+  plan?: WorkItem
   runs: boolean
   ticket?: string
   title: string
@@ -94,17 +97,18 @@ const beingCancelled = ({ items }: DoingContext): Doing[] =>
   items.filter(isBeingCancelled).map(item => ofTicket(item, item.foreign_job?.state === 'running', FOREIGN_TEXT.cancelling))
 
 const planning = ({ items }: DoingContext): Doing[] =>
-  items.filter(({ status }) => status === 'planning').map(item => ofTicket(item, true, DAY_TEXT.planning))
+  items.filter(({ status }) => status === 'planning').map(item => ofTicket(item, item.plan?.now?.step !== 'waiting', item.plan?.now ? nowWords(item.plan.now) : DAY_TEXT.planning))
 
 const goAhead = ({ items }: DoingContext): Doing[] =>
   items
     .filter(item => item.status === 'needs_you' && item.ask?.kind === 'fix' && !activeRun(item))
     .map(item => ofTicket(item, false, DAY_TEXT.goAhead))
 
+/** What came free. One that is being planned is told there, and a plan to review is the user's. */
 const unblocked = ({ items, since }: DoingContext): Doing[] =>
   items.flatMap(item =>
-    item.group === 'ready' && item.unblocked && since !== null && item.unblocked.at >= since
-      ? [ofTicket(item, false, `${unblockedWords(item.unblocked.why)}.`)]
+    (item.status === 'backlog' || item.status === 'ready') && item.group === 'ready' && item.unblocked && since !== null && item.unblocked.at >= since
+      ? [{ ...ofTicket(item, false, `${unblockedWords(item.unblocked.why)}.`), plan: item }]
       : []
   )
 

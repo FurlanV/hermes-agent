@@ -131,11 +131,11 @@ function Questions({ questions }: { questions: OpenQuestions }) {
     )
   }
 
-  const openTicket = (ticket: string) => {
+  const openTicket = (ticket: string, plan?: boolean) => {
     const item = items.find(({ id }) => id === ticket)
 
     if (item) {
-      navigate(inboxTicketPath(item.project_id, ticket))
+      navigate(inboxTicketPath(item.project_id, ticket, plan))
     }
   }
 

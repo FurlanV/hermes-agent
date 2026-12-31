@@ -19,7 +19,8 @@ hook, refuses any attempt that is not on the chosen model, and any for a chat th
 that moment). No answer means no change; the chat is read later.
 
 :func:`request` is that one request, for another purpose too: the tasks of :data:`PROJECT_TASKS` read a chat under the
-same rules (F39 slice 08, ``hermes_cli/athena_chat_reading.py``).
+same rules (F39 slice 08, ``hermes_cli/athena_chat_reading.py``). :func:`answer` is the request below both, for one that
+is no reading of a chat: a plan of a ticket (F39 slice 09, ``hermes_cli/athena_planning.py``).
 """
 
 from __future__ import annotations
@@ -228,6 +229,11 @@ def is_checked(task: Any) -> bool:
     return task == TASK or str(task or "").startswith(PROJECT_TASKS)
 
 
+_WHAT = {TASK: "keeps a project's overview", f"{PROJECT_TASKS}_plan": "plans a ticket",
+         f"{PROJECT_TASKS}_start": "drafts a project's first overview"}
+"""What a task does, for the words of a refusal; any other of :data:`PROJECT_TASKS` looks for tasks."""
+
+
 def only_chosen_model(**kwargs: Any) -> Optional[dict[str, str]]:
     """``pre_auxiliary_call``: refuse an attempt of these tasks on any model but the chosen one, and any for a chat it
     may not read. Every other task is left alone."""
@@ -237,7 +243,7 @@ def only_chosen_model(**kwargs: Any) -> Optional[dict[str, str]]:
     if (route is not None and route.task == kwargs.get("aux_task") and str(kwargs.get("model") or "") == route.model
             and _same_address(kwargs.get("base_url"), route.base_url) and route.may_read()):
         return None
-    what = "keeps a project's overview" if kwargs.get("aux_task") == TASK else "looks for tasks in a chat"
+    what = _WHAT.get(str(kwargs.get("aux_task")), "looks for tasks in a chat")
     return {"action": "block", "message": f"Athena {what} only with the model chosen for it."}
 
 
@@ -274,20 +280,20 @@ def _checked() -> bool:
     return pre_auxiliary_call in get_plugin_manager()._hooks.get("pre_auxiliary_call", ())
 
 
-def request(route: Route, prompt: str, response_format: dict[str, Any], text: str, name: str) -> list[Any]:
-    """The list ``name`` of what the route's model answers, or :class:`NotRead`."""
+def answer(route: Route, messages: list[dict[str, str]], response_format: dict[str, Any], **limits: Any) -> Any:
+    """The response of the route's model, or :class:`NotRead`. ``limits``: ``timeout``, ``max_tokens`` and what else
+    :func:`agent.auxiliary_client.call_llm` takes. No other model is ever asked."""
     from agent.auxiliary_client import call_llm
     from agent.auxiliary_hooks import AuxiliaryCallBlocked
     if not _checked():
         raise NotRead("the check of the model is not in place")
     token = _CHOSEN.set(route)
     try:
-        response = call_llm(
-            task=route.task, provider=route.provider, model=route.model, timeout=TIMEOUT_SECONDS, max_tokens=MAX_TOKENS,
+        return call_llm(
+            task=route.task, provider=route.provider, model=route.model,
             # Hermes's last resort is the chat's main model: here that is the chosen one, so there is none.
             main_runtime={"provider": route.provider, "model": route.model, "base_url": route.base_url},
-            messages=[{"role": "system", "content": prompt}, {"role": "user", "content": text}],
-            extra_body={"response_format": response_format}, reasoning_config={"enabled": True, "effort": "low"})
+            messages=messages, extra_body={"response_format": response_format}, **limits)
     except AuxiliaryCallBlocked as exc:
         raise NotRead(str(exc)) from exc
     except Exception as exc:
@@ -296,6 +302,13 @@ def request(route: Route, prompt: str, response_format: dict[str, Any], text: st
         raise NotRead(f"{type(exc).__name__}") from exc
     finally:
         _CHOSEN.reset(token)
+
+
+def request(route: Route, prompt: str, response_format: dict[str, Any], text: str, name: str) -> list[Any]:
+    """The list ``name`` of what the route's model answers, or :class:`NotRead`."""
+    response = answer(route, [{"role": "system", "content": prompt}, {"role": "user", "content": text}],
+                      response_format, timeout=TIMEOUT_SECONDS, max_tokens=MAX_TOKENS,
+                      reasoning_config={"enabled": True, "effort": "low"})
     return _answered(response, name)
 
 

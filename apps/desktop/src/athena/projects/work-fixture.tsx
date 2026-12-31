@@ -45,7 +45,7 @@ import { $lastPage } from './address'
 import { $dayTime } from './day-head'
 import { $projectLevels } from './level'
 import { forgetStarts } from './start-store'
-import { $projectBoards, $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
+import { $planningModel, $projectBoards, $projectDays, $projectRuns, $projectWork, $workMissing } from './store'
 import { $inboxOpened, $openQuestions, $summaryError, $workSummary, type WorkSummary } from './summary'
 import { forgetVisits } from './visit'
 import type { DayRow, ForeignJob, WorkDecision, WorkItem, WorkRun, WorkUndo } from './work-types'
@@ -109,6 +109,7 @@ export const ticket = (over: Partial<WorkItem>): WorkItem => ({
   minutes: null,
   origin: 'job',
   overlaps: null,
+  plan: null,
   project_id: PROJECT,
   proposal: null,
   quotes: [],
@@ -391,7 +392,10 @@ export const question = (over: Partial<WorkItem> = {}): WorkItem =>
   })
 
 const TIMES = [30, 120, 480]
-const MINUTES: Readonly<Record<string, number>> = { check: 10, decide: 5, fix: 2, foreign_job: 1, move: 1, start: 5, task: 45 }
+const MINUTES: Readonly<Record<string, number>> = { check: 10, decide: 5, fix: 2, foreign_job: 1, move: 1, review: 15, start: 5, task: 45 }
+
+const waits = ({ ask, status }: Pick<WorkItem, 'ask' | 'status'>): boolean =>
+  status === 'needs_you' || status === 'plan_review' || ask?.kind === 'move'
 
 /** The plugin's list, in the order of the tickets. Its rules are tested in the plugin (order.py). */
 function rowsOf(items: readonly WorkItem[], opened: number): DayRow[] {
@@ -399,10 +403,9 @@ function rowsOf(items: readonly WorkItem[], opened: number): DayRow[] {
 
   return items.flatMap(({ ask, doer, id, kind: sort, minutes, status, unblocks, undo }) => {
     const answered = Boolean(undo && undo.at >= opened)
-    const kind = ask?.kind ?? (doer === 'user' ? 'task' : 'decide')
-    const waits = status === 'needs_you' || kind === 'move'
+    const kind = status === 'plan_review' ? 'review' : (ask?.kind ?? (doer === 'user' ? 'task' : 'decide'))
 
-    if (sort === 'suggestion' || (!waits && !answered && doer !== 'user')) {
+    if (sort === 'suggestion' || (!waits({ ask, status }) && !answered && doer !== 'user')) {
       return []
     }
 
@@ -445,9 +448,7 @@ export const undoOf = (over: Partial<WorkUndo>): WorkUndo => ({
 const summaryOf = (items: readonly WorkItem[]): WorkSummary[] =>
   [...new Set(items.map(({ project_id }) => project_id))].map(project => ({
     active_at: null,
-    needs_you: items.filter(
-      ({ ask, project_id, status }) => project_id === project && (status === 'needs_you' || ask?.kind === 'move')
-    ).length,
+    needs_you: items.filter(item => item.project_id === project && waits(item)).length,
     project_id: project,
     queued: {},
     running: {}
@@ -711,7 +712,6 @@ export function fakeAthena(
 
         case 'plugin.athena_projects.location.list':
           return { locations: [], project_id: params?.project_id }
-
         case 'plugin.athena_projects.item.talk': {
           fake.items = fake.items.map(item =>
             item.id === params?.item_id
@@ -799,6 +799,7 @@ export function setUpProject(): () => void {
     $projectLevels.set({})
     $projectRuns.set(new Map())
     $projectBoards.set({})
+    $planningModel.set(false)
     $projectDays.set({})
     $dayTime.set(0)
     forgetStarts()

@@ -10,6 +10,7 @@ import { useLocation, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 import { DisclosureCaret } from '@/components/ui/disclosure-caret'
+import { cn } from '@/lib/utils'
 
 import { EmptyPart } from '../folders/project-parts'
 import { JobStateMark } from '../managed/job-state-mark'
@@ -20,8 +21,10 @@ import { Added, AddToBoard, AskToRank, ProposedOrder } from './backlog-board'
 import { BacklogReview, NotRead } from './backlog-review'
 import { type BacklogImported, useBacklogFolder } from './backlog-store'
 import { BACKLOG_GROUPS, BACKLOG_TEXT, GROUP_NAMES, GROUP_NOTES, groupLine } from './backlog-words'
-import { $projectBoardOn, $suggestionsOn } from './gate'
+import { $planningOn, $projectBoardOn, $suggestionsOn } from './gate'
 import type { LeftTicket } from './needs-you'
+import { PlanActions } from './plan-part'
+import { PLAN_TEXT, planLine } from './plan-words'
 import { useProjectWork } from './store'
 import { WithSuggestions } from './suggestions'
 import type { ProjectTabProps } from './tabs'
@@ -32,18 +35,58 @@ function TicketRow({
   action,
   item,
   news,
-  onOpen
+  onOpen,
+  onSlices,
+  slices
 }: {
   action?: ReactNode
   item: WorkItem
   news: boolean
   onOpen: () => void
+  onSlices: () => void
+  /** The slices of its plan are shown. */
+  slices: boolean
 }) {
+  const id = useId()
+  const row = useRef<HTMLLIElement>(null)
+  /** Its id, once the user pressed something in this row. */
+  const clicked = useRef(new Set<string>())
+  const planning = useStore($planningOn)
   const line = groupLine(item)
+  const plan = planLine(item)
   const state = item.group === 'in_work' ? ticketState(item) : null
+  const parts = item.plan?.slices ?? []
+
+  // "Plan this" and Stop take each other's place: the focus stays with the ticket.
+  useEffect(() => {
+    if (clicked.current.size > 0 && document.activeElement === document.body) {
+      row.current?.querySelector<HTMLElement>('[data-ticket]')?.focus()
+    }
+
+    clicked.current.clear()
+  }, [item.rev])
 
   return (
-    <li className="flex items-center gap-2 border-b border-(--ui-stroke-tertiary)">
+    <li
+      className={cn(
+        'flex items-center gap-2 border-b border-(--ui-stroke-tertiary)',
+        (planning || item.plan) && 'flex-wrap gap-y-0 *:data-[ticket]:basis-40'
+      )}
+      onClickCapture={() => clicked.current.add(item.id)}
+      ref={row}
+    >
+      {parts.length > 0 ? (
+        <button
+          aria-controls={slices ? id : undefined}
+          aria-expanded={slices}
+          aria-label={PLAN_TEXT.slicesOf(item.title)}
+          className="-mx-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-(--ui-text-tertiary) outline-none hover:bg-(--ui-row-hover-background) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          onClick={onSlices}
+          type="button"
+        >
+          <DisclosureCaret open={slices} />
+        </button>
+      ) : null}
       <button
         className="-mx-2 grid min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-4 rounded-md px-2 py-2.5 text-left text-body outline-none hover:bg-(--ui-row-hover-background) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         data-testid="athena-backlog-ticket"
@@ -53,15 +96,30 @@ function TicketRow({
       >
         <span className="font-medium break-words text-foreground">{item.title}</span>
         {item.ref ? <span className="text-label text-(--ui-text-tertiary)">{item.ref}</span> : null}
-        {line || state || news ? (
+        {line || plan || state || news ? (
           <span className="col-span-full mt-0.5 grid gap-0.5 text-label break-words text-(--ui-text-secondary)">
             {line ? <span>{line}</span> : null}
+            {plan ? <span data-testid="athena-backlog-plan">{plan}</span> : null}
             {state ? <JobStateMark look={state.look} text={state.text} /> : null}
             {news ? <span className="text-(--status-warning)">{BACKLOG_TEXT.fileNews}</span> : null}
           </span>
         ) : null}
       </button>
-      {action}
+      <div className="my-1.5 flex max-w-full flex-wrap items-center gap-2 empty:hidden">
+        <PlanActions item={item} />
+        {action}
+      </div>
+      {slices && parts.length > 0 ? (
+        <ol className="grid basis-full gap-1.5 pb-3 pl-6 text-label text-(--ui-text-secondary)" id={id}>
+          {parts.map(({ position, shows, title }) => (
+            <li className="break-words" key={position}>
+              {`${position}. `}
+              <span className="font-medium text-foreground">{title}</span>
+              {` · ${shows}`}
+            </li>
+          ))}
+        </ol>
+      ) : null}
     </li>
   )
 }
@@ -112,6 +170,9 @@ function Group({
   )
 }
 
+/** Its plan is written, or waits for the user: the ticket goes on the board once that is over. */
+const isPlanned = ({ status }: WorkItem): boolean => status === 'planning' || status === 'plan_review'
+
 function Groups({
   items,
   news,
@@ -129,6 +190,8 @@ function Groups({
   const board = useStore($projectBoardOn)
   const [added, setAdded] = useState<null | string>(null)
   const [failure, setFailure] = useState<null | string>(null)
+  /** The ticket whose slices are shown: one at a time. */
+  const [opened, setOpened] = useState<null | string>(null)
   const top = useRef<HTMLDivElement>(null)
   const rows = (group: WorkItem['group']) => items.filter(item => item.group === group)
 
@@ -137,7 +200,7 @@ function Groups({
       {group.map(item => (
         <TicketRow
           action={
-            board && (item.group === 'ready' || item.group === 'blocked') ? (
+            board && (item.group === 'ready' || item.group === 'blocked') && !isPlanned(item) ? (
               <AddToBoard
                 item={item}
                 onAdded={() => {
@@ -154,6 +217,8 @@ function Groups({
           key={item.id}
           news={news.has(item.id)}
           onOpen={() => onOpen(item.id)}
+          onSlices={() => setOpened(opened === item.id ? null : item.id)}
+          slices={opened === item.id}
         />
       ))}
     </ul>

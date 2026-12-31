@@ -15,6 +15,9 @@
  *
  * `$projectBoardOn` is row F39f (slice 14): the tab Board, and what other tabs have for it.
  *
+ * `$planningOn` is row F39c (slice 09): a ticket becomes a plan. It is on a ticket's page, so it needs `$projectWorkOn`
+ * alone. Off, a plan that exists can still be read.
+ *
  * `$projectInboxOn` is row F39g (slice 20): the Inbox of all projects, a page of its own with its row in the left panel.
  * It shows the rows of the Overview and leads to the tabs, so it needs them.
  */
@@ -28,6 +31,8 @@ import { $clientConfig } from '../managed/client-config'
 
 /** Tasks picked up from chats. It needs row F39. */
 const PICKED_UP_FEATURE = 'F39b'
+/** A ticket becomes a plan. It needs row F39. */
+const PLANNING_FEATURE = 'F39c'
 /** The board. It needs row F39. */
 const BOARD_FEATURE = 'F39f'
 /** The Inbox of all projects. It needs row F39. */
@@ -42,6 +47,11 @@ export const $projectWorkOn: ReadableAtom<boolean> = computed(
 )
 
 export const $projectTabsOn: ReadableAtom<boolean> = computed([$projectWorkOn, $athenaLook], (work, look) => work && look)
+
+export const $planningOn: ReadableAtom<boolean> = computed(
+  [$clientConfig, $projectWorkOn],
+  (snapshot, work) => work && rowIsOn(snapshot, PLANNING_FEATURE)
+)
 
 export const $suggestionsOn: ReadableAtom<boolean> = computed(
   [$clientConfig, $projectTabsOn],

@@ -67,6 +67,8 @@ export class WorkRefusal extends Error {
 export const $projectWork = atom<Readonly<Record<string, readonly WorkItem[]>>>({})
 export const $projectDays = atom<Readonly<Record<string, ProjectDay>>>({})
 export const $projectBoards = atom<Readonly<Record<string, ProjectBoard>>>({})
+/** Whether an administrator chose a model for plans (slice 09), as the plugin last said. */
+export const $planningModel = atom(false)
 export const $workMissing = atom(false)
 /** Main's runs by token: the folder and the script of a job. */
 export const $projectRuns = atom<ReadonlyMap<string, ProjectRunView>>(new Map())
@@ -123,6 +125,7 @@ export const readItem = (item: WorkItem): WorkItem => ({
   merged_into: item.merged_into ?? null,
   overlaps: item.overlaps ?? null,
   proposal: item.proposal ?? null,
+  plan: item.plan ? { ...item.plan, slices: list(item.plan.slices) } : null,
   quotes: list(item.quotes),
   reason: item.reason ?? null,
   ref: item.ref ?? null,
@@ -164,6 +167,7 @@ interface WorkAnswer {
   items?: WorkItem[]
   moves?: ProjectBoard['moves']
   news?: null | string[]
+  planning?: { model?: boolean }
   proposal?: ProjectBoard['proposal']
   you?: Pick<ProjectDay, 'rows' | 'times'>
 }
@@ -206,6 +210,7 @@ export function refreshWork(projectId: string): Promise<void> {
       keep(projectId, list(answer.items))
       keepDay(projectId, answer)
       keepBoard(projectId, answer)
+      $planningModel.set(answer.planning?.model === true)
     }
   })
 

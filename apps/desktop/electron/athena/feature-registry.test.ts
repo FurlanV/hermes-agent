@@ -42,6 +42,7 @@ const LATER_ROWS = [
   'F24',
   'F39',
   'F39b',
+  'F39c',
   'F39e',
   'F39f',
   'F39g',
@@ -141,6 +142,23 @@ describe('the feature registry', () => {
     expect(featureEntryFilter({})(keep)).toBe(false)
     expect(featureEntryFilter({ features: { F39: 'on' } })(keep)).toBe(false)
     expect(featureEntryFilter({ features: { F39: 'on', F39b: 'on' } })(keep)).toBe(true)
+  })
+
+  test('F39c, a ticket becomes a plan: off by default; a plan that exists can be read with it off', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39c')).toEqual({
+      area: 'Projects',
+      entries: ['rpc:plugin.athena_projects.plan.*'],
+      id: 'F39c',
+      mark: 'disable',
+      title: 'The Project section: a ticket becomes a plan'
+    })
+
+    const start = 'rpc:plugin.athena_projects.plan.start'
+
+    expect(rowsForEntry(start)).toEqual(['F39c'])
+    expect(featureEntryFilter({ features: { F39: 'on' } })(start)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on', F39c: 'on' } })(start)).toBe(true)
+    expect(featureEntryFilter({ features: { F39: 'on' } })('rpc:plugin.athena_projects.plans.get')).toBe(true)
   })
 
   test('F39e, the files of all places: off by default, with only the listing of them', () => {

@@ -2,6 +2,7 @@
  * A ticket's page (F39 slice 01), at `/folder?id=<project>&item=<ticket>`: its text (story.tsx), what happened to its
  * job, what it is connected to (connected.tsx), and beside it the next run or the question to decide (decide.tsx).
  * `&tab=<tab>` is the tab it was opened from, where the way back leads; `&from=inbox` leads back to the Inbox (slice 20).
+ * With `&plan=…` it is the page of the ticket's plan (plan.tsx, slice 09).
  *
  * The plugin decides what state a ticket is in and which fixes there are; main submits, cancels and reads the log. Only
  * what Slurm said is told as a fact.
@@ -30,17 +31,19 @@ import { $hpcConnection, type HpcConnection } from '../managed/hpc-connection'
 import { HPC_JOB_OUTPUT_FAILURES, HPC_JOBS, HpcJobOutputDialog, openHpcJobChat } from '../managed/hpc-jobs-section'
 import { JobStateMark } from '../managed/job-state-mark'
 
-import { FIRST_TAB, INBOX_PAGE_ROUTE, isFromInbox, pageParams } from './address'
+import { FIRST_TAB, INBOX_PAGE_ROUTE, isFromInbox, pageParams, PLAN_PARAM } from './address'
 import { type TicketText, useTicketText } from './backlog-store'
 import { ConnectedTo } from './connected'
 import { Decide } from './decide'
 import { FileNews } from './file-news'
 import { ForeignJobPart } from './foreign-job'
 import { FOREIGN_TEXT } from './foreign-words'
-import { $projectInboxOn } from './gate'
+import { $planningOn, $projectInboxOn } from './gate'
 import { useProjectLevel } from './level'
 import type { LeftTicket } from './needs-you'
 import { NextRunForm, RunRows, runValues, usableFixes } from './next-run'
+import { PlanPage } from './plan'
+import { hasPlanPart, PlanPart } from './plan-part'
 import { Refusal } from './refusal'
 import {
   $projectRuns,
@@ -549,6 +552,17 @@ function Ticket({ item: stored, items }: { item: WorkItem; items: readonly WorkI
   const [failure, setFailure] = useState<null | string>(null)
   const title = useRef<HTMLHeadingElement>(null)
 
+  const planned = hasPlanPart(item, useStore($planningOn))
+
+  const side =
+    item.ask?.kind === 'decide' ? (
+      <Decide ask={item.ask} item={item} key={item.ask.id} />
+    ) : item.foreign_job && item.runs.length === 0 ? (
+      <ForeignJobPart item={item} job={item.foreign_job} />
+    ) : (
+      <Side item={item} onSending={setSending} onSent={setSent} sending={sending} sent={sent} />
+    )
+
   useEffect(() => title.current?.focus(), [])
 
   // An answer takes its button away: the focus goes to the title, where the new state is. The page stays where it is.
@@ -579,13 +593,11 @@ function Ticket({ item: stored, items }: { item: WorkItem; items: readonly WorkI
       <FileNews item={item} text={text} />
       <div className="mt-6 grid items-start gap-x-12 gap-y-8 @min-[52rem]/ticket:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <Story item={item} items={items} text={text} />
-        {item.ask?.kind === 'decide' ? (
-          <Decide ask={item.ask} item={item} key={item.ask.id} />
-        ) : item.foreign_job && item.runs.length === 0 ? (
-          <ForeignJobPart item={item} job={item.foreign_job} />
-        ) : (
-          <Side item={item} onSending={setSending} onSent={setSent} sending={sending} sent={sent} />
-        )}
+        {/* The same element all the time: a Submit that is on its way stays when the part about the plan comes or goes. */}
+        <div className={planned ? 'grid min-w-0 gap-6' : 'contents'}>
+          {planned ? <PlanPart item={item} /> : null}
+          {side}
+        </div>
       </div>
     </>
   )
@@ -616,6 +628,8 @@ export function TicketPage({ itemId, name, projectId }: { itemId: string; name: 
   // The page knows the tab it was opened from; without one, the way back is the project.
   const tab = useProjectTab(params.get('tab'))
   const inbox = useStore($projectInboxOn) && isFromInbox(params)
+  const planning = useStore($planningOn)
+  const plan = params.get(PLAN_PARAM)
   const from = inbox ? INBOX_TEXT.title : tab.id === FIRST_TAB ? name : tab.label
 
   const back = () => {
@@ -645,7 +659,13 @@ export function TicketPage({ itemId, name, projectId }: { itemId: string; name: 
           <ChevronLeft aria-hidden />
           <span className="truncate">{from}</span>
         </Button>
-        {item ? <Ticket item={item} items={work.items ?? []} key={item.id} /> : <NoTicket work={work} />}
+        {!item ? (
+          <NoTicket work={work} />
+        ) : plan && (planning || item.plan?.version) ? (
+          <PlanPage item={item} key={`${item.id} ${plan}`} shows={plan} />
+        ) : (
+          <Ticket item={item} items={work.items ?? []} key={item.id} />
+        )}
       </div>
     </div>
   )

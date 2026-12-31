@@ -770,6 +770,13 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   row('F39b', 'disable', 'Projects', 'The Project section: tasks picked up from chats', [
     ...rpc('plugin.athena_projects.suggestion.*')
   ]),
+  // F39c: a ticket becomes a plan cut into slices, by Athena or by hand (src/athena/projects/plan.tsx). It needs F39.
+  // The row gates the calls that make or change a plan; reading one (`plans.get`) stays, so plans that exist can be
+  // read with it off. Off by default: text of a project's files goes to a model for it, once an administrator chose one
+  // (`projects.planning_models` in the client config).
+  row('F39c', 'disable', 'Projects', 'The Project section: a ticket becomes a plan', [
+    ...rpc('plugin.athena_projects.plan.*')
+  ]),
   // F39e: the Files tab lists what is in all the project's places, with where its code stands in git (src/athena/
   // projects/files.tsx). It needs F39, and F19 or F28 for a place there. The row gates main's listing of a folder on the
   // HPC and on Expedition (project-files.ts) and the plugin's calls for the list. Off, the tab is the old list.

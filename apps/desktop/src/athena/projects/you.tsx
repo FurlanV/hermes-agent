@@ -26,6 +26,7 @@ import { aboutWords, asSaid, DAY_TEXT, decidedWords, fixLabel, rerunWords, timeN
 import { FOREIGN_MINE, ForeignAnswers } from './foreign-job'
 import { FOREIGN_TEXT, foreignWords } from './foreign-words'
 import { usableFixes } from './next-run'
+import { PLAN_TEXT, planLine } from './plan-words'
 import { Refusal } from './refusal'
 import { answerAsk, submitRun } from './store'
 import { SUGGESTION_TEXT } from './suggestion-words'
@@ -57,7 +58,8 @@ interface RowProps {
   /** The row's ticket; undefined for a row that stands for something else (`item_id` null). */
   item: undefined | WorkItem
   onAnswering: (now: Answering) => void
-  onOpen: (ticket: string) => void
+  /** `plan`: at its plan. */
+  onOpen: (ticket: string, plan?: boolean) => void
   row: DayRow
 }
 
@@ -279,6 +281,15 @@ function CheckRow({ item, onOpen, row }: TicketRowProps) {
   )
 }
 
+/** A plan that waits for the user's answer (slice 09), which they give on its page. */
+function ReviewRow({ item, onOpen, row }: TicketRowProps) {
+  return (
+    <OpenRow row={row} title={item.title} words={[`${planLine(item) ?? PLAN_TEXT.toReview}.`, whyWords(row.why, item.unblocks)]}>
+      <OpenTicket item={item} label={PLAN_TEXT.review} onOpen={ticket => onOpen(ticket, true)} />
+    </OpenRow>
+  )
+}
+
 function TaskRow({ item, onOpen, row }: TicketRowProps) {
   return (
     <OpenRow row={row} title={item.title} words={[whyWords(row.why, item.unblocks)]}>
@@ -319,6 +330,7 @@ const ROWS: Readonly<Record<string, (props: RowProps) => ReactNode>> = {
   fix: ofTicket(FixRow),
   foreign_job: ofTicket(ForeignRow),
   move: ofTicket(props => <DecideRow {...props} about />),
+  review: ofTicket(ReviewRow),
   start: ofTicket(StartRow),
   suggestions: SuggestionsRow
 }
@@ -388,7 +400,7 @@ export function useDayRows(rows: readonly DayRow[], items: readonly WorkItem[]):
     const sent = answering[row.id] ?? AT_REST
 
     // The ticket can be ahead of the list: an undo moves it first.
-    const answered = sent.words !== null || (row.answered && item?.status !== 'needs_you')
+    const answered = sent.words !== null || (row.answered && item?.status !== 'needs_you' && item?.status !== 'plan_review')
 
     // A ticket that is gone has no row, nor has a kind this app does not know and that names no ticket.
     return item || (row.item_id === null && Object.hasOwn(ROWS, row.kind)) ? [{ answered, item, row, sent }] : []
@@ -417,7 +429,7 @@ interface DayRowsProps {
   /** What stands above a row, such as its project. */
   above?: (item: WorkItem) => ReactNode
   onAnswering: SetAnswering
-  onOpen: (ticket: string) => void
+  onOpen: RowProps['onOpen']
   rows: readonly ShownRow[]
 }
 
@@ -488,7 +500,7 @@ export function You({
 }: {
   day: ProjectDay
   items: readonly WorkItem[]
-  onOpen: (ticket: string) => void
+  onOpen: RowProps['onOpen']
   time: number
 }) {
   const [all, onAnswering] = useDayRows(day.rows, items)

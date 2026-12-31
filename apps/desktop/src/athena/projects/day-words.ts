@@ -163,8 +163,12 @@ export function rerunWords(item: WorkItem, fixes: readonly WorkFix[]): string {
 /** A button's label, inside a sentence. */
 export const asSaid = (label: string): string => `${label.charAt(0).toLowerCase()}${label.slice(1)}`
 
-/** What the user did with a suggestion (slice 08). */
-const SORTED: Readonly<Record<string, string>> = { kept: 'You kept what Athena suggested' }
+/** What the user did with a suggestion (slice 08) or a plan (slice 09). */
+const SORTED: Readonly<Record<string, string>> = {
+  kept: 'You kept what Athena suggested',
+  plan_approved: 'You approved the plan',
+  plan_rejected: 'You rejected the plan'
+}
 
 const MOVED: Readonly<Record<string, string>> = {
   backlog: 'Moved to Ready to start',

@@ -171,6 +171,20 @@ export interface ForeignJob {
   token: string
 }
 
+/** What a ticket's row says of its plan. The plan itself is read on its page (plan-store.ts). */
+export interface WorkPlan {
+  author: 'athena' | 'user' | null
+  /** Why the last try gave no plan; null once there is another. */
+  failed: null | { why: string; words: string }
+  /** The version that counts now; null when there is none. */
+  id: null | string
+  /** One is being written: it waits for its turn, or these files were read so far. */
+  now: null | { files: readonly string[]; step: 'reading' | 'waiting' }
+  slices: readonly { position: number; shows: string; status: string; title: string }[]
+  status: 'approved' | 'in_review' | 'rejected' | null
+  version: null | number
+}
+
 export interface WorkItem {
   /** The question that is open. */
   ask: null | WorkAsk
@@ -207,6 +221,8 @@ export interface WorkItem {
   origin: string
   /** The ticket a suggestion says the same as. */
   overlaps: null | WorkOther
+  /** Its plan (slice 09); null when nobody asked for one. */
+  plan: null | WorkPlan
   project_id: string
   /** The job Athena would start here and may not (slice 05), while the ticket asks about it. Its values are the fix's. */
   proposal: { folder: null | string; script: string; token: string } | null

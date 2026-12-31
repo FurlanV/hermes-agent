@@ -1,0 +1,207 @@
+/**
+ * F39 slice 09: the plan of a ticket, as the plugin `athena_projects` keeps it. The plugin asks the model, checks the
+ * plan, writes its file and decides every state; this file asks and caches nothing.
+ *
+ * - `usePlan(item, version)`: a version and the list of all, read again when the ticket changes and when the window gets
+ *   the focus, because the plugin then looks at the plan's files again.
+ * - The other functions change the plan. Each names the ticket the user saw (`rev`). One the plugin refuses is read
+ *   again and rejects with its words.
+ */
+
+import { useEffect, useState } from 'react'
+
+import { askPlugin, keepOne, refreshWork } from './store'
+import type { WorkItem } from './work-types'
+
+export const PLAN_RPC = {
+  approve: 'plugin.athena_projects.plan.approve',
+  check: 'plugin.athena_projects.plan.check',
+  get: 'plugin.athena_projects.plans.get',
+  reject: 'plugin.athena_projects.plan.reject',
+  revise: 'plugin.athena_projects.plan.revise',
+  save: 'plugin.athena_projects.plan.save',
+  start: 'plugin.athena_projects.plan.start',
+  stop: 'plugin.athena_projects.plan.stop',
+  worst: 'plugin.athena_projects.plan.worst'
+} as const
+
+export type SlicePlace = 'expedition' | 'hpc' | 'laptop'
+
+/** The most a slice may use, per node. What is not known is null. */
+export interface Worst {
+  cpus: null | number
+  gpus: null | number
+  memory_mb: null | number
+  minutes: null | number
+}
+
+export const NO_WORST: Worst = { cpus: null, gpus: null, memory_mb: null, minutes: null }
+
+/** Where a worst case comes from: an earlier run of the same script, the script's own lines, or the user. */
+export type WorstFrom =
+  | { elapsed: null | number; job_id: null | string; kind: 'run'; used_mb: null | number }
+  | { kind: 'none' }
+  | { kind: 'script'; path: string }
+  | { kind: 'user' }
+
+export interface PlanSlice {
+  data: string
+  id: string
+  place: SlicePlace
+  position: number
+  /** Its file in the project; null when it has to be written first. */
+  script: null | string
+  shows: string
+  status: string
+  test: string
+  title: string
+  worst: Worst
+  worst_from: WorstFrom
+}
+
+/** A file the plan rests on. */
+export interface PlanSource {
+  /** What the last look found different, in words. */
+  found: null | string
+  /** What it means for the plan. */
+  means: null | string
+  path: string
+  place: SlicePlace
+  state: 'changed' | 'gone' | 'same' | 'unknown'
+  /** The model got its text. */
+  was_read: boolean
+}
+
+export interface Plan {
+  asked: null | string
+  author: 'athena' | 'user'
+  /** Why it cannot be approved yet. */
+  blocks: readonly string[]
+  commit: null | string
+  file: null | string
+  /** Whether the file is still as Athena wrote it. */
+  file_state: 'changed' | 'gone' | 'ok'
+  goal: string
+  hash: null | string
+  id: string
+  places_not_read: readonly SlicePlace[]
+  /** What the checks found. */
+  problems: readonly { code: string; slice: null | number; words: string }[]
+  question: null | { default: string; options: readonly string[]; text: string }
+  settled: null | string
+  slices: readonly PlanSlice[]
+  sources: readonly PlanSource[]
+  status: 'approved' | 'in_review' | 'rejected' | 'stale' | 'superseded'
+  version: number
+}
+
+export interface PlanVersion {
+  asked: null | string
+  author: 'athena' | 'user'
+  id: string
+  settled: null | string
+  status: string
+  version: number
+}
+
+export interface PlanAnswer {
+  plan: null | Plan
+  versions: readonly PlanVersion[]
+}
+
+/** A slice as the user writes it. */
+export interface TypedSlice {
+  data: string
+  place: SlicePlace
+  script: null | string
+  shows: string
+  test: string
+  title: string
+  worst: null | Partial<Worst>
+}
+
+export interface TypedPlan {
+  goal: string
+  slices: readonly TypedSlice[]
+}
+
+export interface PlanLook {
+  /** Null until the first answer. */
+  answer: null | PlanAnswer
+  error: null | string
+  reload: () => void
+}
+
+/** `version`: null for the one that counts now. */
+export function usePlan({ id, rev }: WorkItem, version: null | number): PlanLook {
+  const [answer, setAnswer] = useState<null | PlanAnswer>(null)
+  const [error, setError] = useState<null | string>(null)
+  const [asked, setAsked] = useState(0)
+
+  useEffect(() => {
+    let there = true
+    let last = 0
+
+    const load = () => {
+      const mine = ++last
+
+      // A late answer of an older look says nothing about now.
+      const current = () => there && mine === last
+
+      askPlugin<PlanAnswer>(PLAN_RPC.get, { item_id: id, ...(version === null ? {} : { version }) }).then(
+        next => {
+          if (current()) {
+            setAnswer(next)
+            setError(null)
+          }
+        },
+        (failure: unknown) => current() && setError(failure instanceof Error ? failure.message : String(failure))
+      )
+    }
+
+    load()
+    window.addEventListener('focus', load)
+
+    return () => {
+      there = false
+      window.removeEventListener('focus', load)
+    }
+  }, [asked, id, rev, version])
+
+  return { answer, error, reload: () => setAsked(count => count + 1) }
+}
+
+async function changePlan(item: WorkItem, method: string, params: Record<string, unknown>): Promise<void> {
+  try {
+    keepOne((await askPlugin<{ item: WorkItem }>(method, { ...params, rev: item.rev })).item)
+  } catch (error) {
+    await refreshWork(item.project_id).catch(() => undefined)
+
+    throw error
+  }
+}
+
+export const startPlan = (item: WorkItem): Promise<void> => changePlan(item, PLAN_RPC.start, { item_id: item.id })
+
+/** An answer of the model that still comes is not used. */
+export const stopPlan = (item: WorkItem): Promise<void> => changePlan(item, PLAN_RPC.stop, { item_id: item.id })
+
+/** The next version: a change in words, or the other answer to its question. */
+export const revisePlan = (item: WorkItem, plan: Plan, change: { asked: string } | { settled: string }): Promise<void> =>
+  changePlan(item, PLAN_RPC.revise, { ...change, plan_id: plan.id })
+
+/** A version the user wrote, from nothing or from the version `from`. */
+export const savePlan = (item: WorkItem, plan: TypedPlan, from: null | Plan): Promise<void> =>
+  changePlan(item, PLAN_RPC.save, { item_id: item.id, plan, ...(from ? { based_on: from.id } : {}) })
+
+/** `all`: the other slices on its place that have no worst case get it too. */
+export const setWorst = (item: WorkItem, plan: Plan, position: number, worst: Partial<Worst>, all: boolean): Promise<void> =>
+  changePlan(item, PLAN_RPC.worst, { all, hash: plan.hash, plan_id: plan.id, position, worst })
+
+export const checkPlan = (item: WorkItem, plan: Plan): Promise<void> => changePlan(item, PLAN_RPC.check, { plan_id: plan.id })
+
+/** The version the user saw, by its hash. */
+export const approvePlan = (item: WorkItem, plan: Plan): Promise<void> =>
+  changePlan(item, PLAN_RPC.approve, { hash: plan.hash, plan_id: plan.id })
+
+export const rejectPlan = (item: WorkItem, plan: Plan): Promise<void> => changePlan(item, PLAN_RPC.reject, { plan_id: plan.id })

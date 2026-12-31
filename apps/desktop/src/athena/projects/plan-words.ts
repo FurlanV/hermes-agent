@@ -1,0 +1,252 @@
+/** F39 slice 09: what a plan says, on its page, on its ticket and in the Backlog tab. Pure. */
+
+import { timeWords } from '../managed/job-time'
+
+import type { Plan, PlanSlice, PlanVersion, SlicePlace, WorstFrom } from './plan-store'
+import { limitWords, memoryWords } from './words'
+import type { WorkItem, WorkPlan } from './work-types'
+
+export const PLACES: Readonly<Record<SlicePlace, string>> = {
+  expedition: 'Expedition',
+  hpc: 'HPC',
+  laptop: 'This computer'
+}
+
+const slices = (count: number): string => `${count} slice${count === 1 ? '' : 's'}`
+
+/** "a", "a and b", "a, b and c" */
+const listed = (names: readonly string[]): string =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '')
+
+export const PLAN_TEXT = {
+  alsoRead: 'Athena also read',
+  approve: 'Approve',
+  approved: 'Approved. Nothing has run yet.',
+  assumes: (option: string) => `Athena assumes “${option}”, unless you change it.`,
+  before: 'Before you can approve it',
+  change: 'Change the plan',
+  changed: 'This file changed',
+  changeLabel: 'Tell Athena what to add, drop or split',
+  changeYourself: 'Change it yourself',
+  check: 'Check again',
+  checked: 'Checked against your project',
+  checking: 'Checking…',
+  choose: 'Your answers',
+  chosen: (option: string) => `You chose “${option}”. This version follows it.`,
+  commit: (commit: string) => `Written against commit ${commit.slice(0, 7)}. `,
+  failed: (message: string) => `The plan could not be read: ${message}`,
+  fileChanged: (path: string) => `${path} was changed by hand. Athena follows the plan on this page.`,
+  fileGone: (path: string) => `${path} is not there any more. The plan is still here.`,
+  fileOk: (path: string) => `This version is also in ${path}.`,
+  found: 'What the checks found',
+  ifChange: 'If these files change before you start, Athena checks the plan again first.',
+  isOnlyRead: 'Athena read it.',
+  isRead: 'Athena read it. A slice uses it.',
+  isUsed: 'A slice uses it. Athena did not read it.',
+  gone: 'This file is not there any more',
+  goal: 'Goal',
+  /** What a button says aloud where there are many. */
+  labelOf: (label: string, title: string) => `${label}: ${title}`,
+  newest: 'Open the newest version',
+  noModel: 'No model is chosen for planning',
+  noModelHint: 'Your administrator chooses one. You can write the plan yourself.',
+  noNext: (why: string) => `There is no next version: ${why.charAt(0).toLowerCase()}${why.slice(1)}. This one is as it was.`,
+  noSources: 'It rests on no file of the project.',
+  none: 'There is no plan for this ticket yet.',
+  notRead: (places: readonly SlicePlace[]) =>
+    `Not read: ${listed(places.map(place => PLACES[place]))}. Athena reads only the files on this computer for a plan.`,
+  notStarted: 'Not started',
+  nothingRuns: 'Nothing runs before you approve the plan.',
+  open: 'Open plan',
+  openTicket: 'Open the ticket',
+  planThis: 'Plan this',
+  planThisOf: (title: string) => `Plan this: ${title}`,
+  ready: 'Plan and slices ready. Nothing has run yet.',
+  reject: 'Reject',
+  rejected: 'Rejected. The plan is kept, and you can change it.',
+  review: 'Review the plan',
+  revise: 'Revise',
+  settle: 'One thing to settle',
+  settled: 'Settled',
+  slices: 'Slices',
+  slicesNote: 'Each one runs from data to a result you can see',
+  slicesOf: (title: string) => `Slices of ${title}`,
+  stale: 'A file this plan rests on changed. Check it again before you start.',
+  stop: 'Stop',
+  stopOf: (title: string) => `Stop planning: ${title}`,
+  title: 'Plan',
+  toReview: 'Plan to review',
+  tryAgain: 'Try again',
+  unknown: 'Athena cannot look at it now',
+  version: (version: number) => `Version ${version}. Earlier versions are kept.`,
+  versions: 'Versions',
+  what: 'Athena reads files of this project on this computer and cuts the ticket into slices, each with a result you can check.',
+  writes: (version: number) => `This is version ${version}. Athena writes the next one.`,
+  writeYourself: 'Write it yourself'
+} as const
+
+export const COLUMNS = {
+  data: 'Data',
+  runs: 'Runs on, worst case',
+  shows: 'What you will see',
+  slice: 'Slice',
+  test: 'How you know it works'
+} as const
+
+export const WORST_TEXT = {
+  all: (place: SlicePlace) => `Use it for every slice on ${place === 'laptop' ? 'this computer' : PLACES[place]} that has none`,
+  change: 'Change',
+  changeOf: (slice: number) => `Change the worst case of slice ${slice}`,
+  cpus: 'CPUs',
+  gpus: 'GPUs',
+  gpusHint: '0 for none.',
+  hint: 'The most this slice may use. A job may never ask for more than this.',
+  memory: 'Memory',
+  memoryHint: 'Such as 16G or 500M.',
+  none: 'No worst case yet',
+  save: 'Save',
+  set: 'Set it',
+  setOf: (slice: number) => `Set the worst case of slice ${slice}`,
+  time: 'Time',
+  timeHint: 'In minutes, or such as 8:00:00 for 8 hours.',
+  title: (slice: number) => `Worst case of slice ${slice}`
+} as const
+
+export const WRITE_TEXT = {
+  add: 'Add a slice',
+  cancel: 'Cancel',
+  data: COLUMNS.data,
+  dataHint: 'What it works on, such as one site of data/visits.csv.',
+  goal: PLAN_TEXT.goal,
+  goalHint: 'What you will know or have at the end.',
+  hint: 'Cut the work into slices that each end with something to look at. The checks are the same as for Athena’s plans.',
+  most: (most: number) => `A plan has at most ${most} slices.`,
+  needed: 'Fill this in.',
+  place: 'Runs on',
+  remove: 'Remove',
+  removeOf: (slice: number) => `Remove slice ${slice}`,
+  save: (version: number) => `Save as version ${version}`,
+  saving: 'Saving…',
+  script: 'Script',
+  scriptHint: 'Its path in the project, such as scripts/plot.R. Leave it empty when it has to be written first.',
+  shows: COLUMNS.shows,
+  showsHint: 'Such as a figure, a table or a number.',
+  slice: (number: number) => `Slice ${number}`,
+  test: COLUMNS.test,
+  testHint: 'What you compare it with, such as a value you know.',
+  title: 'Name',
+  titleHint: 'A small piece from data to result, such as “One site, one year”.',
+  worst: 'Worst case',
+  worstHint: 'The most it may use. Leave it empty for a script that ran before or says it in its #SBATCH lines: Athena fills it in.'
+} as const
+
+/** What Athena is doing about a plan now. */
+export const nowWords = ({ files, step }: NonNullable<WorkPlan['now']>): string =>
+  step === 'waiting'
+    ? 'Planning. Waiting for its turn.'
+    : files.length > 0
+      ? `Planning. Athena is reading ${files.at(-1)}`
+      : 'Planning. Athena is looking at the names of the files.'
+
+/** The line under a ticket's title in the Backlog tab; null when its plan has nothing to say. */
+export function planLine({ plan }: WorkItem): null | string {
+  if (!plan) {
+    return null
+  }
+
+  if (plan.now) {
+    return nowWords(plan.now)
+  }
+
+  const last = plan.failed ? plan.failed.words : null
+
+  switch (plan.status) {
+    case 'approved':
+      return `Planned, ${slices(plan.slices.length)}`
+
+    case 'in_review':
+      return `Plan to review, ${slices(plan.slices.length)}`
+
+    case 'rejected':
+      return last ?? 'You rejected its plan'
+
+    default:
+      return last
+  }
+}
+
+/** The line under the title of the plan's page. `newest`: the number of the newest version. */
+export function statusWords(plan: Plan, newest: number, writing: boolean): string {
+  switch (true) {
+    case writing:
+      return PLAN_TEXT.writes(plan.version)
+
+    case plan.status === 'superseded':
+      return `This is version ${plan.version}. Version ${newest} is the newest.`
+
+    case plan.status === 'stale':
+      return PLAN_TEXT.stale
+
+    case plan.status === 'approved':
+      return PLAN_TEXT.approved
+
+    case plan.status === 'rejected':
+      return PLAN_TEXT.rejected
+
+    default:
+      return PLAN_TEXT.ready
+  }
+}
+
+const count = (number: number, one: string): string => `${number.toLocaleString('en-US')} ${one}${number === 1 ? '' : 's'}`
+
+/** "HPC, 2 hours, 4 CPUs, 16 GB, no GPU"; on this computer only the time. Null while something of it is not known. */
+export function worstWords({ place, worst: { cpus, gpus, memory_mb, minutes } }: Pick<PlanSlice, 'place' | 'worst'>): null | string {
+  const time = minutes === null ? null : minutes < 60 ? count(minutes, 'minute') : limitWords(minutes * 60)
+
+  if (time === null || place !== 'hpc') {
+    return time && `${PLACES[place]}, ${time}`
+  }
+
+  return cpus === null || memory_mb === null || gpus === null
+    ? null
+    : [PLACES.hpc, time, count(cpus, 'CPU'), memoryWords(memory_mb), gpus === 0 ? 'no GPU' : count(gpus, 'GPU')].join(', ')
+}
+
+/** Where the numbers of a worst case come from. */
+export function worstFromWords(from: WorstFrom): null | string {
+  switch (from.kind) {
+    case 'run': {
+      const used = [
+        from.elapsed === null ? '' : `took ${timeWords(from.elapsed)}`,
+        from.used_mb === null ? '' : `used ${memoryWords(from.used_mb)}`
+      ].filter(Boolean)
+
+      return `${from.job_id ? `Job ${from.job_id}` : 'An earlier run'} of this script asked for this${used.length > 0 ? `. It ${used.join(' and ')}.` : '.'}`
+    }
+
+    case 'script':
+      return `From the #SBATCH lines of ${from.path}.`
+
+    case 'user':
+      return 'You set this.'
+
+    default:
+      return null
+  }
+}
+
+const VERSION_STATES: Readonly<Record<string, string>> = {
+  approved: 'approved',
+  in_review: 'to review',
+  rejected: 'rejected',
+  superseded: 'earlier'
+}
+
+/** "Version 2, by you, to review" */
+export const versionWords = ({ author, status, version }: PlanVersion): string =>
+  [`Version ${version}`, `by ${author === 'user' ? 'you' : 'Athena'}`, VERSION_STATES[status]].filter(Boolean).join(', ')
+
+/** Why this version was made, in the user's words. */
+export const versionWhy = ({ asked, settled }: Pick<Plan, 'asked' | 'settled'>): null | string =>
+  asked ? `You asked for: ${asked}` : settled ? `You chose “${settled}”.` : null

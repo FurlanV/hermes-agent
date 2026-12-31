@@ -17,6 +17,7 @@ import { Instructions } from '../folders/project-layout'
 import { ProjectOverviewSection } from '../folders/project-overview'
 import { ProjectRunning } from '../folders/project-running'
 
+import { PLAN_NOW, PLAN_PARAM } from './address'
 import { $dayTime, DayHead } from './day-head'
 import { DAY_TEXT } from './day-words'
 import { Meanwhile } from './meanwhile'
@@ -66,7 +67,9 @@ function Day({
   const time = useStore($dayTime)
   const visit = useStore($visits)[projectId] ?? null
   const columns = useRef<HTMLDivElement>(null)
-  const open = (ticket: string) => setParams({ id: projectId, item: ticket })
+
+  const open = (ticket: string, plan?: boolean) =>
+    setParams({ id: projectId, item: ticket, ...(plan ? { [PLAN_PARAM]: PLAN_NOW } : {}) })
 
   useLeftTicket(columns)
 

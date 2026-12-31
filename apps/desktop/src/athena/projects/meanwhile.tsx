@@ -10,10 +10,11 @@ import { $hpcJobsView } from '../managed/hpc-jobs-view'
 
 import { DAY_TEXT } from './day-words'
 import { type Doing, doingNow } from './doing'
+import { PlanThis } from './plan-part'
 import type { WorkItem } from './work-types'
 
 function DoingRow({ doing, onOpen }: { doing: Doing; onOpen: (ticket: string) => void }) {
-  const { job, runs, ticket, title, words } = doing
+  const { job, plan, runs, ticket, title, words } = doing
 
   return (
     <li className="border-t border-(--ui-stroke-tertiary)" data-testid="athena-doing">
@@ -37,6 +38,11 @@ function DoingRow({ doing, onOpen }: { doing: Doing; onOpen: (ticket: string) =>
           <span className="text-label break-words text-(--ui-text-secondary)">{words}</span>
         </span>
       </button>
+      {plan ? (
+        <div className="flex flex-wrap items-center gap-2 pb-3 pl-4.5 empty:hidden">
+          <PlanThis item={plan} />
+        </div>
+      ) : null}
     </li>
   )
 }
