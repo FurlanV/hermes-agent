@@ -42,6 +42,7 @@ import {
   type ShellHarness,
   startShellHarness
 } from './hpc-shell.test-helper'
+import type { HpcSlurmTrust } from './hpc-slurm-programs'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { everyModel, readPointer, request } from './hpc-socket.test-helper'
 import { applyMainPolicies } from './main-policy'
@@ -77,13 +78,13 @@ fi
  * `--test-only`; `sbatch.fail` makes the real one fail, `sbatch.odd` makes it say no id, and `sbatch.slow` makes it slow.
  * `sbatch.timeout`: the job is in the queue, and `sbatch` says that Slurm did not answer in time. `sbatch.dies` ends the
  * shell that called it, with nothing it could write down any more, once the job is in the queue; with `before` in the
- * file, before that. `sbatch.says`: its words when it fails. `sbatch.waits`: it tries until that is gone.
+ * file, before that. `env.<id>` is the environment the job gets, as `--export-file` or `sbatch` has it. `sbatch.says`: its words when it fails. `sbatch.waits`: it tries until that is gone.
  */
 export const SBATCH = String.raw`#!/bin/bash
 # Written at once: two chats may ask at the same time.
 ${SETTINGS}cat <<< "$(printf '%s\n' "--- $PWD" "$@")" >> "$HOME/sbatch.log"
 comment='(null)'
-for a in "$@"; do case $a in --test-only) test=1 ;; --mem=999G) big=1 ;; --comment=*) comment=${"$"}{a#--comment=} ;; esac; done
+for a in "$@"; do case $a in --test-only) test=1 ;; --export-file=*) from=${"$"}{a#--export-file=} ;; --mem=999G) big=1 ;; --comment=*) comment=${"$"}{a#--comment=} ;; esac; done
 if [ -n "$big" ]; then echo "sbatch: error: Memory specification can not be satisfied" >&2; exit 1; fi
 [ -n "$test" ] && exit 0
 [ -e "$HOME/sbatch.slow" ] && sleep 1
@@ -95,6 +96,7 @@ until mkdir "$HOME/sbatch.lock" 2>/dev/null; do sleep 0.01; done
 n=$(( $(cat "$HOME/sbatch.n" 2>/dev/null || echo 1000) + 1 ))
 echo "$n" > "$HOME/sbatch.n"; rmdir "$HOME/sbatch.lock"; pwd -P > "$HOME/workdir.$n"
 date +%Y-%m-%dT%H:%M:%S > "$HOME/submitted.$n"
+if [ -n "$from" ]; then cat <&"$from"; else env -0; fi > "$HOME/env.$n"
 S=$(printf '\037')
 echo "$n$S$n$S$(id -un)$S""PENDING$S""short$S""0:00$S""1:00:00$S""1$S""1G$S(None)$S$comment$S""lab_a$S""1$S""job" >> "$HOME/squeue.txt"
 if [ -e "$HOME/sbatch.dies" ]; then kill -9 "$PPID"; exit 1; fi
@@ -211,6 +213,27 @@ export async function node(signedIn = true): Promise<ShellHarness> {
   return h
 }
 
+/** The folder of the stand-in Slurm. */
+export const slurmFolder = (h: ShellHarness): string => path.join(realpathSync(h.clusterHome), 'bin')
+
+/** The environment a job got. */
+export const jobEnvironment = (h: ShellHarness, id: string): Record<string, string> =>
+  Object.fromEntries(
+    readFileSync(path.join(h.clusterHome, `env.${id}`), 'utf8')
+      .split('\0')
+      .filter(Boolean)
+      .map(entry => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)])
+  )
+
+/** The stand-in Slurm as a cluster's own: its folder is whoever's runs the tests, and its profile is not the user's. */
+export function slurmTrust(h: ShellHarness): HpcSlurmTrust {
+  const profile = path.join(h.home, 'cluster', 'profile')
+
+  writeFileSync(profile, `export PATH="${slurmFolder(h)}:$PATH"\n`)
+
+  return { owner: process.getuid!(), profile, top: slurmFolder(h) }
+}
+
 export const flag = (h: ShellHarness, name: string, on = true): void =>
   on ? writeFileSync(path.join(h.clusterHome, name), '') : rmSync(path.join(h.clusterHome, name))
 
@@ -313,6 +336,8 @@ export interface Setup {
   runStop?: RunStop
   runTimings?: Partial<ProjectRunTimings>
   signedIn?: boolean
+  /** Which programs are Slurm's own (default: the stand-in's; null: as on a real cluster, where it has none). */
+  slurmTrust?: HpcSlurmTrust | null
 }
 
 /** Main's HPC pieces as they are installed, with rows F19, F20 and F39 on, and a window. */
@@ -354,6 +379,7 @@ export async function main(h: ShellHarness, setup: Setup = {}) {
     modelAllowed: everyModel,
     runStop: setup.runStop,
     runTimings: setup.runTimings,
+    slurmTrust: setup.slurmTrust === null ? undefined : (setup.slurmTrust ?? slurmTrust(h)),
     timings: { handshakeMs: 500, pingMs: 20 },
     watchTimings: { paceMs: setup.paceMs ?? 100 }
   })

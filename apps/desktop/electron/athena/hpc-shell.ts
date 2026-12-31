@@ -108,6 +108,8 @@ export interface HpcShellRun {
   /** Whether Slurm is off for the command: the agent's own, in a chat of a project (F39 slice 05, hpc-slurm-off.ts). */
   slurmOff?: boolean
   start: HpcShellStart
+  /** Main's own part, after the command and outside the chat's shell (hpc-shell-driver.ts). */
+  then?: string
   /** How long to wait for the command to end before answering `running`. */
   waitMs: number
 }
@@ -314,6 +316,7 @@ export class HpcShell {
       key: run.key,
       nice: run.nice,
       slurmOff: run.slurmOff,
+      then: run.then,
       token
     })
 

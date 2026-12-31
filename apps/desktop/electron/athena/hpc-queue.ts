@@ -2,7 +2,9 @@
 //
 // Each step is one `exec` on main's own channel of the cluster's connection, never the agent's shell: an alias or a
 // function of the agent's (`squeue() { …; }`) cannot change what main reads or cancels. The script runs under a
-// login bash (`bash -lc`), as the connection test's `sinfo` does, so Slurm is on the PATH the profile gives.
+// login bash (`bash -lc`), as the connection test's `sinfo` does, so Slurm is on the PATH the profile gives. Once main
+// knows Slurm's own programs on the connection (F39 slice 05, hpc-slurm-programs.ts) it runs in a clean bash instead,
+// where their names are these programs, whatever the account's start files say.
 //
 // - **Whose jobs.** Always the account that is signed in: the script asks `id -un` on the cluster, and every line
 //   whose user is another is dropped in main as well as filtered by Slurm (`-u`). No argument names a user.
@@ -29,6 +31,7 @@ import type { Client } from 'ssh2'
 
 import { hpcExec, type HpcExecResult, shellQuote } from './hpc-exec'
 import { hpcJobArray } from './hpc-job-types'
+import { cleanBash, foundHpcSlurm, slurmNames } from './hpc-slurm-programs'
 
 /** The field separator of the lines the cluster prints. */
 const SEP = '\u001f'
@@ -177,7 +180,7 @@ export function marked(result: HpcExecResult, mark: string): string[] {
 }
 
 /**
- * Run a script under a login bash with these arguments (`$1`…), each a job id, a word of ours or empty. The script
+ * Run a script under a login bash (or a clean one, see above) with these arguments (`$1`…), each a job id, a word of ours or empty. The script
  * travels as base64, as the shell's driver does (hpc-shell-driver.ts): no quoting rule of the user's login shell
  * (bash, zsh or tcsh) can change it.
  */
@@ -190,12 +193,14 @@ export async function runScript(
 ): Promise<HpcExecResult | null> {
   const encoded = Buffer.from(script, 'utf8').toString('base64')
   const words = args.map(arg => (arg === '' ? "''" : arg))
+  const slurm = await foundHpcSlurm(client)
+
+  const line = slurm
+    ? cleanBash(slurm.environment, `${slurmNames(slurm)}\n${script}`, words)
+    : [`bash -lc 'eval "$(echo ${encoded} | base64 -d)"' athena`, ...words].join(' ')
 
   try {
-    return await hpcExec(client, [`bash -lc 'eval "$(echo ${encoded} | base64 -d)"' athena`, ...words].join(' '), {
-      maxBytes,
-      timeoutMs
-    })
+    return await hpcExec(client, line, { maxBytes, timeoutMs })
   } catch {
     // The command could not be started: the connection went.
     return null

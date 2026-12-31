@@ -342,6 +342,11 @@ export function submitRefusal(refusal: SubmitRefusal, folder: null | string = nu
         text: 'The setup commands for this job failed, so nothing was submitted. Ask Athena in the job’s chat to correct them.'
       }
 
+    case 'slurm_not_trusted':
+      return {
+        text: 'Athena did not find Slurm’s programs on the HPC in a place that only its administrators can change, so nothing was submitted. Tell your lab’s administrator.'
+      }
+
     case 'start_folder_missing':
       return {
         action: 'chat',

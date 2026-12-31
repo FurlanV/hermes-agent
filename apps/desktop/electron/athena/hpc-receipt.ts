@@ -12,9 +12,10 @@
 //                          late    the user was first, and `sbatch` got its job after that: the id, and what the
 //                                  command did with it
 //
-// - **One command** (`hpcReceiptCommand`) makes the folder, runs `sbatch` and writes the id. It runs in the chat's shell,
-//   as `sbatch` alone did, in a subshell with the `SBATCH_*` variables removed. The job gets the environment and the
-//   folder it always got: the command keeps nothing in a variable before `sbatch` runs, and changes no umask for it.
+// - **One command** (`hpcReceiptCommand`) makes the folder, runs `sbatch` and writes the id. It runs in a clean bash of
+//   main's own (hpc-job-environment.ts); or in the chat's shell, as `sbatch` alone did, where Slurm's own programs were
+//   not found: in a subshell with the `SBATCH_*` variables removed. The job gets the environment and the folder it
+//   always got: the command keeps nothing in a variable before `sbatch` runs, and changes no umask for it.
 //   The programs it uses are the system's (`command -p`), whatever functions the agent defined.
 // - **The folder is there already:** nothing is submitted, and the id in it is the answer.
 // - **The folder or a file in it cannot be made** (no room, no right to write): nothing is submitted, and the answer has
@@ -59,6 +60,8 @@ export interface HpcReceiptCommand {
   root: string
   /** `sbatch` and its arguments, each word quoted. */
   sbatch: string
+  /** The full path of `scancel` (default: by its name). */
+  scancel?: string
   /** The script as main read it: another one is not submitted. */
   script: { path: string; sha256: string }
   /** The job's comment. */
@@ -140,13 +143,20 @@ const answerMark = (token: string): string => `__ATHENA_RECEIPT_${token}__:`
 export const hpcScriptSame = ({ path, sha256 }: HpcReceiptCommand['script']): string =>
   `case "$({ command -p sha256sum || command -p shasum -a 256; } 2>/dev/null < ${shellQuote(path)})" in ${sha256}*)`
 
-/** The command that submits a job once, for the chat's shell. */
-export function hpcReceiptCommand({ root, sbatch, script, tag, token, waitSeconds = 0 }: HpcReceiptCommand): string {
+const saysAnswer = (token: string, word: string): string => `builtin printf '\\n${answerMark(token)}%s\\n' "${word}"`
+
+/** Says that nothing was submitted, for what runs before the command and cannot go on. The words come before it. */
+export const hpcReceiptFailed = (token: string): string => saysAnswer(token, 'failed')
+
+/** The command that submits a job once, for the chat's shell, or for main's own part of a command (F39 slice 05). */
+export function hpcReceiptCommand(command: HpcReceiptCommand): string {
+  const { root, sbatch, scancel = 'scancel', script, tag, token, waitSeconds = 0 } = command
+
   if (!TOKEN.test(token) || !root.startsWith('/') || !/^[0-9a-f]{64}$/.test(script.sha256)) {
     throw new Error('not a receipt')
   }
 
-  const say = (word: string): string => `builtin printf '\\n${answerMark(token)}%s\\n' "${word}"`
+  const say = (word: string): string => saysAnswer(token, word)
   const write = (file: string, text: string): string => `{ builtin printf '%s' "${text}" >| "$2/${file}"; } 2>/dev/null`
 
   // $1 the receipts' folder, $2 this receipt, $3 the tag, $4 what making the folder said. Not variables: the job would
@@ -178,7 +188,7 @@ export function hpcReceiptCommand({ root, sbatch, script, tag, token, waitSecond
     `  { builtin printf '%s\\n' "$__athena_id" >| "$2/id.new"; } 2>/dev/null`,
     // Making a folder works once: whoever makes this one decides. It was there: the user said that nothing was submitted.
     `  if ! command -p mkdir -- "$2/settled" 2>/dev/null && [ -d "$2/settled" ]; then`,
-    '    __athena_did=left; (exec scancel -- "$__athena_id") >/dev/null 2>&1 && __athena_did=cancelled',
+    `    __athena_did=left; (exec ${shellQuote(scancel)} -- "$__athena_id") >/dev/null 2>&1 && __athena_did=cancelled`,
     `    ${write('late', '$__athena_id $__athena_did')}; command -p rm -f -- "$2/id.new"; ${say('none')}; exit 1`,
     '  fi',
     '  command -p mv -f -- "$2/id.new" "$2/id" 2>/dev/null',

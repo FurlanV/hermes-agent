@@ -6,12 +6,15 @@
 //   into place, the newest first:
 //
 //     { "v": 1, "proposals": [{ "token": 16 hex, "project": id, "session": the chat's id,
-//       "place": "hpc", "script", "folder" or null, "values": HpcWireJob, "reason", "at": ISO }] }
+//       "place": "hpc", "script", "scriptSha256" (hex) or null, "folder" or null, "values": HpcWireJob, "reason",
+//       "at": ISO }] }
 //
 //   Only main writes it. The plugin `athena_projects` reads it and makes the tickets.
 // - **It is not a run.** Nothing of it reaches the cluster, and it is not in the record of the runs. When the user
 //   submits its ticket, project-runs.ts takes the script and the folder from here, as it takes them from the run a ticket
 //   repeats, and checks them as it always does.
+// - **The script may be another one by then.** Its SHA-256 is taken as it is proposed, and Submit is answered
+//   `script_changed` when it differs, also when it could not be taken (no session, no connection).
 // - The same script asked for again by the same chat takes the place of the one before, with a new token.
 
 import { randomBytes } from 'node:crypto'
@@ -39,6 +42,8 @@ export interface ProjectProposal {
   /** The agent's own words. */
   reason: string
   script: string
+  /** The script's SHA-256 as it was proposed; null when it could not be read. */
+  scriptSha256: null | string
   /** Hermes's id of the chat; null for a request that named none. */
   session: null | string
   token: string
@@ -121,7 +126,7 @@ export function projectProposer(options: {
   projectOf: (chat: null | string) => null | string
   /** A proposal was written down. */
   told: () => void
-}): (job: { chat: null | string; folder: null | string; reason: string; script: string; values: HpcWireJob }) => boolean {
+}): (job: { chat: null | string } & Pick<ProjectProposal, 'folder' | 'reason' | 'script' | 'scriptSha256' | 'values'>) => boolean {
   return ({ chat, ...job }) => {
     const project = options.projectOf(chat)
 
@@ -161,7 +166,8 @@ export function proposedRun(athenaDir: string, token: string): ProjectRun | unde
       previous: null,
       project: proposal.project,
       script: proposal.script,
-      scriptSha256: null,
+      // Not known: no script is that one, so the user confirms the one that is there.
+      scriptSha256: proposal.scriptSha256 ?? '',
       session: proposal.session,
       slice: null,
       state: 'not_submitted',

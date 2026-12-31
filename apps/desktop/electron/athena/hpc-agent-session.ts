@@ -878,8 +878,8 @@ export class HpcAgentSessions implements HpcRunSessions {
       key,
       nice: false,
       signal,
-      // The setup is the agent's words too. A ticket's session is main's own.
-      slurmOff: !session.ticket && Boolean(this.options.rules?.forChat(session.chat)),
+      // The setup is the agent's words, also in the session of a ticket, whose setup is the one of a chat.
+      slurmOff: Boolean(session.ticket) || Boolean(this.options.rules?.forChat(session.chat)),
       start: { folder: startFolder(session) },
       waitMs: this.timings.setupMs
     })

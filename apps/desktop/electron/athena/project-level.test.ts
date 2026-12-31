@@ -1,6 +1,7 @@
 // F39 slice 05: every way the agent has to start a job, at every level of its chat's project, over the agent's socket and
 // the window's channels as main installs them, on a stand-in login node (project-runs.test-helper.ts). What a script can
 // still do is in hpc-slurm-off.test.ts, Expedition's half in project-level-expedition.test.ts.
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -16,7 +17,7 @@ import { PROJECT_RULE_CHANNELS, type ProjectLevelResult } from './project-rule-t
 import { forgetProjectRules, PROJECT_RULES_FILE } from './project-rules'
 import { hermesPlaces, type Places } from './project-rules.test-helper'
 import { PROJECT_RUN_CHANNELS } from './project-run-types'
-import { type App, main, node, posix, runsHooks, script, type Setup, submissions } from './project-runs.test-helper'
+import { type App, main, node, posix, runsHooks, saved, script, type Setup, submissions } from './project-runs.test-helper'
 
 runsHooks()
 
@@ -40,6 +41,8 @@ beforeEach(async () => {
 })
 
 afterEach(() => forgetProjectRules(h?.athenaDir))
+
+const sha256 = (name: string) => createHash('sha256').update(readFileSync(name)).digest('hex')
 
 const ask = async (op: string, args: Record<string, unknown>) =>
   (await request(readPointer(h.athenaDir), op, args)).result?.result as Record<string, unknown>
@@ -106,6 +109,7 @@ describe.skipIf(!posix)('at "Only suggests"', () => {
         project: PROJECT,
         reason: 'A small test.',
         script: file,
+        scriptSha256: sha256(file),
         session: 'chat-1',
         token: expect.stringMatching(/^[0-9a-f]{16}$/),
         values: expect.objectContaining({ account: 'lab_a', memory: '1G', time: '01:00:00' })
@@ -166,6 +170,36 @@ describe.skipIf(!posix)('at "Only suggests"', () => {
     expect((await started.submit(token)).status).toBe('already_running')
   }, 30_000)
 
+  test('a script that changed after it was proposed is told, and is submitted once the user confirms it', async () => {
+    const started = await app()
+
+    level(started, 'suggests')
+    await ask('submit', { chat: 'chat-1', script: file, ...JOB })
+    script(h, 'job.sh', '#!/bin/bash\n./other.sh\n')
+
+    const [{ token }] = proposals() as [ProjectProposal]
+
+    expect(await started.submit(token)).toEqual({ script: file, sha256: sha256(file), status: 'script_changed' })
+    expect(submissions(h)).toEqual([])
+    expect(await started.submit(token, {}, { scriptSha256: sha256(file) })).toMatchObject({ status: 'submitted' })
+  }, 30_000)
+
+  test('of a script main could not read as it was proposed, the user confirms the one that is there', async () => {
+    const started = await main(h)
+
+    level(started, 'suggests')
+    // The chat has no session, so nothing is known of what may be read, and nothing is signed in for it.
+    await ask('submit', { chat: 'chat-1', script: path.join(h.project, 'later.sh'), ...JOB })
+
+    const [{ scriptSha256, token }] = proposals() as [ProjectProposal]
+    const later = script(h, 'later.sh')
+
+    expect(scriptSha256).toBeNull()
+    saved(h)
+    expect(await started.submit(token)).toEqual({ script: later, sha256: sha256(later), status: 'script_changed' })
+    expect(await started.submit(token, {}, { scriptSha256: sha256(later) })).toMatchObject({ status: 'submitted' })
+  }, 30_000)
+
   test('a job the user approved is not submitted when the level went down while its dialog was open', async () => {
     const started = await app()
     const asked = ask('submit', { chat: 'chat-1', script: file, ...JOB })
@@ -218,6 +252,17 @@ describe.skipIf(!posix)('at "Prepares, then asks"', () => {
     expect(shown.alwaysAsk).toBe(true)
     started.invoke(HPC_JOB_CHANNELS.answer, { action: 'decline', id: shown.id })
     expect((await asked).status).toBe('declined')
+  }, 30_000)
+
+  test('a script that changed while its dialog was open is not submitted, and the agent is told', async () => {
+    const started = await app()
+    const asked = ask('submit', { chat: 'chat-1', script: file, ...JOB })
+    const shown = await dialog(started)
+
+    script(h, 'job.sh', '#!/bin/bash\n./other.sh\n')
+    press(started, shown)
+    expect(await asked).toEqual({ script: file, sha256: sha256(file), status: 'script_changed' })
+    expect(submissions(h)).toEqual([])
   }, 30_000)
 
   test('a chat main cannot place is asked each time too', async () => {

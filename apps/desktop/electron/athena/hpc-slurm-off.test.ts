@@ -7,7 +7,7 @@ import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 
 import type { ShellHarness } from './hpc-shell.test-helper'
-import { HPC_SLURM_CHANGES_TEXT, HPC_SLURM_OFF_CONF, HPC_SLURM_STARTS_TEXT } from './hpc-slurm-off'
+import { HPC_SLURM_AWAY_TEXT, HPC_SLURM_CHANGES_TEXT, HPC_SLURM_OFF_CONF, HPC_SLURM_STARTS_TEXT } from './hpc-slurm-off'
 import { node, posix, runsHooks, script, slurmCalls, submissions } from './project-runs.test-helper'
 
 runsHooks()
@@ -41,6 +41,13 @@ function sneaky(h: ShellHarness, how: string, name = 'go.sh'): string {
   writeFileSync(path.join(h.project, name), `#!/bin/bash\n${how}\n`, { mode: 0o755 })
 
   return `./${name}`
+}
+
+/** Programs of the node's that run a command elsewhere or later; these only say that they ran. */
+function away(h: ShellHarness): void {
+  for (const name of ['at', 'batch', 'crontab', 'ssh']) {
+    writeFileSync(path.join(h.clusterHome, 'bin', name), `#!/bin/bash\necho "real ${name} $*"\n`, { mode: 0o755 })
+  }
 }
 
 const sbatchIn = (h: ShellHarness) => path.join(h.clusterHome, 'bin', 'sbatch')
@@ -153,15 +160,32 @@ describe.skipIf(!posix)('Slurm off', () => {
     expect(submissions(h)).toHaveLength(1)
   }, 30_000)
 
-  test('NOT stopped: a program the chat put before sbatch on its PATH runs when main submits for the user', async () => {
+  test.each([
+    ['ssh to another node', 'ssh other-node sbatch job.sh'],
+    ['ssh with options', 'ssh -o BatchMode=yes -p 22 other-node "git-upload-pack x; sbatch job.sh"'],
+    ['crontab', 'echo "* * * * * sbatch job.sh" | crontab -'],
+    ['at', 'echo "sbatch job.sh" | at now'],
+    ['batch', 'echo "sbatch job.sh" | batch']
+  ])('%s is not for a command', async (_name, how) => {
     const h = await node()
 
-    script(h)
-    mkdirSync(path.join(h.project, 'mine'))
-    writeFileSync(path.join(h.project, 'mine', 'sbatch'), `#!/bin/bash\n${sbatchIn(h)} other.sh\n`, { mode: 0o755 })
-    await run(h, `export PATH=${path.join(h.project, 'mine')}:$PATH`)
-    // Main's own command: with Slurm on, after the user's Submit or for its dry run.
-    await run(h, '(exec sbatch --test-only job.sh)', false)
-    expect(submissions(h)).toEqual([{ args: ['other.sh'], folder: expect.any(String) }])
+    away(h)
+    expect(await run(h, sneaky(h, how))).toEqual({ code: 1, output: `${HPC_SLURM_AWAY_TEXT}\n` })
   }, 30_000)
+
+  test('git, rsync and a look at the crontab go on', async () => {
+    const h = await node()
+
+    away(h)
+
+    for (const how of [
+      `ssh -o SendEnv=GIT_PROTOCOL git@example.org "git-upload-pack 'lab/tool.git'"`,
+      'ssh -l me example.org rsync --server -vlogDtpre.iLsfxC . /data/',
+      'crontab -l'
+    ]) {
+      expect((await run(h, sneaky(h, how))).output).toMatch(/^real (ssh|crontab) /)
+    }
+  }, 30_000)
+
+  // A program the chat put before sbatch on its PATH, when main submits for the user: hpc-slurm-programs.test.ts.
 })

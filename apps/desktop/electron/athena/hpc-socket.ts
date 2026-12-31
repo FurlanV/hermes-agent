@@ -54,6 +54,7 @@ import { hpcRouteModel, profileGatewayUrl, readModelRoute } from './hpc-model-ro
 import { type HpcRefusalRecorder, hpcRefusalRecorder, type HpcRefusedTool } from './hpc-refusal-record'
 import { hpcChatKey, hpcRunOp } from './hpc-run'
 import { HpcShell } from './hpc-shell'
+import { HpcSlurmPrograms, type HpcSlurmTrust } from './hpc-slurm-programs'
 import {
   chooseHpcSocketEndpoint,
   clearStaleSocket,
@@ -576,6 +577,8 @@ export interface InstallHpcSocketOptions {
   runTimings?: Partial<ProjectRunTimings>
   /** Where a submission waits (tests; default: where the development switch says, project-run-dev.ts). */
   runStop?: RunStop
+  /** Which programs of the cluster are Slurm's own (tests; default: those only root may change). */
+  slurmTrust?: HpcSlurmTrust
   /** How long a notice's delivery may take (tests). */
   noticeTimeoutMs?: number
   timings?: Partial<HpcSocketTimings>
@@ -694,6 +697,9 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     timings: options.sessionTimings
   })
 
+  // Slurm's own programs on each connection, for main's own commands (F39 slice 05), while row F39 is on.
+  const slurm = new HpcSlurmPrograms({ log: options.log, on: () => runs.on(), trust: options.slurmTrust })
+
   // The jobs the agent submits (slice 27): proposed over the socket with their resources, approved only in a window,
   // and submitted by main with the approved numbers.
   const jobs = installAthenaHpcJobs({
@@ -742,6 +748,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       writeFolders: chat => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
     }),
     shell,
+    slurm,
     // With row F23 on, the dialog says which wall-time tier the job falls in (F23 slice 07).
     tiers,
     timings: options.jobTimings
@@ -852,6 +859,11 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // on while the laptop was closed. Nothing is asked while row F39 is off, or without the row the socket is behind.
   const connected = () => {
     if (enabled() && runs.on()) {
+      // First, so that what follows runs with Slurm's own programs (hpc-queue.ts waits for them).
+      if (options.cluster.client) {
+        void slurm.of(options.cluster.client)
+      }
+
       void runs.look()
       void watch.tick()
     }

@@ -499,6 +499,8 @@ function submitAnswer(result: HpcSubmitResult, token: string): ProjectRunSubmitR
 
     case 'scratch_unavailable':
 
+    case 'slurm_not_trusted':
+
     case 'submit_unknown':
 
     case 'too_many':

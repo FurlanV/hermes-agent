@@ -169,6 +169,12 @@ export interface HpcShellDriverRun {
   nice: boolean
   /** Whether Slurm is off for the command: the agent's own, in a chat of a project (F39 slice 05, hpc-slurm-off.ts). */
   slurmOff?: boolean
+  /**
+   * Main's own part of the command: one line that the driver runs once the chat's command is over, however it ended,
+   * outside the chat's shell and its process group. `$1` is the chat's state folder. What it prints follows the
+   * command's output, and its exit code is the one that is answered (F39 slice 05, hpc-job-environment.ts).
+   */
+  then?: string
   /** Marks this run's lines: hex, new for each run. */
   token: string
 }
@@ -184,6 +190,19 @@ const wire = (driver: string): string =>
 const WIRE_DRIVER = wire(HPC_SHELL_DRIVER)
 
 const WIRE_DRIVER_SLURM_OFF = wire(hpcSlurmOffDriver(HPC_SHELL_DRIVER))
+
+const CODE = '\ncode=$?\n'
+
+/** The driver with main's own part after the command. An interrupt reaches the command only, never this part. */
+const withThen = (driver: string, then: string): string => driver.replace(CODE, () => `\n${then} </dev/null 2>&1 3<&-${CODE}`)
+
+function wireDriver({ slurmOff, then }: HpcShellDriverRun): string {
+  if (then === undefined) {
+    return slurmOff ? WIRE_DRIVER_SLURM_OFF : WIRE_DRIVER
+  }
+
+  return wire(withThen(slurmOff ? hpcSlurmOffDriver(HPC_SHELL_DRIVER) : HPC_SHELL_DRIVER, then))
+}
 
 const HEX = /^[0-9a-f]+$/
 const base64 = (text: string): string => Buffer.from(text, 'utf8').toString('base64')
@@ -201,7 +220,7 @@ export function hpcShellCommandLine(run: HpcShellDriverRun): string {
   }
 
   return [
-    `bash --noprofile --norc -c 'eval "$(echo ${run.slurmOff ? WIRE_DRIVER_SLURM_OFF : WIRE_DRIVER} | base64 -d)"' athena`,
+    `bash --noprofile --norc -c 'eval "$(echo ${wireDriver(run)} | base64 -d)"' athena`,
     run.key,
     run.token,
     String(run.cpuSeconds),

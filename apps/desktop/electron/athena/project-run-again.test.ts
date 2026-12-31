@@ -420,15 +420,16 @@ describe.skipIf(!posix)('the script changes', () => {
   const swapAtSubmit = (h: ShellHarness, file: string, text: string, times: number): void => {
     writeFileSync(path.join(h.clusterHome, 'swap.text'), text)
     writeFileSync(path.join(h.clusterHome, 'swap.n'), String(times))
-    // Every command that runs `sbatch` begins with it.
+    // The shell of the chat begins with it when a job is submitted: the first with row F39 off, the second with it on.
     writeFileSync(
       path.join(h.project, 'swap.sh'),
-      `compgen() { n=$(cat "$HOME/swap.n"); if [ "$n" -gt 0 ] && [ -e "$HOME/swap.on" ]; then echo $((n - 1)) > "$HOME/swap.n"; ` +
-        `{ cat "$HOME/swap.text"; echo "# $n"; } > '${file}'; fi; builtin compgen "$@"; }\n`
+      `swap() { n=$(cat "$HOME/swap.n"); if [ "$n" -gt 0 ] && [ -e "$HOME/swap.on" ]; then echo $((n - 1)) > "$HOME/swap.n"; ` +
+        `{ cat "$HOME/swap.text"; echo "# $n"; } > '${file}'; fi; }\n` +
+        `compgen() { swap; builtin compgen "$@"; }\nfunction /usr/bin/env { swap; command /usr/bin/env "$@"; }\n`
     )
   }
 
-  /** The first of them is the dry run: the swap is on once `sbatch` was asked that. */
+  /** With row F39 off the first of them is the dry run: the swap is on once `sbatch` was asked that. */
   const afterTheTest = async (h: ShellHarness): Promise<void> => {
     await vi.waitFor(() => expect(readFileSync(path.join(h.clusterHome, 'sbatch.log'), 'utf8')).toContain('--test-only'), {
       interval: 2,
@@ -437,7 +438,7 @@ describe.skipIf(!posix)('the script changes', () => {
     flag(h, 'swap.on')
   }
 
-  test.each(['on', 'off'] as const)('between the last check and sbatch, for a chat with row F39 %s: it is read again', async F39 => {
+  test.each(['on', 'off'] as const)('between the last check and sbatch, for a chat with row F39 %s', async F39 => {
     const h = await node()
     const file = script(h)
 
@@ -447,9 +448,13 @@ describe.skipIf(!posix)('the script changes', () => {
 
     await app.chat('chat-1', { environmentSetup: `. '${h.project}/swap.sh'` })
     void afterTheTest(h)
-    expect(await propose(app)).toMatchObject({ job_id: '1001', status: 'submitted' })
+
+    // With F39 the user approved the script they were asked about; without, the new one is read and checked again.
+    const answer = await propose(app)
+
+    expect(answer).toMatchObject(F39 === 'on' ? { script: file, status: 'script_changed' } : { job_id: '1001', status: 'submitted' })
     expect(readFileSync(path.join(h.clusterHome, 'swap.n'), 'utf8').trim()).toBe('0')
-    expect(submissions(h)).toHaveLength(1)
+    expect(submissions(h)).toHaveLength(F39 === 'on' ? 0 : 1)
     expect(dialogs(app)).toHaveLength(1)
 
     // To one the values do not cover: never sent.
@@ -467,7 +472,9 @@ describe.skipIf(!posix)('the script changes', () => {
     script(h)
     swapAtSubmit(h, file, '#!/bin/bash\n./align.sh --twice\n', 9)
     void afterTheTest(h)
-    expect(await propose(app)).toEqual({ problem: 'changing', script: file, status: 'script_refused' })
+    expect(await propose(app)).toMatchObject(
+      F39 === 'on' ? { script: file, status: 'script_changed' } : { problem: 'changing', script: file, status: 'script_refused' }
+    )
     expect(submissions(h)).toEqual([])
   }, 60_000)
 

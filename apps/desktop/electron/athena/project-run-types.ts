@@ -188,6 +188,8 @@ export type ProjectRunSubmitResult =
         | 'no_folder'
         | 'paused'
         | 'scratch_unavailable'
+        /** The cluster has no Slurm programs that only root may change (F39 slice 05, hpc-slurm-programs.ts). */
+        | 'slurm_not_trusted'
         /** Whether the job was submitted is not known yet: the run is kept, and main asks the cluster again. */
         | 'submit_unknown'
         | 'too_many'
