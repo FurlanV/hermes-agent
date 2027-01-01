@@ -28,6 +28,7 @@ from agent.auxiliary_client import (
     call_llm,
     extract_content_or_reasoning,
 )
+from agent.auxiliary_hooks import side_task_of
 from agent.context_engine import ContextEngine, sanitize_memory_context
 from agent.context_compressor_durable import DurableStateMixin
 from agent.context_compressor_prellm import PreLlmSkipMixin
@@ -3475,7 +3476,7 @@ Summary generation was unavailable, so this is a best-effort deterministic fallb
             _latency_info["prompt_build_ms"],
         )
         try:
-            with aux_interrupt_protection():
+            with aux_interrupt_protection(), side_task_of(self._session_id):
                 response = call_llm(**call_kwargs)
         finally:
             route_known = bool(_aux_route.get("provider") and _aux_route.get("model"))

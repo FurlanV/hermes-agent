@@ -169,16 +169,17 @@ def on_session_delete(session_id: Optional[str] = None, deleted_ids: Any = None,
 
 
 def pre_auxiliary_call(**kwargs: Any) -> Optional[dict[str, str]]:
-    """The overview's request goes to the model chosen for it, or to none (F37 slice 28)."""
-    from hermes_cli.athena_overview_writer import TASK
-    if kwargs.get("aux_task") != TASK:
+    """The overview's request (F37 slice 28), and one of the Project section's (F39 slice 08), go to the model chosen
+    for it, or to none."""
+    from hermes_cli.athena_overview_writer import is_checked
+    if not is_checked(kwargs.get("aux_task")):
         return None
     try:
         from hermes_cli.athena_overview_writer import only_chosen_model
         return only_chosen_model(**kwargs)
     except Exception:  # health: allow BLE001 -- fail-closed: a request that cannot be checked is not sent
         logger.warning("Athena overview request refused: its check failed", exc_info=True)
-        return {"action": "block", "message": "The model for the project's overview could not be checked."}
+        return {"action": "block", "message": "The model that reads a chat for its project could not be checked."}
 
 
 CALLBACKS = (("on_session_open", on_session_open), ("pre_llm_call", around_turn), ("post_llm_call", around_turn),
@@ -186,15 +187,28 @@ CALLBACKS = (("on_session_open", on_session_open), ("pre_llm_call", around_turn)
 """The hooks and what each runs."""
 
 
+def after_tool(**kwargs: Any) -> None:
+    """After each tool, with the Project section on (F39 slice 15): write down which files may hold data of the HPC or
+    Expedition (``hermes_cli/athena_file_origins.py``)."""
+    from hermes_cli import athena_file_origins
+    athena_file_origins.after_tool(**kwargs)
+
+
+def _callbacks() -> tuple[tuple[str, Any], ...]:
+    from hermes_cli.athena_chat_project import section_on
+    return (*CALLBACKS, ("post_tool_call", after_tool)) if section_on() else CALLBACKS
+
+
 def register(manager) -> bool:
-    """Add :data:`CALLBACKS` to ``manager``'s hook table when context files are on; ``True`` when added."""
+    """Add :func:`_callbacks` to ``manager``'s hook table when context files are on; ``True`` when added."""
     try:
         if not sync.context_files_on():
             return False
+        wanted = _callbacks()
     except Exception:  # health: allow BLE001 -- fail-closed: discovery never fails on Athena's switch
         logger.debug("Athena folder hooks not registered", exc_info=True)
         return False
-    for name, callback in CALLBACKS:
+    for name, callback in wanted:
         callbacks = manager._hooks.setdefault(name, [])
         if callback not in callbacks:
             callbacks.append(callback)

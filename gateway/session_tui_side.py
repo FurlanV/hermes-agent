@@ -287,6 +287,8 @@ async def preview_restart(connection, ref, params):
                 register_task_env_overrides(task_id, {'cwd': preview_cwd})
             try:
                 progress('Starting hidden restart agent')
+                from hermes_cli.athena_chat_access import starts_from
+                starts_from(task_id, ref.session_id)  # it gets the chat's text and has no stored session
                 # Deliberately NOT closed via AIAgent.close(): it would kill the background
                 # server this task exists to leave running.
                 agent = _side_agent(authority, policy, live, task_id, enabled_toolsets=['terminal', 'file'],

@@ -76,6 +76,8 @@ export interface HpcCredentialFormat<Secret, Query = void> {
    * the log that says nothing of what the file held. An unusable file is removed.
    */
   decode: (held: Record<string, unknown>, query: Query) => { secret: Secret } | { unusable: string }
+  /** A file that cannot be used stays where it is. */
+  keeps?: true
 }
 
 export interface HpcCredentialStoreOptions {
@@ -170,6 +172,13 @@ export class HpcSecretStore<Secret, Query = void> {
    * One the secret store cannot open yet (the app is still starting, a keyring is locked) is left for later.
    */
   loadSecret(query: Query): null | Secret {
+    const opened = this.openSaved(query)
+
+    return opened && 'secret' in opened ? opened.secret : null
+  }
+
+  /** As `loadSecret`, with why a file that is there cannot be used. Null: there is none, or it cannot be opened yet. */
+  openSaved(query: Query): null | { secret: Secret } | { unusable: string } {
     if (!this.options.enabled()) {
       return null
     }
@@ -193,13 +202,29 @@ export class HpcSecretStore<Secret, Query = void> {
     const opened = this.open(data, query)
 
     if ('unusable' in opened) {
-      this.log(`${this.label}: the saved ${this.format.noun} cannot be used (${opened.unusable}); removed`)
-      this.forget()
+      this.log(
+        `${this.label}: the saved ${this.format.noun} cannot be used (${opened.unusable}); ${this.format.keeps ? 'kept' : 'removed'}`
+      )
 
-      return null
+      if (!this.format.keeps) {
+        this.forget()
+      }
     }
 
-    return opened.secret
+    return opened
+  }
+
+  /** Whether the system has a secret store: `later` while it cannot encrypt, before the app is ready or while it is locked. */
+  usable(): 'later' | 'never' | 'now' {
+    if (!this.options.enabled() || this.blocked() === 'no_secret_store') {
+      return 'never'
+    }
+
+    try {
+      return this.options.cipher.isAvailable() ? 'now' : 'later'
+    } catch {
+      return 'later'
+    }
   }
 
   /** Remove the saved secret. */

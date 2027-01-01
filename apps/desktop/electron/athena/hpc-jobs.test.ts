@@ -227,6 +227,8 @@ describe('reading what sbatch says', () => {
 
     expect(hpcJobTag(key)).toBe(`athena:${key.slice(0, 12)}`)
     expect(hpcJobTag(key)).not.toContain('chat-1')
+    // With the token of its run (F39 slice 02).
+    expect(hpcJobTag(key, 'ab'.repeat(8))).toBe(`athena:${key.slice(0, 12)}:${'ab'.repeat(8)}`)
   })
 })
 

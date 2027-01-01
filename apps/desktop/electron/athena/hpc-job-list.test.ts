@@ -8,6 +8,8 @@
 // - The watch reads the queue once per tick whatever the number of chats, notices a job's end with its state (an
 //   array's tasks counted by state), offers the end to the plugin until it says it told the chat, and an end never
 //   told is in the next `jobs` answer once.
+// - Every line of an answer counts, however many there are: a job beside a large array, the tasks of an array that
+//   failed, and those that were cancelled before they started. An answer that was cut says nothing.
 // The login node runs real commands in a throwaway home (hpc-shell.test-helper.ts), with stand-in `squeue`, `sacct`,
 // `scancel` and `scontrol` on its PATH that read and write little files there. The node's commands run as this
 // computer's user, so that is the user `id -un` names.
@@ -19,16 +21,17 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
-import { hpcAthenaJobs, hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
+import { athenaQueued, hpcAthenaJobs, hpcCancelAskOp, hpcCancelOp, hpcJobsOp } from './hpc-job-list'
 import type { HpcJobNoticeOutcome } from './hpc-job-types'
 import { hpcEndState, HpcJobWatch } from './hpc-job-watch'
 import { HPC_JOBS_FILE, hpcJobTag, type HpcKeptJob, keepHpcJob, readHpcKeptJobs } from './hpc-jobs'
-import { type HpcAccountedJob, hpcJobOutputFile, readHpcJobs } from './hpc-queue'
+import { type HpcAccountedJob, hpcJobPlaces, readHpcJobs } from './hpc-queue'
 import { hpcRefusalRecorder } from './hpc-refusal-record'
 import { realHomeTouched, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HpcSocketError } from './hpc-socket-types'
 import { everyModel, readPointer, request } from './hpc-socket.test-helper'
+import { hpcViewJobRows } from './hpc-view'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
 
@@ -375,6 +378,16 @@ describe.skipIf(!posix)('`cancel` and `cancel_ask` (slice 29)', () => {
   })
 })
 
+test('a queued job is Athena`s by its kept id or by its tag, with a run`s token or without', () => {
+  const key = 'c'.repeat(64)
+  const is = (jobId: string, comment: string) => athenaQueued({ comment, jobId }, new Set(['1001']))
+
+  expect(is('1001', '')).toBe(true)
+  expect(is('1002', hpcJobTag(key))).toBe(true)
+  expect(is('1003', hpcJobTag(key, 'ab'.repeat(8)))).toBe(true)
+  expect(is('1004', 'my own words')).toBe(false)
+})
+
 describe.skipIf(!posix)('"Cancel all Athena jobs" (slice 30)', () => {
   test('counts Athena`s queued jobs, by kept id or tag, and cancels those and no other', async () => {
     const h = await node()
@@ -672,14 +685,136 @@ describe.skipIf(!posix)('the watch: the chat is told when a job ends (slice 31)'
   })
 })
 
-describe.skipIf(!posix)('the cluster`s words for a job`s output file', () => {
-  test('`scontrol` names it, a space in the path kept', async () => {
+describe.skipIf(!posix)('more lines than a list shows', () => {
+  const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, n) => from + n)
+
+  const watchOf = (h: ShellHarness) =>
+    new HpcJobWatch({ athenaDir: h.athenaDir, cluster: { client: h.cluster.client, paused: false }, enabled: () => true })
+
+  const endOf = (h: ShellHarness, id: string) => readHpcKeptJobs(h.athenaDir).find(job => job.id === id)!.ended?.state
+
+  test('a job beside an array of 250 tasks still runs, and how it ended is known', async () => {
+    const h = await node()
+    const tasks = numbers(0, 249)
+    const array = tasks.map(n => ({ id: `900_${n}`, job: '900' }))
+
+    kept(h, '800')
+    kept(h, '900')
+    queue(h, [...array, { job: '800' }])
+    account(h, [done('800', 'RUNNING'), ...tasks.map(n => done(`900_${n}`, 'RUNNING'))])
+
+    const watch = watchOf(h)
+
+    await watch.tick()
+    await watch.tick()
+    expect(endOf(h, '800')).toBeUndefined()
+
+    queue(h, array)
+    account(h, [done('800', 'FAILED', ME, '1:0'), ...tasks.map(n => done(`900_${n}`, 'RUNNING'))])
+    await watch.tick()
+    expect(endOf(h, '800')).toBe('FAILED')
+    expect(endOf(h, '900')).toBeUndefined()
+
+    // The agent is told as many lines as before.
+    const listed = (await run(hpcJobsOp(h.cluster, { athenaDir: h.athenaDir }))) as { queue: unknown[] }
+
+    expect(listed.queue).toHaveLength(200)
+  }, 60_000)
+
+  test('the tasks of an array that failed are counted, however many there are, and only from every line of it', async () => {
     const h = await node()
 
-    expect(await hpcJobOutputFile(h.cluster.client!, '1001', 10_000)).toBe(
-      `${realpathSync(h.clusterHome)}/my out/slurm-1001.out`
-    )
-    expect(await hpcJobOutputFile(h.cluster.client!, '1001; id', 10_000)).toBeNull()
+    kept(h, '900')
+    queue(h, [])
+    account(h, numbers(0, 299).map(n => (n < 50 ? done(`900_${n}`, 'FAILED', ME, '1:0') : done(`900_${n}`))))
+
+    const watch = watchOf(h)
+
+    // `hpc_jobs` asks for some days: tasks that ended before them are not in its answer, so it settles no array.
+    await run(hpcJobsOp(h.cluster, { athenaDir: h.athenaDir, watch }))
+    expect(endOf(h, '900')).toBeUndefined()
+    await watch.tick()
+    expect(endOf(h, '900')).toBe('250 COMPLETED, 50 FAILED')
+  }, 60_000)
+
+  test('an answer that was cut says nothing: no job ended', async () => {
+    const h = await node()
+    const program = (name: string, text: string) => writeFileSync(path.join(h.clusterHome, 'bin', name), `#!/bin/bash\n${text}\n`)
+    const endless = (line: string[]) => `yes '${line.join(S)}' | head -c 17000000`
+
+    kept(h, '800')
+    kept(h, '900')
+    queue(h, [{ job: '800' }])
+    account(h, [done('800'), done('900')])
+
+    program('sacct', endless(done('900_1')))
+
+    const read = await readHpcJobs(h.cluster.client!, { accounting: { jobIds: ['800', '900'] }, timeoutMs: 30_000 })
+
+    // The queue came whole before it.
+    expect(read).toMatchObject({ accounting: null, queue: [{ jobId: '800' }] })
+
+    program('squeue', endless(['900', '900_1', ME, 'RUNNING', 'short', '1:00', '1:00:00', '1', '1G', 'n1', '(null)', 'x']))
+    expect(await readHpcJobs(h.cluster.client!, { timeoutMs: 30_000 })).toBe('failed')
+
+    const watch = watchOf(h)
+
+    await watch.tick()
+    await watch.tick()
+    expect(readHpcKeptJobs(h.athenaDir).filter(job => job.ended)).toEqual([])
+  }, 120_000)
+})
+
+describe.skipIf(!posix)('an array that was cancelled', () => {
+  test('its tasks that never started count, in the end of the job and on the HPC page', async () => {
+    const h = await node()
+
+    for (const id of ['900', '901', '902']) {
+      kept(h, id)
+    }
+
+    queue(h, [])
+    account(h, [
+      ...[1, 2, 3, 4, 5].map(n => done(`900_${n}`)),
+      done('900_[6-300]', 'CANCELLED by 42'),
+      done('901_[0-9%2]', 'CANCELLED by 42'),
+      // A list Slurm cut counts as one task at least.
+      done('902_0'),
+      done('902_[1,3,5,...]', 'CANCELLED by 42')
+    ])
+
+    await new HpcJobWatch({
+      athenaDir: h.athenaDir,
+      cluster: { client: h.cluster.client, paused: false },
+      enabled: () => true
+    }).tick()
+
+    expect(readHpcKeptJobs(h.athenaDir).map(job => [job.id, job.ended?.state])).toEqual([
+      ['902', '1 CANCELLED, 1 COMPLETED'],
+      ['901', 'CANCELLED'],
+      ['900', '295 CANCELLED, 5 COMPLETED']
+    ])
+
+    const read = await readHpcJobs(h.cluster.client!, { accounting: { jobIds: ['900'] }, timeoutMs: 10_000 })
+
+    expect(typeof read === 'object' && hpcViewJobRows(read, new Map())[0]).toMatchObject({
+      array: true,
+      state: '295 CANCELLED, 5 COMPLETED',
+      tasks: expect.arrayContaining([expect.objectContaining({ count: 295, id: '900_[6-300]', state: 'CANCELLED' })])
+    })
+  })
+})
+
+describe.skipIf(!posix)('the cluster`s words for a job`s output file and folder', () => {
+  test('`scontrol` names both, a space in the path kept', async () => {
+    const h = await node()
+    const home = realpathSync(h.clusterHome)
+
+    expect(await hpcJobPlaces(h.cluster.client!, '1001', 10_000)).toEqual({
+      folder: `${home}/project`,
+      output: `${home}/my out/slurm-1001.out`
+    })
+    expect(await hpcJobPlaces(h.cluster.client!, '1001; id', 10_000)).toEqual({ folder: null, output: null })
   })
 
   test('reading the queue asks for no more than 500 ids at once', async () => {

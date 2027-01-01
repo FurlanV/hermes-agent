@@ -2,23 +2,36 @@
 //
 // Each step is one `exec` on main's own channel of the cluster's connection, never the agent's shell: an alias or a
 // function of the agent's (`squeue() { …; }`) cannot change what main reads or cancels. The script runs under a
-// login bash (`bash -lc`), as the connection test's `sinfo` does, so Slurm is on the PATH the profile gives.
+// login bash (`bash -lc`), as the connection test's `sinfo` does, so Slurm is on the PATH the profile gives. Once main
+// knows Slurm's own programs on the connection (F39 slice 05, hpc-slurm-programs.ts) it runs in a clean bash instead,
+// where their names are these programs, whatever the account's start files say.
 //
 // - **Whose jobs.** Always the account that is signed in: the script asks `id -un` on the cluster, and every line
 //   whose user is another is dropped in main as well as filtered by Slurm (`-u`). No argument names a user.
 // - **The lines.** `squeue` and `sacct` print their fields with the ASCII unit separator between them (a job's name
 //   may hold a `|`), each line marked with a word made for the run, so what the login profile prints is not read
 //   as a job. The name is the last field.
-// - **What a job is.** A job of an array is one job, by the array's id (`%A` in `squeue`, the part before `_` in
-//   `sacct`): cancelling `1234` cancels every task of it.
+// - **What a job is.** A job of an array is one job, by the array's id, the part before `_` (in
+//   `squeue` it is read from `%i`: `%A` is another number for each task that runs): cancelling `1234` cancels every task
+//   of it. Its tasks that never started are one line, `1234_[6-300]`, in both (`hpcTaskCount`).
+// - **Every line or none.** A read keeps every line, because the ends of jobs are told from them: what shows a list cuts
+//   it (`HPC_QUEUE_MAX_JOBS`). Each part's end is marked, so an answer that was cut on its way is no answer.
+// - **Where a job runs** (`folders`, F39 slice 22) comes with the same `squeue`: the job's folder, after its name and
+//   between two marks, so that a name or a folder that holds a separator or a line break is still read whole. The step
+//   then says, with `cd`, where a folder of the caller's or of a job really is: a link to it is the same folder.
 // - Text from the cluster (a job's name, a pending reason, an output path) is the user's data: it passes the
 //   password scrubber (hpc-scrub.ts) where it leaves main, and is cut to a length here.
+// - **A job by the token of its run** (F39 slice 02, `findHpcJobsByToken`): the token is in the job's comment. The queue
+//   has the comment; the accounting may keep it, or the line the job was submitted with, or neither, so it is asked
+//   which of the two fields it knows.
 
 import { randomBytes } from 'node:crypto'
 
 import type { Client } from 'ssh2'
 
 import { hpcExec, type HpcExecResult, shellQuote } from './hpc-exec'
+import { hpcJobArray } from './hpc-job-types'
+import { cleanBash, foundHpcSlurm, readyForSlurm, slurmNames } from './hpc-slurm-programs'
 
 /** The field separator of the lines the cluster prints. */
 const SEP = '\u001f'
@@ -26,7 +39,7 @@ const SEP = '\u001f'
 /** The longest field kept. */
 const MAX_FIELD = 512
 
-/** The most jobs of each list kept: the newest. */
+/** The most jobs of each list shown, and cancelled in one step: the newest. */
 export const HPC_QUEUE_MAX_JOBS = 200
 
 /** The most job ids one step takes. */
@@ -34,6 +47,25 @@ export const HPC_QUEUE_MAX_IDS = 500
 
 /** A Slurm job id, or one task of an array (`1234_5`). */
 export const HPC_JOB_ID = /^[1-9]\d{0,9}(?:_\d{1,7})?$/
+
+/** The same in the accounting, which has the tasks of an array that never started in one line (`1234_[6-300]`). */
+const ACCOUNTED_ID = /^[1-9]\d{0,9}(?:_(?:\d{1,7}|\[[\d,:%.-]+\]?))?$/
+
+/** How much of the queue and the accounting is read: some 40,000 jobs with their steps. */
+const READ_MAX_BYTES = 16 * 1024 * 1024
+
+/** How many tasks a line is: `1234_[6-9%2]` is four. Null: Slurm cut the list (`1234_[1,3,...]`). */
+export function hpcTaskCount(id: string): null | number {
+  const list = /_\[([^\]]*)\]?$/.exec(id)?.[1]
+
+  if (list === undefined) {
+    return 1
+  }
+
+  const tasks = hpcJobArray(list.replace(/%\d+$/, ''))
+
+  return tasks && typeof tasks === 'object' ? tasks.tasks : null
+}
 
 /** A job in the queue (`squeue`). */
 export interface HpcQueuedJob {
@@ -57,12 +89,16 @@ export interface HpcQueuedJob {
   account?: string
   /** How many nodes it has, or asked for. Only when the read asked for `detail`. */
   nodes?: string
+  /** The folder it runs in, as Slurm has it. Only when the read asked for `folders`; empty when it is no full path. */
+  folder?: string
+  /** When it was submitted, in milliseconds, by the clock of this computer. Only with `folders`, and when it is known. */
+  submittedAt?: number
 }
 
 /** A job in the accounting (`sacct`): one line per job, or per task of an array. */
 export interface HpcAccountedJob {
   jobId: string
-  /** `1234`, or `1234_5` for a task of an array. */
+  /** `1234`, or `1234_5` for a task of an array; `1234_[6-300]` for its tasks that never started. */
   id: string
   /** The first word: `CANCELLED by 123` is `CANCELLED`. */
   state: string
@@ -89,11 +125,31 @@ export interface HpcAccountedJob {
 export interface HpcJobsRead {
   /** The account that is signed in, as the cluster names it. */
   user: string
-  /** Null: `squeue` did not answer. */
+  /** Every line. Null: `squeue` did not answer. */
   queue: HpcQueuedJob[] | null
-  /** Null: `sacct` did not answer, or was not asked. */
+  /** Every line, the newest first. Null: `sacct` did not answer, its answer was cut, or it was not asked. */
   accounting: HpcAccountedJob[] | null
+  /**
+   * What makes a time of the cluster's (`HpcAccountedJob.end`, read as if it were UTC) one of this computer's, in
+   * milliseconds: the clock of the cluster, and its zone, may be others. Absent when the cluster did not say the time.
+   */
+  clock?: number
+  /** Where a folder really is, once its links are followed: the caller's `folders`, and those of the jobs. */
+  resolved?: ReadonlyMap<string, string>
 }
+
+/** When a job ended, by the clock of this computer: the latest end of its lines. Null when one of them has none. */
+export function hpcEndedAt(read: Pick<HpcJobsRead, 'accounting' | 'clock'>, jobId: string): null | number {
+  const ends = (read.accounting ?? []).filter(line => line.jobId === jobId).map(line => clusterTime(line.end))
+
+  return read.clock === undefined || ends.length === 0 || ends.some(end => end === null)
+    ? null
+    : Math.max(...ends.map(Number)) + read.clock
+}
+
+/** `2026-12-31T08:15:00`, in milliseconds, as if it were UTC. */
+const clusterTime = (text: string): null | number =>
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(text) ? Date.parse(`${text}Z`) : null
 
 export type HpcQueueFailure = 'failed' | 'unreachable'
 
@@ -105,13 +161,17 @@ export interface HpcJobsAsk {
    * which stays the last one.
    */
   detail?: boolean
+  /** Read each job's folder and the time it was submitted, and follow the links of these folders and of the jobs'. */
+  folders?: readonly string[]
+  /** An accounting that does not answer in time is null, as one that is down: the queue is the answer. */
+  queueAlone?: boolean
   timeoutMs: number
 }
 
 const field = (value: string | undefined): string => (value ?? '').trim().slice(0, MAX_FIELD)
 
 /** The lines a run printed under its mark, without the mark. */
-function marked(result: HpcExecResult, mark: string): string[] {
+export function marked(result: HpcExecResult, mark: string): string[] {
   return result.stdout
     .split('\n')
     .map(line => line.replace(/\r$/, ''))
@@ -120,24 +180,27 @@ function marked(result: HpcExecResult, mark: string): string[] {
 }
 
 /**
- * Run a script under a login bash with these arguments (`$1`…), each a job id, a word of ours or empty. The script
+ * Run a script under a login bash (or a clean one, see above) with these arguments (`$1`…), each a job id, a word of ours or empty. The script
  * travels as base64, as the shell's driver does (hpc-shell-driver.ts): no quoting rule of the user's login shell
  * (bash, zsh or tcsh) can change it.
  */
-async function runScript(
+export async function runScript(
   client: Client,
   script: string,
   args: readonly string[],
-  timeoutMs: number
+  timeoutMs: number,
+  maxBytes = 2 * 1024 * 1024
 ): Promise<HpcExecResult | null> {
   const encoded = Buffer.from(script, 'utf8').toString('base64')
   const words = args.map(arg => (arg === '' ? "''" : arg))
+  const slurm = await foundHpcSlurm(client)
+
+  const line = slurm
+    ? cleanBash(slurm.environment, `${slurmNames(slurm)}\n${script}`, words)
+    : [`bash -lc 'eval "$(echo ${encoded} | base64 -d)"' athena`, ...words].join(' ')
 
   try {
-    return await hpcExec(client, [`bash -lc 'eval "$(echo ${encoded} | base64 -d)"' athena`, ...words].join(' '), {
-      maxBytes: 2 * 1024 * 1024,
-      timeoutMs
-    })
+    return await hpcExec(client, line, { maxBytes, timeoutMs })
   } catch {
     // The command could not be started: the connection went.
     return null
@@ -145,15 +208,51 @@ async function runScript(
 }
 
 const QUEUE_FIELDS = ['%A', '%i', '%u', '%T', '%P', '%M', '%l', '%C', '%m', '%R', '%k']
-const QUEUE_FORMAT = [...QUEUE_FIELDS, '%j'].join(SEP)
-const QUEUE_FORMAT_DETAIL = [...QUEUE_FIELDS, '%a', '%D', '%j'].join(SEP)
+
+/** The most folders of each kind whose links are followed, and the longest one. */
+const MAX_RESOLVED = 200
+const MAX_FOLDER = 4096
+
+/** What more is read of each job, before its name. */
+interface QueueMore {
+  detail: boolean
+  folders: boolean
+}
+
+const queueFormat = ({ detail, folders }: QueueMore, mark: string): string =>
+  [
+    ...QUEUE_FIELDS,
+    ...(detail ? ['%a', '%D'] : []),
+    ...(folders ? ['%V'] : []),
+    `%j${folders ? `${mark}:in:%Z${mark}:end` : ''}`
+  ].join(SEP)
+
+/** The jobs' lines. With folders a job goes on until its end mark: its name and its folder may hold a line break. */
+function queueRecords(lines: readonly string[], folders: boolean, mark: string): string[] {
+  return folders ? lines.join('\n').split(new RegExp(`${mark}:end(?:\\n|$)`)).slice(0, -1) : [...lines]
+}
+
+/**
+ * Says where these folders and the jobs' really are. The shell does it itself, and starts no program for a folder. One
+ * whose path holds a line break is left as it is written.
+ */
+const followLinks = (folders: readonly string[], mark: string): string[] => [
+  `at() { case $1 in /*) builtin cd -P -- "$1" 2>/dev/null || return ;; *) return ;; esac`,
+  `  case $1$PWD in *$'\\n'*) ;; *) printf '%s\\n' "${mark}:of:$1" "${mark}:is:$PWD" ;; esac; }`,
+  ...folders
+    .filter(folder => folder.length <= MAX_FOLDER)
+    .slice(0, MAX_RESOLVED)
+    .map(folder => `at ${shellQuote(folder)}`),
+  `printf '%s\\n' "$q" | LC_ALL=C sed -n 's/^.*${mark}:in:\\(.*\\)${mark}:end$/\\1/p' | LC_ALL=C sort -u |`,
+  `  head -n ${MAX_RESOLVED} | while IFS= read -r f; do at "$f"; done`
+]
 
 const ACCOUNTING_BASE = 'JobID,User,State,ExitCode,Elapsed,Timelimit,ReqCPUS,ReqMem,MaxRSS,TotalCPU,Partition,Start,End'
 const ACCOUNTING_FIELDS = `${ACCOUNTING_BASE},JobName`
 const ACCOUNTING_FIELDS_DETAIL = `${ACCOUNTING_BASE},Account,NNodes,JobName`
 
-/** `1.5G` and the like, in bytes, to compare; 0 when it is not one. */
-function memoryBytes(text: string): number {
+/** `1.5G` and the like, in bytes; 0 when it is not one. */
+export function hpcMemoryBytes(text: string): number {
   const match = /^(\d+(?:\.\d+)?)([KMGTP]?)/i.exec(text.trim())
 
   if (!match) {
@@ -165,31 +264,52 @@ function memoryBytes(text: string): number {
   return Number(match[1]) * 1024 ** Math.max(power, 0)
 }
 
-function queueLine(line: string, user: string, detail: boolean): HpcQueuedJob | null {
+function queueLine(
+  line: string,
+  user: string,
+  { clock, detail, folders, mark }: { clock?: number; mark: string } & QueueMore
+): HpcQueuedJob | null {
   const parts = line.split(SEP)
-  // Where the name starts: after the account and the nodes when they were asked for.
-  const nameAt = detail ? 13 : 11
+  // Where the name starts: after the account, the nodes and the time when they were asked for.
+  const nameAt = QUEUE_FIELDS.length + (detail ? 2 : 0) + (folders ? 1 : 0)
+  const jobId = /^[1-9]\d*/.exec(parts[1] ?? '')?.[0]
 
-  if (parts.length < nameAt + 1 || parts[2] !== user || !/^\d+$/.test(parts[0]!)) {
+  if (parts.length < nameAt + 1 || parts[2] !== user || !jobId) {
     return null
   }
 
-  const [jobId, id, , state, partition, elapsed, timeLimit, cpus, memory, reason, comment] = parts
+  const [, id, , state, partition, elapsed, timeLimit, cpus, memory, reason, comment] = parts
+  const last = parts.slice(nameAt).join(SEP)
+  const nameEnds = folders ? last.lastIndexOf(`${mark}:in:`) : -1
+  const folder = nameEnds < 0 ? '' : last.slice(nameEnds + mark.length + 4)
+  const submitted = folders ? clusterTime(field(parts[nameAt - 1])) : null
 
   return {
     comment: field(comment) === '(null)' ? '' : field(comment),
     cpus: field(cpus),
     elapsed: field(elapsed),
     id: field(id),
-    jobId: jobId!,
+    jobId,
     memory: field(memory),
-    name: field(parts.slice(nameAt).join(SEP)),
+    name: field(nameEnds < 0 ? last : last.slice(0, nameEnds)),
     ...(detail ? { account: field(parts[11]), nodes: field(parts[12]) } : {}),
+    // Whole, and as it is: a folder's name may end in a space.
+    ...(folders ? { folder: folder.startsWith('/') && folder.length <= MAX_FOLDER ? folder : '' } : {}),
+    ...(submitted === null || clock === undefined ? {} : { submittedAt: submitted + clock }),
     partition: field(partition),
     reason: field(reason),
     state: field(state),
     timeLimit: field(timeLimit)
   }
+}
+
+/** What `followLinks` said: each folder's line, and after it where that is. */
+function resolvedFolders(lines: readonly string[]): ReadonlyMap<string, string> {
+  return new Map(
+    lines.flatMap((line, at) =>
+      line.startsWith('of:') && lines[at + 1]?.startsWith('is:') ? [[line.slice(3), lines[at + 1]!.slice(3)] as const] : []
+    )
+  )
 }
 
 /** The accounting's lines, a job and its steps, as one entry per job (or task), newest first. */
@@ -221,7 +341,8 @@ function accountingLines(lines: readonly string[], user: string, detail: boolean
       end
     ] = parts
 
-    const dot = id.indexOf('.')
+    // The tasks that never started have no steps; their list may have dots, where Slurm cut it.
+    const dot = id.includes('[') ? -1 : id.indexOf('.')
 
     if (dot > 0) {
       // A step (`1234.batch`): its user is empty; what it used is the job's.
@@ -230,7 +351,7 @@ function accountingLines(lines: readonly string[], user: string, detail: boolean
       continue
     }
 
-    if (owner !== user || !HPC_JOB_ID.test(id)) {
+    if (owner !== user || !ACCOUNTED_ID.test(id)) {
       continue
     }
 
@@ -256,12 +377,12 @@ function accountingLines(lines: readonly string[], user: string, detail: boolean
   for (const [id, used] of steps) {
     const job = jobs.get(id)
 
-    if (job && memoryBytes(used) > memoryBytes(job.maxMemory)) {
+    if (job && hpcMemoryBytes(used) > hpcMemoryBytes(job.maxMemory)) {
       job.maxMemory = used
     }
   }
 
-  return [...jobs.values()].reverse().slice(0, HPC_QUEUE_MAX_JOBS)
+  return [...jobs.values()].reverse()
 }
 
 /**
@@ -271,7 +392,8 @@ function accountingLines(lines: readonly string[], user: string, detail: boolean
 export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJobsRead | HpcQueueFailure> {
   const mark = `athena-${randomBytes(8).toString('hex')}`
   const accounting = ask.accounting
-  const detail = ask.detail === true
+  const more = { detail: ask.detail === true, folders: ask.folders !== undefined }
+  const { detail } = more
   const ids = accounting && 'jobIds' in accounting ? accounting.jobIds.filter(id => HPC_JOB_ID.test(id)) : []
 
   if (ids.length > HPC_QUEUE_MAX_IDS) {
@@ -283,52 +405,63 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
     `S=$(printf '\\037')`,
     `me=$(id -un) || exit 0`,
     `echo "${mark}:me:$me"`,
-    `if q=$(squeue -h -u "$me" -o ${shellQuote(detail ? QUEUE_FORMAT_DETAIL : QUEUE_FORMAT)} 2>/dev/null); then`,
-    `  echo ${mark}:queue:up; [ -z "$q" ] || printf '%s\\n' "$q" | sed 's/^/${mark}:q:/'`,
+    ...(accounting || ask.folders ? [`echo "${mark}:now:$(date +%Y-%m-%dT%H:%M:%S)"`] : []),
+    `if q=$(squeue -h -u "$me" -o ${shellQuote(queueFormat(more, mark))} 2>/dev/null); then`,
+    `  echo ${mark}:queue:up; [ -z "$q" ] || printf '%s\\n' "$q" | sed 's/^/${mark}:q:/'; echo ${mark}:queue:end`,
     `else echo ${mark}:queue:down; fi`,
     ...(accounting
       ? [
           `w=$1; shift`,
           `if [ -n "$w" ]; then set -- -S "$w"; else j=$(printf '%s,' "$@"); set -- -j "\${j%,}"; fi`,
-          `if a=$(sacct -n -P --delimiter="$S" -u "$me" "$@" -o ${detail ? ACCOUNTING_FIELDS_DETAIL : ACCOUNTING_FIELDS} 2>/dev/null); then`,
-          `  echo ${mark}:acct:up; [ -z "$a" ] || printf '%s\\n' "$a" | sed 's/^/${mark}:a:/'`,
+          // The list of an array's tasks is not cut.
+          `if a=$(SLURM_BITSTR_LEN=0 sacct -n -P --delimiter="$S" -u "$me" "$@" -o ${detail ? ACCOUNTING_FIELDS_DETAIL : ACCOUNTING_FIELDS} 2>/dev/null); then`,
+          `  echo ${mark}:acct:up; [ -z "$a" ] || printf '%s\\n' "$a" | sed 's/^/${mark}:a:/'; echo ${mark}:acct:end`,
           `else echo ${mark}:acct:down; fi`
         ]
-      : [])
+      : []),
+    ...(ask.folders ? [`echo ${mark}:read`, ...followLinks(ask.folders, mark)] : [])
   ].join('\n')
 
   const args = accounting ? ('days' in accounting ? [`now-${Math.round(accounting.days)}days`] : ['', ...ids]) : []
 
   if (accounting && 'jobIds' in accounting && ids.length === 0) {
     // Nothing to ask the accounting about: the queue only.
-    return readHpcJobs(client, { detail, timeoutMs: ask.timeoutMs }).then(read =>
+    return readHpcJobs(client, { detail, folders: ask.folders, timeoutMs: ask.timeoutMs }).then(read =>
       typeof read === 'string' ? read : { ...read, accounting: [] }
     )
   }
 
-  const result = await runScript(client, script, args, ask.timeoutMs)
+  // Before the read, so a job never seems to have ended later than it did.
+  const before = Date.now()
+  const result = await runScript(client, script, args, ask.timeoutMs, READ_MAX_BYTES)
 
   if (!result) {
     return 'unreachable'
   }
 
   const lines = marked(result, mark)
+  const now = clusterTime(lines.find(line => line.startsWith('now:'))?.slice(4) ?? '')
   const user = lines.find(line => line.startsWith('me:'))?.slice(3) ?? ''
 
-  if (user === '' || result.timedOut) {
+  // What was read is an answer when only a folder's file system hangs.
+  const enough = lines.includes('read') || (ask.queueAlone && lines.includes('queue:end'))
+
+  // Part of the queue is worse than none: a job that is not in it would be over.
+  if (user === '' || (result.timedOut && !enough) || (lines.includes('queue:up') && !lines.includes('queue:end'))) {
     return 'failed'
   }
 
+  const clock = now === null ? {} : { clock: before - now }
+  const queued = lines.filter(line => line.startsWith('q:')).map(line => line.slice(2))
+
   const queue = lines.includes('queue:up')
-    ? lines
-        .filter(line => line.startsWith('q:'))
-        .map(line => queueLine(line.slice(2), user, detail))
+    ? queueRecords(queued, more.folders, mark)
+        .map(line => queueLine(line, user, { ...clock, ...more, mark }))
         .filter((job): job is HpcQueuedJob => job !== null)
-        .slice(0, HPC_QUEUE_MAX_JOBS)
     : null
 
   const accounted =
-    accounting && lines.includes('acct:up')
+    accounting && lines.includes('acct:end')
       ? accountingLines(
           lines.filter(line => line.startsWith('a:')).map(line => line.slice(2)),
           user,
@@ -336,7 +469,60 @@ export async function readHpcJobs(client: Client, ask: HpcJobsAsk): Promise<HpcJ
         )
       : null
 
-  return { accounting: accounted, queue, user }
+  return { accounting: accounted, ...clock, queue, ...(ask.folders ? { resolved: resolvedFolders(lines) } : {}), user }
+}
+
+/** The jobs of the runs that were asked for, by the token of the run. Null: that part of Slurm did not answer. */
+export interface HpcTokenJobs {
+  accounting: null | ReadonlyMap<string, string>
+  queue: null | ReadonlyMap<string, string>
+}
+
+/**
+ * The signed-in user's jobs whose comment or submit line has one of these tokens (16 hex characters each), in the queue
+ * and in the accounting of the last `days` days. For an array it is the array's id. An accounting that hangs does not take
+ * the queue's answer with it, and one that was cut is none.
+ */
+export async function findHpcJobsByToken(
+  client: Client,
+  tokens: readonly string[],
+  ask: { days: number; timeoutMs: number }
+): Promise<HpcQueueFailure | HpcTokenJobs> {
+  const mark = `athena-${randomBytes(8).toString('hex')}`
+
+  const script = [
+    `S=$(printf '\\037')`,
+    `me=$(id -un) || exit 0`,
+    `echo ${mark}:me`,
+    `w=$1; shift`,
+    // One line of each: the tasks of an array have its token too.
+    `each() { for t; do printf '%s\\n' "$rows" | grep -F -m 1 -- "$t" | sed "s/^/${mark}:$from:$t:/"; done; echo ${mark}:$from:end; }`,
+    `if rows=$(squeue -h -u "$me" -o "%i$S%k" 2>/dev/null); then from=q; each "$@"; fi`,
+    `known=$(sacct --helpformat 2>/dev/null); fields=JobID`,
+    `for f in Comment SubmitLine; do case $known in *"$f"*) fields=$fields,$f ;; esac; done`,
+    `if rows=$(sacct -n -X -P --delimiter="$S" -u "$me" -S "$w" -o "$fields" 2>/dev/null); then`,
+    `  from=a; each "$@"; fi`
+  ].join('\n')
+
+  const result = await runScript(client, script, [`now-${Math.round(ask.days)}days`, ...tokens], ask.timeoutMs)
+
+  if (!result) {
+    return 'unreachable'
+  }
+
+  const lines = marked(result, mark)
+
+  const found = (from: 'a' | 'q'): null | ReadonlyMap<string, string> =>
+    lines.includes(`${from}:end`)
+      ? new Map(
+          lines
+            .map(line => new RegExp(`^${from}:([0-9a-f]+):([1-9]\\d*)(?:_[^${SEP}]*)?${SEP}`).exec(line))
+            .filter(match => match !== null)
+            .map(match => [match[1]!, match[2]!])
+        )
+      : null
+
+  return lines.includes('me') ? { accounting: found('a'), queue: found('q') } : 'failed'
 }
 
 /** How one cancel went. */
@@ -363,6 +549,10 @@ export async function cancelHpcJob(
 ): Promise<HpcCancelOutcome | HpcQueueFailure> {
   if (!HPC_JOB_ID.test(jobId)) {
     return 'failed'
+  }
+
+  if (!(await readyForSlurm(client))) {
+    return 'unreachable'
   }
 
   const mark = `athena-${randomBytes(8).toString('hex')}`
@@ -447,6 +637,10 @@ export async function cancelHpcJobs(
     return 'failed'
   }
 
+  if (!(await readyForSlurm(client))) {
+    return 'unreachable'
+  }
+
   const mark = `athena-${randomBytes(8).toString('hex')}`
 
   const script = [
@@ -476,26 +670,36 @@ export async function cancelHpcJobs(
   return { cancelled, failed: ids.filter(id => !cancelled.includes(id)) }
 }
 
-/** `StdOut=` of one line of `scontrol show job -o`; null when it names no full path. */
-function stdOutOf(line: string | undefined): null | string {
-  // `StdOut=` runs to the next ` Name=` of the one-line form, so a path with a space is read whole.
-  const match = line ? / StdOut=(.+?)(?= [A-Za-z]+=|$)/.exec(` ${line}`) : null
-  const output = match?.[1]?.trim() ?? ''
+/** The path one line of `scontrol show job -o` gives a name (`StdOut`); null when it gives no full path. */
+function pathOf(line: string | undefined, name: 'StdOut' | 'WorkDir'): null | string {
+  // The value runs to the next ` Name=` of the one-line form, so a path with a space is read whole.
+  const match = line ? new RegExp(` ${name}=(.+?)(?= [A-Za-z]+=|$)`).exec(` ${line}`) : null
+  const value = match?.[1]?.trim() ?? ''
 
-  return output.startsWith('/') && output.length <= 4096 ? output : null
+  return value.startsWith('/') && value.length <= 4096 ? value : null
 }
 
-/** The file a job writes its output to, as Slurm says it (`scontrol show job`); null when it did not say. */
-export async function hpcJobOutputFile(client: Client, jobId: string, timeoutMs: number): Promise<null | string> {
+/** Where a job works, as Slurm says it; null for what it did not say. */
+export interface HpcJobPlaces {
+  /** The folder the job runs in (`WorkDir`): the one `sbatch` was run from, unless the script names another. */
+  folder: null | string
+  /** The file it writes its output to (`StdOut`). */
+  output: null | string
+}
+
+/** The folder a job runs in and the file it writes to, in one step (`scontrol show job`). */
+export async function hpcJobPlaces(client: Client, jobId: string, timeoutMs: number): Promise<HpcJobPlaces> {
   if (!HPC_JOB_ID.test(jobId)) {
-    return null
+    return { folder: null, output: null }
   }
 
   const mark = `athena-${randomBytes(8).toString('hex')}`
   const script = `o=$(scontrol show job -o "$1" 2>/dev/null) && printf '%s\\n' "$o" | sed 's/^/${mark}:/'`
   const result = await runScript(client, script, [jobId], timeoutMs)
 
-  return stdOutOf(result ? marked(result, mark)[0] : undefined)
+  const line = result ? marked(result, mark)[0] : undefined
+
+  return { folder: pathOf(line, 'WorkDir'), output: pathOf(line, 'StdOut') }
 }
 
 /** Whose a job is, as the cluster says it. */
@@ -563,7 +767,7 @@ export async function hpcJobOwner(
   }
 
   if (lines.includes('mine')) {
-    return { output: stdOutOf(lines.find(line => line.startsWith('job:'))?.slice(4)), owner: 'user' }
+    return { output: pathOf(lines.find(line => line.startsWith('job:'))?.slice(4), 'StdOut'), owner: 'user' }
   }
 
   return lines.includes('unknown') ? { owner: 'not_found' } : 'failed'

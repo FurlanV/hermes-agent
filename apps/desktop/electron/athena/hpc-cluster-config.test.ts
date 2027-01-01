@@ -1,9 +1,10 @@
 // F19 slice 09: the HPC cluster's login host comes from the signed client config (`hpc.login_host`,
 // `hpc.login_port`), and from the bundled default when the laptop has no verified config or the config has no such
 // section. The local-models bridge keeps reading `local_models.login_host`. No host is contacted.
+import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync, type KeyObject, sign } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
@@ -11,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { BUNDLED_DEFAULT_CONFIG } from './bundled-config-data'
 import { AthenaClientConfig } from './client-config'
 import { bridgePlan, bridgeTarget } from './hpc-bridge'
-import { hpcClusterLogin } from './hpc-cluster-config'
+import { hpcClusterLogin, hpcHosts, hpcSlurmSite } from './hpc-cluster-config'
 
 const DEFAULT = { host: 'slogin.ccm.sickkids.ca', port: 22 }
 const bundled = BUNDLED_DEFAULT_CONFIG as Record<string, unknown>
@@ -75,6 +76,32 @@ describe('hpcClusterLogin', () => {
     expect(bridgeTarget(config)).toMatchObject({ loginHost: 'login5.ccm.sickkids.ca', loginPort: 22 })
     expect(bridgePlan(config)).toMatchObject({ loginHost: 'login5.ccm.sickkids.ca', loginPort: 22 })
     expect(bridgePlan({ ...bundled, hpc: config.hpc })).toBeNull()
+  })
+})
+
+describe('hpcSlurmSite', () => {
+  const site = (hpc: unknown) => hpcSlurmSite({ config: { hpc } })
+
+  test('says nothing by default', () => {
+    for (const nothing of [null, { config: {} }, { config: { hpc: null } }, { config: { hpc: { slurm_owners: 'slurm' } } }]) {
+      expect(hpcSlurmSite(nothing)).toEqual({ folder: null, owners: [] })
+    }
+  })
+
+  test('takes accounts and a full folder', () => {
+    expect(site({ slurm_folder: '/opt/slurm/bin', slurm_owners: ['slurm', 'sys-apps', 'slurm'] })).toEqual({
+      folder: '/opt/slurm/bin',
+      owners: ['slurm', 'sys-apps']
+    })
+  })
+
+  test('drops what the schema would not take', () => {
+    expect(site({ slurm_owners: ['Slurm', '0', '-u', 'a b', '$(id)', '', 7, `a${'b'.repeat(32)}`, 'ok'] }).owners).toEqual(['ok'])
+    expect(site({ slurm_owners: ['a', 'b', 'c', 'd', 'e'] }).owners).toHaveLength(4)
+
+    for (const slurm_folder of ['opt/slurm', '/', '/opt/../home', '/opt/slurm/', '/opt/a\nb', 7]) {
+      expect(site({ slurm_folder }).folder).toBeNull()
+    }
   })
 })
 
@@ -154,5 +181,39 @@ describe('the client-config snapshot', () => {
 
     expect(snapshot.source).toBe('server')
     expect(hpcClusterLogin(snapshot)).toEqual(DEFAULT)
+  })
+})
+
+// ── Every host of the cluster ───────────────────────────────────────────────
+
+const athenaRepo = process.env.ATHENA_REPO ?? path.join(homedir(), 'Documents/Projects/sickkids/athena')
+const guard = path.join(athenaRepo, 'client', 'athena_guard', 'src')
+const python = path.join(athenaRepo, '.venv', 'bin', 'python')
+
+describe('hpcHosts', () => {
+  const configs = [
+    bundled,
+    { ...bundled, hpc: { login_host: 'Login3.ccm.sickkids.ca ' }, local_models: LOCAL_MODELS },
+    { ...bundled, hpc: 'none', local_models: { login_host: 5 } }
+  ]
+
+  test('has the login host, the data mover and the host of the local models', () => {
+    expect(hpcHosts(null)).toEqual(['data.ccm.sickkids.ca', 'slogin.ccm.sickkids.ca'])
+    expect(hpcHosts({ config: configs[1]! })).toEqual([
+      'data.ccm.sickkids.ca',
+      'login3.ccm.sickkids.ca',
+      'login5.ccm.sickkids.ca',
+      'slogin.ccm.sickkids.ca'
+    ])
+  })
+
+  test.skipIf(!existsSync(python) || !existsSync(guard))('is the list the Guard has', () => {
+    const said = execFileSync(
+      python,
+      ['-c', 'import json, sys; from athena_guard.config import hpc_hosts; print(json.dumps([sorted(hpc_hosts(c)) for c in json.load(sys.stdin)]))'],
+      { encoding: 'utf8', env: { ...process.env, PYTHONPATH: guard }, input: JSON.stringify(configs) }
+    )
+
+    expect(configs.map(config => hpcHosts({ config }))).toEqual(JSON.parse(said))
   })
 })

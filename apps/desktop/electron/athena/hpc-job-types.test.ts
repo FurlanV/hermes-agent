@@ -20,6 +20,7 @@ import {
   hpcSbatchFlags,
   hpcScriptDirectives,
   hpcScriptOptionsRefused,
+  hpcScriptOtherLines,
   hpcWorkflowTotalsText
 } from './hpc-job-types'
 
@@ -348,6 +349,101 @@ describe('a script`s own #SBATCH lines (slice 07: flags win only for what they s
     ['--', '--']
   ])('refuses %j, named as %j', (directive, named) => {
     expect(hpcScriptOptionsRefused(lines('--mem=1G', directive), ONE)).toEqual([named])
+  })
+
+  // F39 slice 17: for a job of a project every line is read that Slurm reads (its src/sbatch/opt.c and xlate.c). For any
+  // other job they are read as before, and the dialog says that there are some.
+  test.each([
+    ['the other word', '#SLURM --array=0-9', ['--array']],
+    ['a comment that is moved to the right first', '  # about\n\t#\n#SBATCH --array=0-9', ['--array']],
+    ['a job of two parts', '#SLURM packjob', ['packjob']],
+    ['a quote behind a backslash', '#SBATCH --comment=\\" --array=0-9 \\"', ['--comment']],
+    ['a quote behind a backslash, in the next word', '#SBATCH --comment \\" --array=0-9 \\"', ['--comment']],
+    ['a quote that is not closed', '#SBATCH --comment="a --array=0-9', ['--array']],
+    ['two quotes that are not closed', '#SBATCH --comment="a \'b --array=0-9', ['b', '--array']]
+  ])('sees %s, in a project', (_name, text, named) => {
+    const script = `#!/bin/bash\n${text}\n./align.sh\n`
+
+    expect(hpcScriptOptionsRefused(script, ONE, { project: true })).toEqual(named)
+    expect(hpcScriptOptionsRefused(script, ONE)).toEqual([])
+    expect(hpcScriptOtherLines(script, ONE)).toBe('read')
+  })
+
+  // What the reader of before slice 17 said of each, word for word: row F39 off, or a chat of no project.
+  test.each<[string, string[]]>([
+    ['#SBATCH --job-name=a\\ b', ['b']],
+    ['#SBATCH --output="a\\b.log"', []],
+    ['#SBATCH --output=logs/%x.log \\', ['\\']],
+    ['#SBATCH --comment="it\'s"', []],
+    ["#SBATCH --comment=it's", []],
+    ["#SBATCH # it's a note", []],
+    ['#SBATCH --job-name="open', []],
+    ['#SBATCHES are fun', []],
+    ['#SBATCH--mem=4G', []],
+    ['#SBATCH--gpus=1', []],
+    ['#SLURM settings below', []],
+    ['#SLURM_NOTES', []],
+    ['#SLURM --gpus=1', []],
+    ['  # note\n#SBATCH --gpus=1', []],
+    ['#PBS -l x', []],
+    ['#BSUB', []],
+    ['#SBATCH-old --nodes=4', []],
+    ['#SBATCH_OFF --gpus=1', []],
+    ['##SBATCH --gpus=1', []],
+    ['#SBATCH --mem=4G\r', []],
+    ['#SBATCH --gpus=1', ['--gpus']],
+    ['#SBATCH\t--nodes=2', ['--nodes']],
+    ['#SBATCH', []]
+  ])('outside a project %j refuses what it did before F39', (text, named) => {
+    expect(hpcScriptOptionsRefused(`#!/bin/bash\n${text}\n./align.sh\n`, ONE)).toEqual(named)
+  })
+
+  // Slurm takes the option in these lines, and to whoever wrote it the line is a note: it refuses nothing, and is said.
+  test.each<[string, 'read' | undefined]>([
+    ['#SBATCHES are fun', undefined],
+    ['#SLURM_NOTES', undefined],
+    ['#SBATCH_OFF --gpus=1', 'read'],
+    ['#SBATCH-old --nodes=4', 'read'],
+    ['#SBATCH--array=0-9', 'read'],
+    ['#SLURM-a 0-9', 'read'],
+    ['#SBATCHX --nodes=2', 'read'],
+    ['##SBATCH --gpus=1', undefined],
+    ['./a.sh\n#SBATCH-old --nodes=4', undefined]
+  ])('%j refuses no script of a project either: no blank follows the word', (text, said) => {
+    const script = `#!/bin/bash\n${text}\n./align.sh\n`
+
+    expect(hpcScriptOptionsRefused(script, ONE, { project: true })).toEqual([])
+    expect(hpcScriptOtherLines(script, ONE, { project: true })).toBe(said)
+    expect(hpcScriptOtherLines(script, ONE)).toBe(said)
+  })
+
+  test.each([
+    ['PBS', '#PBS -J 0-9'],
+    ['PBS with no blank', '#PBS-l nodes=4'],
+    ['LSF', '#BSUB -n 64'],
+    ['PBS after the first command, where Slurm still reads it', './a.sh\n#PBS -l nodes=4'],
+    ['PBS beside its own lines', '#PBS -l nodes=4\n#SBATCH --mem=4G']
+  ])('%s refuses no script: Slurm is told not to read it in a project, and reads it in no project', (_name, text) => {
+    const script = `#!/bin/bash\n${text}\n./align.sh\n`
+
+    expect(hpcScriptOptionsRefused(script, ONE, { project: true })).toEqual([])
+    expect(hpcScriptOptionsRefused(script, ONE)).toEqual([])
+    expect(hpcScriptOtherLines(script, ONE, { project: true })).toBe('ignored')
+    expect(hpcScriptOtherLines(script, ONE)).toBe('read')
+  })
+
+  test('a line of its own that Slurm would refuse still refuses, with a line of PBS beside it', () => {
+    const script = '#!/bin/bash\n#PBS -l nodes=4\n#SBATCH --nodes=4\n./a.sh\n'
+
+    expect(hpcScriptOptionsRefused(script, ONE)).toEqual(['--nodes'])
+    expect(hpcScriptOptionsRefused(script, ONE, { project: true })).toEqual(['--nodes'])
+  })
+
+  test('a quote in a comment, and a comment about Slurm, are none of its options', () => {
+    expect(hpcScriptOptionsRefused("#!/bin/bash\n#SBATCH --mem=4G # don't ask for more\n# SLURM and #PBS\n #SBATCH -N 4\n./a.sh\n", ONE, { project: true })).toEqual([])
+    expect(hpcScriptOptionsRefused('#!/bin/bash\n#SLURM --mem=4G\n./a.sh\n', ONE, { project: true })).toEqual([])
+    expect(hpcScriptOtherLines(lines('--mem=4G', '--job-name="my job"'), ONE)).toBeUndefined()
+    expect(hpcScriptOtherLines(lines('--mem=4G # do not ask for #PBS'), ONE, { project: true })).toBeUndefined()
   })
 
   test('each refused option is named once, its value left out; lines after the first command do not count', () => {

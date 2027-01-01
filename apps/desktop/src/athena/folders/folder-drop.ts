@@ -80,11 +80,15 @@ export const FOLDER_DROP_CLASS =
 /**
  * Props for a folder row that takes dropped files: a managed folder copies them in (as "Add files" does); a project
  * made from an existing disk folder takes the drop and says why nothing was added. None for Home and for auto
- * projects, and none while Athena's folders are off.
+ * projects, and none while Athena's folders are off. `onPaths`: the drop goes there, and nothing is added (F39 slice 13).
  */
-export function useFolderFileDrop(project: Pick<SidebarProjectTree, 'id' | 'isAuto' | 'isNoProject'>): FolderDropProps {
+export function useFolderFileDrop(
+  project: Pick<SidebarProjectTree, 'id' | 'isAuto' | 'isNoProject'>,
+  onPaths?: (paths: string[]) => void
+): FolderDropProps {
   const on = useAthenaFolders()
   const managed = useManagedFolder(project.id)
+  const takes = managed || onPaths !== undefined
   const [over, setOver] = useState(false)
   const depth = useRef(0)
 
@@ -98,7 +102,7 @@ export function useFolderFileDrop(project: Pick<SidebarProjectTree, 'id' | 'isAu
   }
 
   return {
-    'data-athena-file-drop': over && managed ? 'true' : undefined,
+    'data-athena-file-drop': over && takes ? 'true' : undefined,
     onDragEnter: event => {
       if (carriesFiles(event.dataTransfer)) {
         event.preventDefault()
@@ -118,7 +122,7 @@ export function useFolderFileDrop(project: Pick<SidebarProjectTree, 'id' | 'isAu
     onDragOver: event => {
       if (carriesFiles(event.dataTransfer)) {
         event.preventDefault()
-        event.dataTransfer.dropEffect = managed ? 'copy' : 'none'
+        event.dataTransfer.dropEffect = takes ? 'copy' : 'none'
       }
     },
     onDrop: event => {
@@ -133,6 +137,12 @@ export function useFolderFileDrop(project: Pick<SidebarProjectTree, 'id' | 'isAu
       const paths = droppedPaths(event.dataTransfer)
 
       leave()
+
+      if (onPaths) {
+        onPaths(paths)
+
+        return
+      }
 
       if (!managed) {
         notify({ kind: 'info', message: DROP_TEXT.notManaged })

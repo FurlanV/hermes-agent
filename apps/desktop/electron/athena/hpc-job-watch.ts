@@ -5,10 +5,11 @@
 //   access is not paused, the connection is already up and a kept job has not ended: one step on main's own channel
 //   reads the user's queue and the accounting of those jobs (hpc-queue.ts). However many chats there are, it is one
 //   read. The watch never signs in by itself: with no connection it waits for the next tick.
+//   With a project's folder on the HPC (F39 slice 22) it is made also when no kept job runs, and says where each job is.
 // - **Ended.** A kept job whose id is no longer in the queue has ended. Its state is the accounting's: one word for
 //   a job, the count of its tasks by state for an array. A job the accounting does not know after a second look is
 //   kept as ended with no state, so it is not looked for again and again. Jobs older than `HPC_WATCH_DAYS` are not
-//   looked for.
+//   looked for, except those of a run that is not over (`active`, F39 slice 02): a ticket waits for how it ended.
 // - **Told.** The end is kept in `hpc-jobs.json` (hpc-jobs.ts), with whether it was told. **Only for a job whose
 //   session had "Let the agent go on when a job ends" ticked** (the session dialog; off by default, kept with the job
 //   as `notify` when it was submitted; a turn nobody asked for costs tokens and is captured), main asks the primary
@@ -24,7 +25,7 @@ import type { Client } from 'ssh2'
 
 import type { HpcJobNoticeDeliver } from './hpc-job-notice'
 import { type HpcJobEnd, type HpcKeptJob, readHpcKeptJobs, updateHpcKeptJobs } from './hpc-jobs'
-import { type HpcAccountedJob, type HpcJobsRead, readHpcJobs } from './hpc-queue'
+import { HPC_QUEUE_MAX_IDS, type HpcAccountedJob, type HpcJobsRead, hpcTaskCount, readHpcJobs } from './hpc-queue'
 
 export const HPC_WATCH_PACE_MS = 120_000
 
@@ -57,6 +58,14 @@ export function hpcJobNoticeText(job: Pick<HpcKeptJob, 'ended' | 'id' | 'output'
 }
 
 export interface HpcJobWatchOptions {
+  /** The ids of the jobs of runs that are not over (project-runs.ts): looked for however old they are. */
+  active?: () => ReadonlySet<string>
+  /**
+   * What the same read is asked for beside the kept jobs, and told (F39 slice 22, project-foreign-jobs.ts): where each
+   * job runs, and how these jobs ended. It is told also when the accounting did not answer. Null: nothing, and the read
+   * is made only for the kept jobs.
+   */
+  foreign?: { asks: () => null | { folders: string[]; jobIds: string[] }; seen: (read: HpcJobsRead) => void }
   athenaDir: string
   cluster: { readonly client: Client | null; readonly paused: boolean }
   /** Whether row F19 is on. */
@@ -67,6 +76,11 @@ export interface HpcJobWatchOptions {
   /** A notification of the system's, for each end. */
   notify?: (job: { jobId: string; state: string }) => void
   now?: () => number
+  /**
+   * Told what each read of the queue and the accounting said, once the ends in it are kept: the record of the
+   * projects' runs follows from it (F39, project-runs.ts), with no read of its own.
+   */
+  onRead?: (read: HpcJobsRead) => void
   paceMs?: number
   readTimeoutMs?: number
 }
@@ -80,7 +94,8 @@ export function hpcEndState(lines: readonly HpcAccountedJob[]): { exitCode: stri
   const counts = new Map<string, number>()
 
   for (const line of lines) {
-    counts.set(line.state, (counts.get(line.state) ?? 0) + 1)
+    // Of a list that Slurm cut, one task at least.
+    counts.set(line.state, (counts.get(line.state) ?? 0) + (hpcTaskCount(line.id) ?? 1))
   }
 
   const states = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -135,11 +150,19 @@ export class HpcJobWatch {
     return this.ticking
   }
 
-  /** The kept jobs not known to have ended, submitted in the last `HPC_WATCH_DAYS` days. */
-  private running(): HpcKeptJob[] {
+  /** Whether a job is looked for: one of the last `HPC_WATCH_DAYS` days, or of a run that is not over. */
+  private watched(): (job: HpcKeptJob) => boolean {
     const since = this.now() - HPC_WATCH_DAYS * 86_400_000
+    const active = this.options.active?.()
 
-    return readHpcKeptJobs(this.options.athenaDir).filter(job => !job.ended && Date.parse(job.submittedAt) >= since)
+    return job => Date.parse(job.submittedAt) >= since || active?.has(job.id) === true
+  }
+
+  /** The kept jobs that are looked for and not known to have ended. */
+  private running(): HpcKeptJob[] {
+    const watched = this.watched()
+
+    return readHpcKeptJobs(this.options.athenaDir).filter(job => !job.ended && watched(job))
   }
 
   private async look(): Promise<void> {
@@ -150,24 +173,34 @@ export class HpcJobWatch {
     }
 
     const running = this.running()
+    const foreign = this.options.foreign?.asks() ?? null
 
-    if (running.length === 0) {
+    if (running.length === 0 && !foreign) {
       return
     }
 
+    const own = running.map(job => job.id)
+
     const read = await readHpcJobs(client, {
-      accounting: { jobIds: running.map(job => job.id) },
+      accounting: { jobIds: [...own, ...(foreign?.jobIds ?? []).slice(0, Math.max(0, HPC_QUEUE_MAX_IDS - own.length))] },
+      folders: foreign?.folders,
       timeoutMs: this.options.readTimeoutMs ?? READ_TIMEOUT_MS
     })
 
     if (typeof read !== 'string') {
       this.settle(read, true)
+
+      if (foreign) {
+        this.options.foreign!.seen(read)
+      }
     }
   }
 
   /**
    * What a read of the queue says of the kept jobs: those no longer in it have ended. `strict`: the accounting was
-   * asked about every running kept job, so one it does not know is counted as a miss. Answers the jobs that ended.
+   * asked about every running kept job, so one it does not know is counted as a miss. Otherwise it was asked about some
+   * days, and may lack tasks of an array that ended before them: an array waits for the watch's own read. Answers the
+   * jobs that ended.
    */
   settle(read: HpcJobsRead, strict: boolean): HpcKeptJob[] {
     if (read.queue === null || read.accounting === null) {
@@ -179,16 +212,16 @@ export class HpcJobWatch {
     const at = new Date(this.now()).toISOString()
 
     updateHpcKeptJobs(this.options.athenaDir, jobs => {
-      const since = this.now() - HPC_WATCH_DAYS * 86_400_000
+      const watched = this.watched()
 
       const next = jobs.map(job => {
-        if (job.ended || queued.has(job.id) || Date.parse(job.submittedAt) < since) {
+        if (job.ended || queued.has(job.id) || !watched(job)) {
           return job
         }
 
         const lines = read.accounting!.filter(line => line.jobId === job.id)
 
-        if (lines.some(line => NOT_ENDED.has(line.state))) {
+        if (lines.some(line => NOT_ENDED.has(line.state)) || (!strict && lines.some(line => line.id !== line.jobId))) {
           return job
         }
 
@@ -216,6 +249,8 @@ export class HpcJobWatch {
 
       return ended.length > 0 ? next : null
     })
+
+    this.options.onRead?.(read)
 
     for (const job of ended) {
       this.options.log?.(`[athena] hpc jobs: ${job.id} ended`)

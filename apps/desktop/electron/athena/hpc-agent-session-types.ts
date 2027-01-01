@@ -18,6 +18,7 @@
 // is submitted (slice 27, hpc-job-types.ts).
 
 import { folderList, type HpcSettingsProblem, projectFolder, slurmName } from './hpc-cluster-types'
+import type { ChatProjectShown } from './project-rule-types'
 
 export const HPC_SESSION_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can accept a session. */
@@ -68,8 +69,11 @@ export type HpcSessionProblems = Partial<Record<HpcSessionField, HpcSessionProbl
 /** The longest environment setup, in bytes: a few lines of `module load` and an activation. */
 export const HPC_SESSION_MAX_SETUP_BYTES = 4096
 
-/** One proposed session waiting for the user in the Athena window. */
-export interface HpcSessionRequest {
+/**
+ * One proposed session waiting for the user in the Athena window. With row F39 on it names the project the chat is in,
+ * and Accept ties the session to that project (F39 slice 05).
+ */
+export interface HpcSessionRequest extends ChatProjectShown {
   /** Made by main for this request; an answer names it. */
   id: string
   /**
@@ -85,6 +89,11 @@ export interface HpcSessionRequest {
   edit?: boolean
   /** With `edit`: whether the session's box "Let the agent go on when a job ends" is ticked now. */
   jobNotices?: boolean
+  /**
+   * The chat's project is at "Runs small jobs" (F39 slice 17): the dialog says that Athena starts small jobs of this
+   * project without asking, and only a session that was accepted in such a dialog lets one go.
+   */
+  smallJobs?: true
 }
 
 /**

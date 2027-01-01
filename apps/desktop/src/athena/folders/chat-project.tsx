@@ -2,6 +2,8 @@
  * F37 slice 24: the project of a chat that has one, where the chat's name is.
  *
  * - The chat's header in Simple mode: the project before the name, which opens the project's page.
+ * - With row F39 on, the project's name and its tabs above the chat's name, with Chats marked (`useChatTabs`, F39
+ *   slice 03), as they are on the project's page.
  * - The tabs of Advanced: the project in the tab's tip, and in the chat's menu (chat-project-item.tsx).
  */
 
@@ -12,10 +14,17 @@ import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { PaneTabLabel } from '@/components/ui/pane-tab'
 import { OverflowTip } from '@/components/ui/tooltip'
+import { $projectTree } from '@/store/projects'
+import { requestRoute } from '@/store/recovery-requests'
 import { $selectedStoredSessionId } from '@/store/session'
 import { TILE_PANE_PREFIX } from '@/store/session-focus'
 
 import { useAthenaLook } from '../look/look'
+import { projectPagePath } from '../projects/address'
+import { $projectTabsOn } from '../projects/gate'
+import { ProjectHeader } from '../projects/project-header'
+import { $openTalk } from '../projects/talk'
+import { TicketLine } from '../projects/ticket-line'
 
 import { PROJECT_OF_CHAT, useChatProject } from './chat-project-item'
 import { openFolderPage } from './folder-page'
@@ -73,6 +82,42 @@ export function ChatHeaderProject({ paneId }: { paneId: string }) {
       )}
     </span>
   )
+}
+
+/** What is above and under a chat's name when it has a project with a page. */
+export interface ChatTabs {
+  tabs: ReactNode
+  /** That the chat is about a ticket (F39 slice 16). It draws nothing when it is not. */
+  ticket: ReactNode
+}
+
+/**
+ * The project's name and tabs, for the place that has the main chat in it (`panes`). Null: the chat in front has no
+ * project, or one without a page, and there `ChatHeaderProject` says it. A chat opened beside another has no room. A new
+ * chat has them from the start when it is about a ticket.
+ */
+export function useChatTabs(paneId: string, panes: readonly string[]): ChatTabs | null {
+  const on = useStore($projectTabsOn)
+  const chat = useChatOfPane(paneId)
+  const own = useChatProject(chat)
+  const tree = useStore($projectTree)
+  const talk = useStore($openTalk)
+  const managed = useStore($managedFolders)
+  const project = own ?? (paneId === 'workspace' && talk ? tree.find(node => node.id === talk.project) : null)
+
+  return on && project && managed.has(project.id) && panes.includes('workspace')
+    ? {
+        tabs: (
+          <ProjectHeader
+            active="chats"
+            name={project.label}
+            onOpen={tab => requestRoute(projectPagePath(project.id, tab))}
+            projectId={project.id}
+          />
+        ),
+        ticket: <TicketLine chat={chat} projectId={project.id} />
+      }
+    : null
 }
 
 /** A tab's name, with the chat's project in its tip. */

@@ -260,14 +260,16 @@ def visible_block(text: str) -> str:
 
 
 def build_context(name: str, instructions: str, entries: Sequence[ContextEntry],
-                  limit: int = CONTEXT_LIMIT) -> ContextText:
+                  limit: int = CONTEXT_LIMIT, places: Sequence[str] = ()) -> ContextText:
     """The context file's text for a folder named ``name`` with ``instructions`` (may be empty) and ``entries``
-    (in the order to list them). The text stays within ``limit`` characters and passes hermes's scan."""
+    (in the order to list them). ``places``: the lines on the project's other folders
+    (``hermes_cli/athena_folder_places.py``). The text stays within ``limit`` characters and passes hermes's scan."""
     folder_name, name_changed = defuse(" ".join(_visible(name).split()) or "Folder")
     folder_name = folder_name or "Folder"
     head = [_FRONT_MATTER + f"# Folder: {folder_name}", "", _INTRO.format(name=folder_name), ""]
     extra, instructions_state = _instructions_part(instructions)
     head += extra
+    head += places
     head += ["## Files", ""]
     if not entries:
         head.append("No files yet.")
@@ -309,27 +311,37 @@ def build_context(name: str, instructions: str, entries: Sequence[ContextEntry],
                        instructions=instructions_state)
 
 
-def build_own_context(name: str, instructions: str) -> Optional[ContextText]:
+_OWN_FOLDER = ("The working folder is the project's folder and holds the user's own files. Nothing is attached to the chat: "
+               "when a question needs a file, find it there and read it with your file tools. ")
+_OTHER_FOLDER = ("The working folder is not the project's main folder, which is {main}. Nothing is attached to the chat: when "
+                 "a question needs a file, find it in the project's folders and read it with your file tools. ")
+_HANDS_OFF = "Do not move, rename, replace or delete a file there unless the user asks for it."
+
+
+def build_own_context(name: str, instructions: str, places: Sequence[str] = (), *,
+                      main: str = "") -> Optional[ContextText]:
     """What a chat is told of a project whose folder had files before it (F37 slice 32): it goes into the system
     prompt, never into a file. No list of files: the folder may be large, and it is the chat's working folder. With no
-    instructions there is nothing to add, so such a project's chats have the prompt they had before F37."""
+    instructions there is nothing to add, so such a project's chats have the prompt they had before F37.
+
+    F39 slice 04 adds ``places``, the lines on the project's other folders, and ``main``, the project's main folder for
+    a chat that works in another one of them."""
     text = visible_block(instructions)[:MAX_INSTRUCTIONS_CHARS].strip()
-    if not text:
+    if not text and not places:
         return None
-    state = "included"
+    state = "included" if text else "empty"
     if threats(text):
         state, text = "blocked", ("They were left out: hermes would not load them. The user can change them on the "
                                   "project's page.")
     shown, name_changed = defuse(" ".join(_visible(name).split()) or "Project")
     shown = shown or "Project"
-    lines = [f"# Project: {shown}", "",
-             f'This chat works in the project "{shown}". The working folder is the project\'s folder and holds the '
-             "user's own files. Nothing is attached to the chat: when a question needs a file, find it there and read it "
-             "with your file tools. Do not move, rename, replace or delete a file there unless the user asks for it.",
-             "", "## Instructions for this project", "",
-             "The user wrote these on the project's page. Where a context file of the folder says something else, "
-             "follow these.", "", text]
-    return ContextText("\n".join(lines) + "\n", 0, 0, int(name_changed), state)
+    folder = _OTHER_FOLDER.format(main=defuse(_code(main))[0] or "on the project's page") if main else _OWN_FOLDER
+    lines = [f"# Project: {shown}", "", f'This chat works in the project "{shown}". {folder}{_HANDS_OFF}', "", *places]
+    if text:
+        lines += ["## Instructions for this project", "",
+                  "The user wrote these on the project's page. Where a context file of the folder says something else, "
+                  "follow these.", "", text]
+    return ContextText("\n".join(lines).rstrip() + "\n", 0, 0, int(name_changed), state)
 
 
 def _checked(text: str, folder_name: str, limit: int) -> str:

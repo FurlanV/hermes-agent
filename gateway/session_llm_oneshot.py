@@ -249,9 +249,10 @@ async def oneshot(connection, ref, params):
         runtime = lambda: None  # the task backend
 
     def work():
+        from agent.auxiliary_hooks import side_task_of
         from agent.oneshot import run_oneshot
         from gateway.session_authorities import owner_scope
-        with owner_scope(authority):
+        with owner_scope(authority), side_task_of(ref.session_id):
             return {'text': run_oneshot(
                 instructions=params.get('instructions') or '', user_input=params.get('input') or '',
                 template=(params.get('template') or '').strip() or None, variables=params.get('variables') or {},

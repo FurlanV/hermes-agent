@@ -44,7 +44,9 @@ import {
   type ExpeditionViewOverviewResult,
   type ExpeditionViewStopResult
 } from './expedition-view-types'
-import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
+import { hpcDeadlineOf, HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
+import { installExpeditionProjectFiles } from './project-files'
+import { installExpeditionLocationList } from './project-locations'
 
 type Window = Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
 
@@ -70,7 +72,7 @@ async function ask(
   args: Record<string, unknown>
 ): Promise<{ status: 'bad_request' } | Record<string, unknown>> {
   try {
-    return await op.run(args, { signal: AbortSignal.timeout(op.deadlineMs) })
+    return await op.run(args, { signal: AbortSignal.timeout(hpcDeadlineOf(op)) })
   } catch (error) {
     if (error instanceof HpcSocketError && error.code === 'bad_request') {
       return { status: 'bad_request' }
@@ -199,6 +201,10 @@ export function installAthenaExpeditionView(options: InstallExpeditionViewOption
   options.ipcMain.handle(EXPEDITION_VIEW_CHANNELS.output, guarded(EXPEDITION_VIEW_CHANNELS.output, output))
   // The user's own act in the window, at level `full`: no card, and still only the user's own runs.
   options.ipcMain.handle(EXPEDITION_VIEW_CHANNELS.stop, guarded(EXPEDITION_VIEW_CHANNELS.stop, stop))
+
+  // F39: the projects there, for the user to put one in an Athena project (slice 04), and what is in one (slice 12).
+  installExpeditionLocationList(options)
+  installExpeditionProjectFiles(options)
 
   if (options.sessions) {
     // The user's own act, at level `read`: it changes nothing on the workbench.

@@ -40,6 +40,13 @@ const LATER_ROWS = [
   'F18p',
   'F18',
   'F24',
+  'F39',
+  'F39b',
+  'F39c',
+  'F39d',
+  'F39e',
+  'F39f',
+  'F39g',
   'P10',
   'F28',
   'F27',
@@ -47,6 +54,7 @@ const LATER_ROWS = [
   'F19',
   'F20'
 ]
+
 const AUDIT_ROWS = FEATURE_ROWS.filter(row => !LATER_ROWS.includes(row.id))
 
 const exported = () => `${JSON.stringify(exportedFeatureRegistry(), null, 2)}\n`
@@ -98,6 +106,127 @@ describe('the feature registry', () => {
       false,
       true
     ])
+  })
+
+  test('F39, the Project section: off by default, on by its flag, with its channels and the calls of its plugin', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39')).toEqual({
+      area: 'Projects',
+      entries: ['ipc:athena:projects:*', 'rpc:plugin.athena_projects.*'],
+      id: 'F39',
+      mark: 'disable',
+      title: 'The Project section'
+    })
+    expect(rowsForEntry('ipc:athena:projects:run-submit')).toEqual(['F39'])
+    expect(featureStates({}).flag('F39')).toBe(false)
+    expect(featureEntryFilter({})('ipc:athena:projects:runs')).toBe(false)
+    expect(featureEntryFilter({})('rpc:plugin.athena_projects.work.get')).toBe(false)
+
+    const on = { features: { F39: 'on' } }
+
+    expect(featureStates(on).flag('F39')).toBe(true)
+    expect(featureEntryFilter(on)('ipc:athena:projects:runs')).toBe(true)
+    expect(featureEntryFilter(on)('rpc:plugin.athena_projects.work.get')).toBe(true)
+  })
+
+  test('F39b, tasks picked up from chats: off by default, with only the calls that answer a suggestion', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39b')).toEqual({
+      area: 'Projects',
+      entries: ['rpc:plugin.athena_projects.suggestion.*'],
+      id: 'F39b',
+      mark: 'disable',
+      title: 'The Project section: tasks picked up from chats'
+    })
+
+    const keep = 'rpc:plugin.athena_projects.suggestion.keep'
+
+    expect(rowsForEntry(keep)).toEqual(['F39b'])
+    expect(featureEntryFilter({})(keep)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on' } })(keep)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on', F39b: 'on' } })(keep)).toBe(true)
+  })
+
+  test('F39c, a ticket becomes a plan: off by default; a plan that exists can be read with it off', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39c')).toEqual({
+      area: 'Projects',
+      entries: ['ipc:athena:projects:slice-*', 'rpc:plugin.athena_projects.plan.*', 'rpc:plugin.athena_projects.slice.*'],
+      id: 'F39c',
+      mark: 'disable',
+      title: 'The Project section: a ticket becomes a plan'
+    })
+
+    const start = 'rpc:plugin.athena_projects.plan.start'
+
+    expect(rowsForEntry(start)).toEqual(['F39c'])
+    expect(featureEntryFilter({ features: { F39: 'on' } })(start)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on', F39c: 'on' } })(start)).toBe(true)
+    expect(featureEntryFilter({ features: { F39: 'on' } })('rpc:plugin.athena_projects.plans.get')).toBe(true)
+  })
+
+  test('F39d, small jobs run without asking: off by default, with only their channels', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39d')).toEqual({
+      area: 'Projects',
+      entries: ['ipc:athena:projects:small-*'],
+      id: 'F39d',
+      mark: 'disable',
+      title: 'The Project section: small jobs run without asking'
+    })
+
+    for (const entry of ['ipc:athena:projects:small-run', 'ipc:athena:projects:small-jobs']) {
+      expect(rowsForEntry(entry)).toEqual(['F39d'])
+      expect(featureEntryFilter({ features: { F39: 'on', F39c: 'on' } })(entry)).toBe(false)
+      expect(featureEntryFilter({ features: { F39: 'on', F39c: 'on', F39d: 'on' } })(entry)).toBe(true)
+    }
+
+    expect(featureStates({}).flag('F39d')).toBe(false)
+  })
+
+  test('F39e, the files of all places: off by default, with only the listing of them', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39e')).toEqual({
+      area: 'Projects',
+      entries: ['ipc:athena:projects:files-*', 'rpc:plugin.athena_projects.files.*'],
+      id: 'F39e',
+      mark: 'disable',
+      title: 'The Project section: files over all places'
+    })
+
+    for (const entry of ['ipc:athena:projects:files-hpc', 'rpc:plugin.athena_projects.files.list']) {
+      expect(rowsForEntry(entry)).toEqual(['F39e'])
+      expect(featureEntryFilter({ features: { F39: 'on' } })(entry)).toBe(false)
+      expect(featureEntryFilter({ features: { F39: 'on', F39e: 'on' } })(entry)).toBe(true)
+    }
+  })
+
+  test('F39f, the board: off by default, with only the calls that answer a proposal', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39f')).toEqual({
+      area: 'Projects',
+      entries: ['rpc:plugin.athena_projects.proposal.*'],
+      id: 'F39f',
+      mark: 'disable',
+      title: 'The Project section: the board'
+    })
+
+    const answer = 'rpc:plugin.athena_projects.proposal.answer'
+
+    expect(rowsForEntry(answer)).toEqual(['F39f'])
+    expect(featureEntryFilter({})(answer)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on' } })(answer)).toBe(false)
+    expect(featureEntryFilter({ features: { F39: 'on', F39f: 'on' } })(answer)).toBe(true)
+  })
+
+  test('F39g, the Inbox of all projects: off by default, with its page; hermes’s own Inbox stays with S113', () => {
+    expect(FEATURE_ROWS.find(row => row.id === 'F39g')).toEqual({
+      area: 'Projects',
+      entries: ['route:/projects-inbox'],
+      id: 'F39g',
+      mark: 'disable',
+      title: 'The Project section: the Inbox of all projects'
+    })
+    expect(rowsForEntry('route:/inbox')).toEqual(['S113'])
+    expect(featureEntryFilter({ features: { F39: 'on' } })('route:/projects-inbox')).toBe(false)
+
+    const on = featureEntryFilter({ features: { F39: 'on', F39g: 'on' } })
+
+    expect([on('route:/projects-inbox'), on('route:/inbox')]).toEqual([true, false])
   })
 
   test('P10, Backup & Transfer: backup off by default, on by its flag; the transfer to Hermes Cloud stays S84', () => {

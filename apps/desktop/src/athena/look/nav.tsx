@@ -3,7 +3,7 @@
  * (`app/chat/sidebar/index.tsx`); this has their icons, their order and their shortcuts. nav.css has the rest.
  */
 
-import { IconCloud, IconEdit, IconFiles, IconPuzzle, IconServer2, type Icon as TablerIcon } from '@tabler/icons-react'
+import { IconCloud, IconEdit, IconFiles, IconInbox, IconPuzzle, IconServer2, type Icon as TablerIcon } from '@tabler/icons-react'
 
 import type { SidebarNavItem } from '@/app/types'
 import { KbdGroup } from '@/components/ui/kbd'
@@ -17,14 +17,16 @@ import { $athenaLook, useAthenaLook } from './look'
 /** The stroke of the wireframes' icons. */
 export const PANEL_ICON_STROKE = 1.6
 
-/** The pages' own ids (hpc-page.tsx, expedition-page.tsx), which this file must not load: the panel draws before them. */
+/** The pages' own ids (hpc-page.tsx, expedition-page.tsx, projects/inbox.tsx), which this file must not load: the panel draws before them. */
 const HPC = 'athena-hpc-page'
 const EXPEDITION = 'athena-expedition-page'
+const INBOX = 'athena-projects-inbox'
 
 const ICONS: Readonly<Record<string, TablerIcon>> = {
   'new-session': IconEdit,
   [EXPEDITION]: IconCloud,
   [HPC]: IconServer2,
+  [INBOX]: IconInbox,
   artifacts: IconFiles,
   capabilities: IconPuzzle
 }
@@ -53,7 +55,7 @@ export function NavShortcut({ className, combo }: { className?: string; combo?: 
   return <KbdGroup className={cn('ml-auto', className)} keys={combo ? comboTokens(combo) : []} size="sm" />
 }
 
-const ORDER = ['new-session', 'artifacts', 'capabilities', HPC, EXPEDITION]
+const ORDER = ['new-session', INBOX, 'artifacts', 'capabilities', HPC, EXPEDITION]
 
 /** The rows' order while the look is on. After a plugin's own order, which wins, and before the pages' (1000, 1001). */
 export function installNavOrder(): () => void {

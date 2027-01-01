@@ -46,12 +46,15 @@
 
 import { randomBytes } from 'node:crypto'
 import {
+  closeSync,
   copyFileSync,
   createReadStream,
   createWriteStream,
   constants as fsConstants,
+  fsyncSync,
   linkSync,
   lstatSync,
+  openSync,
   realpathSync,
   renameSync,
   rmSync
@@ -398,6 +401,10 @@ interface Exchange {
 }
 
 interface ExchangeOptions {
+  /** Run once every byte of a download is here, in `part`, and before it has its name. One that rejects ends it. */
+  beforeName?: (part: string) => Promise<void> | void
+  /** Told why this computer could not read or write its file (`ENOSPC`). */
+  onLocalError?: (code: string | undefined) => void
   signal: AbortSignal
   timeoutMs: number
 }
@@ -498,8 +505,9 @@ async function put(
     // No more than was measured: a file that grows meanwhile is cut where it was.
     const source = createReadStream(file, { end: size - 1, start: 0 })
 
-    source.on('error', () => {
+    source.on('error', (error: NodeJS.ErrnoException) => {
       localFailed = true
+      options.onLocalError?.(error.code)
       stop('connection_lost')
     })
     channel.on('close', () => source.destroy())
@@ -595,8 +603,9 @@ async function get(
       done = new Promise(resolve => {
         sink!.once('close', () => resolve())
       })
-      sink.on('error', () => {
+      sink.on('error', (error: NodeJS.ErrnoException) => {
         localFailed = true
+        options.onLocalError?.(error.code)
         stop('connection_lost')
       })
       body(head.subarray(at + raw.length))
@@ -642,6 +651,173 @@ const remove = (file: string): void => {
   }
 }
 
+const stoppedAs = (how: 'connection_lost' | 'left' | 'timed_out'): HpcTransferResult => {
+  if (how === 'left') {
+    throw new HpcSocketError('timeout')
+  }
+
+  return { status: how }
+}
+
+/** What is written is on the disk before the file takes its name. */
+function onDisk(file: string): void {
+  const handle = openSync(file, 'r+')
+
+  try {
+    fsyncSync(handle)
+  } catch (error) {
+    // A disk that has no such step, such as some network shares.
+    if (!/^(?:EINVAL|ENOTSUP|EOPNOTSUPP|ENOSYS)$/.test((error as NodeJS.ErrnoException).code ?? '')) {
+      throw error
+    }
+  } finally {
+    closeSync(handle)
+  }
+}
+
+/**
+ * Copy one file of this computer to the cluster. Every check is the caller's: `target` is the physical path the login node
+ * gave for `path`, and may be written. `size`: as the file was measured. Rejects only when `signal` ends it.
+ */
+export async function hpcUpload(
+  client: Client,
+  { file, overwrite, path, size, target }: { file: string; overwrite: boolean; path: string; size: number; target: string },
+  options: ExchangeOptions
+): Promise<HpcTransferResult> {
+  const sent = await put(
+    client,
+    [target, path, overwrite ? '1' : '0', String(size)],
+    file,
+    size,
+    options
+  )
+
+  const written = sent.lines.find(line => line.startsWith('written:'))
+
+  if (written) {
+    return {
+      bytes: size,
+      cluster_path: target,
+      local_path: file,
+      replaced: written === 'written:1',
+      status: 'uploaded'
+    }
+  }
+
+  if (sent.localFailed) {
+    return { status: 'local_failed' }
+  }
+
+  // What the step said comes first: it may have answered and gone while the file was still being sent.
+  const problem = sent.stopped === 'left' ? null : stepProblem(sent.lines)
+
+  if (problem) {
+    return { status: problem }
+  }
+
+  return sent.stopped ? stoppedAs(sent.stopped) : { status: 'connection_lost' }
+}
+
+/**
+ * Copy one file of the cluster to this computer. Every check is the caller's: `source` is the physical path the login node
+ * gave for `path`, and `file` may be written. The bytes go to `part`, beside `file`, first. Rejects only when `signal` ends
+ * it.
+ */
+export async function hpcDownload(
+  client: Client,
+  ask: { file: string; limit: number; overwrite: boolean; part?: string; path: string; source: string },
+  options: ExchangeOptions
+): Promise<HpcTransferResult> {
+  const { file, limit, overwrite, path, source } = ask
+
+  // Beside its place, under a name that is the file's own with an end made for this transfer.
+  const part = ask.part ?? `${file}.athena-part-${randomBytes(6).toString('hex')}`
+
+  const got = await get(client, [source, path, String(limit)], part, limit, options)
+
+  const whole = got.size !== null && got.lines.includes('size:' + got.size) && got.written === got.size
+
+  if (got.stopped || got.localFailed || !whole || got.lines.includes('toolarge')) {
+    remove(part)
+  }
+
+  if (got.lines.includes('toolarge') && got.size !== null) {
+    // The node measured it and sent none of it.
+    return { limit_bytes: limit, size: got.size, status: 'too_large' }
+  }
+
+  if (got.localFailed) {
+    return { status: 'local_failed' }
+  }
+
+  if (got.stopped === 'left') {
+    return stoppedAs(got.stopped)
+  }
+
+  if (!whole) {
+    const problem = stepProblem(got.lines)
+
+    if (problem) {
+      return { status: problem }
+    }
+
+    if (got.stopped) {
+      return stoppedAs(got.stopped)
+    }
+
+    return { status: got.size === null ? 'connection_lost' : 'incomplete' }
+  }
+
+  try {
+    onDisk(part)
+    await options.beforeName?.(part)
+
+    if (overwrite) {
+      const there = lstatSync(file, { throwIfNoEntry: false })
+
+      // Only a plain file is replaced: what came to stand there meanwhile is left alone.
+      if (there && !there.isFile()) {
+        remove(part)
+
+        return { status: 'local_exists' }
+      }
+
+      renameSync(part, file)
+
+      return {
+        bytes: got.written,
+        cluster_path: source,
+        local_path: file,
+        replaced: Boolean(there),
+        status: 'downloaded'
+      }
+    }
+
+    // Never over something: a link to the part under the file's name is made only when the name is free.
+    try {
+      linkSync(part, file)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        remove(part)
+
+        return { status: 'local_exists' }
+      }
+
+      // A file system with no hard links: a copy that does not replace.
+      copyFileSync(part, file, fsConstants.COPYFILE_EXCL)
+    }
+
+    remove(part)
+
+    return { bytes: got.written, cluster_path: source, local_path: file, replaced: false, status: 'downloaded' }
+  } catch (error) {
+    remove(part)
+    options.onLocalError?.((error as NodeJS.ErrnoException).code)
+
+    return { status: (error as NodeJS.ErrnoException).code === 'EEXIST' ? 'local_exists' : 'local_failed' }
+  }
+}
+
 export function hpcTransferOp(
   cluster: Pick<HpcCluster, 'client' | 'signInQuietly'>,
   options: HpcTransferOptions
@@ -661,14 +837,6 @@ export function hpcTransferOp(
     options.onRefused?.({ code, subject: direction })
 
     return { code, message: HPC_TRANSFER_REFUSALS[code], status: 'refused' }
-  }
-
-  const stoppedAs = (how: 'connection_lost' | 'left' | 'timed_out'): HpcTransferResult => {
-    if (how === 'left') {
-      throw new HpcSocketError('timeout')
-    }
-
-    return { status: how }
   }
 
   const upload = async (
@@ -722,41 +890,11 @@ export function hpcTransferOp(
       return refused('athena_folder', 'upload')
     }
 
-    const sent = await put(
+    return hpcUpload(
       client,
-      [target, path, request.overwrite ? '1' : '0', String(local.size)],
-      local.path,
-      local.size,
-      {
-        signal,
-        timeoutMs: options.transferTimeoutMs ?? TRANSFER_TIMEOUT_MS
-      }
+      { file: local.path, overwrite: request.overwrite, path, size: local.size, target },
+      { signal, timeoutMs: options.transferTimeoutMs ?? TRANSFER_TIMEOUT_MS }
     )
-
-    const written = sent.lines.find(line => line.startsWith('written:'))
-
-    if (written) {
-      return {
-        bytes: local.size,
-        cluster_path: target,
-        local_path: local.path,
-        replaced: written === 'written:1',
-        status: 'uploaded'
-      }
-    }
-
-    if (sent.localFailed) {
-      return { status: 'local_failed' }
-    }
-
-    // What the step said comes first: it may have answered and gone while the file was still being sent.
-    const problem = sent.stopped === 'left' ? null : stepProblem(sent.lines)
-
-    if (problem) {
-      return { status: problem }
-    }
-
-    return sent.stopped ? stoppedAs(sent.stopped) : { status: 'connection_lost' }
   }
 
   const download = async (
@@ -802,91 +940,11 @@ export function hpcTransferOp(
       return refused('denied_path', 'download')
     }
 
-    // Beside its place, under a name that is the file's own with an end made for this transfer.
-    const part = `${local.path}.athena-part-${randomBytes(6).toString('hex')}`
-
-    const got = await get(client, [source, path, String(limit)], part, limit, {
-      signal,
-      timeoutMs: options.transferTimeoutMs ?? TRANSFER_TIMEOUT_MS
-    })
-
-    const whole = got.size !== null && got.lines.includes('size:' + got.size) && got.written === got.size
-
-    if (got.stopped || got.localFailed || !whole || got.lines.includes('toolarge')) {
-      remove(part)
-    }
-
-    if (got.lines.includes('toolarge') && got.size !== null) {
-      // The node measured it and sent none of it.
-      return { limit_bytes: limit, size: got.size, status: 'too_large' }
-    }
-
-    if (got.localFailed) {
-      return { status: 'local_failed' }
-    }
-
-    if (got.stopped === 'left') {
-      return stoppedAs(got.stopped)
-    }
-
-    if (!whole) {
-      const problem = stepProblem(got.lines)
-
-      if (problem) {
-        return { status: problem }
-      }
-
-      if (got.stopped) {
-        return stoppedAs(got.stopped)
-      }
-
-      return { status: got.size === null ? 'connection_lost' : 'incomplete' }
-    }
-
-    try {
-      if (request.overwrite) {
-        const there = lstatSync(local.path, { throwIfNoEntry: false })
-
-        // Only a plain file is replaced: what came to stand there meanwhile is left alone.
-        if (there && !there.isFile()) {
-          remove(part)
-
-          return { status: 'local_exists' }
-        }
-
-        renameSync(part, local.path)
-
-        return {
-          bytes: got.written,
-          cluster_path: source,
-          local_path: local.path,
-          replaced: Boolean(there),
-          status: 'downloaded'
-        }
-      }
-
-      // Never over something: a link to the part under the file's name is made only when the name is free.
-      try {
-        linkSync(part, local.path)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-          remove(part)
-
-          return { status: 'local_exists' }
-        }
-
-        // A file system with no hard links: a copy that does not replace.
-        copyFileSync(part, local.path, fsConstants.COPYFILE_EXCL)
-      }
-
-      remove(part)
-
-      return { bytes: got.written, cluster_path: source, local_path: local.path, replaced: false, status: 'downloaded' }
-    } catch (error) {
-      remove(part)
-
-      return { status: (error as NodeJS.ErrnoException).code === 'EEXIST' ? 'local_exists' : 'local_failed' }
-    }
+    return hpcDownload(
+      client,
+      { file: local.path, limit, overwrite: request.overwrite, path, source },
+      { signal, timeoutMs: options.transferTimeoutMs ?? TRANSFER_TIMEOUT_MS }
+    )
   }
 
   const act = async (request: Request, signal: AbortSignal): Promise<HpcTransferResult> => {

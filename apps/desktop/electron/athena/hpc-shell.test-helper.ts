@@ -90,6 +90,35 @@ export interface ShellHarness {
   stateDir: (chat: string) => string
 }
 
+/** One launch of the app's sign-in and cluster on a node that is up. Not signed in. */
+export function launchShellCluster({ athenaDir, log, node }: { athenaDir: string; log: string[]; node: ShellNode }): {
+  cluster: HpcCluster
+  sessions: HpcSessions
+} {
+  const sessions = new HpcSessions({
+    athenaDir,
+    hostKeys: { [`127.0.0.1:${node.port}`]: [keyLine(node.hostKey.public)] },
+    keyProvider: () => null,
+    log: line => log.push(line),
+    timings: TIMINGS
+  })
+
+  const cluster = new HpcCluster({
+    athenaDir,
+    log: line => log.push(line),
+    sessions,
+    snapshot: () => ({
+      config: {
+        ...(BUNDLED_DEFAULT_CONFIG as Record<string, unknown>),
+        hpc: { login_host: '127.0.0.1', login_port: node.port }
+      }
+    }),
+    timings: { commandTimeoutMs: 10_000, signInTimeoutMs: 3000 }
+  })
+
+  return { cluster, sessions }
+}
+
 /**
  * A made-up computer and a login node that runs real commands, and one launch of the app on them: its sessions,
  * its cluster, the agent's shell and the `run` operation. Not signed in until `setUp`.
@@ -120,27 +149,7 @@ export async function startShellHarness(options: ShellHarnessOptions = {}): Prom
     username: SHELL_USER
   })
 
-  const sessions = new HpcSessions({
-    athenaDir,
-    hostKeys: { [`127.0.0.1:${node.port}`]: [keyLine(node.hostKey.public)] },
-    keyProvider: () => null,
-    log: line => log.push(line),
-    timings: TIMINGS
-  })
-
-  const cluster = new HpcCluster({
-    athenaDir,
-    log: line => log.push(line),
-    sessions,
-    snapshot: () => ({
-      config: {
-        ...(BUNDLED_DEFAULT_CONFIG as Record<string, unknown>),
-        hpc: { login_host: '127.0.0.1', login_port: node.port }
-      }
-    }),
-    timings: { commandTimeoutMs: 10_000, signInTimeoutMs: 3000 }
-  })
-
+  const { cluster, sessions } = launchShellCluster({ athenaDir, log, node })
   const shell = new HpcShell({ limits: options.limits, scrubber: () => cluster.scrubber(), timings: options.timings })
 
   const op = hpcRunOp(cluster, shell, {

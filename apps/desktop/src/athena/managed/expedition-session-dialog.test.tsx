@@ -28,6 +28,7 @@ import {
   expeditionSessionSummaryRows
 } from './expedition-session-dialog'
 import { LUNA, managedSnapshot, QWEN, SOL } from './managed-models-fixture'
+import { SESSION_PROJECT } from './session-project-note'
 
 const RUNTIME = 'docker.repository.example.invalid/cml/python3.11-standard:2025.09.1-b5'
 
@@ -210,6 +211,20 @@ describe('the Expedition session dialog', () => {
     expect(window.document.querySelector('input[type="password"]')).toBeNull()
     expect(dialog.textContent).not.toMatch(/Hermes|api key|token/i)
     expect(main.answers).toEqual([])
+  })
+
+  // F39 slice 05: main names the Athena project the chat is in, only with row F39 on.
+  test.each([false, true])('a session of an Athena project names it (same as last time: %s)', async sameAsLast => {
+    const main = fakeMain([request('r1', {}, { project: 'Cohort study', sameAsLast })])
+
+    open(main)
+    await shown()
+    expect(screen.getByTestId('athena-expedition-session-project').textContent).toBe(
+      `${SESSION_PROJECT.is}Cohort study${SESSION_PROJECT.accept}`
+    )
+
+    act(() => main.push([request('r2', {}, { sameAsLast })]))
+    expect(screen.queryByTestId('athena-expedition-session-project')).toBeNull()
   })
 
   test('the user`s permission follows the project chosen: a read-only project says the session is read-only', async () => {

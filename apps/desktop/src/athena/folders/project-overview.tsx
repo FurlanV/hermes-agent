@@ -43,6 +43,11 @@ export { OVERVIEW_TEXT }
 
 const ROW = 'grid grid-cols-[5.25rem_minmax(0,1fr)] border-t border-(--ui-stroke-tertiary)'
 const TERM = 'py-2 text-body text-(--ui-text-tertiary)'
+/** The same four parts side by side, as many as fit: the brief under a page's other work (F39 slice 06). */
+const BRIEF = 'mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-x-6 gap-y-4'
+const BRIEF_TERM = 'text-label text-(--ui-text-tertiary)'
+const BRIEF_LINES = 'm-0 mt-0.5 grid grid-cols-[minmax(0,1fr)] gap-1 text-body text-(--ui-text-secondary)'
+
 const LINES = 'm-0 grid grid-cols-[minmax(0,1fr)] gap-1 py-2 text-body text-foreground'
 
 const failureText = (error: unknown): string =>
@@ -161,11 +166,13 @@ function Suggestion({
 }
 
 function Rows({
+  brief,
   marking,
   onAnswer,
   onWrite,
   overview
 }: {
+  brief: boolean
   marking: boolean
   onAnswer: (suggestion: number, accept: boolean) => void
   onWrite: (part: OverviewPart) => void
@@ -174,11 +181,11 @@ function Rows({
   const { folder, update } = overview
 
   return (
-    <dl className="mt-1.75">
+    <dl className={brief ? BRIEF : 'mt-1.75'}>
       {OVERVIEW_PARTS.map(part => (
-        <div className={ROW} key={part}>
-          <dt className={TERM}>{OVERVIEW_TEXT.label[part]}</dt>
-          <dd className={LINES}>
+        <div className={brief ? undefined : ROW} key={part}>
+          <dt className={brief ? BRIEF_TERM : TERM}>{OVERVIEW_TEXT.label[part]}</dt>
+          <dd className={brief ? BRIEF_LINES : LINES}>
             {overview[part].length > 0 ? (
               overview[part].map(line => (
                 <div key={line.id}>
@@ -221,9 +228,9 @@ function Rows({
         </div>
       ))}
       {marking && update && update.removed.length > 0 ? (
-        <div className={ROW}>
-          <dt className={TERM}>{OVERVIEW_TEXT.removed}</dt>
-          <dd className={LINES}>
+        <div className={brief ? undefined : ROW}>
+          <dt className={brief ? BRIEF_TERM : TERM}>{OVERVIEW_TEXT.removed}</dt>
+          <dd className={brief ? BRIEF_LINES : LINES}>
             {update.removed.map((line, at) => (
               <del className="break-words text-(--ui-text-tertiary)" key={at}>
                 {line}
@@ -236,7 +243,14 @@ function Rows({
   )
 }
 
-export function ProjectOverviewSection({ projectId }: { projectId: string }) {
+/** `brief`: its four parts side by side, under this name, on a page that is itself called Overview. */
+export function ProjectOverviewSection({
+  brief,
+  projectId
+}: {
+  brief?: { edit: string; title: string }
+  projectId: string
+}) {
   const on = useStore($overviewOn)
   const overview = useStore($projectOverviews)[projectId]
   const [writing, setWriting] = useState<null | OverviewPart>(null)
@@ -312,7 +326,7 @@ export function ProjectOverviewSection({ projectId }: { projectId: string }) {
             />
           )
         }
-        title={OVERVIEW_TEXT.title}
+        title={brief?.title ?? OVERVIEW_TEXT.title}
       >
         {writing ? null : (
           <div className="flex shrink-0 items-center gap-1.5">
@@ -321,7 +335,7 @@ export function ProjectOverviewSection({ projectId }: { projectId: string }) {
                 {OVERVIEW_TEXT.undo}
               </Quiet>
             ) : null}
-            <Quiet label={OVERVIEW_TEXT.editLabel} onClick={() => setWriting('question')} ref={edit}>
+            <Quiet label={brief?.edit ?? OVERVIEW_TEXT.editLabel} onClick={() => setWriting('question')} ref={edit}>
               {OVERVIEW_TEXT.edit}
             </Quiet>
           </div>
@@ -336,6 +350,7 @@ export function ProjectOverviewSection({ projectId }: { projectId: string }) {
         <OverviewEditor first={writing} onDone={stopWriting} overview={overview} projectId={projectId} />
       ) : (
         <Rows
+          brief={brief !== undefined}
           marking={marking}
           onAnswer={(suggestion, accept) => void run(() => answerSuggestion(projectId, suggestion, accept))}
           onWrite={setWriting}

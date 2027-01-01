@@ -9,6 +9,8 @@
  *   "Create project" off while the folder cannot be used; `folders.create` checks again and refuses the same paths.
  *   Nothing is on disk before that, so there is nothing to undo on Cancel.
  * - **A location an administrator locked** shows in a field that cannot be changed. "Browse…" is not there then.
+ * - **Folders and repositories (F39 slice 04).** With row F39 on, more folders can be chosen: here, on the HPC and on
+ *   Expedition (`NewPlaces`). They are added once the project is made. One that fails is named, and the project stays.
  * - A backend without `folders.check` (older than this dialog) gets the name alone, and the field is not shown.
  */
 
@@ -24,8 +26,13 @@ import { isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { Lock } from '@/lib/icons'
 import { isSubmitEnter } from '@/lib/ime'
 import { cn } from '@/lib/utils'
-import { notifyError } from '@/store/notifications'
+import { notify, notifyError } from '@/store/notifications'
 import { $projectDialog, clearNewProjectDropPlacement, closeProjectDialog } from '@/store/projects'
+
+import { $projectWorkOn } from '../projects/gate'
+import { LOCATION_TEXT } from '../projects/location-words'
+import { addLocation, type NewPlace, openProjectSettings } from '../projects/locations'
+import { NewPlaces } from '../projects/project-settings'
 
 import { $adminFoldersLocation } from './location'
 import { checkProjectFolder, createFolder, type ProjectFolderCheck } from './store'
@@ -113,6 +120,27 @@ function errorCheck(last: null | ProjectFolderCheck, path: string, error: unknow
   }
 }
 
+/** Add the chosen folders to the project that was just made, and say which could not be. */
+async function addPlaces(project: { id: string; name: string }, places: readonly NewPlace[]): Promise<void> {
+  const failed: { path: string; why: string }[] = []
+
+  for (const place of places) {
+    await addLocation(project.id, place).catch((error: unknown) =>
+      failed.push({ path: place.label ?? place.path, why: error instanceof Error ? error.message : String(error) })
+    )
+  }
+
+  if (failed.length > 0) {
+    notify({
+      action: { label: LOCATION_TEXT.openSettings, onClick: () => openProjectSettings(project.id) },
+      durationMs: 0,
+      kind: 'warning',
+      message: LOCATION_TEXT.notAdded(failed),
+      title: LOCATION_TEXT.notAddedTitle(project.name, failed.length)
+    })
+  }
+}
+
 export function NewProjectDialog() {
   const state = useStore($projectDialog)
   const adminLocked = useStore($adminFoldersLocation).locked
@@ -121,6 +149,10 @@ export function NewProjectDialog() {
   /** The folder the user typed or picked; null while it follows the name, empty once cleared. */
   const [typed, setTyped] = useState<null | string>(null)
   const [submitting, setSubmitting] = useState(false)
+  const withPlaces = useStore($projectWorkOn)
+  const [places, setPlaces] = useState<readonly NewPlace[]>([])
+  /** A folder is being chosen for `places`. */
+  const [choosing, setChoosing] = useState(false)
   const nameRef = useRef<HTMLInputElement>(null)
 
   const path = typed?.trim() ? typed : ''
@@ -129,13 +161,15 @@ export function NewProjectDialog() {
   const refused = current && check !== null && !check.ok && check.state !== 'no_name'
 
   // A folder of the user's own waits for the answer. The default needs none: the backend chooses it.
-  const ready = Boolean(name.trim()) && !submitting && !refused && (!path || current)
+  const ready = Boolean(name.trim()) && !submitting && !choosing && !refused && (!path || current)
 
   useEffect(() => {
     if (open) {
       setName(state?.name ?? '')
       setTyped(null)
       setSubmitting(false)
+      setPlaces([])
+      setChoosing(false)
       window.setTimeout(() => nameRef.current?.select(), 0)
     } else {
       clearNewProjectDropPlacement()
@@ -156,7 +190,12 @@ export function NewProjectDialog() {
     setSubmitting(true)
 
     try {
-      await createFolder(name.trim(), locked ? undefined : path || undefined)
+      const created = await createFolder(name.trim(), locked ? undefined : path || undefined)
+
+      if (created && withPlaces) {
+        await addPlaces(created, places)
+      }
+
       clearNewProjectDropPlacement()
       closeProjectDialog()
     } catch (error) {
@@ -201,6 +240,8 @@ export function NewProjectDialog() {
         aria-describedby={undefined}
         bodyClassName="gap-0"
         className="max-w-[30rem]"
+        // Escape leaves the choice of a folder first (location-add.tsx), then the dialog.
+        onEscapeKeyDown={event => choosing && event.preventDefault()}
         onInteractOutside={event => event.preventDefault()}
         showCloseButton={false}
       >
@@ -268,6 +309,10 @@ export function NewProjectDialog() {
             </p>
           </div>
         )}
+
+        {withPlaces ? (
+          <NewPlaces leave={closeProjectDialog} onAdding={setChoosing} onChange={setPlaces} places={places} />
+        ) : null}
 
         <DialogFooter className="mt-5">
           <Button disabled={submitting} onClick={close} size="lg" type="button" variant="secondary">

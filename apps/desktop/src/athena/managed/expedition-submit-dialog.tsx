@@ -33,7 +33,7 @@
  */
 
 import { useStore } from '@nanostores/react'
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -66,6 +66,7 @@ import {
   type ExpeditionSubmitOptions
 } from '../../../electron/athena/expedition-submit-types'
 
+import { DialogChat } from './dialog-chat'
 import { EXPEDITION_SESSION_DIALOG, SessionSelect } from './expedition-session-dialog'
 import {
   $expeditionSubmitRequests,
@@ -74,6 +75,8 @@ import {
   type ExpeditionSubmitRequest
 } from './expedition-submit'
 import { HpcField, HpcFieldGroup, HpcFieldRow } from './hpc-field'
+
+const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`
 
 export const EXPEDITION_SUBMIT_DIALOG = {
   arguments: 'Arguments',
@@ -90,16 +93,24 @@ export const EXPEDITION_SUBMIT_DIALOG = {
   groupRun: 'How it runs',
   groupWhen: 'When it runs',
   intro: (project: string) => `Athena wants to run a job on the workbench, in the project ${project}.`,
+  introTicket: (project: string) => `This job runs on the workbench, in the project ${project}. You started it from its ticket.`,
   introNote: 'Change what is not right. Nothing is created on the workbench until you press Submit.',
   more: (count: number) => (count === 1 ? '1 more job is waiting.' : `${count} more jobs are waiting.`),
   name: 'Name',
   nameHint: "The job's name on the workbench.",
   noRuntime: 'The workbench offers no runtime',
+  otherScript: (script: string) =>
+    `${script} is not the script you approved with the plan. Read it on the workbench before you press Submit.`,
+  unconfirmed: (script: string) =>
+    `Athena could not confirm that ${script} is the script you approved with the plan. Read it on the workbench before you press Submit.`,
   outputKept: (script: string) =>
     `Athena starts ${script} through a small wrapper it writes in .athena/runs, which keeps what the script prints so Athena can show the end of it. The job runs your script as it is.`,
   outputNotKept:
     "Athena cannot read this job's output: its runtime is not one Athena's wrapper serves (a Python runtime, for a .py or .sh script), so the workbench runs the script directly.",
   project: 'Project',
+  overPlan: (minutes: number) =>
+    `The plan gives this slice at most ${plural(minutes, 'minute')}. As it is now, the workbench lets this job run longer.`,
+  plan: (minutes: number) => `The plan gives this slice at most ${plural(minutes, 'minute')}.`,
   once: 'It runs once now, and again only when someone starts it.',
   reason: 'Why',
   repeats: (when: string) => `This job runs again by itself, without being asked: ${when}.`,
@@ -113,8 +124,11 @@ export const EXPEDITION_SUBMIT_DIALOG = {
   scheduleHint:
     'A cron line: minute, hour, day of the month, month, day of the week. 0 2 * * * is every day at 02:00. Empty for none.',
   script: 'Script',
+  slice: 'Slice',
+  sliceName: (position: number, title: string) => `${position}. ${title}`,
   sessionLargest: (size: string) => `This session's largest job: ${size}.`,
   submit: 'Submit',
+  ticket: 'Ticket',
   timeout: 'Timeout (minutes)',
   timeoutHint: 'The workbench stops a run that takes longer. Empty for none.',
   timezone: 'Time zone',
@@ -424,13 +438,35 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
       testId: 'athena-expedition-submit-project',
       value: request.projectName
     },
-    {
-      label: EXPEDITION_SUBMIT_DIALOG.reason,
-      mono: false,
-      testId: 'athena-expedition-submit-reason',
-      value: request.reason
-    }
+    ...(request.slice
+      ? [
+          {
+            label: EXPEDITION_SUBMIT_DIALOG.slice,
+            mono: false,
+            testId: 'athena-expedition-submit-slice',
+            value: EXPEDITION_SUBMIT_DIALOG.sliceName(request.slice.position, request.slice.title)
+          }
+        ]
+      : []),
+    request.ticket === undefined
+      ? {
+          label: EXPEDITION_SUBMIT_DIALOG.reason,
+          mono: false,
+          testId: 'athena-expedition-submit-reason',
+          value: request.reason
+        }
+      : {
+          label: EXPEDITION_SUBMIT_DIALOG.ticket,
+          mono: false,
+          testId: 'athena-expedition-submit-ticket',
+          value: request.ticket
+        }
   ]
+
+  // F39 slice 18: a job of a plan's slice, and one from a ticket, runs once.
+  const once = request.ticket !== undefined || request.slice !== undefined
+  const most = request.slice?.minutes || null
+  const overPlan = most !== null && !(Number(values.timeout ?? 0) > 0 && Number(values.timeout) <= most)
 
   return (
     <form
@@ -445,7 +481,10 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
         <DialogDescription className="text-body text-(--ui-text-secondary)">
           {changing
             ? EXPEDITION_CHANGE_DIALOG.intro(changing.name, request.projectName)
-            : EXPEDITION_SUBMIT_DIALOG.intro(request.projectName)}
+            : request.ticket === undefined
+              ? EXPEDITION_SUBMIT_DIALOG.intro(request.projectName)
+              : EXPEDITION_SUBMIT_DIALOG.introTicket(request.projectName)}
+          <DialogChat request={request} />
           <span className="block text-(--ui-text-tertiary)">
             {changing ? EXPEDITION_CHANGE_DIALOG.introNote : EXPEDITION_SUBMIT_DIALOG.introNote}
           </span>
@@ -604,9 +643,14 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
               ))}
             </SessionSelect>
           </HpcFieldRow>
-          <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-expedition-submit-session">
-            {EXPEDITION_SUBMIT_DIALOG.sessionLargest(expeditionJobSizeText(request.session))}
-          </p>
+          {request.ticket === undefined ? (
+            <p
+              className="max-w-prose text-label text-(--ui-text-secondary)"
+              data-testid="athena-expedition-submit-session"
+            >
+              {EXPEDITION_SUBMIT_DIALOG.sessionLargest(expeditionJobSizeText(request.session))}
+            </p>
+          ) : null}
           <p className="max-w-prose text-label text-(--ui-text-secondary)" data-testid="athena-expedition-submit-quota">
             {options.quota ? EXPEDITION_SESSION_DIALOG.quota(options.quota) : EXPEDITION_SESSION_DIALOG.quotaUnknown}
           </p>
@@ -627,7 +671,7 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
             width="name"
           />
         </HpcFieldGroup>
-        <HpcFieldGroup title={EXPEDITION_SUBMIT_DIALOG.groupWhen}>
+        {once ? null : <HpcFieldGroup title={EXPEDITION_SUBMIT_DIALOG.groupWhen}>
           <HpcFieldRow>
             <HpcField
               {...field('schedule')}
@@ -667,8 +711,8 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
           >
             {repeats ? EXPEDITION_SUBMIT_DIALOG.repeats(repeats) : EXPEDITION_SUBMIT_DIALOG.once}
           </p>
-        </HpcFieldGroup>
-        {repeating || changing ? null : (
+        </HpcFieldGroup>}
+        {repeating || changing || request.alwaysAsk ? null : (
           <label className="flex items-start gap-2 text-label text-foreground">
             <Checkbox
               checked={dontAskAgain}
@@ -683,7 +727,26 @@ function SubmitForm({ request, waiting }: { request: ExpeditionSubmitRequest; wa
           </label>
         )}
       </div>
-      <SubmitFooter busy={busy} failed={failed} id={request.id} waiting={waiting} />
+      <SubmitFooter busy={busy} failed={failed} id={request.id} waiting={waiting}>
+        {request.slice?.otherScript || request.slice?.unconfirmed ? (
+          <p
+            className="text-label break-words text-(--status-warning)"
+            data-testid="athena-expedition-submit-other-script"
+            role="alert"
+          >
+            {EXPEDITION_SUBMIT_DIALOG[request.slice.otherScript ? 'otherScript' : 'unconfirmed'](request.script)}
+          </p>
+        ) : null}
+        {most === null ? null : (
+          <p
+            className={overPlan ? 'text-label text-(--status-warning)' : 'text-label text-(--ui-text-secondary)'}
+            data-testid="athena-expedition-submit-plan"
+            role="status"
+          >
+            {overPlan ? EXPEDITION_SUBMIT_DIALOG.overPlan(most) : EXPEDITION_SUBMIT_DIALOG.plan(most)}
+          </p>
+        )}
+      </SubmitFooter>
     </form>
   )
 }
@@ -701,7 +764,7 @@ function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiti
   const [cpu, memory] = size.split('|').map(Number)
   const sizes = { cpu, gpu: Number(gpu), memory }
   // "Do not ask again" covers new runs of Athena's own jobs that do not run again by themselves.
-  const offerDontAsk = job.athena && !expeditionJobRepeats(job.current)
+  const offerDontAsk = !request.alwaysAsk && job.athena && !expeditionJobRepeats(job.current)
   const repeats = expeditionRepeatText(job.current)
   const maxGpu = expeditionMaxGpu(options)
   const currentSize = sizeKey(job.current.cpu, job.current.memory)
@@ -782,6 +845,7 @@ function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiti
         <DialogTitle>{EXPEDITION_RUN_DIALOG.title}</DialogTitle>
         <DialogDescription className="text-body text-(--ui-text-secondary)">
           {EXPEDITION_RUN_DIALOG.intro(job.name, request.projectName)}
+          <DialogChat request={request} />
           <span className="block text-(--ui-text-tertiary)">{EXPEDITION_RUN_DIALOG.introNote}</span>
         </DialogDescription>
       </DialogHeader>
@@ -897,9 +961,22 @@ function RunForm({ request, waiting }: { request: ExpeditionSubmitRequest; waiti
 }
 
 /** Decline and Submit, an error, and how many more requests wait: the same for every kind of request. */
-function SubmitFooter({ busy, failed, id, waiting }: { busy: boolean; failed: boolean; id: string; waiting: number }) {
+function SubmitFooter({
+  busy,
+  children,
+  failed,
+  id,
+  waiting
+}: {
+  busy: boolean
+  children?: ReactNode
+  failed: boolean
+  id: string
+  waiting: number
+}) {
   return (
     <div className="grid gap-2 border-t border-(--ui-stroke-tertiary) px-5 py-3">
+      {children}
       {failed ? (
         <p className="text-label text-destructive" data-testid="athena-expedition-submit-error" role="alert">
           {EXPEDITION_SUBMIT_DIALOG.failed}

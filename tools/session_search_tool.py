@@ -22,6 +22,7 @@ from datetime import datetime, timezone, UTC
 from typing import Any, Dict, List, Optional, Union
 
 from agent.redact import redact_derived_text
+from hermes_cli.athena_chat_access import CHAT_REFUSED, PROFILE_REFUSED, chat_access, other_profile_closed
 from hermes_time import safe_strftime
 from persistence import MessageId, RowVisibility
 from persistence.conversation.messages import MessageRecord, MessageStorageState, TranscriptRead, TranscriptRow, TranscriptView
@@ -402,12 +403,19 @@ def _discovery_entry(lineage_root: Optional[str], **fields) -> dict[str, Any]:
     return entry
 
 
-def _title_match_result(persistence, query: str, current_lineage_root: Optional[str]) -> Optional[dict[str, Any]]:
+def _may_read(access, session_id: str) -> bool:
+    """Whether the asking chat may read this one; ``access`` is ``hermes_cli.athena_chat_access.chat_access``'s
+    answer, None when no chat is marked (then every chat may)."""
+    return access is None or access.may_read(session_id)
+
+
+def _title_match_result(persistence, query: str, current_lineage_root: Optional[str],
+                        access=None) -> Optional[dict[str, Any]]:
     """Discovery-shaped result when the query matches a session title, else None."""
     title_query = query.strip().strip("`'\"")  # models often quote a remembered title
     session_id = title_query and _quiet(lambda: persistence.sessions.resolve_by_title(title_query), None,
                                         "resolve_session_by_title failed for %r", title_query)
-    if not session_id:
+    if not session_id or not _may_read(access, session_id):
         return None
     lineage_root = _resolve_lineage(persistence, session_id)
     # Same-lineage title hits are in-context only while the session is live;
@@ -551,12 +559,12 @@ def _search_rows(persistence, query: str, role_filter: Optional[list[str]], scan
 def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: int, sort: Optional[str],
               detail: str, current_session_id: str | None = None, link_profile: str | None = None,
               after_ts: Optional[int] = None, before_ts: Optional[int] = None,
-              exclude_session_ids: Optional[list[str]] = None, relaxed_from: Optional[str] = None) -> str:
+              exclude_session_ids: Optional[list[str]] = None, relaxed_from: Optional[str] = None, access=None) -> str:
     """Discovery shape: FTS5 plus adaptive or full result hydration. ``relaxed_from`` is set on the
     one any-term retry and names the query that matched only rows already in context."""
     current_lineage_root = _resolve_lineage(persistence, current_session_id) if current_session_id else None
     excluded_roots = _excluded_lineage_roots(persistence, exclude_session_ids or [])
-    title_result = _title_match_result(persistence, query, current_lineage_root)
+    title_result = _title_match_result(persistence, query, current_lineage_root, access)
     # FTS rows are time-bounded in SQL (_search_filter_clauses); the title match bypasses that
     # query, so it is the one place the window is re-checked in Python.
     if title_result:
@@ -567,7 +575,8 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
             title_result = None
     raw_results, err = _loud(lambda: _search_rows(
         persistence, query, role_filter, _DISCOVER_SCAN_LIMIT, sort, after_ts, before_ts,
-        exclude_sources=list(_HIDDEN_SESSION_SOURCES)), "FTS5 search failed: %s", "Search failed")
+        exclude_sources=list(_HIDDEN_SESSION_SOURCES),
+        **({} if access is None else {"session_ids": list(access.readable)})), "FTS5 search failed: %s", "Search failed")
     if err:
         return err
     # Demote cron rows below interactive ones BEFORE dedup so a high-volume cron corpus
@@ -641,7 +650,7 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
     if not seen_sessions and not title_result and not hidden_rows and relaxed_from is None and (
             any_term := _quiet(lambda: persistence.search.any_term_query(query), None, "any-term rewrite failed")):
         return _discover(persistence, any_term, role_filter, limit, sort, detail, current_session_id,
-                         link_profile, after_ts, before_ts, exclude_session_ids, relaxed_from=query)
+                         link_profile, after_ts, before_ts, exclude_session_ids, relaxed_from=query, access=access)
     for lineage_root, hit in seen_sessions.items():
         if hit is None:
             continue
@@ -766,6 +775,8 @@ def _resolve_profile_db(profile: str, handles: ExitStack):
     if hermes_home_key(target) != hermes_home_key(get_hermes_home()) and _cross_profile_reads_confined():
         raise PermissionError("this profile may only search its own sessions; reading another "
                               "profile's sessions is limited to the default profile")
+    if other_profile_closed(target):
+        raise PermissionError(PROFILE_REFUSED)
     if not profiles_mod.profile_exists(canon):
         raise ValueError(f"profile '{canon}' does not exist")
     reader = handles.enter_context(open_persistence_reader(target))
@@ -817,7 +828,8 @@ def _derived_preview(preview: Any) -> str:
     return redact_derived_text(text)
 
 
-def _list_recent_sessions(persistence, limit: int, current_session_id: str | None = None, link_profile: str | None = None) -> str:
+def _list_recent_sessions(persistence, limit: int, current_session_id: str | None = None, link_profile: str | None = None,
+                          access=None) -> str:
     """Browse shape: metadata for the most recent sessions (no LLM, no FTS5)."""
     def _browse():
         # Never use the rich session listing ordered by last activity here: it walks every
@@ -826,7 +838,8 @@ def _list_recent_sessions(persistence, limit: int, current_session_id: str | Non
         # bounded browse query preselects an indexed candidate set and carries a
         # cooperative SQLite VM cancellation deadline.
         sessions = persistence.sessions.list_recent_sessions(RecentBrowseQuery(
-            limit=limit + 15,  # extra so we can skip current / compression roots
+            # extra so we can skip current / compression roots, and the chats this one may not read
+            limit=limit + 15 + (0 if access is None else access.left_out),
             exclude_sources=_HIDDEN_SESSION_SOURCES, timeout_seconds=3.0))
         current_root, has_compression_hop = (
             _resolve_to_parent(persistence, current_session_id) if current_session_id else (None, False))
@@ -839,7 +852,7 @@ def _list_recent_sessions(persistence, limit: int, current_session_id: str | Non
             "source": s.source, "started_at": s.started_at, "last_active": s.last_active,
             "message_count": s.message_count,
             "preview": _derived_preview(s.preview)}
-            for s in [x for x in sessions if x.session_id not in hidden][:limit]]
+            for s in [x for x in sessions if x.session_id not in hidden and _may_read(access, x.session_id)][:limit]]
         return _ok(mode="browse", results=results, count=len(results), message=(
             f"Showing {len(results)} most recent sessions. Pass a query= to search, "
             "or session_id+around_message_id to scroll. " + _RESUME_HINT))
@@ -888,7 +901,7 @@ def _snap_to_nearest(persistence, session_id: str, anchor: int, window: int, cur
 
 
 def _scroll(persistence, session_id: str, around_message_id: int, window: int = 5,
-            current_session_id: str | None = None) -> str:
+            current_session_id: str | None = None, access=None) -> str:
     """Scroll shape: a window centered on an anchor (no FTS5, no bookends)."""
     try:
         around_message_id = int(around_message_id)
@@ -909,7 +922,7 @@ def _scroll(persistence, session_id: str, around_message_id: int, window: int = 
         return err
     messages = view.window
     extra = {}
-    if not messages and owning and owning != session_id:
+    if not messages and owning and owning != session_id and _may_read(access, owning):
         # Lineage rebind: the caller paired a parent session_id with a message id
         # living in a descendant — serve the owner's window transparently.
         rebind_view = _same_lineage(persistence, session_id, owning) and _quiet(
@@ -947,19 +960,21 @@ def _scroll(persistence, session_id: str, around_message_id: int, window: int = 
 
 def _dispatch(query, role_filter, limit, persistence, current_session_id, session_id,
               around_message_id, window, sort, profile, detail,
-              after=None, before=None, exclude_session_ids=None) -> str:
+              after=None, before=None, exclude_session_ids=None, access=None) -> str:
     """Mode dispatch (see module docstring); scroll wins when an anchor is set, and a
     query with a session_id searches inside that session instead of reading it whole."""
     sid = session_id.strip() if isinstance(session_id, str) else ""
     has_query = isinstance(query, str) and bool(query.strip())
+    if sid and not _may_read(access, sid):
+        return tool_error(CHAT_REFUSED, success=False)
     if sid and around_message_id is not None:
-        return _scroll(persistence, sid, around_message_id, window, current_session_id)
+        return _scroll(persistence, sid, around_message_id, window, current_session_id, access)
     if sid and not has_query:
         return _read_scoped(persistence, sid, profile)
     # Browse lists enough recent sessions to pick from; discovery returns a few ranked hits.
     limit = _clamp_int(limit, 3 if has_query else 10, 1, 10)
     if not has_query:
-        return _list_recent_sessions(persistence, limit, current_session_id, link_profile=profile)
+        return _list_recent_sessions(persistence, limit, current_session_id, link_profile=profile, access=access)
     sort_norm = sort.strip().lower() if isinstance(sort, str) else None
     try:
         after_ts, before_ts = _parse_iso_bound(after), _parse_iso_bound(before)
@@ -974,7 +989,17 @@ def _dispatch(query, role_filter, limit, persistence, current_session_id, sessio
     return _discover(
         persistence=persistence, query=query.strip(), limit=limit, sort=sort_norm, role_filter=roles, detail=detail,
         current_session_id=current_session_id, link_profile=profile, after_ts=after_ts, before_ts=before_ts,
-        exclude_session_ids=_normalize_exclude_session_ids(exclude_session_ids))
+        exclude_session_ids=_normalize_exclude_session_ids(exclude_session_ids), access=access)
+
+
+def _with_note(answer: str, access) -> str:
+    """A search's or a list's answer, saying that chats were left out when some were."""
+    if access is None or not access.left_out:
+        return answer
+    payload = json.loads(answer)
+    if "results" not in payload or "session_id" in payload:  # not a search or a list over the other chats
+        return answer
+    return json.dumps({**payload, "left_out": access.note}, ensure_ascii=False)
 
 
 def session_search(query: str = "", role_filter: str | None = None, limit: int | None = None, db=None,
@@ -995,7 +1020,7 @@ def session_search(query: str = "", role_filter: str | None = None, limit: int |
             session_id = emb_id
             if emb_profile and (profile is None or not str(profile).strip()):
                 profile = emb_profile
-    handles = ExitStack()
+    handles, asking = ExitStack(), current_session_id
     try:
         # Cross-profile: swap in the named profile's store (read-only) for every shape;
         # current-lineage guards key off ids that won't collide, so they stay inert.
@@ -1020,9 +1045,11 @@ def session_search(query: str = "", role_filter: str | None = None, limit: int |
             persistence = _quiet(_open_own, None, "session store unavailable for session_search")
             if persistence is None:
                 return tool_error(format_session_db_unavailable(), success=False)
-        return _dispatch(query, role_filter, limit, persistence, current_session_id, session_id,
-                         around_message_id, window, sort, profile, detail,
-                         after=after, before=before, exclude_session_ids=exclude_session_ids)
+        access, err = _loud(lambda: chat_access(asking, persistence), "chat access check failed: %s",
+                            "Failed to check which chats may be read")
+        return err or _with_note(_dispatch(
+            query, role_filter, limit, persistence, current_session_id, session_id, around_message_id, window, sort,
+            profile, detail, after=after, before=before, exclude_session_ids=exclude_session_ids, access=access), access)
     finally:
         _quiet(handles.close, None, "Failed to close the session_search store")
 

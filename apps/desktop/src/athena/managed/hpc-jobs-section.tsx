@@ -190,15 +190,23 @@ export const openHpcJobChat = (chat: string): void => requestRoute(sessionRoute(
  * The end of a job's output file, in a dialog (slice 07). Main reads it for the job's id when the dialog opens and at
  * each Refresh; the text is kept here only, and goes when the dialog closes.
  */
+/** What the dialog shows. `words`: of a job in another place, why there is none (F39 slice 18). */
+export type JobOutputAnswer = { words?: string } & HpcViewJobOutputResult
+
 export function HpcJobOutputDialog({
   job,
-  onClose
+  onClose,
+  read: readOutput = () => readHpcJobOutput(job.id),
+  title = HPC_JOBS.outputTitle(job.id)
 }: {
   job: Pick<HpcViewJob, 'id' | 'name'> & Partial<Pick<HpcViewJob, 'state'>>
   onClose: () => void
+  /** Asks main for the text another way than by the job's id: a project's run has a token (F39 slice 01). */
+  read?: () => Promise<JobOutputAnswer>
+  title?: string
 }) {
   const look = useAthenaLook()
-  const [result, setResult] = useState<HpcViewJobOutputResult | null>(null)
+  const [result, setResult] = useState<JobOutputAnswer | null>(null)
   const [reading, setReading] = useState(false)
   const scroll = useRef<HTMLPreElement>(null)
   // An answer to a request that was asked again since is dropped.
@@ -209,7 +217,7 @@ export function HpcJobOutputDialog({
 
     setReading(true)
 
-    const answer = await readHpcJobOutput(job.id)
+    const answer = await readOutput()
 
     if (mine === asked.current) {
       setResult(answer)
@@ -233,7 +241,7 @@ export function HpcJobOutputDialog({
     <Dialog onOpenChange={open => !open && onClose()} open>
       <DialogContent className="flex max-h-[85vh] max-w-3xl flex-col gap-3" data-testid="athena-hpc-job-output">
         <DialogHeader>
-          <DialogTitle>{HPC_JOBS.outputTitle(job.id)}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {look && job.state ? `${job.name} · ${slurmWord(job.state)}` : job.name}
           </DialogDescription>
@@ -258,7 +266,7 @@ export function HpcJobOutputDialog({
           </>
         ) : result ? (
           <p className="text-body was-14px text-destructive" data-testid="athena-hpc-job-output-failure" role="alert">
-            {HPC_JOB_OUTPUT_FAILURES[result.failure] ?? HPC_JOB_OUTPUT_FAILURES.failed}
+            {result.words ?? HPC_JOB_OUTPUT_FAILURES[result.failure] ?? HPC_JOB_OUTPUT_FAILURES.failed}
           </p>
         ) : (
           <p className="text-body was-14px text-(--ui-text-tertiary)">{HPC_JOBS.outputReading}</p>

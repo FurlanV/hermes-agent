@@ -755,6 +755,49 @@ export const FEATURE_ROWS: readonly FeatureRow[] = Object.freeze([
   // F24: the left panel as three sections, Pinned, Projects and Chats (src/athena/panel). It needs Athena's folders
   // (F18); off, the panel is the one F18 has. No entries: the window asks the row's own flag, as for F37.
   row('F24', 'keep', 'Projects', 'Left panel: Pinned, Projects and Chats'),
+  // F39: a project's own work, its stopped jobs first (src/athena/projects). The row gates the record of the projects'
+  // runs that main keeps, its channels (`athena:projects:*`, project-runs.ts) and the calls of the plugin that has the
+  // tickets (`athena_projects` in athena); submitting needs row F19 too. Off by
+  // default while it is built: with it off no channel answers and no record is written. It sits before P10 so that
+  // P10, F28, F27, F23, F19 and F20 stay the last rows.
+  row('F39', 'disable', 'Projects', 'The Project section', [
+    ...ipc('athena:projects:*'),
+    ...rpc('plugin.athena_projects.*')
+  ]),
+  // F39b: tasks picked up from a chat, as suggestions the user keeps, drops or merges (src/athena/projects/
+  // suggestions.tsx). It needs F39. The row gates the calls that answer a suggestion; athena's applier reads the same
+  // row for the agent's two tools and for the reading of chats. Off by default: chat text goes to a model for it.
+  row('F39b', 'disable', 'Projects', 'The Project section: tasks picked up from chats', [
+    ...rpc('plugin.athena_projects.suggestion.*')
+  ]),
+  // F39c: a ticket becomes a plan cut into slices, by Athena or by hand (src/athena/projects/plan.tsx). It needs F39.
+  // The row gates the calls that make, change or run a plan (`slice.*`), main's own part of a slice's job (project-
+  // slices.ts) and the pause of a project; reading a plan (`plans.get`) stays, so plans that exist can be read with it
+  // off. Off by default: text of a project's files goes to a model for it, once an administrator chose one
+  // (`projects.planning_models` in the client config).
+  row('F39c', 'disable', 'Projects', 'The Project section: a ticket becomes a plan', [
+    ...ipc('athena:projects:slice-*'),
+    ...rpc('plugin.athena_projects.plan.*'),
+    ...rpc('plugin.athena_projects.slice.*')
+  ]),
+  // F39d: "Runs small jobs", the level where Athena starts jobs under a fixed limit without asking (project-small-jobs.ts;
+  // src/athena/projects/small-jobs.tsx). It needs F39, F39c and F19: the row gates the level itself, which counts as
+  // "Prepares, then asks" and cannot be chosen while any of them is off, and the channels below.
+  row('F39d', 'disable', 'Projects', 'The Project section: small jobs run without asking', [...ipc('athena:projects:small-*')]),
+  // F39e: the Files tab lists what is in all the project's places, with where its code stands in git (src/athena/
+  // projects/files.tsx). It needs F39, and F19 or F28 for a place there. The row gates main's listing of a folder on the
+  // HPC and on Expedition (project-files.ts), the user's Pull, clone, copy and move there and the copies of results after
+  // a run (project-bring.ts), and the plugin's calls for the list. Off, the tab is the old list.
+  row('F39e', 'disable', 'Projects', 'The Project section: files over all places', [
+    ...ipc('athena:projects:files-*'),
+    ...rpc('plugin.athena_projects.files.*')
+  ]),
+  // F39f: the project's Board tab, and what Athena may propose there (src/athena/projects/board.tsx). It needs F39. The
+  // row gates the calls that answer a proposal; athena's applier reads the same row for the agent's tool that makes one.
+  row('F39f', 'disable', 'Projects', 'The Project section: the board', [...rpc('plugin.athena_projects.proposal.*')]),
+  // F39g: the Inbox, what waits for the user in all projects (src/athena/projects/inbox.tsx). It needs F39. The row
+  // gates the page and its row in the left panel; hermes's own Inbox (`route:/inbox`) is S113's and stays off.
+  row('F39g', 'disable', 'Projects', 'The Project section: the Inbox of all projects', ['route:/projects-inbox']),
   // P10 (v0.23.4 upgrade, 80e7764720): Settings › Backup & Transfer. "Back up this agent" downloads a zip of the whole
   // profile: every conversation (state.db) and its credentials (.env, auth.json). Off by default; an admin turns it
   // on per role. Its transfer half is S84's. Command Center › Maintenance has its own backup (POST /api/ops/backup),

@@ -14,9 +14,11 @@ import type { SidebarProjectTree } from '@/app/chat/sidebar/projects/workspace-g
 import { NEW_CHAT_ROUTE } from '@/app/routes'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { $projects } from '@/store/projects'
 import { requestRoute } from '@/store/recovery-requests'
 
 import { FOLDER_PAGE_ROUTE } from '../../../electron/athena/project-folders-types'
+import { $projectWorkOn } from '../projects/gate'
 
 import { deleteFolder } from './folder-delete'
 import { $managedFolders } from './store'
@@ -24,6 +26,9 @@ import { $managedFolders } from './store'
 export const DELETE_TEXT = {
   also: 'Also delete its files and chats',
   alsoHint: (path: string) => `Deletes the folder ${path} with everything in it, and every chat in the project.`,
+  /** The project has other folders too (F39 slice 04): only its own goes. */
+  alsoHintMore: (path: string) =>
+    `Deletes the folder ${path} with everything in it, and every chat that works there. The project’s other places and the chats in them stay.`,
   confirm: 'Delete',
   keep: 'The project’s folder and its files stay on your disk. Its chats stay too, in no project.',
   title: (name: string) => `Delete "${name}"?`
@@ -44,13 +49,15 @@ export function FolderDeleteDialog({
   const [withFiles, setWithFiles] = useState(false)
   const folder = useStore($managedFolders).get(project.id)
   const path = folder?.path ?? project.path ?? ''
+  const more = (useStore($projects).find(({ id }) => id === project.id)?.folders.length ?? 0) > 1
+  const alsoHint = useStore($projectWorkOn) && more ? DELETE_TEXT.alsoHintMore : DELETE_TEXT.alsoHint
   const { pathname, search } = useLocation()
   const onItsPage = pathname === FOLDER_PAGE_ROUTE && new URLSearchParams(search).get('id') === project.id
 
   return (
     <ConfirmDialog
       confirmLabel={DELETE_TEXT.confirm}
-      description={withFiles ? DELETE_TEXT.alsoHint(path) : DELETE_TEXT.keep}
+      description={withFiles ? alsoHint(path) : DELETE_TEXT.keep}
       destructive
       onClose={() => {
         setWithFiles(false)

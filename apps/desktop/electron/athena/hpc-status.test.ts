@@ -420,6 +420,7 @@ describe.skipIf(!posix)('the socket in main', () => {
     const h = saved()
     const app = install(h)
     const pointer = () => readPointer(athenaDir)
+
     const marked = () =>
       existsSync(path.join(athenaDir, HPC_CLUSTER_CHATS_FILE))
         ? new HpcClusterChats(athenaDir).which(['c-status', 'c-jobs'])

@@ -280,6 +280,25 @@ def _(params, af, conn) -> dict:
         conn, project_id, params.get("sections"), params.get("seen")))
 
 
+@_folders_method("overview.add")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_overview_saved import save
+    added: list[int] = []
+    view = _folders_overview(params, af, conn, lambda project_id: added.append(save(
+        conn, project_id, params.get("section"), params.get("text"), session_id=params.get("session_id"),
+        row=params.get("row_id"), newest=params.get("newest_role"), starts=params.get("starts"))))
+    return {**view, "line": added[0]}
+
+
+@_folders_method("overview.source")
+def _(params, af, conn) -> dict:
+    from hermes_cli.athena_chat_reading import chats_now, row_of
+    session_id, message = str(params.get("session_id") or ""), str(params.get("message") or "")
+    with chats_now() as chats:
+        now = chats(session_id)
+    return {"session_id": now[0] if now else None, "row": row_of(now[0], message) if now and message else None}
+
+
 @_folders_method("overview.undo")
 def _(params, af, conn) -> dict:
     from hermes_cli.athena_overview_lines import undo

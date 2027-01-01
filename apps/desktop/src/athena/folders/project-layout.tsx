@@ -14,6 +14,8 @@
  * The project's menu is in the bar over the page (project-bar-menu.tsx).
  *
  * With the disk folder missing only the notice is there, as nothing else would work.
+ *
+ * With row F39 on the page has tabs in place of this arrangement (projects/page.tsx), which use its parts.
  */
 
 import { useStore } from '@nanostores/react'
@@ -27,7 +29,7 @@ import { revealPath } from '@/store/projects'
 
 import { formatFileDate, formatFileSize } from './file-details'
 import { FileTextMark } from './file-text'
-import { canAddFiles, type FolderFileInfo, type FolderFilesView, pickFilesForFolder } from './files'
+import { canAddFiles, type FolderFileInfo, type FolderFilesView, pickFilesForFolder, pickPaths } from './files'
 import { useFolderFileDrop } from './folder-drop'
 import { FolderInstructions, INSTRUCTIONS_TEXT } from './folder-instructions'
 import { $folderInstructions, loadFolderInstructions } from './instructions'
@@ -119,7 +121,40 @@ function FileRow({ file, fresh, onRemove }: { file: FolderFileInfo; fresh: boole
   )
 }
 
-function Files({
+/** Where files are dropped or chosen. The section around it takes the drop (`useFolderFileDrop`) and is `group/drop`.
+ *  `onPaths`: what is chosen goes there, and is not added at once (F39 slice 13). */
+export function DropFiles({
+  className,
+  onPaths,
+  projectId,
+  text = PROJECT_PAGE.drop
+}: {
+  className?: string
+  onPaths?: (paths: string[]) => void
+  projectId: string
+  text?: string
+}) {
+  return (
+    <p
+      className={cn(
+        'relative rounded-[9px] border border-dashed border-(--ui-text-tertiary) p-2.25 text-center text-label text-(--ui-text-tertiary)',
+        'group-data-[athena-file-drop=true]/drop:border-solid group-data-[athena-file-drop=true]/drop:border-primary group-data-[athena-file-drop=true]/drop:bg-(--status-info-soft) group-data-[athena-file-drop=true]/drop:text-foreground',
+        className
+      )}
+    >
+      {text} {/* The whole box is its target. */}
+      <button
+        className="cursor-pointer underline-offset-2 outline-none after:absolute after:inset-0 after:rounded-[8px] hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline focus-visible:after:outline-2 focus-visible:after:outline-ring"
+        onClick={() => void (onPaths ? pickPaths().then(onPaths) : pickFilesForFolder(projectId))}
+        type="button"
+      >
+        {PROJECT_PAGE.browse}
+      </button>
+    </p>
+  )
+}
+
+export function Files({
   chats,
   onRemove,
   projectId,
@@ -174,22 +209,7 @@ function Files({
         </>
       ) : null}
       {here ? (
-        <p
-          className={cn(
-            'relative rounded-[9px] border border-dashed border-(--ui-text-tertiary) p-2.25 text-center text-label text-(--ui-text-tertiary)',
-            'group-data-[athena-file-drop=true]/drop:border-solid group-data-[athena-file-drop=true]/drop:border-primary group-data-[athena-file-drop=true]/drop:bg-(--status-info-soft) group-data-[athena-file-drop=true]/drop:text-foreground',
-            files.length > 0 ? 'mt-1.75' : 'mt-2'
-          )}
-        >
-          {PROJECT_PAGE.drop} {/* The whole box is its target. */}
-          <button
-            className="cursor-pointer underline-offset-2 outline-none after:absolute after:inset-0 after:rounded-[8px] hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline focus-visible:after:outline-2 focus-visible:after:outline-ring"
-            onClick={() => void pickFilesForFolder(projectId)}
-            type="button"
-          >
-            {PROJECT_PAGE.browse}
-          </button>
-        </p>
+        <DropFiles className={files.length > 0 ? 'mt-1.75' : 'mt-2'} projectId={projectId} />
       ) : (
         <p className="break-all text-label text-(--ui-text-tertiary)" data-testid="athena-folder-path">
           {PROJECT_PAGE.onDisk}: {view.folder.path}
@@ -199,7 +219,7 @@ function Files({
   )
 }
 
-function Instructions({ projectId }: { projectId: string }) {
+export function Instructions({ projectId }: { projectId: string }) {
   const stored = useStore($folderInstructions)[projectId]
   const [editing, setEditing] = useState(false)
   const [saved, setSaved] = useState(false)

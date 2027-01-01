@@ -12,6 +12,8 @@
 // - The sizes are offered from the workbench's own CPU and memory profiles, GPU profiles and runtimes, with the user's
 //   quota beside them (`ExpeditionSessionOptions`). They are a ceiling for the jobs the agent proposes, not a job.
 
+import type { ChatProjectShown } from './project-rule-types'
+
 /** What the key's user may do in a project, from the workbench's `ProjectPermissions` (expedition-projects.ts). */
 export type ExpeditionPermission = 'none' | 'operator' | 'read' | 'write'
 
@@ -135,7 +137,7 @@ export interface ExpeditionSessionOptions {
 }
 
 /** One proposed session waiting for the user in the Athena window. */
-export interface ExpeditionSessionRequest {
+export interface ExpeditionSessionRequest extends ChatProjectShown {
   /** Made by main for this request; an answer names it. */
   id: string
   options: ExpeditionSessionOptions

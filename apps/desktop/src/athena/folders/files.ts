@@ -150,6 +150,9 @@ export async function addFilesToFolder(projectId: string, paths: readonly string
   return answer.added
 }
 
+/** The files the user chooses in the system's own dialog. */
+export const pickPaths = (): Promise<string[]> => selectDesktopPaths({ multiple: true, title: FILES_TEXT.pickTitle })
+
 /** "Add files": the system file picker, then `addFilesToFolder`. */
 export async function pickFilesForFolder(projectId: string): Promise<FolderFileInfo[]> {
   if (!canAddFiles()) {
@@ -158,9 +161,7 @@ export async function pickFilesForFolder(projectId: string): Promise<FolderFileI
     return []
   }
 
-  const paths = await selectDesktopPaths({ multiple: true, title: FILES_TEXT.pickTitle })
-
-  return addFilesToFolder(projectId, paths)
+  return addFilesToFolder(projectId, await pickPaths())
 }
 
 /** Delete one file of the folder (its path from `files/`). The user's original, wherever it was, is not touched. */

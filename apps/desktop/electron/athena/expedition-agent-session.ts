@@ -39,6 +39,9 @@
 //   expedition-view.ts). The chat's next request that needs a session is answered `session_required` with
 //   `ended_by: 'user'`, once (`toldEnded`, in `expeditionSessionGate`): the agent is told the user ended it and not to
 //   propose one again unless asked. A session accepted again clears that, as the HPC's does (hpc-agent-session.ts).
+// - A chat of an Athena project (F39 slice 05). The dialog names that project, as main itself works it out
+//   (project-chats.ts), beside the workbench's own; Accept ties the session to it. A chat that is in another project by
+//   now has no session any more: its agent is told `ended_by: 'moved'`, once, and proposes one again.
 // - The key is in none of this, and the log names that a session was proposed, accepted or cancelled, never a value.
 
 import { randomBytes } from 'node:crypto'
@@ -70,6 +73,7 @@ import { EXPEDITION_FEATURE } from './expedition-types'
 import { featureStates } from './feature-registry'
 import { type HpcSocketCall, HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
+import { ProjectBindings, type ProjectPlaces, projectRules, type ShownProject } from './project-rules'
 
 export interface ExpeditionAgentSessionTimings {
   /** How long the operation waits for the user's answer before it answers `waiting`. */
@@ -145,6 +149,8 @@ interface Open {
   id: string
   key: string
   options: ExpeditionSessionOptions
+  /** The Athena project the chat is in, as the dialog says it: an accepted session belongs to it (F39 slice 05). */
+  project: ShownProject
   sameAsLast: boolean
   settle: (how: Settled) => void
   settled: Promise<Settled>
@@ -161,6 +167,8 @@ export interface ExpeditionAgentSessionsOptions {
   log?: (line: string) => void
   /** Called with the open requests after each change: main sends them to every window. */
   onChange?: (requests: ExpeditionSessionRequest[]) => void
+  /** The projects' rules (F39 slice 05): which project a chat is in. Default: none, as with row F39 off. */
+  rules?: ProjectPlaces
   timings?: Partial<ExpeditionAgentSessionTimings>
 }
 
@@ -228,7 +236,11 @@ export class ExpeditionAgentSessions {
   /** Slice 36: the chats whose session the user ended on the page, until their agent is told or one is accepted. */
   private readonly endedByUser = new Set<string>()
 
+  /** The Athena project each chat's session was accepted for (F39 slice 05). */
+  private readonly athenaProjects: ProjectBindings
+
   constructor(private readonly options: ExpeditionAgentSessionsOptions) {
+    this.athenaProjects = new ProjectBindings(options.rules)
     this.log = options.log ?? (() => {})
     this.timings = { ...EXPEDITION_AGENT_SESSION_TIMINGS, ...options.timings }
   }
@@ -243,12 +255,29 @@ export class ExpeditionAgentSessions {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): ExpeditionSessionRequest[] {
-    return [...this.open.values()].map(({ id, options, sameAsLast, values }) => ({ id, options, sameAsLast, values }))
+    return [...this.open.values()].map(({ id, options, project, sameAsLast, values }) => ({
+      id,
+      options,
+      sameAsLast,
+      values,
+      ...project.shown
+    }))
   }
 
   /** The chat's accepted session (null: none). What the operations that work in a project are given. */
   session(chat: null | string): ExpeditionAcceptedSession | null {
-    return this.sessions.get(chat ?? PROFILE) ?? null
+    const key = chat ?? PROFILE
+    const session = this.sessions.get(key)
+
+    if (session && !this.athenaProjects.holds(key, chat)) {
+      this.sessions.delete(key)
+      this.log('[athena] expedition session: over, the chat is in another project')
+      this.sessionsChanged()
+
+      return null
+    }
+
+    return session ?? null
   }
 
   /** Every accepted session, for the window. */
@@ -282,7 +311,7 @@ export class ExpeditionAgentSessions {
   /** What `status` says of the chat: its session, and whether a dialog for it waits. Nothing when neither. */
   report(chat: null | string): ExpeditionSessionReport {
     const key = chat ?? PROFILE
-    const session = this.sessions.get(key)
+    const session = this.session(chat)
 
     return {
       ...(session ? { session: expeditionWireSession(session) } : {}),
@@ -333,6 +362,7 @@ export class ExpeditionAgentSessions {
     }
 
     this.sessions.set(request.key, accepted)
+    this.athenaProjects.accept(request.key, request.project)
     // What the user ended is behind them: this chat has a session again.
     this.endedByUser.delete(request.key)
     // The next chat in this project is offered the same again.
@@ -389,11 +419,13 @@ export class ExpeditionAgentSessions {
   }
 
   /**
-   * Slice 36: whether the user ended the chat's session on the page and its agent was not told yet. Asking is telling:
-   * the next answer is false.
+   * Slice 36: whether the user ended the chat's session on the page and its agent was not told yet; or `moved`: it is
+   * over because the chat is in another Athena project now (F39 slice 05). Asking is telling: the next answer is false.
    */
-  toldEnded(chat: null | string): boolean {
-    return this.endedByUser.delete(chat ?? PROFILE)
+  toldEnded(chat: null | string): 'moved' | boolean {
+    const key = chat ?? PROFILE
+
+    return this.endedByUser.delete(key) || (this.athenaProjects.toldMoved(key) ? 'moved' : false)
   }
 
   /** The key was removed, or row F28 went off: the open dialogs are closed and no chat has a session. */
@@ -576,8 +608,9 @@ export class ExpeditionAgentSessions {
       id: randomBytes(16).toString('hex'),
       key,
       options,
+      project: this.athenaProjects.show(key, chat),
       // "Same as last time" is for a chat's first session, when nothing proposed differs from what was accepted.
-      sameAsLast: last !== null && !this.sessions.has(key) && sameExpeditionSession(checked.values, last),
+      sameAsLast: last !== null && this.session(chat) === null && sameExpeditionSession(checked.values, last),
       settle,
       settled,
       values: checked.values
@@ -601,7 +634,7 @@ export interface ExpeditionSocketCall extends HpcSocketCall {
 
 /**
  * An operation that works in the session's project, behind its gate: with no accepted session for the request's chat
- * it answers `session_required` (with `ended_by: 'user'` once after the user ended the chat's session, slice 36), and in a project whose permission does not allow what it needs (`write` in a project
+ * it answers `session_required` (with `ended_by` once: `user` after the user ended the chat's session, slice 36; `moved` after the chat was moved to another Athena project, F39 slice 05), and in a project whose permission does not allow what it needs (`write` in a project
  * the user may only read) `session_read_only` with the permission, before it runs, so nothing is sent to the
  * workbench. Otherwise it runs with the session (`ExpeditionSocketCall.session`).
  */
@@ -620,8 +653,10 @@ export function expeditionSessionGate(
 
       // Slice 36: the user ended this chat's session on the page; its agent is told so, once.
       if (!session) {
-        return sessions?.toldEnded?.(chat)
-          ? { ended_by: 'user', status: 'session_required' }
+        const ended = sessions?.toldEnded?.(chat)
+
+        return ended
+          ? { ended_by: ended === 'moved' ? ended : 'user', status: 'session_required' }
           : { status: 'session_required' }
       }
 
@@ -666,6 +701,7 @@ export function installAthenaExpeditionSessions(options: InstallExpeditionSessio
         win.webContents.send(EXPEDITION_SESSION_CHANNELS.changed, requests)
       }
     },
+    rules: projectRules(options),
     timings: options.timings
   })
 

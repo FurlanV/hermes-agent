@@ -64,6 +64,17 @@
 //   - The user can change a chat's session there (`edit`): the dialog opens with the session's values, as a request
 //     main made itself, so no tool call waits on it. Accept replaces the session as an accepted proposal does;
 //     Decline leaves it. It is the user's own request: the pause neither closes it nor refuses its answer.
+// - A ticket of a project (F39, project-runs.ts) has no chat, and so no session of its own. When the user presses Submit
+//   on one, main takes the session they last accepted for the script's folder and opens it under a key made for the
+//   ticket (`openForTicket`), checked again with the rules above, until the Submit is answered (`closeForTicket`). No
+//   agent can name that key, and the windows' list of sessions does not show it.
+// - A chat of a project (F39 slice 05). The dialog names the project the chat is in, as main itself works it out
+//   (project-chats.ts), and Accept ties the session to it. A chat that is in another project by now has no session any
+//   more: the agent is told `ended_by: 'moved'` and proposes one again. What a plugin says of the project (`project`,
+//   slice 04) only adds that the working directory is from the project's folders, when it names the same one.
+// - A project at "Runs small jobs" (F39 slice 17). The dialog says that Athena starts small jobs of the project without
+//   asking (`smallJobs`), and main keeps with the session that it said so. Only such a session lets one go (`acceptedIn`):
+//   one that was accepted while the project was at another level does not, and the user accepts it again.
 // - The log names that a session was proposed, accepted or cancelled; never a value of one.
 
 import { randomBytes } from 'node:crypto'
@@ -101,6 +112,7 @@ import type { HpcShell } from './hpc-shell'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { type HpcStatusWord, statusOf } from './hpc-status'
 import { policyRefusalMessage } from './policy-seams'
+import { ProjectBindings, type ProjectPlaces, type ProjectRules, type ShownProject } from './project-rules'
 
 export interface HpcAgentSessionTimings {
   /** How long the operation waits, after an Accept, for the chat's shell to be started from the session. */
@@ -165,8 +177,14 @@ export interface HpcSessionFolders {
  */
 const RETIRED_ARGUMENTS: readonly string[] = ['read_folders']
 
-/** Everything a `session` request may carry: a proposal and the chat. Nothing here says "accepted". */
-const ARGUMENTS: readonly string[] = ['chat', ...Object.values(WIRE), ...RETIRED_ARGUMENTS]
+/**
+ * Everything a `session` request may carry: a proposal, the chat, and the name of the project the working directory
+ * was taken from (F39 slice 04). Nothing here says "accepted".
+ */
+const ARGUMENTS: readonly string[] = ['chat', 'project', ...Object.values(WIRE), ...RETIRED_ARGUMENTS]
+
+/** The longest name of a project a dialog shows. */
+const MAX_PROJECT_LENGTH = 256
 
 /** A session on the socket. */
 export interface HpcWireSession {
@@ -224,12 +242,16 @@ type SetupState =
 interface Accepted {
   /** The start of the chat's shell from this session that is under way. */
   applying: null | Promise<void>
+  /** Opened for one Submit on a ticket (`openForTicket`), with the folder its shell starts in. Absent for a chat's. */
+  ticket?: { startFolder: string }
   /** Hermes's id of the chat; null for the Profile's shell. In memory only: it is written to no file. */
   chat: null | string
   /** Whether the user ticked "Let the agent go on when a job ends" (slice 31). */
   jobNotices: boolean
   setup: SetupState
   shell: 'chat' | 'profile'
+  /** The dialog said that small jobs of the project start without asking (F39 slice 17). */
+  smallJobs: boolean
   /** The HPC user name the session was accepted under. */
   username: null | string
   values: HpcSessionValues
@@ -246,11 +268,15 @@ interface Open {
   /** With `edit`: whether the session's box "Let the agent go on when a job ends" is ticked now. */
   jobNotices: boolean
   key: string
+  /** The project the chat is in, as the dialog says it: an accepted session belongs to it (F39 slice 05). */
+  project: ShownProject
   sameAsLast: boolean
   /** Resolves with the user's answer, or when the dialog is closed for them. */
   settled: Promise<Settled>
   settle: (how: Settled) => void
   shell: 'chat' | 'profile'
+  /** What the dialog says of small jobs, from when it opened. */
+  smallJobs: boolean
   values: HpcSessionValues
 }
 
@@ -274,6 +300,8 @@ export interface HpcAgentSessionsOptions {
    * the write folders of the session it is the setup of.
    */
   refuses?: (commands: string, writeFolders: readonly string[]) => boolean
+  /** The projects' rules (F39 slice 05): which project a chat is in. Default: none, as with row F39 off. */
+  rules?: Partial<Pick<ProjectRules, 'level'>> & Pick<ProjectRules, 'forChat'> & ProjectPlaces
   shell: Pick<HpcShell, 'interrupt' | 'reset' | 'run'>
   timings?: Partial<HpcAgentSessionTimings>
 }
@@ -349,6 +377,9 @@ const pause = (ms: number, signal: AbortSignal): Promise<boolean> =>
     }
   })
 
+/** The folder a session's shell starts in. */
+const startFolder = (session: Accepted): string => session.ticket?.startFolder ?? session.values.workingDirectory
+
 export class HpcAgentSessions implements HpcRunSessions {
   private readonly log: (line: string) => void
   private readonly timings: HpcAgentSessionTimings
@@ -361,7 +392,11 @@ export class HpcAgentSessions implements HpcRunSessions {
   /** Told when what `view` answers changed. */
   private readonly viewers = new Set<() => void>()
 
+  /** The project each chat's session was accepted for (F39 slice 05). */
+  private readonly projects: ProjectBindings
+
   constructor(private readonly options: HpcAgentSessionsOptions) {
+    this.projects = new ProjectBindings(options.rules)
     this.log = options.log ?? (() => {})
     this.timings = { ...HPC_AGENT_SESSION_TIMINGS, ...options.timings }
   }
@@ -378,10 +413,12 @@ export class HpcAgentSessions implements HpcRunSessions {
 
   /** The requests waiting for the user, as the windows are told them. */
   requests(): HpcSessionRequest[] {
-    return [...this.open.values()].map(({ edit, id, jobNotices, sameAsLast, values }) => ({
+    return [...this.open.values()].map(({ edit, id, jobNotices, project, sameAsLast, smallJobs, values }) => ({
       id,
       sameAsLast,
       values,
+      ...project.shown,
+      ...(smallJobs ? { smallJobs: true as const } : {}),
       // Only a request the user made in the window says these: the dialog opens with the session as it is.
       ...(edit ? { edit: true, jobNotices } : {})
     }))
@@ -399,7 +436,8 @@ export class HpcAgentSessions implements HpcRunSessions {
       const session = this.of(key)
       const open = this.open.get(key)
 
-      if (session || open) {
+      // The session of a ticket's Submit is no chat's.
+      if (!session?.ticket && (session || open)) {
         views.push({
           chat: session ? session.chat : open!.chat,
           dialogOpen: Boolean(open),
@@ -440,11 +478,11 @@ export class HpcAgentSessions implements HpcRunSessions {
   }
 
   /**
-   * Whether the user ended the chat's session in the window and its agent was not told yet. Asking is telling: the
-   * next answer is false.
+   * Whether the user ended the chat's session in the window and its agent was not told yet; or `moved`: it is over
+   * because the chat is in another project now (F39 slice 05). Asking is telling: the next answer is false.
    */
-  toldEnded(key: string): boolean {
-    return this.endedByUser.delete(key)
+  toldEnded(key: string): 'moved' | boolean {
+    return this.endedByUser.delete(key) || (this.projects.toldMoved(key) ? 'moved' : false)
   }
 
   /**
@@ -477,16 +515,20 @@ export class HpcAgentSessions implements HpcRunSessions {
       settle = resolve
     })
 
+    const project = this.projects.show(key, session.chat)
+
     this.open.set(key, {
       chat: session.chat,
       edit: true,
       id: randomBytes(16).toString('hex'),
       jobNotices: session.jobNotices,
       key,
+      project,
       sameAsLast: false,
       settle,
       settled,
       shell: session.shell,
+      smallJobs: this.startsSmall(project),
       values: session.values
     })
     this.log('[athena] hpc session: the user asked to change it in the Athena window')
@@ -535,11 +577,13 @@ export class HpcAgentSessions implements HpcRunSessions {
       jobNotices: given.jobNotices === true,
       setup: { state: 'pending', why: 'not_signed_in' },
       shell: request.shell,
+      smallJobs: request.smallJobs,
       username: this.options.cluster.state().settings.username,
       values: checked.values
     }
 
     this.sessions.set(request.key, accepted)
+    this.projects.accept(request.key, request.project)
     // What the user ended is behind them: this chat has a session again.
     this.endedByUser.delete(request.key)
     this.log('[athena] hpc session: accepted in the Athena window')
@@ -569,6 +613,42 @@ export class HpcAgentSessions implements HpcRunSessions {
     return { ok: true }
   }
 
+  /**
+   * Open a session the user accepted before, for one Submit of theirs on a ticket: `values` as they were saved, and the
+   * folder the job starts in. Answers what is wrong with it now (a folder denied since, a setup main refuses), or null.
+   * The caller closes it once the Submit is answered.
+   */
+  openForTicket(key: string, saved: HpcSessionValues, folder: string): HpcSessionProblems | null {
+    const checked = this.check(saved)
+
+    if ('problems' in checked) {
+      return checked.problems
+    }
+
+    if (deniedFolderOf(folder, this.options.deniedPaths?.() ?? [])) {
+      return { workingDirectory: 'denied_path' }
+    }
+
+    this.sessions.set(key, {
+      applying: null,
+      chat: null,
+      jobNotices: false,
+      setup: { state: 'pending', why: 'not_signed_in' },
+      shell: 'profile',
+      smallJobs: false,
+      ticket: { startFolder: folder },
+      username: this.options.cluster.state().settings.username,
+      values: checked.values
+    })
+
+    return null
+  }
+
+  /** The Submit is answered: its session is over. */
+  closeForTicket(key: string): void {
+    this.sessions.delete(key)
+  }
+
   /** Whether the chat has an accepted session (`HpcRunSessions`). */
   accepted(key: string): boolean {
     return this.of(key) !== null
@@ -594,6 +674,24 @@ export class HpcAgentSessions implements HpcRunSessions {
     return this.of(key)?.values ?? null
   }
 
+  /** Whether Athena starts small jobs without asking in the project a dialog is for. */
+  private startsSmall({ bound: { id } }: ShownProject): boolean {
+    return id !== '' && id !== '?' && this.options.rules?.level?.(id) === 'small'
+  }
+
+  /**
+   * The sessions that chats of a project have now, as the user accepted them in this run of the app in a dialog that said
+   * that small jobs of the project start without asking (F39 slice 17). None that only a file remembers, and none of a
+   * ticket.
+   */
+  acceptedIn(project: string): HpcSessionValues[] {
+    return [...this.sessions.keys()].flatMap(key => {
+      const session = this.of(key)
+
+      return session?.smallJobs && project !== '' && this.projects.of(key) === project ? [session.values] : []
+    })
+  }
+
   /**
    * Whether the user let the agent go on when a job of this chat ends (slice 31): the box of the session dialog. False
    * when the chat has no session.
@@ -602,11 +700,16 @@ export class HpcAgentSessions implements HpcRunSessions {
     return this.of(key)?.jobNotices ?? false
   }
 
-  /** The chat's session; null when it has none, or had one under another HPC user name. */
+  /** The chat's session; null when it has none, or had one under another HPC user name or in another project. */
   private of(key: string): Accepted | null {
     const session = this.sessions.get(key)
 
-    if (session && session.username !== this.options.cluster.state().settings.username) {
+    if (
+      session &&
+      (session.username !== this.options.cluster.state().settings.username ||
+        // A ticket's session is the user's own Submit, in the ticket's project.
+        (!session.ticket && !this.projects.holds(key, session.chat)))
+    ) {
       this.sessions.delete(key)
       this.viewChanged()
 
@@ -631,11 +734,11 @@ export class HpcAgentSessions implements HpcRunSessions {
       await this.apply(key, session, client)
     }
 
-    const { setup, values } = session
+    const { setup } = session
 
     if (setup.state === 'pending') {
       return setup.why === 'start_folder_missing'
-        ? { status: 'start_folder_missing', working_directory: values.workingDirectory }
+        ? { status: 'start_folder_missing', working_directory: startFolder(session) }
         : { status: setup.why === 'not_signed_in' ? 'connection_lost' : setup.why }
     }
 
@@ -646,7 +749,7 @@ export class HpcAgentSessions implements HpcRunSessions {
       return { exit_code: setup.exitCode, output: setup.output, status: 'session_setup_failed' }
     }
 
-    return { start: { folder: values.workingDirectory } }
+    return { start: { folder: startFolder(session) } }
   }
 
   /** What `status` says of the chat. Telling of a failed setup here counts as having told the agent. */
@@ -798,14 +901,17 @@ export class HpcAgentSessions implements HpcRunSessions {
     const signal = new AbortController().signal
 
     const outcome = await this.options.shell.run({
-      chat: session.chat,
+      // Without a chat's id the windows do not list the command: a ticket's is no chat's.
+      ...(session.ticket ? {} : { chat: session.chat }),
       client,
       command: hpcSessionStartCommand(session.values),
       cpuSeconds: 0,
       key,
       nice: false,
       signal,
-      start: { folder: session.values.workingDirectory },
+      // The setup is the agent's words, also in the session of a ticket, whose setup is the one of a chat.
+      slurmOff: Boolean(session.ticket) || Boolean(this.options.rules?.forChat(session.chat)),
+      start: { folder: startFolder(session) },
       waitMs: this.timings.setupMs
     })
 
@@ -853,13 +959,19 @@ export class HpcAgentSessions implements HpcRunSessions {
   }
 
   /** What a request proposes, or the refusal of arguments that are not a proposal. */
-  private readArgs(args: Record<string, unknown>): { chat: null | string; proposed: Proposed } {
+  private readArgs(args: Record<string, unknown>): {
+    chat: null | string
+    project: null | string
+    proposed: Proposed
+  } {
     const chat = args.chat ?? null
+    const project = args.project ?? null
     const proposed: Proposed = {}
 
     let usable =
       Object.keys(args).every(name => ARGUMENTS.includes(name)) &&
-      (chat === null || (typeof chat === 'string' && chat.length <= MAX_CHAT_LENGTH))
+      (chat === null || (typeof chat === 'string' && chat.length <= MAX_CHAT_LENGTH)) &&
+      (project === null || (typeof project === 'string' && project.length <= MAX_PROJECT_LENGTH))
 
     for (const field of HPC_SESSION_FIELDS) {
       const value = args[WIRE[field]]
@@ -886,11 +998,15 @@ export class HpcAgentSessions implements HpcRunSessions {
       throw new HpcSocketError('bad_request')
     }
 
-    return { chat: typeof chat === 'string' && chat !== '' ? chat : null, proposed }
+    return {
+      chat: typeof chat === 'string' && chat !== '' ? chat : null,
+      project: typeof project === 'string' ? project.trim() : null,
+      proposed
+    }
   }
 
   private async propose(args: Record<string, unknown>, signal: AbortSignal): Promise<HpcSessionResult> {
-    const { chat, proposed } = this.readArgs(args)
+    const { chat, project, proposed } = this.readArgs(args)
     const until = Date.now() + this.timings.waitMs
     const failure = await this.options.cluster.signInQuietly()
 
@@ -909,7 +1025,7 @@ export class HpcAgentSessions implements HpcRunSessions {
     }
 
     const key = hpcChatKey(this.options.athenaDir, chat)
-    const request = this.open.get(key) ?? this.ask(key, chat, proposed)
+    const request = this.open.get(key) ?? this.ask(key, chat, proposed, project)
 
     if ('status' in request) {
       return request
@@ -953,7 +1069,12 @@ export class HpcAgentSessions implements HpcRunSessions {
    * Open a request for the user: the proposal, with what it leaves out taken from the session last accepted in its
    * working directory, else from the saved settings.
    */
-  private ask(key: string, chat: null | string, proposed: Proposed): HpcSessionResult | Open {
+  private ask(
+    key: string,
+    chat: null | string,
+    proposed: Proposed,
+    project: null | string
+  ): HpcSessionResult | Open {
     const { settings } = this.options.cluster.state()
     const workingDirectory = proposed.workingDirectory?.trim() || settings.projectFolder
     // Looked up by the folder as it would be kept (no doubled or trailing `/`).
@@ -994,17 +1115,21 @@ export class HpcAgentSessions implements HpcRunSessions {
       settle = resolve
     })
 
+    const shown = this.projects.show(key, chat, project)
+
     const request: Open = {
       chat,
       edit: false,
       id: randomBytes(16).toString('hex'),
       jobNotices: false,
       key,
+      project: shown,
       // "Same as last time" is for a chat's first session, when nothing proposed differs from what was accepted.
       sameAsLast: lastFolders !== null && this.of(key) === null && sameHpcSession(checked.values, lastFolders),
       settle,
       settled,
       shell: chat ? 'chat' : 'profile',
+      smallJobs: this.startsSmall(shown),
       values: checked.values
     }
 
@@ -1035,6 +1160,8 @@ export interface InstallHpcAgentSessionsOptions {
   log: (line: string) => void
   /** Whether main refuses to run these commands on the cluster: asked of a session's environment setup. */
   refuses?: (commands: string, writeFolders: readonly string[]) => boolean
+  /** The projects' rules (F39 slice 05). */
+  rules?: ProjectRules
   /** The agent's shell: a session starts a chat's shell. */
   shell: HpcShell
   timings?: Partial<HpcAgentSessionTimings>
@@ -1074,11 +1201,13 @@ export function hpcSessionAttention(
 /**
  * A handler for one of the channels a window answers a dialog on (a session here, a job in hpc-jobs.ts). The
  * channels are row F19's (`ipc:athena:hpc:*`): the IPC guard registers them only while the row lets it, and each
- * call asks the row again. And each call must come from the main frame of one of the app's own windows.
+ * call asks the row again. And each call must come from the main frame of one of the app's own windows. `feature`:
+ * the row, for channels of another one (F39, project-runs.ts).
  */
 export function hpcWindowChannel(
   clientConfig: () => null | Pick<AthenaClientConfig, 'snapshot'>,
-  live: () => readonly Window[]
+  live: () => readonly Window[],
+  feature: string = HPC_CLUSTER_FEATURE
 ) {
   return <T>(channel: string, run: (payload: unknown) => T) =>
     (event?: unknown, payload?: unknown): T => {
@@ -1089,7 +1218,7 @@ export function hpcWindowChannel(
       if (
         !current ||
         current.variant === 'stock' ||
-        !featureStates(current.config).flag(HPC_CLUSTER_FEATURE) ||
+        !featureStates(current.config).flag(feature) ||
         !window ||
         !from?.senderFrame ||
         from.senderFrame !== from.sender?.mainFrame
@@ -1103,7 +1232,8 @@ export function hpcWindowChannel(
 
 /**
  * An operation that needs a session (`run`, `files`, `transfer`, `submit`), telling the agent once when the user
- * ended the chat's session in the Athena window: its `session_required` then carries `ended_by: 'user'`.
+ * ended the chat's session in the Athena window: its `session_required` then carries `ended_by: 'user'`; or `moved`,
+ * when the session is over because the chat is in another project now.
  */
 export function hpcToldEnded(
   op: HpcSocketOp,
@@ -1121,7 +1251,9 @@ export function hpcToldEnded(
 
       const chat = typeof args.chat === 'string' && args.chat !== '' ? args.chat : null
 
-      return sessions.toldEnded(hpcChatKey(athenaDir, chat)) ? { ...result, ended_by: 'user' } : result
+      const ended = sessions.toldEnded(hpcChatKey(athenaDir, chat))
+
+      return ended ? { ...result, ended_by: ended === 'moved' ? ended : 'user' } : result
     }
   }
 }
@@ -1143,6 +1275,7 @@ export function installAthenaHpcAgentSessions(options: InstallHpcAgentSessionsOp
     },
     paused: () => options.cluster.paused,
     refuses: options.refuses,
+    rules: options.rules,
     shell: options.shell,
     timings: options.timings
   })

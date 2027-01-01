@@ -19,6 +19,7 @@
 //   nothing changes until Submit.
 
 import type { ExpeditionRuntime, ExpeditionSessionOptions } from './expedition-session-types'
+import type { ChatShown } from './project-rule-types'
 
 export const EXPEDITION_SUBMIT_CHANNELS = Object.freeze({
   /** renderer → main: the user's answer to one open request. The only thing that can create a job. */
@@ -140,7 +141,9 @@ export interface ExpeditionSubmitJob {
 }
 
 /** One proposed job waiting for the user in the Athena window. */
-export interface ExpeditionSubmitRequest {
+export interface ExpeditionSubmitRequest extends ChatShown {
+  /** There is a project (F39 slice 05): the dialog opens each time in every chat, and has no "Do not ask again". */
+  alwaysAsk?: true
   /** Made by main for this request; an answer names it. */
   id: string
   /** Slice 32: what it asks; left out, a new job. */
@@ -154,8 +157,20 @@ export interface ExpeditionSubmitRequest {
   reason: string
   /** The script the job runs, its path in the project. */
   script: string
-  /** The session's largest job, shown beside the sizes. */
+  /** The session's largest job, shown beside the sizes. A ticket's job has no session: its own size. */
   session: { cpu: number; gpu: number; memory: number }
+  /** The slice of a plan the job is for (F39 slice 18). `minutes`: the longest it may take, as the plan says; 0: it does not. */
+  slice?: {
+    minutes: number
+    /** The script is not the one the user approved with the plan. */
+    otherScript?: true
+    /** Main cannot say which script they approved (project-approvals.ts). */
+    unconfirmed?: true
+    position: number
+    title: string
+  }
+  /** The user pressed Submit on this ticket (F39 slice 18): no chat asks, and the job runs once, now. */
+  ticket?: string
   values: ExpeditionJobValues
 }
 

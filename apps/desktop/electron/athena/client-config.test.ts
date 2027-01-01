@@ -232,7 +232,10 @@ describe('dev overrides', () => {
 
 describe('watching', () => {
   test('a new file is picked up within the poll interval, and pushed to every window', async () => {
-    writeConfig(signJws(payload()))
+    // This one runs on the real clock.
+    const valid = { expires_at: new Date(Date.now() + 86_400_000), issued_at: new Date(Date.now() - 3_600_000) }
+
+    writeConfig(signJws(payload(valid)))
     const sent: unknown[][] = []
     const handlers = new Map<string, (...args: any[]) => unknown>()
 
@@ -262,7 +265,7 @@ describe('watching', () => {
       handlers.get(CLIENT_CONFIG_CHANNELS.snapshot)!(event)
       expect(event.returnValue).toMatchObject({ configVersion: 118 })
 
-      writeConfig(signJws(payload({ config_version: 119, features: {} })))
+      writeConfig(signJws(payload({ ...valid, config_version: 119, features: {} })))
       await vi.waitFor(() => expect(sent.at(-1)?.[1]).toMatchObject({ configVersion: 119, source: 'server' }), {
         timeout: 1000
       })

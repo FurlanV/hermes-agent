@@ -12,6 +12,7 @@ import {
 import { athenaFoldersActive, projectDialogAllowed, projectUpdateRpc } from '@/athena/folders/gate'
 import { checkFolderMove } from '@/athena/folders/move-words'
 import { newChatScope, setProjectTreeOwner } from '@/athena/folders/new-chat-scope'
+import { tellProjectRemoved } from '@/athena/projects/tell-rules'
 import type { HermesGitBaseBranch, HermesGitBranch } from '@/global'
 import { getHermesConfig, hermesApi, type HermesGateway, type SessionInfo } from '@/hermes'
 import { translateNow } from '@/i18n'
@@ -1412,6 +1413,7 @@ export async function deleteProject(id: string, options: DeleteProjectOptions = 
       )
     )
   })
+  tellProjectRemoved(id)
   void refreshProjectTree()
 }
 

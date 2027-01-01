@@ -29,6 +29,7 @@ import {
   cancelHpcJob,
   cancelHpcJobs,
   HPC_JOB_ID,
+  HPC_QUEUE_MAX_JOBS,
   type HpcAccountedJob,
   type HpcQueuedJob,
   readHpcJobs
@@ -37,6 +38,7 @@ import type { HpcRefusalRecorder } from './hpc-refusal-record'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 import { type HpcStatusWord, statusOf } from './hpc-status'
 import { hpcWaitSentence } from './hpc-wait-reasons'
+import type { ProjectStops } from './project-stops'
 
 /** The days of accounting `hpc_jobs` reads when not told. */
 export const HPC_JOBS_DEFAULT_DAYS = 2
@@ -46,7 +48,9 @@ const READ_TIMEOUT_MS = 30_000
 const CANCEL_TIMEOUT_MS = 30_000
 const MAX_CHAT_LENGTH = 256
 
-/** The Athena tag's start: a job's comment that begins so was submitted by Athena (hpc-jobs.ts `hpcJobTag`). */
+/**
+ * The Athena tag's start: a job's comment that begins so was submitted by Athena (hpc-jobs.ts `hpcJobTag`), with a run's
+ * token or, before F39 slice 02 and with row F39 off, without. */
 const TAG = 'athena:'
 
 type Cluster = Pick<HpcCluster, 'client' | 'scrubber' | 'signInQuietly'>
@@ -133,6 +137,7 @@ export function hpcJobsOp(cluster: Cluster, options: HpcJobListOptions): HpcSock
 
       const queue = (read.queue ?? [])
         .filter(job => only(job.id) || only(job.jobId))
+        .slice(0, HPC_QUEUE_MAX_JOBS)
         .map(job => {
           const said = sentence(job)
 
@@ -157,6 +162,7 @@ export function hpcJobsOp(cluster: Cluster, options: HpcJobListOptions): HpcSock
 
       const recent = (read.accounting ?? [])
         .filter((job: HpcAccountedJob) => only(job.id) && (jobId !== null || !queued.has(job.jobId)))
+        .slice(0, HPC_QUEUE_MAX_JOBS)
         .map(job => ({
           athena: kept.has(job.jobId),
           cpu_time: job.cpuTime,
@@ -199,14 +205,18 @@ export interface HpcCancelOptions {
   athenaDir: string
   onRefused?: HpcRefusalRecorder
   log?: (line: string) => void
+  /** Whether the user is asked in the Athena window first (F39 slice 05, project-stops.ts). */
+  stops?: Pick<ProjectStops, 'deadlineMs' | 'hpcJob' | 'needed' | 'refused'>
   timeoutMs?: number
 }
 
 /** The `cancel` operation: `{ chat?, job_id }`. */
 export function hpcCancelOp(cluster: Cluster, options: HpcCancelOptions): HpcSocketOp {
+  const callMs = (options.timeoutMs ?? CANCEL_TIMEOUT_MS) + 30_000
+
   return {
-    deadlineMs: (options.timeoutMs ?? CANCEL_TIMEOUT_MS) + 30_000,
-    run: async args => {
+    deadlineMs: () => options.stops?.deadlineMs(callMs) ?? callMs,
+    run: async (args, { signal }) => {
       const { chat = null, job_id: jobId } = args
 
       if (
@@ -218,10 +228,28 @@ export function hpcCancelOp(cluster: Cluster, options: HpcCancelOptions): HpcSoc
         throw new HpcSocketError('bad_request')
       }
 
-      const signed = await signedIn(cluster)
+      let signed = await signedIn(cluster)
 
       if ('status' in signed) {
         return signed
+      }
+
+      const asked = typeof chat === 'string' ? chat : null
+      const from = options.stops?.hpcJob(jobId) ?? {}
+
+      if (options.stops?.needed(asked, from)) {
+        const refused = await options.stops.refused({ kind: 'cancel_job', subject: jobId }, from, asked, { callMs, signal })
+
+        if (refused) {
+          return { status: refused }
+        }
+
+        // The connection may be another one by now.
+        signed = await signedIn(cluster)
+
+        if ('status' in signed) {
+          return signed
+        }
       }
 
       const outcome = await cancelHpcJob(signed.client, jobId, options.timeoutMs ?? CANCEL_TIMEOUT_MS)
@@ -263,12 +291,15 @@ export function hpcCancelOp(cluster: Cluster, options: HpcCancelOptions): HpcSoc
   }
 }
 
-/** The `cancel_ask` operation: `{ job_id }` → `{ athena }`, from memory, at once. */
-export function hpcCancelAskOp(options: { athenaDir: string }): HpcSocketOp {
+/**
+ * The `cancel_ask` operation: `{ job_id, chat? }` → `{ athena, desktop_asks? }`, from memory, at once. `desktop_asks`: main
+ * asks the user itself, so the plugin's hook shows no card (F39 slice 05).
+ */
+export function hpcCancelAskOp(options: Pick<HpcCancelOptions, 'athenaDir' | 'stops'>): HpcSocketOp {
   return {
     deadlineMs: 5000,
     run: async args => {
-      const { job_id: jobId } = args
+      const { chat, job_id: jobId } = args
 
       if (
         Object.keys(args).some(name => name !== 'job_id' && name !== 'chat') ||
@@ -278,7 +309,9 @@ export function hpcCancelAskOp(options: { athenaDir: string }): HpcSocketOp {
         throw new HpcSocketError('bad_request')
       }
 
-      return { athena: keptIds(options.athenaDir).has(jobId.split('_')[0]!) }
+      const asks = options.stops?.needed(typeof chat === 'string' ? chat : null, options.stops.hpcJob(jobId))
+
+      return { athena: keptIds(options.athenaDir).has(jobId.split('_')[0]!), ...(asks ? { desktop_asks: true } : {}) }
     }
   }
 }
@@ -329,7 +362,8 @@ export async function hpcAthenaJobs(
     return { cancelled: 0, count: ids.length, ok: true }
   }
 
-  const done = await cancelHpcJobs(signed.client, ids, timeoutMs)
+  // What is left is counted in the answer.
+  const done = await cancelHpcJobs(signed.client, ids.slice(0, HPC_QUEUE_MAX_JOBS), timeoutMs)
 
   if (typeof done === 'string') {
     return { failure: 'failed', ok: false }

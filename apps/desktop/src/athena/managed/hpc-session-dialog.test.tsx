@@ -36,6 +36,7 @@ import {
   hpcSessionSummaryRows
 } from './hpc-session-dialog'
 import { LUNA, managedSnapshot } from './managed-models-fixture'
+import { SESSION_PROJECT } from './session-project-note'
 
 const FOLDER = '/hpf/largeprojects/tcagstor/users/researcher1'
 
@@ -570,6 +571,60 @@ describe('the HPC session dialog, same as last time', () => {
       `${FOLDER} · also writes in /scratch/researcher1, /hpf/x/y · account lab_a · partition short · setup: module load R/4.3`
     )
   })
+})
+
+// Each name in a row of its own.
+const IS = `${SESSION_PROJECT.is}Cohort study`
+const WAS = `${SESSION_PROJECT.before}Old study`
+
+// F39 slice 17: main lets small jobs go only after a session that was accepted in a dialog that said this.
+test.each([false, true])('in a project that runs small jobs the dialog says that they start without asking (same as last time: %s)', async same => {
+  const main = fakeMain([{ ...request('r1', {}, same), project: 'Cohort study', smallJobs: true }])
+
+  open(main)
+  await shown()
+
+  const note = screen.getByTestId('athena-hpc-session-small-jobs')
+
+  expect(note.textContent).toBe(HPC_SESSION_DIALOG.smallJobs)
+  // Read with the dialog's title, and not only seen.
+  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.contains(note)).toBe(true)
+
+  act(() => main.push([{ ...request('r2', {}, same), project: 'Cohort study' }]))
+  expect(screen.queryByTestId('athena-hpc-session-small-jobs')).toBeNull()
+})
+
+// F39 slices 04 and 05: main names the project the chat is in, only with row F39 on.
+test.each([false, true])('a session of a project names it (same as last time: %s)', async same => {
+  const main = fakeMain([{ ...request('r1', {}, same), project: 'Cohort study' }])
+
+  open(main)
+  await shown()
+  expect(screen.getByTestId('athena-hpc-session-project').textContent).toBe(IS + SESSION_PROJECT.accept)
+
+  act(() => main.push([request('r2', {}, same)]))
+  expect(screen.queryByTestId('athena-hpc-session-project')).toBeNull()
+})
+
+test('a session of a project says what else main knows of it', async () => {
+  const main = fakeMain([{ ...request('r1'), project: 'Cohort study', projectBefore: 'Old study', projectFolder: true }])
+  const said = () => screen.getByTestId('athena-hpc-session-project').textContent
+
+  open(main)
+  await shown()
+  expect(said()).toBe(
+    `${IS}${WAS}${SESSION_PROJECT.accept} ${SESSION_PROJECT.folder}`
+  )
+
+  // The chat left its project; and one whose project main could not find out.
+  act(() => main.push([{ ...request('r2'), projectBefore: 'Old study' }]))
+  expect(said()).toBe(WAS)
+  act(() => main.push([{ ...request('r3'), projectUnknown: true }]))
+  expect(said()).toBe(SESSION_PROJECT.unknown)
+  act(() => main.push([{ ...request('r4'), project: 'Cohort study', projectBefore: 'Old study', projectMore: true }]))
+  expect(said()).toBe(
+    `${IS}${WAS}${SESSION_PROJECT.accept} ${SESSION_PROJECT.more}`
+  )
 })
 
 describe('the HPC session dialog: how it reads', () => {

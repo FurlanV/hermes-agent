@@ -154,6 +154,8 @@ export class HpcCluster {
   private pausedNow: boolean
   /** Who is told when the pause switch is turned (`onPause`). */
   private readonly pauseListeners = new Set<(paused: boolean) => void>()
+  /** Who is told when the connection is up (`onConnected`). */
+  private readonly connectedListeners = new Set<() => void>()
 
   constructor(private readonly options: HpcClusterOptions) {
     this.log = options.log ?? (() => {})
@@ -218,6 +220,15 @@ export class HpcCluster {
 
     return () => {
       this.pauseListeners.delete(listener)
+    }
+  }
+
+  /** Be told each time the connection is up: after a sign-in, and after one that was lost. Returns the unsubscribe. */
+  onConnected(listener: () => void): () => void {
+    this.connectedListeners.add(listener)
+
+    return () => {
+      this.connectedListeners.delete(listener)
     }
   }
 
@@ -491,6 +502,10 @@ export class HpcCluster {
         waiting({ client })
       } else {
         this.changed()
+      }
+
+      for (const listener of this.connectedListeners) {
+        listener()
       }
     },
     disconnected: (reason, auth) => {

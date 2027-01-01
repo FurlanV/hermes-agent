@@ -1194,6 +1194,62 @@
       "config_keys": []
     },
     {
+      "id": "F39",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section",
+      "config_keys": []
+    },
+    {
+      "id": "F39b",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: tasks picked up from chats",
+      "config_keys": []
+    },
+    {
+      "id": "F39c",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: a ticket becomes a plan",
+      "config_keys": []
+    },
+    {
+      "id": "F39d",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: small jobs run without asking",
+      "config_keys": []
+    },
+    {
+      "id": "F39e",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: files over all places",
+      "config_keys": []
+    },
+    {
+      "id": "F39f",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: the board",
+      "config_keys": []
+    },
+    {
+      "id": "F39g",
+      "mark": "disable",
+      "default": "off",
+      "area": "Projects",
+      "title": "The Project section: the Inbox of all projects",
+      "config_keys": []
+    },
+    {
       "id": "P10",
       "mark": "disable",
       "default": "off",

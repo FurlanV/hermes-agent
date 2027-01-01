@@ -30,7 +30,7 @@ import { randomBytes } from 'node:crypto'
 
 import type { Client } from 'ssh2'
 
-import { hpcExec } from './hpc-exec'
+import { hpcExec, shellQuote } from './hpc-exec'
 
 /** The folder in a write folder where Athena keeps its own things on the cluster. */
 export const HPC_ATHENA_FOLDER = '.athena'
@@ -49,7 +49,7 @@ export const HPC_FILES_SCRIPT = String.raw`
 # The Athena HPC file script: one step of the file tool on the login node.
 #
 #   $1 mark   starts every line of the answer
-#   $2 step   resolve | list | read | write | put | get | delete | origin | restore | trash | size | empty
+#   $2 step   resolve | look | tree | found | list | read | write | put | get | delete | origin | restore | trash | size | empty
 #   $3...     the step's arguments, each "b" and then base64
 M=$1; S=$2; shift 2
 d() { printf %s "$1" | cut -c2- | base64 -d; }
@@ -114,6 +114,91 @@ resolve)
   fi
   for f; do
     if r=$(phys "$(d "$f")" follow) && [ -n "$r" ]; then out "folder:$(e "$r")"; else out folder:; fi
+  done
+  out done
+  ;;
+look | tree)
+  # $1 path as typed ("~": the home), $2 the most names, $3 how many denied folders, then these, then other folders
+  # ("look") or commits ("tree"): what the folder is. A path that is a denied folder, or in one, is not looked at. Reads names, and
+  # changes nothing.
+  p=$(d "$1"); max=$(d "$2"); n=$(d "$3"); shift 3; denied=0
+  case $p in '~') p=$HOME ;; '~/'*) p=$HOME/$(printf %s "$p" | cut -c3-) ;; esac
+  r=$(phys "$p" follow) || { if [ -d "$p" ]; then out unreadable; else out unresolvable; fi; exit 0; }
+  [ -n "$r" ] || r=/
+  out "asked:$(e "$p")"; out "path:$(e "$r")"
+  while [ "$n" -gt 0 ]; do
+    f=$(d "$1"); shift; n=$((n - 1)); g=$(phys "$f" follow) || g=
+    for x in "$f" "$g"; do
+      [ -n "$x" ] || continue
+      case $r/ in "$x"/*) out denied; exit 0 ;; esac
+      case $p/ in "$x"/*) out denied; exit 0 ;; esac
+      [ "$S" = look ] || { set -- "$@" "$x"; denied=$((denied + 1)); }
+    done
+  done
+  out "kind:$(kind "$r")"
+  [ -d "$r" ] || exit 0
+  { [ -r "$r" ] && [ -x "$r" ]; } || { out unreadable; exit 0; }
+  [ -w "$r" ] && out writable
+  [ "$S" = tree ] || for f; do out "other:$(e "$(phys "$(d "$f")" follow)")"; done
+  if [ -e "$r/.git" ]; then
+    # Only questions that run nothing of the repository's. A repository of a colleague's is one too.
+    # Each ends in time where "timeout" is there, and none fetches.
+    limit=; command -v timeout >/dev/null 2>&1 && limit='timeout 5'
+    g() {
+      GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 GIT_NO_LAZY_FETCH=1 \
+        $limit git -c 'safe.directory=*' -C "$r" "$@" 2>/dev/null </dev/null
+    }
+    o=origin; g config --get remote.origin.url >/dev/null || o=$(g remote | head -n 1)
+    out "git:$(e "$(g symbolic-ref --short -q HEAD)"):$(e "$(g rev-parse -q --verify HEAD)"):$(e "$(g config --get "remote.$o.url")")"
+    if [ "$S" = tree ]; then
+      # When its last commit was made, and how it stands beside each commit asked: "<it has more>:<it lacks>", or
+      # nothing when it does not have that commit.
+      out "commit:$(g rev-list -1 --timestamp HEAD | cut -d ' ' -f 1)"
+      [ "$(g rev-parse --is-shallow-repository)" = false ] || out shallow
+      left=$(($# - denied))
+      for f; do
+        [ "$left" -gt 0 ] || break
+        left=$((left - 1)); c=$(d "$f")
+        case $c in '' | *[!0-9a-f]*) continue ;; esac
+        g cat-file -e "$c^{commit}"
+        case $? in
+        0) out "beside:$c:$(g rev-list --left-right --count "HEAD...$c" | tr '\t' :)" ;;
+        124) ;;
+        *) out "beside:$c:" ;;
+        esac
+      done
+    fi
+  fi
+  if [ "$S" = tree ]; then
+    # The program that reads the names is the input (project-files.ts).
+    command -v perl >/dev/null 2>&1 || { out unsupported; exit 0; }
+    out payload
+    nice -n 19 perl - "$r" "$max" "$(($# - denied))" "$@" 2>/dev/null | base64
+    out end
+    out done
+    exit 0
+  fi
+  out payload
+  LC_ALL=C ls -f -1 -p -- "$r" 2>/dev/null | head -n "$((max + 2))" | base64
+  out end
+  out done
+  ;;
+found)
+  # $1 the most bytes of a file whose lines are counted, $2... paths: each that is a file, by its number, with where it
+  # really is, its size, when it was written and its lines (none for a file with a zero byte). Reads, and changes nothing.
+  max=$(d "$1"); shift; n=0
+  for f; do
+    r=$(phys "$(d "$f")" follow) || r=
+    if [ -n "$r" ] && [ -f "$r" ] && [ -r "$r" ]; then
+      size=$(wc -c < "$r" | tr -d ' '); lines=
+      when=$(stat -c %Y -- "$r" 2>/dev/null || stat -f %m -- "$r" 2>/dev/null)
+      if [ "$size" -le "$max" ] && [ "$(tr -d '\000' < "$r" | wc -c | tr -d ' ')" = "$size" ]; then
+        # The last line has no end in some files.
+        lines=$(awk 'END { print NR }' "$r")
+      fi
+      out "found:$n:$(e "$r"):$size:$when:$lines"
+    fi
+    n=$((n + 1))
   done
   out done
   ;;
@@ -276,31 +361,68 @@ esac
 `
 
 export type HpcFilesStep =
-  'delete' | 'empty' | 'get' | 'list' | 'origin' | 'put' | 'read' | 'resolve' | 'restore' | 'size' | 'trash' | 'write'
+  | 'delete'
+  | 'empty'
+  | 'found'
+  | 'get'
+  | 'list'
+  | 'look'
+  | 'origin'
+  | 'put'
+  | 'read'
+  | 'resolve'
+  | 'restore'
+  | 'size'
+  | 'trash'
+  | 'tree'
+  | 'write'
 
-const WIRE_SCRIPT = Buffer.from(
-  HPC_FILES_SCRIPT.split('\n')
-    .filter(line => line.trim() !== '' && !line.trimStart().startsWith('#'))
-    .join('\n')
-).toString('base64')
+const wire = (script: string): string =>
+  Buffer.from(
+    script
+      .split('\n')
+      .filter(line => line.trim() !== '' && !line.trimStart().startsWith('#'))
+      .join('\n')
+  ).toString('base64')
+
+const WIRE_SCRIPT = wire(HPC_FILES_SCRIPT)
+
+/** A script of other steps (`case $S in …`) that has the functions of this one, to be run by `hpcFilesStep`. */
+export const hpcNodeScript = (steps: string): string =>
+  wire(`${HPC_FILES_SCRIPT.slice(0, HPC_FILES_SCRIPT.indexOf('\ncase $S in\n'))}\n${steps}`)
 
 /** One argument of the script: `b` and base64, so an empty one does not shift the ones after it. */
 const word = (value: string): string => `b${Buffer.from(value, 'utf8').toString('base64')}`
 
 /** The command line of one step. Every word of it is fixed, hex or base64. */
-export function hpcFilesCommandLine(mark: string, step: HpcFilesStep, args: readonly string[]): string {
+export function hpcFilesCommandLine(
+  mark: string,
+  step: string,
+  args: readonly string[],
+  script: string = WIRE_SCRIPT,
+  environment?: Readonly<Record<string, string>>
+): string {
   if (!/^[0-9a-f]+$/.test(mark)) {
     throw new Error('not a mark')
   }
 
-  return [`sh -c 'eval "$(echo ${WIRE_SCRIPT} | base64 -d)"' athena`, mark, step, ...args.map(word)].join(' ')
+  // With an environment of our own nothing the account's start files set reaches the step.
+  const own = environment
+    ? ['/usr/bin/env -i HOME="$HOME"', ...Object.entries(environment).map(([name, value]) => `${name}=${shellQuote(value)}`)]
+    : []
+
+  return [...own, `${environment ? '/bin/sh' : 'sh'} -c 'eval "$(echo ${script} | base64 -d)"' athena`, mark, step, ...args.map(word)].join(' ')
 }
 
 export interface HpcFilesStepOptions {
+  /** The whole environment of the step besides the home (`findHpcPrograms`). Left out: that of the account's shell. */
+  environment?: Readonly<Record<string, string>>
   /** What the step reads on its input: the content of a file to write. */
   input?: Buffer
   /** How much of the step's answer is kept, in bytes. */
   maxBytes?: number
+  /** Other steps than the file tool's (`hpcNodeScript`). */
+  script?: string
   /** How long the step may take. */
   timeoutMs: number
 }
@@ -330,16 +452,16 @@ export const lineValue = (answer: HpcFilesAnswer, name: string): string | undefi
   answer.lines.find(line => line.startsWith(`${name}:`))?.slice(name.length + 1)
 
 /** Run one step of the script on the login node. Never rejects. */
-export async function hpcFilesStep(
+export async function hpcFilesStep<Script extends string | undefined = undefined>(
   client: Client,
-  step: HpcFilesStep,
+  step: Script extends string ? string : HpcFilesStep,
   args: readonly string[],
-  options: HpcFilesStepOptions
+  options: HpcFilesStepOptions & { script?: Script }
 ): Promise<{ failure: HpcFilesFailure } | HpcFilesAnswer> {
   const mark = randomBytes(8).toString('hex')
 
   try {
-    const result = await hpcExec(client, hpcFilesCommandLine(mark, step, args), {
+    const result = await hpcExec(client, hpcFilesCommandLine(mark, step, args, options.script, options.environment), {
       input: options.input,
       maxBytes: options.maxBytes,
       timeoutMs: options.timeoutMs

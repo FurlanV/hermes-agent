@@ -16,10 +16,12 @@ import {
   type HpcJobValues
 } from '../../../electron/athena/hpc-job-types'
 import type { HpcClusterTiers } from '../../../electron/athena/hpc-tier-types'
+import { SLICE_TEXT } from '../projects/slice-words'
 
 import { $clientConfig, type ClientConfigSnapshot, setClientConfigSnapshot } from './client-config'
 import { $hpcJobRequests } from './hpc-job'
 import { AthenaHpcJobDialog, HPC_JOB_DIALOG, HPC_JOB_PROBLEMS } from './hpc-job-dialog'
+import { clockWords } from './job-time'
 import { LUNA, managedSnapshot } from './managed-models-fixture'
 
 const FOLDER = '/hpf/largeprojects/tcagstor/users/researcher1/run1'
@@ -225,6 +227,18 @@ describe('the HPC job dialog', () => {
     submit()
     await waitFor(() => expect(main.answers).toHaveLength(2))
     expect(main.answers[1]).toMatchObject({ action: 'submit', dontAskAgain: true, id: 'j2' })
+  })
+
+  // F39 slice 05: a project whose level is "Prepares, then asks" asks for each job.
+  test('in a project that asks each time there is no "Do not ask again"', async () => {
+    const main = fakeMain([{ ...request('j1'), alwaysAsk: true }])
+
+    open(main)
+    await shown()
+    expect(screen.queryByTestId('athena-hpc-job-dont-ask')).toBeNull()
+    submit()
+    await waitFor(() => expect(main.answers).toHaveLength(1))
+    expect(main.answers[0]).toMatchObject({ action: 'submit', dontAskAgain: false, id: 'j1' })
   })
 
   test('a value the dialog`s own rules refuse is said at its field, and nothing is sent', async () => {
@@ -531,3 +545,93 @@ describe('the wall-time tier line of the HPC job dialog (F23 slice 07)', () => {
   })
 })
 
+
+test('an earlier try of the job may be running: the dialog says since when, before the numbers', async () => {
+  const main = fakeMain([{ ...request('1'), earlier: '2026-12-31T08:15:00.000Z' }])
+
+  open(main)
+  await shown()
+
+  const note = screen.getByTestId('athena-hpc-job-earlier')
+
+  expect(note.textContent).toContain(clockWords('2026-12-31T08:15:00.000Z'))
+  expect(note.textContent).toMatch(/may run twice/)
+  // Read with the dialog's title.
+  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.contains(note)).toBe(true)
+
+  act(() => main.push([request('2')]))
+  await waitFor(() => expect(screen.queryByTestId('athena-hpc-job-earlier')).toBeNull())
+})
+
+test('the dialog says which chat asks, and its project, in a job and in a workflow run; nothing with row F39 off', async () => {
+  const workflow = { command: 'snakemake --profile slurm', configFile: null, maxJobs: 20 }
+  const known = { chat: { known: true, title: 'Count reads' }, chatProject: 'Pilot' }
+  const said = () => screen.queryByTestId('athena-dialog-chat')?.textContent
+  const main = fakeMain([{ ...request('1'), ...known }])
+
+  open(main)
+  await shown()
+  expect(said()).toBe('Asked in the chatCount readsIn your projectPilot')
+  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.textContent).toContain(said()!)
+  act(() => main.push([{ ...request('2'), ...known, workflow }]))
+  expect(said()).toBe('Asked in the chatCount readsIn your projectPilot')
+  act(() => main.push([{ ...request('3'), chat: { known: false, title: null } }]))
+  expect(said()).toContain('does not know the chat')
+  act(() => main.push([{ ...request('4'), chat: { known: true, title: null } }]))
+  expect(said()).toBe('Asked in a chat that has no name yet.')
+  act(() => main.push([request('5')]))
+  expect(said()).toBeUndefined()
+})
+
+test('the job of a slice of a plan says which, the most it may use and what the script does; more is sent by a second word', async () => {
+  const most = { cpus: 4, gpus: 0, memoryMb: 16 * 1024, minutes: 120 }
+  const slice = { most, position: 1, ticket: 'Count the samples', title: 'One site, one year' }
+  const main = fakeMain([{ ...request('1'), scriptText: '#!/bin/bash\n./align.sh', slice }])
+
+  main.api.answer.mockImplementationOnce(async answer => {
+    main.answers.push(answer)
+
+    return { ok: false, over: ['memory'], reason: 'over_plan' }
+  })
+  open(main)
+  await shown()
+  expect(screen.getByTestId('athena-hpc-job-slice').textContent).toContain('1. One site, one year\nAt most 4 CPUs, 16G of memory')
+  expect(screen.getByRole('group', { name: HPC_JOB_DIALOG.scriptText }).textContent).toBe('#!/bin/bash\n./align.sh')
+
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: HPC_JOB_DIALOG.submit })))
+  expect(screen.getByTestId('athena-hpc-job-over').textContent).toContain('more memory than the worst case')
+  expect(main.answers[0]).not.toHaveProperty('overPlan')
+
+  // It was said of these numbers: other ones are asked about again.
+  fireEvent.change(screen.getByLabelText(HPC_JOB_DIALOG.memory), { target: { value: '12G' } })
+  expect(screen.queryByTestId('athena-hpc-job-over')).toBeNull()
+  main.api.answer.mockResolvedValueOnce({ ok: false, over: ['memory'], reason: 'over_plan' })
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: HPC_JOB_DIALOG.submit })))
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: HPC_JOB_DIALOG.submitAbove })))
+  expect(main.answers.at(-1)).toMatchObject({ action: 'submit', overPlan: true })
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('the dialog of any other job shows no slice and no script text', async () => {
+  open(fakeMain([request('1')]))
+  await shown()
+  expect(screen.queryByTestId('athena-hpc-job-slice')).toBeNull()
+  expect(screen.queryByTestId('athena-hpc-job-script-text')).toBeNull()
+})
+
+// F39 slice 17: lines of the script that Athena does not check.
+test('the dialog says whether Slurm reads the lines of another scheduler, in one sentence of its description', async () => {
+  const main = fakeMain([{ ...request('1'), otherLines: 'ignored' }])
+
+  open(main)
+  await shown()
+
+  const note = screen.getByTestId('athena-hpc-job-lines')
+
+  expect(note.textContent).toBe(SLICE_TEXT.linesIgnored)
+  expect(window.document.getElementById(screen.getByRole('dialog').getAttribute('aria-describedby')!)?.contains(note)).toBe(true)
+  act(() => main.push([{ ...request('2'), otherLines: 'read' }]))
+  await waitFor(() => expect(screen.getByTestId('athena-hpc-job-lines').textContent).toBe(HPC_JOB_DIALOG.linesRead))
+  act(() => main.push([request('3')]))
+  await waitFor(() => expect(screen.queryByTestId('athena-hpc-job-lines')).toBeNull())
+})

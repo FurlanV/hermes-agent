@@ -197,7 +197,7 @@
 :root[data-athena-look]
   [data-sessions-project]
   > .group\/workspace
-  [data-slot='row-button'][aria-current='page']
+  [data-slot='row-button'][aria-current]
   > span {
   color: var(--ui-text-primary);
   font-weight: 500;
@@ -267,4 +267,25 @@
   > button
   > span:first-child {
   display: none;
+}
+
+/* A project as one row that opens its page (F39): its name and a line, 50px high also while the line is not known. Its
+   buttons take no room until the pointer or the keyboard is there. */
+:root[data-athena-look] [data-sessions-project] > [data-athena-project-row] {
+  position: relative;
+  min-height: 3.125rem;
+}
+
+:root[data-athena-look] [data-sessions-project] > [data-athena-project-row] [data-slot='athena-project-line'] {
+  margin-top: 0.1875rem;
+}
+
+:root[data-athena-look]
+  [data-sessions-project]
+  > [data-athena-project-row]:not(:hover, [data-state='open'], :has(:focus-visible, [data-state='open']))
+  > [data-row-actions]:has(> button) {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0.5625rem;
+  opacity: 0;
 }

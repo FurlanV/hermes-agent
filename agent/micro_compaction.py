@@ -133,6 +133,7 @@ class MicroCompactionMixin:
         The language reference rides beside the rolling summary on the instance: the caller sets it
         from the transcript this call cannot see."""
         from agent.auxiliary_client import aux_interrupt_protection, call_llm
+        from agent.auxiliary_hooks import side_task_of
 
         call_kwargs = {
             "task": "compression",
@@ -149,7 +150,7 @@ class MicroCompactionMixin:
             })
 
         try:
-            with aux_interrupt_protection():
+            with aux_interrupt_protection(), side_task_of(self._session_id):
                 response = call_llm(**call_kwargs)
         except Exception as exc:
             logger.info("micro-summarization call failed: %s", exc)

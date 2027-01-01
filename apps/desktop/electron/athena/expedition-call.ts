@@ -36,21 +36,36 @@ export const EXPEDITION_CALL_FAILURES: readonly ExpeditionCallFailure[] = [
 ]
 
 /** A call's end: the body of a 2xx answer with its status, or why there is none. */
-export type ExpeditionCallAnswer = { body: unknown; status: number } | { failure: ExpeditionCallFailure }
+export type ExpeditionCallAnswer = { body: unknown; status: number } | ExpeditionCallFailed
+
+/**
+ * `open`: the answer does not say that the call was not carried out. A proxy in front of the workbench answers 502, 503
+ * or 504 when it stops waiting, and the workbench may do the work after that; its own 500 may come after half of it.
+ */
+export interface ExpeditionCallFailed {
+  failure: ExpeditionCallFailure
+  open?: true
+}
+
+/** Whether an answer with this status leaves open what became of the call. */
+export const expeditionLeavesOpen = (status: number): boolean => status >= 500 || status === 408
+
+/** Whether a call that failed so may have been carried out, or may still be. */
+export const expeditionMayHave = ({ failure, open }: ExpeditionCallFailed): boolean => failure === 'unreachable' || open === true
 
 /**
  * A download's end (slice 23): the bytes of a 2xx answer, at most the cap, whether there were more, and the size the
  * workbench announced; or why there is none. The bytes still hold whatever the file held, the key too: scrub them.
  */
 export type ExpeditionDownloadCallAnswer =
-  { bytes: Buffer; size: null | number; status: number; truncated: boolean } | { failure: ExpeditionCallFailure }
+  { bytes: Buffer; size: null | number; status: number; truncated: boolean } | ExpeditionCallFailed
 
 /**
  * A download into a sink's end (slice 27): how many bytes of a 2xx answer were written, at most the cap, whether there
  * were more, and the size the workbench announced; or why there is none.
  */
 export type ExpeditionSinkCallAnswer =
-  { size: null | number; status: number; truncated: boolean; written: number } | { failure: ExpeditionCallFailure }
+  { size: null | number; status: number; truncated: boolean; written: number } | ExpeditionCallFailed
 
 /** The word for an answer that is not 2xx. */
 export function expeditionStatusFailure(status: number): Exclude<ExpeditionCallFailure, 'no_key' | 'not_configured'> {

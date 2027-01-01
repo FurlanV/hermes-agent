@@ -22,7 +22,7 @@ import { walkHpcCommand } from './hpc-deny-list'
 import { realHomeTouched, type ShellHarness, startShellHarness } from './hpc-shell.test-helper'
 import { installAthenaHpcSocket } from './hpc-socket'
 import { HPC_SOCKET_ERRORS } from './hpc-socket-types'
-import { everyModel, readPointer, request } from './hpc-socket.test-helper'
+import { everyModel, PLUGIN_MODEL_ALLOWED, readPointer, request } from './hpc-socket.test-helper'
 import { applyMainPolicies } from './main-policy'
 import { setMainPolicySeams } from './policy-seams'
 
@@ -470,6 +470,7 @@ describe.skipIf(!posix)('`ask_first` on the socket in main', () => {
               'import json, sys',
               'sys.path.insert(0, sys.argv[1])',
               'from athena_hpc import tools',
+              ...PLUGIN_MODEL_ALLOWED,
               'args, chat = json.loads(sys.argv[2]), json.loads(sys.argv[3])',
               `print(json.dumps(${code}))`
             ].join('; '),
@@ -483,7 +484,7 @@ describe.skipIf(!posix)('`ask_first` on the socket in main', () => {
       })
 
     const hook = (h: ShellHarness, args: Record<string, unknown>, chat = 'chat-1') =>
-      python(h, 'tools.pre_tool_call(tool_name="hpc_run", args=args, session_id=chat)', args, chat) as Promise<null | {
+      python(h, 'tools.pre_tool_call(api_request_id="r1", tool_name="hpc_run", args=args, session_id=chat)', args, chat) as Promise<null | {
         action: string
         message: string
         rule_key: string

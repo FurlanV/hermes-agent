@@ -17,6 +17,10 @@ invented result or decision; asking the model to check itself made the overview 
 falls back to the chat's main model when a provider fails; :func:`only_chosen_model`, on its ``pre_auxiliary_call``
 hook, refuses any attempt that is not on the chosen model, and any for a chat this model may not read (looked up again at
 that moment). No answer means no change; the chat is read later.
+
+:func:`request` is that one request, for another purpose too: the tasks of :data:`PROJECT_TASKS` read a chat under the
+same rules (F39 slice 08, ``hermes_cli/athena_chat_reading.py``). :func:`answer` is the request below both, for one that
+is no reading of a chat: a plan of a ticket (F39 slice 09, ``hermes_cli/athena_planning.py``).
 """
 
 from __future__ import annotations
@@ -32,11 +36,15 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
 from hermes_cli.athena_folder_context import visible_block
 from hermes_cli.athena_overview import SECTIONS, Line, Source
 from hermes_cli.athena_overview_lines import MAX_CHARS, Change, norm
+from hermes_cli.athena_private_errors import private_errors
 
 logger = logging.getLogger(__name__)
 
 TASK = "athena_overview"
 """The auxiliary task's name in logs, usage and hooks."""
+PROJECT_TASKS = "athena_projects"
+"""How the names of the tasks of athena's plugin of that name begin. Its requests pass the same check or are not
+sent."""
 TIMEOUT_SECONDS = 90.0
 MAX_TOKENS = 3000
 QUOTE_KEPT = 300
@@ -72,12 +80,13 @@ class Reading:
 
 @dataclass(frozen=True)
 class Route:
-    """The model to ask, as hermes names it. ``may_read()``: whether it may read the chat, now."""
+    """The model to ask, as hermes names it. ``may_read()``: whether it may read the chat, now. ``task``: what for."""
 
     provider: str
     model: str
     base_url: str
     may_read: Callable[[], bool]
+    task: str = TASK
 
 
 # ── the request ──────────────────────────────────────────────────────────────
@@ -216,16 +225,28 @@ def _same_address(one: Any, other: Any) -> bool:
     return str(one or "").strip().rstrip("/").lower() == str(other or "").strip().rstrip("/").lower()
 
 
+def is_checked(task: Any) -> bool:
+    """Whether a request for ``task`` goes only to the model named with :func:`request`."""
+    return task == TASK or str(task or "").startswith(PROJECT_TASKS)
+
+
+_WHAT = {TASK: "keeps a project's overview", f"{PROJECT_TASKS}_plan": "plans a ticket",
+         f"{PROJECT_TASKS}_read": "reads a script for a plan",
+         f"{PROJECT_TASKS}_start": "drafts a project's first overview"}
+"""What a task does, for the words of a refusal; any other of :data:`PROJECT_TASKS` looks for tasks."""
+
+
 def only_chosen_model(**kwargs: Any) -> Optional[dict[str, str]]:
-    """``pre_auxiliary_call``: refuse an attempt of this task on any model but the chosen one, and any for a chat it may
-    not read. Every other task is left alone."""
-    if kwargs.get("aux_task") != TASK:
+    """``pre_auxiliary_call``: refuse an attempt of these tasks on any model but the chosen one, and any for a chat it
+    may not read. Every other task is left alone."""
+    if not is_checked(kwargs.get("aux_task")):
         return None
     route = _CHOSEN.get()
-    if (route is not None and str(kwargs.get("model") or "") == route.model
+    if (route is not None and route.task == kwargs.get("aux_task") and str(kwargs.get("model") or "") == route.model
             and _same_address(kwargs.get("base_url"), route.base_url) and route.may_read()):
         return None
-    return {"action": "block", "message": "Athena keeps a project's overview only with the model chosen for it."}
+    what = _WHAT.get(str(kwargs.get("aux_task")), "looks for tasks in a chat")
+    return {"action": "block", "message": f"Athena {what} only with the model chosen for it."}
 
 
 class NotRead(RuntimeError):
@@ -241,17 +262,17 @@ def _refused_text(error: BaseException) -> bool:
     return "content_filter" in said or "content management policy" in said or "responsibleaipolicy" in said
 
 
-def _answered(response: Any) -> list[Any]:
+def _answered(response: Any, name: str = "changes") -> list[Any]:
     message = response.choices[0].message
     for raw in (getattr(message, "content", None), getattr(message, "reasoning_content", None)):
         found = re.search(r"\{.*\}", raw, re.DOTALL) if isinstance(raw, str) else None
         if found is None:
             continue
         with contextlib.suppress(ValueError):
-            changes = json.loads(found.group(0)).get("changes")
-            if isinstance(changes, list):
-                return changes
-    raise NotRead("the model's answer is not a list of changes")
+            listed = json.loads(found.group(0)).get(name)
+            if isinstance(listed, list):
+                return listed
+    raise NotRead(f"the model's answer is not a list of {name}")
 
 
 def _checked() -> bool:
@@ -261,19 +282,22 @@ def _checked() -> bool:
     return pre_auxiliary_call in get_plugin_manager()._hooks.get("pre_auxiliary_call", ())
 
 
-def _call(route: Route, text: str) -> list[Any]:
+def answer(route: Route, messages: list[dict[str, str]], response_format: dict[str, Any], **limits: Any) -> Any:
+    """The response of the route's model, or :class:`NotRead`. ``limits``: ``timeout``, ``max_tokens`` and what else
+    :func:`agent.auxiliary_client.call_llm` takes. No other model is ever asked, and no text of an error is logged: it
+    may repeat the request."""
     from agent.auxiliary_client import call_llm
     from agent.auxiliary_hooks import AuxiliaryCallBlocked
     if not _checked():
         raise NotRead("the check of the model is not in place")
     token = _CHOSEN.set(route)
     try:
-        response = call_llm(
-            task=TASK, provider=route.provider, model=route.model, timeout=TIMEOUT_SECONDS, max_tokens=MAX_TOKENS,
-            # Hermes's last resort is the chat's main model: here that is the chosen one, so there is none.
-            main_runtime={"provider": route.provider, "model": route.model, "base_url": route.base_url},
-            messages=[{"role": "system", "content": PROMPT}, {"role": "user", "content": text}],
-            extra_body={"response_format": RESPONSE_FORMAT}, reasoning_config={"enabled": True, "effort": "low"})
+        with private_errors():
+            return call_llm(
+                task=route.task, provider=route.provider, model=route.model,
+                # Hermes's last resort is the chat's main model: here that is the chosen one, so there is none.
+                main_runtime={"provider": route.provider, "model": route.model, "base_url": route.base_url},
+                messages=messages, extra_body={"response_format": response_format}, **limits)
     except AuxiliaryCallBlocked as exc:
         raise NotRead(str(exc)) from exc
     except Exception as exc:
@@ -282,7 +306,18 @@ def _call(route: Route, text: str) -> list[Any]:
         raise NotRead(f"{type(exc).__name__}") from exc
     finally:
         _CHOSEN.reset(token)
-    return _answered(response)
+
+
+def request(route: Route, prompt: str, response_format: dict[str, Any], text: str, name: str) -> list[Any]:
+    """The list ``name`` of what the route's model answers, or :class:`NotRead`."""
+    response = answer(route, [{"role": "system", "content": prompt}, {"role": "user", "content": text}],
+                      response_format, timeout=TIMEOUT_SECONDS, max_tokens=MAX_TOKENS,
+                      reasoning_config={"enabled": True, "effort": "low"})
+    return _answered(response, name)
+
+
+def _call(route: Route, text: str) -> list[Any]:
+    return request(route, PROMPT, RESPONSE_FORMAT, text, "changes")
 
 
 def _correction(text: str, wrong: Sequence[tuple[Any, str]]) -> str:

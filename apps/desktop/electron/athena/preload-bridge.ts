@@ -72,6 +72,53 @@ const HPC_CLUSTER_CHATS_CHANGED = 'athena:hpc:view:cluster-chats-changed'
 const HPC_VIEW_INTERRUPT = 'athena:hpc:view:interrupt'
 const HPC_VIEW_END = 'athena:hpc:view:end'
 const HPC_VIEW_EDIT = 'athena:hpc:view:edit'
+// Mirrors PROJECT_RUN_CHANNELS in project-run-types.ts (F39: the runs of the projects' work).
+const PROJECT_RUN_SUBMIT = 'athena:projects:run-submit'
+const PROJECT_RUN_CANCEL = 'athena:projects:run-cancel'
+const PROJECT_RUN_LOG = 'athena:projects:run-log'
+const PROJECT_RUN_CANDIDATES = 'athena:projects:run-candidates'
+const PROJECT_RUN_SETTLE = 'athena:projects:run-settle'
+const PROJECT_RUNS = 'athena:projects:runs'
+const PROJECT_RUNS_CHANGED = 'athena:projects:changed'
+// Mirrors PROJECT_LOCATION_CHANNELS in project-location-types.ts (F39 slice 04: the folders of a project).
+const PROJECT_LOCATION_CHECK = 'athena:projects:location-check'
+const PROJECT_LOCATION_EXPEDITION = 'athena:projects:location-expedition'
+// Mirrors PROJECT_RULE_CHANNELS in project-rule-types.ts (F39 slice 05: how far Athena may go in a project).
+const PROJECT_LEVEL = 'athena:projects:level'
+const PROJECT_LEVEL_SET = 'athena:projects:level-set'
+const PROJECT_LEVEL_CHANGED = 'athena:projects:level-changed'
+const PROJECT_CHAT_OPENED = 'athena:projects:chat-opened'
+const PROJECT_FORGET = 'athena:projects:forget'
+const PROJECT_FOLDER_JOBS = 'athena:projects:folder-jobs'
+const PROJECT_ASKS = 'athena:projects:asks'
+const PROJECT_ASK_ANSWER = 'athena:projects:ask-answer'
+const PROJECT_ASKS_CHANGED = 'athena:projects:asks-changed'
+// Mirrors PROJECT_RULE_CHANNELS.pause and PROJECT_SLICE_CHANNELS in project-slice-types.ts (F39 slice 11).
+const PROJECT_PAUSE = 'athena:projects:slice-pause'
+const PROJECT_SLICE_APPROVE = 'athena:projects:slice-approve'
+const PROJECT_SLICE_SCRIPT = 'athena:projects:slice-script'
+const PROJECT_SLICE_RESULT = 'athena:projects:slice-result'
+// Mirrors SMALL_JOB_CHANNELS in project-small-job-types.ts (F39 slice 17: small jobs without asking).
+const PROJECT_SMALL_JOBS = 'athena:projects:small-jobs'
+const PROJECT_SMALL_RAN = 'athena:projects:small-ran'
+const PROJECT_SMALL_RUN = 'athena:projects:small-run'
+// Mirrors PROJECT_FILE_CHANNELS in project-file-types.ts (F39 slice 12: what is in a project's folders there).
+const PROJECT_FILES_HPC = 'athena:projects:files-hpc'
+const PROJECT_FILES_EXPEDITION = 'athena:projects:files-expedition'
+// Mirrors PROJECT_FOREIGN_CANCEL in project-foreign-job-types.ts (F39 slice 22).
+const PROJECT_FOREIGN_CANCEL = 'athena:projects:foreign-cancel'
+// Mirrors PROJECT_BRING_CHANNELS in project-bring-types.ts (F39 slice 13: pull, clone, copy and move).
+const PROJECT_FILES_CHANGED = 'athena:projects:files-changed'
+const PROJECT_CLONE = 'athena:projects:files-clone'
+const PROJECT_CLONE_STOP = 'athena:projects:files-clone-stop'
+const PROJECT_COPY = 'athena:projects:files-copy'
+const PROJECT_MEASURE = 'athena:projects:files-measure'
+const PROJECT_MOVE = 'athena:projects:files-move'
+const PROJECT_MOVES = 'athena:projects:files-moves'
+const PROJECT_PULL = 'athena:projects:files-pull'
+const PROJECT_RESULTS = 'athena:projects:files-results'
+const PROJECT_RESULTS_RULE = 'athena:projects:files-results-rule'
+const PROJECT_SEND = 'athena:projects:files-send'
 // Mirrors APP_UPDATE_CHANNELS in app-update-types.ts (F27: update Athena while it runs).
 const UPDATE_STATUS = 'athena:update:status'
 const UPDATE_CHECK = 'athena:update:check'
@@ -116,6 +163,23 @@ const SETTINGS_MENU_OPEN = 'athena:settings-menu:open'
 const SETTINGS_MENU_TAKE = 'athena:settings-menu:take'
 // Mirrors WINDOW_CHROME_CHANNEL in window-chrome-types.ts (F37: where the window buttons go under the Athena look).
 const WINDOW_CHROME_PLACE = 'athena:window-chrome:place'
+
+/** A job of a ticket, by the ids main looks it up with (`ProjectScriptAsk`). */
+interface ProjectJobNamed {
+  item: string
+  offer?: string
+  previous?: string
+  project: string
+  slice?: string
+}
+
+const projectJob = (job: ProjectJobNamed): ProjectJobNamed => ({
+  item: String(job?.item),
+  ...(job?.offer === undefined ? {} : { offer: String(job.offer) }),
+  ...(job?.previous === undefined ? {} : { previous: String(job.previous) }),
+  project: String(job?.project),
+  ...(job?.slice === undefined ? {} : { slice: String(job.slice) })
+})
 
 export function exposeAthenaBridge(): void {
   let snapshot: unknown = null
@@ -394,6 +458,164 @@ export function exposeAthenaBridge(): void {
       // Slice 36: end a chat's session. It carries the chat's id (null: the Profile's session) and nothing else.
       end: (chat: null | string) =>
         ipcRenderer.invoke(EXPEDITION_VIEW_END, { chat: typeof chat === 'string' ? chat : null })
+    },
+    // F39 slice 01: the runs of the projects' work. `submit` is the user's Submit on a ticket: it names the run to
+    // repeat, a slice or an offer (slice 11), and never a script or a folder. The calls reject while feature row F39 is off.
+    projects: {
+      submit: (request: { above?: boolean; scriptSha256?: string; values: unknown } & ProjectJobNamed) =>
+        ipcRenderer.invoke(PROJECT_RUN_SUBMIT, {
+          ...projectJob(request),
+          ...(request?.above === true ? { above: true } : {}),
+          ...(request?.scriptSha256 === undefined ? {} : { scriptSha256: String(request.scriptSha256) }),
+          values: request?.values
+        }),
+      // Slice 11: what the user approves of a plan, the script and the values a Submit would send, a file a slice made on the
+      // HPC, and the pause.
+      approveSlices: (ask: { item: string; plan: string; project: string; slices: unknown }) =>
+        ipcRenderer.invoke(PROJECT_SLICE_APPROVE, {
+          item: String(ask?.item),
+          plan: String(ask?.plan),
+          project: String(ask?.project),
+          slices: ask?.slices
+        }),
+      sliceScript: (ask: ProjectJobNamed) => ipcRenderer.invoke(PROJECT_SLICE_SCRIPT, projectJob(ask)),
+      sliceResult: (ask: { name: string; token: string }) =>
+        ipcRenderer.invoke(PROJECT_SLICE_RESULT, { name: String(ask?.name), token: String(ask?.token) }),
+      pause: (choice: { paused: boolean; project: string }) =>
+        ipcRenderer.invoke(PROJECT_PAUSE, { paused: choice?.paused === true, project: String(choice?.project) }),
+      // Slice 17: a slice's job when it is a small one, with the script the user saw, and what ran without asking.
+      runSmallJob: (start: { item: string; project: string; sha256: string; slice: string }) =>
+        ipcRenderer.invoke(PROJECT_SMALL_RUN, {
+          item: String(start?.item),
+          project: String(start?.project),
+          sha256: String(start?.sha256),
+          slice: String(start?.slice)
+        }),
+      smallJobs: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_SMALL_JOBS, { project: String(ask?.project) }),
+      onSmallJob: (callback: (notice: unknown) => void) => {
+        const listener = (_event: unknown, notice: unknown) => callback(notice)
+        ipcRenderer.on(PROJECT_SMALL_RAN, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_SMALL_RAN, listener)
+        }
+      },
+      cancel: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_CANCEL, { token: String(run?.token) }),
+      log: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_LOG, { token: String(run?.token) }),
+      // Slice 02: a run main cannot say was submitted: the jobs it may be, and the user's word on it.
+      candidates: (run: { token: string }) => ipcRenderer.invoke(PROJECT_RUN_CANDIDATES, { token: String(run?.token) }),
+      settle: (answer: { jobId?: string; notSubmitted?: boolean; token: string }) =>
+        ipcRenderer.invoke(
+          PROJECT_RUN_SETTLE,
+          answer?.notSubmitted === true
+            ? { notSubmitted: true, token: String(answer.token) }
+            : { jobId: String(answer?.jobId), token: String(answer?.token) }
+        ),
+      runs: () => ipcRenderer.invoke(PROJECT_RUNS),
+      // Slice 04: what a folder on the cluster is, and the projects on Expedition. Both only read.
+      checkLocation: (location: { others?: string[]; path: string }) =>
+        ipcRenderer.invoke(PROJECT_LOCATION_CHECK, {
+          others: Array.isArray(location?.others) ? location.others.map(String) : [],
+          path: String(location?.path)
+        }),
+      expeditionProjects: (ask?: { search?: string }) =>
+        ipcRenderer.invoke(PROJECT_LOCATION_EXPEDITION, { search: String(ask?.search ?? '') }),
+      // Slice 05: how far Athena may go in a project. The user sets it here and nowhere else.
+      level: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_LEVEL, { project: String(ask?.project) }),
+      setLevel: (choice: { level: string; project: string }) =>
+        ipcRenderer.invoke(PROJECT_LEVEL_SET, { level: String(choice?.level), project: String(choice?.project) }),
+      chatOpened: (opened: { chat: string }) => ipcRenderer.invoke(PROJECT_CHAT_OPENED, { chat: String(opened?.chat) }),
+      forget: (gone: { project: string }) => ipcRenderer.invoke(PROJECT_FORGET, { project: String(gone?.project) }),
+      folderJobs: (ask: { folders: string[] }) =>
+        ipcRenderer.invoke(PROJECT_FOLDER_JOBS, { folders: Array.isArray(ask?.folders) ? ask.folders.map(String) : [] }),
+      // What main asks the user before the agent cancels a job or writes to Expedition in a project's chat.
+      asks: () => ipcRenderer.invoke(PROJECT_ASKS),
+      answerAsk: (answer: { id: string; yes: boolean }) =>
+        ipcRenderer.invoke(PROJECT_ASK_ANSWER, { id: String(answer?.id), yes: answer?.yes === true }),
+      onAsksChanged: (callback: (asks: unknown) => void) => {
+        const listener = (_event: unknown, asks: unknown) => callback(asks)
+        ipcRenderer.on(PROJECT_ASKS_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_ASKS_CHANGED, listener)
+        }
+      },
+      // Slice 22: cancel a job in the project's folder that was not started from here.
+      cancelForeign: (job: { token: string }) =>
+        ipcRenderer.invoke(PROJECT_FOREIGN_CANCEL, { token: String(job?.token) }),
+      onLevelChanged: (callback: () => void) => {
+        const listener = () => callback()
+        ipcRenderer.on(PROJECT_LEVEL_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_LEVEL_CHANGED, listener)
+        }
+      },
+      // Slice 12: what is in a folder on the cluster or in a project on Expedition. Both only read.
+      listExpeditionFiles: (ask: { again?: boolean; path: string }) =>
+        ipcRenderer.invoke(PROJECT_FILES_EXPEDITION, { again: ask?.again === true, path: String(ask?.path) }),
+      listHpcFiles: (ask: { again?: boolean; commits?: string[]; path: string }) =>
+        ipcRenderer.invoke(PROJECT_FILES_HPC, {
+          again: ask?.again === true,
+          commits: Array.isArray(ask?.commits) ? ask.commits.map(String) : [],
+          path: String(ask?.path)
+        }),
+      // Slice 13: the user's Pull, clone, copy and move. A place is named by its id; main knows where it is.
+      clone: (ask: { address: string; name?: string; parent: string }) =>
+        ipcRenderer.invoke(PROJECT_CLONE, {
+          address: String(ask?.address),
+          parent: String(ask?.parent),
+          ...(ask?.name === undefined ? {} : { name: String(ask.name) })
+        }),
+      cloneStop: () => ipcRenderer.invoke(PROJECT_CLONE_STOP),
+      copyHere: (ask: { keepBoth?: boolean; location: string; path: string; project: string; synced?: boolean }) =>
+        ipcRenderer.invoke(PROJECT_COPY, {
+          keepBoth: ask?.keepBoth === true,
+          location: String(ask?.location),
+          path: String(ask?.path),
+          project: String(ask?.project),
+          synced: ask?.synced === true
+        }),
+      measure: (ask: { paths: string[]; project: string }) =>
+        ipcRenderer.invoke(PROJECT_MEASURE, {
+          paths: Array.isArray(ask?.paths) ? ask.paths.map(String) : [],
+          project: String(ask?.project)
+        }),
+      move: (ask: { from: { location: string; path: string }; project: string; to: string }) =>
+        ipcRenderer.invoke(PROJECT_MOVE, {
+          from: { location: String(ask?.from?.location), path: String(ask?.from?.path) },
+          project: String(ask?.project),
+          to: String(ask?.to)
+        }),
+      moves: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_MOVES, { project: String(ask?.project) }),
+      onFilesChanged: (callback: (project: string) => void) => {
+        const listener = (_event: unknown, project: unknown) => callback(String(project))
+        ipcRenderer.on(PROJECT_FILES_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_FILES_CHANGED, listener)
+        }
+      },
+      pull: (ask: { location: string; project: string }) =>
+        ipcRenderer.invoke(PROJECT_PULL, { location: String(ask?.location), project: String(ask?.project) }),
+      results: (ask: { project: string }) => ipcRenderer.invoke(PROJECT_RESULTS, { project: String(ask?.project) }),
+      sendToHpc: (ask: { keepBoth?: boolean; location: string; path: string; project: string }) =>
+        ipcRenderer.invoke(PROJECT_SEND, {
+          keepBoth: ask?.keepBoth === true,
+          location: String(ask?.location),
+          path: String(ask?.path),
+          project: String(ask?.project)
+        }),
+      setResultsRule: (ask: { project: string; rule: { copy?: boolean; maxMb?: number; synced?: boolean } }) =>
+        ipcRenderer.invoke(PROJECT_RESULTS_RULE, { project: String(ask?.project), rule: ask?.rule }),
+      onChanged: (callback: () => void) => {
+        const listener = () => callback()
+        ipcRenderer.on(PROJECT_RUNS_CHANGED, listener)
+
+        return () => {
+          ipcRenderer.removeListener(PROJECT_RUNS_CHANGED, listener)
+        }
+      }
     },
     // F27: update Athena while it runs. `check` is the user's "Check for updates". The calls reject while feature
     // row F27 is off.

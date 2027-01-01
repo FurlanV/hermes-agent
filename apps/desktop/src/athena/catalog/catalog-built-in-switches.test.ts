@@ -6,13 +6,14 @@ import { describe, expect, test } from 'vitest'
 
 import { BUNDLED_CATALOG, catalogCards, worksBestWithLine } from './catalog'
 
-const ALL = Object.keys(BUNDLED_CATALOG.entries)
+// F39 slice 01: feature row F39 switches the project-work plugin. No role lists it and it has no switch of its own.
+const ALL = Object.keys(BUNDLED_CATALOG.entries).filter(id => id !== 'project-work')
 
 // Gateway packages (stub-echo, EAGLE) are off by default and live in the catalog beside the built-ins.
 // F28 slice 14: the Expedition plugin is experimental and off by default, so a new chat does not get its tool (as
 // athena's tests/client/test_built_in_switches.py leaves it out).
 const BUILT_INS = Object.values(BUNDLED_CATALOG.entries).filter(
-  entry => entry.category === 'built-in' && entry.id !== 'expedition'
+  entry => entry.category === 'built-in' && entry.id !== 'expedition' && ALL.includes(entry.id)
 )
 
 const ROLES = ['researcher', 'clinician', 'trainee', 'admin']
@@ -37,6 +38,11 @@ describe('built-in switches', () => {
     // With the seed listing every entry on, the Expedition card is on too.
     expect(cards).toHaveLength(15)
     expect(cards.filter(card => !card.on || card.managed)).toEqual([])
+  })
+
+  test('an entry that a feature row switches is not listed', () => {
+    expect(BUNDLED_CATALOG.entries['project-work']).toMatchObject({ default_on: false, user_toggle: false })
+    expect(catalogCards(config(SEED)).map(card => card.entry.id)).not.toContain('project-work')
   })
 
   test.each(ALL)('switching %s off turns off only its card', id => {

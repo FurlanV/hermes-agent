@@ -14,12 +14,14 @@
 
 import { latestProjectSessions } from '@/app/chat/sidebar/projects/model'
 import type { SessionInfo } from '@/hermes'
+import { isUnderPath } from '@/lib/path-compare'
 import { notify } from '@/store/notifications'
 import { deleteProject, fetchProjectSessions } from '@/store/projects'
 import { sessionMatchesStoredId, setSessions } from '@/store/session'
 import { tombstoneRowIds, tombstoneSessions } from '@/store/session-removal'
 
 import { FOLDERS_DELETE_RPC } from '../../../electron/athena/project-folders-types'
+import { $projectWorkOn } from '../projects/gate'
 
 import { $folderFiles } from './files'
 import { $managedFolders } from './store'
@@ -27,8 +29,11 @@ import { $managedFolders } from './store'
 /** The folder's chats as the left panel lists them (every lane, not only the preview), read before the delete. */
 async function folderChats(projectId: string): Promise<SessionInfo[]> {
   const tree = await fetchProjectSessions(projectId, { supersedable: false }).catch(() => null)
+  const chats = tree ? latestProjectSessions(tree, Infinity) : []
+  const path = $managedFolders.get().get(projectId)?.path
 
-  return tree ? latestProjectSessions(tree, Infinity) : []
+  // A project with more folders (F39 slice 04): the backend deletes the chats of its own folder alone.
+  return $projectWorkOn.get() && path ? chats.filter(chat => chat.cwd && isUnderPath(path, chat.cwd)) : chats
 }
 
 /** After the backend deleted them: drop the chats from the renderer's caches, as the sidebar's own delete does. */

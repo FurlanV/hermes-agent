@@ -63,6 +63,7 @@ import type { AthenaClientConfig } from './client-config'
 import type { Expedition } from './expedition'
 import {
   type ExpeditionAgentSessions,
+  expeditionChatOf,
   expeditionSessionGate,
   type ExpeditionSocketCall
 } from './expedition-agent-session'
@@ -79,6 +80,8 @@ import {
   expeditionRefusalRecorder
 } from './expedition-level'
 import { ExpeditionOverview } from './expedition-overview'
+import { expeditionProjectGate } from './expedition-project-gate'
+import { expeditionProposer } from './expedition-project-runs'
 import { expeditionProjectsOp } from './expedition-projects'
 import { expeditionRunOutputReader } from './expedition-runs'
 import type { ExpeditionSessionNeed } from './expedition-session-types'
@@ -91,6 +94,11 @@ import { type HpcModelRoute, type HpcModelRouteState, profileGatewayUrl, routeMo
 import { HpcSocketServer, type HpcSocketTimings } from './hpc-socket'
 import type { HpcSocketErrorTexts, HpcSocketFiles, HpcSocketOp, HpcSocketRequest } from './hpc-socket-types'
 import { onMainPoliciesChanged } from './main-policy'
+import type { ProjectQuestion } from './project-ask-types'
+import { projectAsks } from './project-asks'
+import { expeditionProjectReads, PROJECT_PRINTS_OP } from './project-reads'
+import { projectRules } from './project-rules'
+import { ProjectStops } from './project-stops'
 
 /** The Expedition socket's files: `expedition-socket.json` and `expedition.sock`, and the stem of the others. */
 export const EXPEDITION_SOCKET_FILES: HpcSocketFiles = Object.freeze({
@@ -133,10 +141,26 @@ export interface ExpeditionSocketOp extends HpcSocketOp {
    * runs. It is then given the session (`call.session`). An operation that declares none needs no session.
    */
   session?: ExpeditionSessionNeed
+  /**
+   * It writes to the workbench, or may (`args` say): in a chat of an Athena project the project's level holds it, and
+   * main asks the user first (F39 slice 05, expedition-project-gate.ts).
+   */
+  writes?: 'upload' | true
+  /** It starts work there: not while the user has paused the chat's Athena project (F39 slice 11). */
+  starts?: true
+  /** Where the project's level refuses it, what it asked for is put on the project's page (F39 slice 18). */
+  suggests?: true
+  /** What the user is asked before such a write; null when the call will be refused, or changes nothing. */
+  question?: ExpeditionQuestion
   /** The agent's tool it serves, as the plugin names it: what a refusal is recorded under. */
   tool: `expedition_${string}`
   run: (args: Record<string, unknown>, call: ExpeditionSocketCall) => Promise<Record<string, unknown>>
 }
+
+export type ExpeditionQuestion = (
+  args: Record<string, unknown>,
+  call: ExpeditionSocketCall
+) => Promise<null | ProjectQuestion>
 
 export type ExpeditionSocketOps = Readonly<Record<string, ExpeditionSocketOp>>
 
@@ -160,6 +184,8 @@ export interface ExpeditionSocketOpsOptions {
   submits?: Pick<ExpeditionSubmits, 'op'>
   /** Slice 46: the end of a run's output for `jobs` (expedition-jobs.ts `ExpeditionJobsOptions.output`). */
   runOutput?: ExpeditionJobsOptions['output']
+  /** F39 slice 05: whether main asks the user before a run is stopped. */
+  stops?: ProjectStops
   onRefused?: (tool: ExpeditionSocketOp['tool'], refusal: { code: string; subject: string }) => void
   /** Tests only: the transfer's limits (expedition-transfer.ts). */
   transfer?: Partial<Omit<ExpeditionTransferOptions, 'athenaDir' | 'onRefused'>>
@@ -180,7 +206,8 @@ export function expeditionSocketOps(
   const cancel = options.athenaDir
     ? expeditionCancelOps(expedition, {
         athenaDir: options.athenaDir,
-        onRefused: refusal => options.onRefused?.('expedition_cancel', refusal)
+        onRefused: refusal => options.onRefused?.('expedition_cancel', refusal),
+        stops: options.stops
       })
     : null
 
@@ -228,18 +255,18 @@ export function expeditionSocketOps(
     files_read: { ...files.read, level: 'read', session: 'read', tool: 'expedition_files' },
     // Slice 24: write a file into the project, where the session allows writing. Over a file that exists the
     // plugin's hook shows a card first, when `files_ask` says so; the card is not a boundary.
-    files_write: { ...files.write, level: 'full', session: 'write', tool: 'expedition_files' },
-    files_ask: { ...files.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_files' },
+    files_write: { ...files.write, level: 'full', session: 'write', tool: 'expedition_files', writes: true },
+    files_ask: { ...files.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_files', writes: true },
     // Slice 25: delete moves an item to the project's trash (a card first, the hook's), restore moves it back where
     // the trash recorded. No operation empties the trash: only the user does, from the window.
-    files_delete: { ...files.delete, level: 'full', session: 'write', tool: 'expedition_files' },
-    files_restore: { ...files.restore, level: 'full', session: 'write', tool: 'expedition_files' },
+    files_delete: { ...files.delete, level: 'full', session: 'write', tool: 'expedition_files', writes: true },
+    files_restore: { ...files.restore, level: 'full', session: 'write', tool: 'expedition_files', writes: true },
     // Slice 27: copy one file up or down, up to 100 MB, where the session allows writing. Over a file that exists the
     // plugin's hook shows a card first, when `transfer_ask` says so; the card is not a boundary.
     ...(transfer
       ? {
-          transfer: { ...transfer.transfer, level: 'full', session: 'write', tool: 'expedition_transfer' },
-          transfer_ask: { ...transfer.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_transfer' }
+          transfer: { ...transfer.transfer, level: 'full', session: 'write', tool: 'expedition_transfer', writes: 'upload' },
+          transfer_ask: { ...transfer.ask, ask: true, level: 'full', session: 'write', tool: 'expedition_transfer', writes: 'upload' }
         }
       : {}),
     // Slice 28: a project's jobs and runs, one job, or one run with its failure reason; Athena's jobs marked. Level
@@ -257,7 +284,7 @@ export function expeditionSocketOps(
     // Slice 30: propose a new job and its first run; only the user's Submit in the Athena window creates it. Level
     // `full`, in a project the session lets the agent write.
     ...(options.submits
-      ? { submit: { ...forgetting(options.submits.op()), level: 'full', session: 'write', tool: 'expedition_submit' } }
+      ? { submit: { ...forgetting(options.submits.op()), level: 'full', session: 'write', starts: true, suggests: true, tool: 'expedition_submit', writes: true } }
       : {}),
     // Slice 34: stop one of the user's runs, confirmed on the workbench; a run of a job Athena created goes with no
     // card, any other after the plugin's hook's card, when `cancel_ask` says so. Level `full`; no session, as
@@ -346,6 +373,11 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
   // Slice 15: the role's level, from the verified config at each request. A refusal is a policy decision.
   const recordRefusal = expeditionRefusalRecorder({ athenaDir: options.athenaDir, log: options.log })
 
+  // F39 slice 05: the level of the chat's Athena project, and what main asks the user itself there.
+  const rules = projectRules(options)
+  const asks = projectAsks(options.athenaDir)
+  const proposed = expeditionProposer(options)
+
   const declared: ExpeditionSocketOps = {
     ...expeditionSocketOps(options.expedition, options.sessions ?? null, {
       athenaDir: options.athenaDir,
@@ -353,6 +385,7 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
       overview: options.overview,
       // Slice 46: the end of a run's output file, for a run of a job Athena created with its wrapper.
       runOutput: options.runOutput ?? expeditionRunOutputReader(options.expedition),
+      stops: new ProjectStops({ asks, athenaDir: options.athenaDir, rules }),
       submits: options.submits,
       transfer: options.transfer
     }),
@@ -368,25 +401,41 @@ export function installAthenaExpeditionSocket(options: InstallExpeditionSocketOp
           } satisfies ExpeditionSocketOp
         }
       : {}),
+    // What a plan may learn of the files of a project (F39 slice 10): they only read, and no session is asked for.
+    ...Object.fromEntries(
+      Object.entries(expeditionProjectReads(options)).map(([name, op]) => [
+        name,
+        { ...op, level: 'read', tool: 'expedition_files' } satisfies ExpeditionSocketOp
+      ])
+    ),
     ...options.ops
   }
 
   // Slice 21: what works in a project runs only with the chat's accepted session, and only what its permission allows.
+  // F39 slice 05: and before that, only what the level of the chat's Athena project allows.
   const ops: ExpeditionSocketOps = Object.fromEntries(
     Object.entries(declared).map(([name, op]) => [
       name,
-      op.session ? { ...op, ...expeditionSessionGate(op, op.session, options.sessions ?? null) } : op
+      expeditionProjectGate(op, {
+        asks,
+        rules,
+        session: inner =>
+          inner.session ? { ...inner, ...expeditionSessionGate(inner, inner.session, options.sessions ?? null) } : inner,
+        suggest: args => proposed(args, options.sessions?.session(expeditionChatOf(args)) ?? null)
+      })
     ])
   )
 
   const opOf = (name: string): ExpeditionSocketOp | undefined => (Object.hasOwn(ops, name) ? ops[name] : undefined)
 
   // Slice 17: only a model the verified config allows for Expedition, read anew for every request. Slice 44:
-  // `forget_chat` only removes a deleted chat's mark: it reaches nothing, so any model's chat may send it.
+  // `forget_chat` only removes a deleted chat's mark: it reaches nothing, so any model's chat may send it. No model asks
+  // for `project_prints`, and it answers no text of the workbench (F39 slice 10, project-reads.ts).
   const modelAllowed =
     options.modelAllowed ??
     ((request: HpcSocketRequest) =>
       request.op === EXPEDITION_FORGET_CHAT_OP ||
+      request.op === PROJECT_PRINTS_OP ||
       expeditionRouteModel(request.route, {
         gatewayUrl: profileGatewayUrl(options.athenaDir),
         snapshot: options.clientConfig()?.snapshot() ?? null

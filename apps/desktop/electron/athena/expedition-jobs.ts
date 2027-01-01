@@ -34,6 +34,7 @@ import { type ExpeditionCallFailure, expeditionOpCall, isRecord } from './expedi
 import { EXPEDITION_PARAMETERS } from './expedition-http'
 import { expeditionJobIsAthenas, type ExpeditionKeptJob, readExpeditionKeptJobs } from './expedition-kept-jobs'
 import type { ExpeditionOverview } from './expedition-overview'
+import { expeditionPlainName } from './expedition-run-name'
 import type { HpcScrubber } from './hpc-scrub'
 import { HpcSocketError, type HpcSocketOp } from './hpc-socket-types'
 
@@ -350,7 +351,8 @@ export function expeditionJobReader(expedition: JobsExpedition): ExpeditionJobRe
       athena: expeditionJobIsAthenas(kept, projectId, id),
       environment: expeditionEnvironmentNames(body.environment).map(scrub),
       id,
-      name: scrub(text(body.name) ?? ''),
+      // F39 slice 18: without the token of the run it was created for.
+      name: scrub(expeditionPlainName(text(body.name) ?? '')),
       runs_after: parent && ID(parent) ? parent : null,
       schedule: cron ? { cron: scrub(cron), timezone: text(body.timezone) } : null,
       script: scrub(text(body.script) ?? '')

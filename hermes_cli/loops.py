@@ -579,9 +579,11 @@ class LoopManager:
         # 2. Evidence-based --until judge (reuses the /goal judge; fail-open).
         if s.until and (last_response or "").strip():
             try:
+                from agent.auxiliary_hooks import side_task_of
                 from hermes_cli.goals import judge_goal
 
-                verdict, reason, _pf, _wait, _tf = judge_goal(s.until, last_response)
+                with side_task_of(self.session_id):
+                    verdict, reason, _pf, _wait, _tf = judge_goal(s.until, last_response)
             except Exception as exc:
                 verdict, reason = "continue", f"judge unavailable: {type(exc).__name__}"
             if verdict == "done":

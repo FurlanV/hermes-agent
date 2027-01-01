@@ -17,11 +17,11 @@ const withEntries = (change: (entries: Record<string, CatalogEntry>) => void): C
 }
 
 describe('package fields', () => {
-  test('the 15 bundled built-ins keep their category; every other entry is a gateway package', () => {
+  test('the 16 bundled built-ins keep their category; every other entry is a gateway package', () => {
     const entries = Object.values(BUNDLED_CATALOG.entries)
 
-    // F28 slice 14 added the expedition plugin.
-    expect(entries.filter(entry => entry.category === 'built-in')).toHaveLength(15)
+    // F28 slice 14 added the expedition plugin, F39 slice 01 project-work.
+    expect(entries.filter(entry => entry.category === 'built-in')).toHaveLength(16)
     expect(entries.filter(entry => entry.category !== 'built-in').map(entry => entry.kind)).toEqual(
       entries.filter(entry => entry.category !== 'built-in').map(() => 'gateway')
     )

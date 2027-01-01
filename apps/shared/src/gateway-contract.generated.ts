@@ -4956,10 +4956,11 @@ export interface OverviewLine {
   changed: boolean
   suggestion: OverviewSuggestion | null
 }
-/** Where a line comes from. ``chat``: a message of the chat ``session_id`` (``title``). ``file``: what that chat read at ``path`` (a file's path or a page's address). ``user``: the user wrote it here. ``quote``: the words it rests on; null once the chat is deleted (``gone``). */
+/** Where a line comes from. ``chat``: a message of the chat ``session_id`` (``title``). ``file``: what that chat read at ``path`` (a file's path or a page's address). ``user``: the user wrote it here. ``quote``: the words it rests on; null once the chat is deleted (``gone``). ``message``: which of the chat's messages, for ``overview.source``. */
 export interface OverviewSource {
   kind: 'user' | 'chat' | 'file'
   session_id?: string | null
+  message?: string | null
   title?: string | null
   path?: string | null
   quote?: string | null
@@ -5011,6 +5012,40 @@ export interface OverviewText {
 export interface OverviewSeen {
   id: number
   text: string
+}
+/** ``section``: ``now``, ``decided`` or ``open``. ``text``: the line, at most 500 characters. The message it is saved from: ``row_id`` as the window has it. For one written since the chat was opened, which has none, ``newest_role``: the newest message of ``user`` or ``assistant``, or the newest that has the words ``starts``. */
+export interface OverviewAddParams {
+  profile?: string | null
+  id: string
+  section: 'now' | 'decided' | 'open'
+  text: string
+  session_id: string
+  row_id?: number | null
+  newest_role?: 'user' | 'assistant' | null
+  starts?: string | null
+}
+/** The overview with the line in it. ``line``: the line's id. */
+export interface OverviewAddResult {
+  folder: ManagedFolderInfo
+  question: OverviewLine[]
+  now: OverviewLine[]
+  decided: OverviewLine[]
+  open: OverviewLine[]
+  updated_at: number | null
+  update: OverviewUpdate | null
+  writer: OverviewWriter
+  line: number
+}
+/** ``session_id`` and ``message`` of a line's source (``OverviewSource``). */
+export interface OverviewSourceParams {
+  profile?: string | null
+  session_id: string
+  message: string
+}
+/** ``session_id``: the chat as it is stored now; null when it is not there. ``row``: where the window finds the message in it; null when the message is not there any more. */
+export interface OverviewSourceResult {
+  session_id: string | null
+  row: number | null
 }
 /** ``update``: the update the page showed (``OverviewUpdate.id``). */
 export interface OverviewUndoParams {
@@ -6973,6 +7008,8 @@ export interface RpcMethods {
   'onboarding.start': { params: OnboardingStartParams; result: OnboardingStartResult }
   /** Whether desktop first-run onboarding is due, and the chat in progress; reads the root profile's config. */
   'onboarding.state': { params: OnboardingStateParams; result: OnboardingRunStateResult }
+  /** Save a message of one of the project's chats as a line of its overview (Athena, F39 slice 16). The line is the user's, with the message as its source and the places of the chat, so a line from a chat that used the HPC is told only to such chats. Refused (5063) with data.reason: overview_too_long, overview_too_many (the section has 10 lines), overview_there (it has this line), overview_no_message, overview_no_places. */
+  'overview.add': { params: OverviewAddParams; result: OverviewAddResult }
   /** Before a chat is deleted: how many lines Athena wrote from that chat alone, in any project's overview, and with remove, remove them. */
   'overview.forget_chat': { params: OverviewForgetChatParams; result: OverviewForgetChatResult }
   /** A project's overview (Athena, F37 slice 28), from the project store: what the user wrote, what Athena wrote from the project's chats, and whether it writes. */
@@ -6983,6 +7020,8 @@ export interface RpcMethods {
   'overview.read_earlier': { params: FoldersFilesParams; result: OverviewResult }
   /** Store a project's overview, all four sections at once; a chat of the project is told with its next message. A line whose text did not change stays as it is; any other is the user's from then on. Refused (5063) with data.section when a line is over 500 characters (data.reason overview_too_long) or a section has over 10 lines (overview_too_many). */
   'overview.set': { params: OverviewSetParams; result: OverviewResult }
+  /** Where a line of a project's overview comes from: the chat and the message to open (Athena, F39 slice 16). */
+  'overview.source': { params: OverviewSourceParams; result: OverviewSourceResult }
   /** Accept or dismiss what Athena suggests for a line of the user's. An accepted text is the user's line. A dismissed one does not come back from what was said before. Refused (5063, data.reason overview_no_suggestion) when it is gone. */
   'overview.suggestion': { params: OverviewSuggestionParams; result: OverviewResult }
   /** Take back Athena's last update of a project's overview. A line the user changed since stays as the user left it. Refused (5063, data.reason overview_not_last) when it is no longer the last one. */
@@ -7412,11 +7451,13 @@ export const RPC_METHODS = [
   'onboarding.skip',
   'onboarding.start',
   'onboarding.state',
+  'overview.add',
   'overview.forget_chat',
   'overview.get',
   'overview.pause',
   'overview.read_earlier',
   'overview.set',
+  'overview.source',
   'overview.suggestion',
   'overview.undo',
   'paste.collapse',

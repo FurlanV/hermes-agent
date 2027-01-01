@@ -32,6 +32,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
+import path from 'node:path'
 
 import type { BrowserWindow, IpcMain } from 'electron'
 
@@ -41,8 +42,9 @@ import { type HpcAgentSessionTimings, hpcToldEnded, installAthenaHpcAgentSession
 import { hpcAskFirstOp } from './hpc-ask-first'
 import type { HpcCluster } from './hpc-cluster'
 import { HpcClusterChats } from './hpc-cluster-chats'
-import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths } from './hpc-cluster-config'
+import { hpcAskFirstCommands, hpcDeniedCommands, hpcDeniedPaths, hpcSlurmSite, hpcSmallJobLimits } from './hpc-cluster-config'
 import { HPC_CLUSTER_FEATURE } from './hpc-cluster-types'
+import type { HpcCredentialCipher } from './hpc-credential'
 import { checkHpcCommand, hpcCommandCheck } from './hpc-deny-list'
 import { hpcFactsOn } from './hpc-facts'
 import { hpcFilesOp } from './hpc-files'
@@ -54,6 +56,7 @@ import { hpcRouteModel, profileGatewayUrl, readModelRoute } from './hpc-model-ro
 import { type HpcRefusalRecorder, hpcRefusalRecorder, type HpcRefusedTool } from './hpc-refusal-record'
 import { hpcChatKey, hpcRunOp } from './hpc-run'
 import { HpcShell } from './hpc-shell'
+import { HpcSlurmPrograms, type HpcSlurmTrust } from './hpc-slurm-programs'
 import {
   chooseHpcSocketEndpoint,
   clearStaleSocket,
@@ -67,6 +70,7 @@ import {
   HPC_SOCKET_MAX_DEADLINE_MS,
   HPC_SOCKET_MAX_LINE_BYTES,
   HPC_SOCKET_VERSION,
+  hpcDeadlineOf,
   HpcSocketError,
   type HpcSocketErrorCode,
   type HpcSocketErrorTexts,
@@ -81,6 +85,26 @@ import { hpcTransferOp } from './hpc-transfer'
 import { hpcViewChannel, hpcViewOn, installAthenaHpcView } from './hpc-view'
 import { HPC_CLUSTER_CHATS_CHANNELS, HPC_MODEL_REFUSED_CHANNEL } from './hpc-view-types'
 import { onMainPoliciesChanged } from './main-policy'
+import { ProjectApprovals } from './project-approvals'
+import { installAthenaProjectAsks, projectAsks } from './project-asks'
+import { installAthenaProjectBring } from './project-bring'
+import { allProjects } from './project-chats'
+import { installHpcProjectFiles } from './project-files'
+import { installProjectFolderJobs } from './project-folder-jobs'
+import { installAthenaForeignJobs, projectLevelBack } from './project-foreign-jobs'
+import { installHpcLocationCheck } from './project-locations'
+import { sealProjectNote } from './project-note'
+import { projectProposer } from './project-proposals'
+import { hpcProjectReads, PROJECT_PRINTS_OP } from './project-reads'
+import { projectRules } from './project-rules'
+import { installAthenaProjectRules } from './project-rules-ipc'
+import { type RunStop, runStopFromEnv } from './project-run-dev'
+import { installAthenaProjectRuns, type ProjectRunTimings } from './project-runs'
+import { ProjectSlices } from './project-slices'
+import { SmallJobs } from './project-small-jobs'
+import { installAthenaSmallJobs } from './project-small-jobs-ipc'
+import { SmallJobRecord } from './project-small-record'
+import { ProjectStops } from './project-stops'
 
 export interface HpcSocketTimings {
   /** How long a connection has to send a request that proves itself. */
@@ -490,7 +514,7 @@ export class HpcSocketServer {
 
       deadline = setTimeout(
         () => calling.abort(new HpcSocketError('timeout')),
-        Math.min(op.deadlineMs, HPC_SOCKET_MAX_DEADLINE_MS)
+        Math.min(hpcDeadlineOf(op), HPC_SOCKET_MAX_DEADLINE_MS)
       )
 
       const running = op.run(request.args, { signal: calling.signal })
@@ -552,6 +576,8 @@ export interface InstallHpcSocketOptions {
   platform?: NodeJS.Platform
   runtimeDir?: string
   sessionTimings?: Partial<HpcAgentSessionTimings>
+  /** The clock the projects' jobs are counted by (tests). */
+  now?: () => number
   /** The job dialog's waits (tests). */
   jobTimings?: Partial<HpcJobsTimings>
   /** A notification of the system's when a job Athena submitted ends (slice 31). */
@@ -563,6 +589,16 @@ export interface InstallHpcSocketOptions {
   primaryWindow?: () => null | Pick<BrowserWindow, 'isDestroyed' | 'webContents'>
   /** The watch of Athena's jobs: its pace and waits (tests). */
   watchTimings?: Pick<HpcJobWatchOptions, 'paceMs' | 'readTimeoutMs'>
+  /** The waits of the look for runs whose answer was lost (tests). */
+  runTimings?: Partial<ProjectRunTimings>
+  /** Where a submission waits (tests; default: where the development switch says, project-run-dev.ts). */
+  runStop?: RunStop
+  /** What seals the key of main's note of the projects' levels (F39 slice 05). Without it the note has no signature. */
+  credentialCipher?: HpcCredentialCipher
+  /** How long a question before a cancel waits for the user (tests). */
+  askWaitMs?: number
+  /** Which programs of the cluster are Slurm's own (tests; default: those only root may change). */
+  slurmTrust?: HpcSlurmTrust
   /** How long a notice's delivery may take (tests). */
   noticeTimeoutMs?: number
   timings?: Partial<HpcSocketTimings>
@@ -575,6 +611,9 @@ const HPC_OP_TOOLS: Readonly<Record<string, HpcRefusedTool>> = {
   cancel_ask: 'hpc_cancel',
   files: 'hpc_files',
   jobs: 'hpc_jobs',
+  project_names: 'hpc_files',
+  project_read: 'hpc_files',
+  project_runs: 'hpc_jobs',
   run: 'hpc_run',
   session: 'hpc_session',
   status: 'hpc_status',
@@ -641,6 +680,64 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // job proposal asks, while row F23 is on.
   const tiers = new HpcTierReader({ on: () => hpcFactsOn(options.clientConfig()?.snapshot() ?? null) })
 
+  // How far Athena may go in a chat's project, and which project that is (F39 slice 05): main's own answer to both.
+  sealProjectNote(options.athenaDir, options.credentialCipher)
+
+  const rules = projectRules(options)
+
+  // What the user approved of the plans' slices: the plugin's database alone does not say it (F39 slice 11).
+  const approvals = new ProjectApprovals({ athenaDir: options.athenaDir, log: options.log, sign: text => rules.sign(text) })
+
+  // The slices of the projects' plans (F39 slice 11): what a chat's or a ticket's job is held to.
+  const slices = new ProjectSlices({
+    approvals,
+    athenaDir: options.athenaDir,
+    // A script that is on this computer goes there by slice 13's copy, which asks nobody: ProjectSlices compares its
+    // SHA-256 with the approved one before and after.
+    bring: ask => bring.sendTo(ask),
+    deniedPaths,
+    now: options.now,
+    on: () => rules.pauses(),
+    paused: project => rules.paused(project),
+    pausedIn: chat => rules.pausedIn(chat)
+  })
+
+  // The small jobs of slices, which go without asking in a project at "Runs small jobs" (F39 slice 17).
+  const small = new SmallJobs({
+    limits: () => hpcSmallJobLimits(options.clientConfig()?.snapshot() ?? null),
+    named: project => allProjects(path.dirname(options.athenaDir))?.find(({ id }) => id === project) ?? null,
+    now: options.now,
+    on: () => rules.hasSmall(),
+    onRan: notice => tellSmall(notice),
+    record: new SmallJobRecord(options.athenaDir, text => rules.sign(text), options.log),
+    rules,
+    runs: () => runs.whole(),
+    slices
+  })
+
+  const level = installAthenaProjectRules({
+    allWindows: options.allWindows,
+    clientConfig: options.clientConfig,
+    ipcMain: options.ipcMain,
+    onChosen: () => small.changed(),
+    onSmall: before => small.renew(before),
+    rules
+  })
+
+  // What main asks the user itself in a project: here before a job is cancelled, on Expedition before a write too.
+  const asks = projectAsks(options.athenaDir)
+  const stops = new ProjectStops({ asks, athenaDir: options.athenaDir, rules })
+
+  const asked = installAthenaProjectAsks({
+    allWindows: options.allWindows,
+    asks,
+    attention: options.attention,
+    clientConfig: options.clientConfig,
+    ipcMain: options.ipcMain,
+    rules,
+    waitMs: options.askWaitMs
+  })
+
   // The sessions the user accepts for the agent (slice 19): proposed over the socket, accepted only in a window.
   const sessions = installAthenaHpcAgentSessions({
     allWindows: options.allWindows,
@@ -666,8 +763,17 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
 
       return refusal !== null
     },
+    rules,
     shell,
     timings: options.sessionTimings
+  })
+
+  // Slurm's own programs on each connection, for main's own commands (F39 slice 05), while row F39 is on.
+  const slurm = new HpcSlurmPrograms({
+    log: options.log,
+    on: () => runs.on(),
+    site: () => hpcSlurmSite(options.clientConfig()?.snapshot() ?? null),
+    trust: options.slurmTrust
   })
 
   // The jobs the agent submits (slice 27): proposed over the socket with their resources, approved only in a window,
@@ -681,6 +787,36 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     deniedPaths,
     ipcMain: options.ipcMain,
     log: options.log,
+    rules: {
+      any: () => rules.any(),
+      forbids: (chat, action) => rules.forbids(chat, action),
+      forChat: chat => rules.forChat(chat),
+      propose: projectProposer({
+        athenaDir: options.athenaDir,
+        log: options.log,
+        projectOf: chat => rules.forChat(chat)?.project?.id ?? null,
+        told: () => runs.proposed()
+      }),
+      shown: chat => rules.shown(chat),
+      small,
+      ticket: run => slices.ticket(run),
+      work: (chat, workflow) => slices.work(chat, workflow),
+      workflow: (folder, key) => foreign.workflow(folder, key)
+    },
+    // Every job is in the record of the projects' runs too, while row F39 is on (project-runs.ts), and is written down
+    // there before it reaches the cluster.
+    runs: {
+      begin: start => runs.begin(start),
+      keeps: ticket => runs.keeps(ticket),
+      lost: (token, ms) => runs.lost(token, ms),
+      notSubmitted: token => runs.notSubmitted(token),
+      over: token => runs.over(token),
+      repeated: job => runs.repeated(job),
+      submitted: submitted => runs.submitted(submitted),
+      unsettled: () => runs.unsettled()
+    },
+    runStop:
+      options.runStop ?? runStopFromEnv(process.env, () => options.clientConfig()?.snapshot() ?? null, options.log),
     sessions,
     // A workflow run's command (slice 28) passes the deny list as an hpc_run command does, with the workflow
     // managers let through; a refusal is recorded the same way.
@@ -693,6 +829,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       writeFolders: chat => sessions.folders(hpcChatKey(options.athenaDir, chat))?.write ?? null
     }),
     shell,
+    slurm,
     // With row F23 on, the dialog says which wall-time tier the job falls in (F23 slice 07).
     tiers,
     timings: options.jobTimings
@@ -714,19 +851,26 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     : undefined
 
   const watch = new HpcJobWatch({
+    active: () => runs.activeJobs(),
     athenaDir: options.athenaDir,
     cluster: options.cluster,
     deliver,
     enabled,
+    foreign: { asks: () => foreign.asks(), seen: read => foreign.seen(read) },
     log: options.log,
     notify: options.notify,
+    onRead: read => {
+      runs.seen(read)
+      // Its results may be there to copy (F39 slice 13).
+      void bring.look()
+    },
     ...options.watchTimings
   })
 
   // What the windows are shown of the cluster (F20, hpc-view.ts): the user's jobs, one job's output and its cancel,
   // and the agent's sessions with the user's acts on one (stop its command, end it, change it).
   // The user's own, so not behind the socket and not stopped by the pause; each call asks rows F19 and F20.
-  installAthenaHpcView({
+  const view = installAthenaHpcView({
     allWindows: options.allWindows,
     athenaDir: options.athenaDir,
     clientConfig: options.clientConfig,
@@ -737,16 +881,115 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     shell
   })
 
+  // The runs of the projects' work (F39): their record, and the user's Submit, cancel and log on a ticket.
+  const runs = installAthenaProjectRuns({
+    allWindows: options.allWindows,
+    athenaDir: options.athenaDir,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    deniedPaths,
+    ipcMain: options.ipcMain,
+    jobs,
+    log: options.log,
+    onQueueChanged: how => {
+      // The HPC page's next list is read from the cluster.
+      view.jobs.forget()
+
+      if (how === 'cancelled') {
+        void watch.tick()
+      }
+    },
+    now: options.now,
+    approvals,
+    sessions,
+    slices,
+    small,
+    timings: options.runTimings
+  })
+
+  const tellSmall = installAthenaSmallJobs({
+    allWindows: options.allWindows,
+    attention: options.attention,
+    clientConfig: options.clientConfig,
+    ipcMain: options.ipcMain,
+    run: payload => runs.runSmall(payload),
+    small
+  })
+
+  // The jobs in the projects' folders that were not started from here (F39 slice 22).
+  const foreign = installAthenaForeignJobs({
+    allWindows: options.allWindows,
+    athenaDir: options.athenaDir,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    ipcMain: options.ipcMain,
+    log: options.log,
+    onChange: () => runs.proposed(),
+    onQueueChanged: () => {
+      view.jobs.forget()
+      void watch.tick()
+    },
+    rules: {
+      fallBack: (project, job) => {
+        rules.fallBack(project, job)
+        small.changed()
+        level.tell()
+      },
+      on: () => rules.on()
+    },
+    running: key => shell.running(key),
+    runs
+  })
+
+  // What a folder on the cluster is, before the user puts it in a project (F39 slice 04), and what is in it (slice 12).
+  const place = {
+    allWindows: options.allWindows,
+    clientConfig: options.clientConfig,
+    cluster: options.cluster,
+    deniedPaths,
+    ipcMain: options.ipcMain
+  }
+
+  installHpcLocationCheck(place)
+  installHpcProjectFiles(place)
+  installProjectFolderJobs(options)
+
+  // Pull, clone, copies and moves: the user's own clicks, and the results of a run that ended (F39 slice 13).
+  const bring = installAthenaProjectBring({ ...place, athenaDir: options.athenaDir, log: options.log })
+
+  // Each time the connection is up (F39 slice 02): what became of a run whose answer was lost, and of the jobs that went
+  // on while the laptop was closed. Nothing is asked while row F39 is off, or without the row the socket is behind.
+  const connected = () => {
+    if (options.cluster.client) {
+      slurm.watch(options.cluster.client)
+    }
+
+    if (enabled() && runs.on()) {
+      // First, so that what follows runs with Slurm's own programs (hpc-queue.ts waits for them).
+      if (options.cluster.client) {
+        void slurm.of(options.cluster.client)
+      }
+
+      void runs.look()
+      void watch.tick()
+      void bring.look()
+    }
+  }
+
+  const disconnect = options.cluster.onConnected(connected)
+
   // A session the user ended in the window (F20 slice 08): the chat's next request that needs one says so, once.
   const toldEnded = (op: HpcSocketOp) => hpcToldEnded(op, sessions, options.athenaDir)
 
   // F26: only a model the signed client config allows may use the cluster. The plugin sends the route it admitted;
   // main checks it against the verified config and the forwards it holds itself, read anew for every request.
-  // `forget_chat` only removes a deleted chat's mark: it reaches nothing, so any model's chat may send it.
+  // `forget_chat` only removes a deleted chat's mark: it reaches nothing, so any model's chat may send it. No model asks
+  // for `project_prints`, and it answers no text of the cluster (F39 slice 10, project-reads.ts).
   const modelAllowed =
     options.modelAllowed ??
     ((request: HpcSocketRequest) =>
       request.op === 'forget_chat' ||
+      request.op === PROJECT_PRINTS_OP ||
       hpcRouteModel(request.route, {
         gatewayUrl: profileGatewayUrl(options.athenaDir),
         snapshot: options.clientConfig()?.snapshot() ?? null
@@ -800,7 +1043,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
     modelAllowed,
     onAdmitted,
     onModelRefused,
-    ops: {
+    // A project whose level went back to asking (F39 slice 22): the next answer in each of its chats says so.
+    ops: projectLevelBack(rules, {
       // Which commands ask the user first (slice 24): the plugin's hook asks before hermes runs an `hpc_run` call,
       // and shows the card. Main decides which; it never learns whether a card was shown.
       ask_first: hpcAskFirstOp({
@@ -834,7 +1078,9 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
           // `chmod`, `chown` and `setfacl` are refused outside the write folders of the chat's session (slice 22).
           writeFolders
         }),
-        sessions
+        sessions,
+        // F39 slice 05: a script that calls `sbatch` fails in a chat of a project.
+        slurmOff: chat => rules.forChat(chat) !== null
       }),
       session: sessions.op(),
       // A job with the resources the user approved (slice 27).
@@ -849,10 +1095,11 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       cancel: hpcCancelOp(options.cluster, {
         athenaDir: options.athenaDir,
         log: options.log,
-        onRefused: (tool, refusal) => recordRefusal(tool, refusal)
+        onRefused: (tool, refusal) => recordRefusal(tool, refusal),
+        stops
       }),
       // Whether a job is one Athena submitted: the plugin's hook asks, to cancel it with no card (slice 29).
-      cancel_ask: hpcCancelAskOp({ athenaDir: options.athenaDir }),
+      cancel_ask: hpcCancelAskOp({ athenaDir: options.athenaDir, stops }),
       // A deleted chat is no cluster chat any more (F26 slice 16): the plugin tells main from hermes's
       // on_session_delete. It names the chat and nothing else.
       forget_chat: {
@@ -867,6 +1114,13 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
           return { forgotten }
         }
       },
+      // What a plan may learn of the files of a project's folder (F39 slice 10).
+      ...hpcProjectReads({
+        athenaDir: options.athenaDir,
+        clientConfig: options.clientConfig,
+        cluster: options.cluster,
+        deniedPaths
+      }),
       // With row F23 on, the cluster's wall-time tiers too (F23 slice 06).
       status: hpcStatusOp(options.cluster, { session: chat => sessions.report(chat), tiers }),
       // One file between this computer and the cluster (slice 38): the cluster side inside the session's folders,
@@ -879,7 +1133,7 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
           sessions
         })
       )
-    },
+    }),
     paused,
     platform: options.platform,
     runtimeDir: options.runtimeDir,
@@ -895,6 +1149,8 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
       shell.stop()
       sessions.closeDialogs()
       jobs.closeDialogs()
+    } else {
+      connected()
     }
   })
 
@@ -918,6 +1174,10 @@ export function installAthenaHpcSocket(options: InstallHpcSocketOptions): HpcSoc
   // A config that arrives while the app is quitting must not open the socket again.
   const quit = () => {
     unsubscribe()
+    disconnect()
+    runs.close()
+    level.close()
+    asked.close()
     unpause()
     server.stop()
     watch.stop()

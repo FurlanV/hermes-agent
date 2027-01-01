@@ -2,6 +2,7 @@ import { ActionBarPrimitive, BranchPickerPrimitive, MessagePrimitive, useAuiStat
 import { useStore } from '@nanostores/react'
 import { type FC, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
+import { SaveToProject } from '@/athena/projects/save-to-project'
 import { DirectiveContent } from '@/components/assistant-ui/directive-text'
 import { isAttachmentRef } from '@/components/assistant-ui/reference-kinds'
 import {
@@ -290,6 +291,7 @@ const UserBubbleActions: FC<UserBubbleActionsProps> = ({
       data-slot="aui_user-message-actions"
     >
       {!touch && <MessageHoverTime className={cn(!showStop && !showRestore && 'pr-0.5')} />}
+      <SaveToProject role="user" />
       {showStop ? (
         <button
           aria-label={copy.stop}

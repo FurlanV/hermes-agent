@@ -16,6 +16,7 @@ import {
 } from './expedition-agent-session'
 import { type ExpeditionChatMarks, installAthenaExpeditionChats } from './expedition-chats'
 import type { ExpeditionOverview } from './expedition-overview'
+import type { ExpeditionRunTimings } from './expedition-project-runs'
 import {
   EXPEDITION_SOCKET_FILES,
   type ExpeditionSocketOps,
@@ -59,6 +60,10 @@ export interface ExpeditionSocketTestOptions extends Omit<ExpeditionTestOptions,
   submitTimings?: Partial<ExpeditionSubmitTimings>
   /** Slice 29: makes the overview the socket shares (one with a test clock); default: the socket's own. */
   overview?: (expedition: ExpeditionTestApp['expedition']) => ExpeditionOverview
+  /** What main installs before Expedition: the record of the projects' runs (F39 slice 18). */
+  before?: (app: ExpeditionTestApp) => void
+  /** The pace of that record's looks at the workbench. */
+  runTimings?: Partial<ExpeditionRunTimings>
 }
 
 export interface ExpeditionSocketTestApp extends ExpeditionTestApp {
@@ -92,7 +97,7 @@ export async function installExpeditionSocketForTest(
 ): Promise<ExpeditionSocketTestApp> {
   const features = options.features ?? { F28: 'on' }
 
-  const { checkModels, hasWindow, overview, sessionTimings, socketOps, submitTimings, transfer, ...rest } = options
+  const { before, checkModels, hasWindow, overview, runTimings, sessionTimings, socketOps, submitTimings, transfer, ...rest } = options
 
   const app = installExpeditionForTest({
     ...rest,
@@ -106,6 +111,8 @@ export async function installExpeditionSocketForTest(
   })
 
   const quits: (() => void)[] = []
+
+  before?.(app)
 
   const sessions = installAthenaExpeditionSessions({
     allWindows: () => (hasWindow === false ? [] : app.allWindows()),
@@ -124,6 +131,7 @@ export async function installExpeditionSocketForTest(
     expedition: app.expedition,
     ipcMain: app.ipcMain,
     log: line => app.log.push(line),
+    runTimings,
     timings: submitTimings
   })
 

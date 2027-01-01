@@ -1,5 +1,5 @@
 {
-  "catalog_version": "2026.12.29",
+  "catalog_version": "2026.12.30",
   "entries": {
     "browser": {
       "category": "built-in",
@@ -1380,6 +1380,57 @@
       "title": "Memory",
       "user_toggle": true,
       "version": "1.1.1"
+    },
+    "project-work": {
+      "category": "built-in",
+      "default_on": false,
+      "group": "Workspace",
+      "icon": "list-checks",
+      "id": "project-work",
+      "kind": "plugin",
+      "owner": "athena-team",
+      "permissions": {
+        "data": [
+          "What you and Athena said in a chat of a project, to a model your admin chose, to find tasks in it"
+        ],
+        "executes_code": false,
+        "filesystem": "write",
+        "network": []
+      },
+      "provides": {
+        "tools": [
+          "project_tickets",
+          "project_suggest",
+          "project_propose",
+          "project_decide",
+          "project_start"
+        ],
+        "toolsets": [
+          "project_work"
+        ]
+      },
+      "requires_hermes": ">=5dd2a3a334",
+      "review": {
+        "at": "2026-12-30",
+        "by": "claude-code/implement-plan",
+        "notes": "Keeps its tickets on this computer. It cannot submit or stop a job; only you can, in the Athena window. A chat may add a suggestion with your own words, and you decide about it. It may propose to move a ticket, and you accept or leave it. In a chat about a ticket's question it saves what you decided, in your own words, and shows a card with Undo."
+      },
+      "roles": [
+        "researcher",
+        "clinician",
+        "trainee",
+        "admin"
+      ],
+      "sha256": "80dcb6a5acc2397ca246f7550dd941242e35aa63d5f6221924d66f60e51f029a",
+      "source": {
+        "package": "athena_projects",
+        "version": "0.1.0"
+      },
+      "status": "experimental",
+      "summary": "Keeps the tickets of a project and shows which of its stopped jobs need you.",
+      "title": "Project work",
+      "user_toggle": false,
+      "version": "0.1.0"
     },
     "python": {
       "category": "built-in",

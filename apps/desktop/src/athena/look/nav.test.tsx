@@ -10,6 +10,9 @@ import { applyFoldersConfig } from '../folders/folders-fixture'
 import { EXPEDITION_PAGE_ID, installExpeditionPage } from '../managed/expedition-page'
 import { HPC_PAGE_ID, installHpcPage } from '../managed/hpc-page'
 import { CHATS, preparePanel, renderPanel } from '../panel/panel-fixture'
+import { INBOX_PAGE_ROUTE } from '../projects/address'
+import { installProjectInbox, PROJECT_INBOX_ID } from '../projects/inbox'
+import { $workSummary } from '../projects/summary'
 
 import { installNavOrder, NavIcon, NavShortcut } from './nav'
 
@@ -73,6 +76,63 @@ describe('the rows', () => {
   })
 })
 
+describe('the Inbox of all projects (row F39g)', () => {
+  const PROJECT_ROWS = { F19: 'on', F20: 'on', F28: 'on', F39: 'on' } as const
+
+  const withRow = (F39g?: 'off' | 'on') => {
+    restore()
+    restore = preparePanel(CHATS, { ...PROJECT_ROWS, ...(F39g ? { F39g } : {}) })
+  }
+
+  /** The whole panel as it is drawn. The ids that React and the libraries make count up over a file. */
+  const drawn = () => {
+    const { container, unmount } = renderPanel()
+    const html = container.innerHTML.replace(/«r[^»]*»|_r_\w+_|radix-[^"\s]+|Dnd\w+-\d+/g, 'id')
+    unmount()
+
+    return html
+  }
+
+  afterEach(() => $workSummary.set(null))
+
+  test('stands after Search, with the number of the questions of all projects', () => {
+    offs.push(installProjectInbox())
+    withRow('on')
+    $workSummary.set(
+      new Map(
+        [2, 1, 0].map((needs_you, at) => [
+          `p_${at}`,
+          { active_at: null, needs_you, project_id: `p_${at}`, queued: {}, running: {} }
+        ])
+      )
+    )
+    renderPanel({}, INBOX_PAGE_ROUTE)
+
+    expect(rows().slice(0, 4)).toEqual(['New session', 'Search', 'Inbox', 'Artifacts'])
+    expect(row('Inbox').querySelector('[aria-hidden]:not(svg)')?.textContent).toBe('3')
+    expect(row('Inbox').textContent).toContain('3 need you')
+  })
+
+  test('has no number when nothing waits', () => {
+    offs.push(installProjectInbox())
+    withRow('on')
+    $workSummary.set(new Map())
+    renderPanel()
+
+    expect(row('Inbox').textContent).toBe('Inbox')
+  })
+
+  test.each([undefined, 'off'] as const)('off (%s): the panel is exactly as without it', F39g => {
+    withRow()
+    const before = drawn()
+    offs.push(installProjectInbox())
+    withRow(F39g)
+
+    expect(drawn()).toBe(before)
+    expect(before).not.toContain('Inbox')
+  })
+})
+
 test('the first row is the open one while a new chat is empty', () => {
   const { unmount } = renderPanel()
   expect(row('New session').getAttribute('aria-current')).toBe('page')
@@ -91,7 +151,8 @@ test('the icons know the pages of HPC and Expedition by their own ids', () => {
     ['artifacts', 'files'],
     ['capabilities', 'puzzle'],
     [HPC_PAGE_ID, 'server-2'],
-    [EXPEDITION_PAGE_ID, 'cloud']
+    [EXPEDITION_PAGE_ID, 'cloud'],
+    [PROJECT_INBOX_ID, 'inbox']
   ]) {
     const { container, unmount } = render(<NavIcon item={{ icon: Own as never, id: id! }} />)
 

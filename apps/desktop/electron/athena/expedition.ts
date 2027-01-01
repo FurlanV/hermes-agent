@@ -56,8 +56,9 @@ import type { BrowserWindow, IpcMain } from 'electron'
 import { type AthenaClientConfig, devOverridesFromEnv } from './client-config'
 import {
   type ExpeditionCallAnswer,
-  type ExpeditionCallFailure,
+  type ExpeditionCallFailed,
   type ExpeditionDownloadCallAnswer,
+  expeditionLeavesOpen,
   type ExpeditionSinkCallAnswer,
   expeditionStatusFailure
 } from './expedition-call'
@@ -362,7 +363,7 @@ export class Expedition {
       key: string,
       limits: Partial<ExpeditionHttpLimits>
     ) => Promise<A | { failure: string }>
-  ): Promise<A | { failure: ExpeditionCallFailure }> {
+  ): Promise<A | ExpeditionCallFailed> {
     const target = this.target()
 
     if (target === null) {
@@ -396,7 +397,7 @@ export class Expedition {
       this.markKeyRefused()
     }
 
-    return { failure }
+    return expeditionLeavesOpen(answer.status) ? { failure, open: true } : { failure }
   }
 
   /**
